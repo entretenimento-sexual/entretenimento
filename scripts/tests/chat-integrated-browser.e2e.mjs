@@ -1378,6 +1378,104 @@ async function certifyConcurrency() {
   }
 }
 
+// Isolated migration workload; the preserved integrated load is unchanged.
+async function certifyBrowserMigration() {
+  const names=['migration-a','migration-b'];
+  const a=await newPage(names[0]);
+  const b=await newPage(names[1],undefined,a.context());
+  const tabs=[a,b];
+  const rows=()=>pendingAttempts.filter(row=>names.includes(row.context));
+  const events=()=>pendingAdmission.filter(row=>names.includes(row.context));
+  const wire=[];
+  for(const [index,page] of tabs.entries()) page.on('request',request=>{
+    const url=new URL(request.url());
+    if(url.hostname==='127.0.0.1'&&url.port==='15001'&&
+       url.pathname.split('/').at(-1)==='getPendingFriendRequests'&&request.method()==='POST') {
+      wire.push({context:names[index],version:request.postDataJSON()?.data?.admissionVersion,at:Date.now()});
+    }
+  });
+  const seed=(page,user)=>page.evaluate(async user=>{
+    const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user));
+    const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+    const now=Date.now(),snapshot=JSON.stringify({[key]:Array(10).fill(now)});
+    localStorage.setItem('friendship.pending-read-admission.v1',snapshot);
+    return {key,snapshot,now,expiresAt:now+65_000};
+  },user);
+  const inspect=(page,fixture)=>page.evaluate(async({key,snapshot,now})=>{
+    const db=await new Promise((resolve,reject)=>{
+      const req=indexedDB.open('friendship.pending-read-admission.v2',1);
+      req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+      req.onblocked=()=>reject(new Error('Migration database blocked'));
+    });
+    try {
+      const state=await new Promise((resolve,reject)=>{
+        const tx=db.transaction('admission','readonly');
+        const req=tx.objectStore('admission').get('ledger');
+        req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+      });
+      const imported=(state?.accounts?.[key]??[]).filter(entry=>entry.id.startsWith('00000000-0000-0000-0000-'));
+      return {marked:state?.legacyImported===true,imported:imported.length,
+        unique:new Set(imported.map(entry=>entry.id)).size,
+        unchangedAnchors:imported.every(entry=>entry.anchor===now&&entry.settled===true),
+        originalPreserved:localStorage.getItem('friendship.pending-read-admission.v1')===snapshot};
+    }finally{db.close();}
+  },fixture);
+  const expected={marked:true,imported:10,unique:10,unchangedAnchors:true,originalPreserved:true};
+  try {
+    currentPhase='migration: concurrent first admission';
+    await Promise.all(tabs.map(page=>page.goto(BASE+'/login')));
+    const fixture=await seed(a,aUid);
+    await loginFromCurrentPage(a,aUid);
+    await b.goto(BASE+'/friends/requests');
+    await until('second tab route or login',()=>new URL(b.url()).pathname,path=>path==='/login'||path==='/friends/requests');
+    if(new URL(b.url()).pathname==='/login')await loginFromCurrentPage(b,aUid);
+    await until('both tabs waiting on imported quota',()=>names.every(context=>
+      events().some(row=>row.context===context&&row.event==='waiting')),Boolean,30_000);
+    assert.ok(Date.now()<fixture.expiresAt,'Both tabs must wait before renewal');
+    assert.equal(wire.length,0,'No HTTP permit before imported quota renewal');
+    assert.deepEqual(await inspect(a,fixture),expected);
+    assert.deepEqual(await inspect(b,fixture),expected);
+    currentPhase='migration: reload while waiting';
+    const previousDocument=mountedDocumentNumbers.get(b);
+    await b.reload();
+    if(new URL(b.url()).pathname==='/login')await loginFromCurrentPage(b,aUid);
+    await until('new document waiting on same imported quota',()=>events().some(row=>
+      row.context===names[1]&&row.document!==previousDocument&&row.event==='waiting'),Boolean,30_000);
+    assert.ok(Date.now()<fixture.expiresAt,'Reload must remain inside imported quota window');
+    assert.equal(wire.length,0,'Reload must not create quota');
+    assert.deepEqual(await inspect(b,fixture),expected);
+    currentPhase='migration: reactive recovery';
+    await until('both directional reads after migration',()=>names.every(context=>
+      ['inbound','outbound'].every(direction=>rows().some(row=>row.context===context&&row.direction===direction&&row.httpStatus===200))),Boolean,85_000);
+    assert.ok(wire.every(row=>row.version===2&&row.at>=fixture.expiresAt),'Only V2 may start after quota renewal');
+    for(const page of tabs){
+      if(new URL(page.url()).pathname!=='/friends/requests'){
+        await page.locator('#app-sidebar a[href="/friends/requests"]').click();
+        await page.waitForURL(url=>url.pathname==='/friends/requests');
+      }
+      await page.getByRole('tab',{name:/Recebidas/}).click();
+    }
+    await signInWithEmailAndPassword(auth,email(cUid),password);
+    const sent=(await httpsCallable(functions,'sendFriendRequest')({targetUid:aUid})).data;
+    assert.equal(sent.status,'pending');
+    const card=page=>page.locator('.request-card--inbound[aria-labelledby="request-inbound-'+sent.requestId+'"]');
+    await Promise.all(tabs.map(page=>card(page).waitFor({state:'visible',timeout:85_000})));
+    assert.deepEqual(await inspect(a,fixture),expected);
+    assert.deepEqual(await inspect(b,fixture),expected);
+    await reconcilePendingTransportEvidence();
+    const accounting=summarizePendingAttempts(rows());
+    assert.equal(accounting.unsettled,0);
+    assert.equal(accounting.httpFailures,0);
+    assert.equal(nativeRuntimeFailures.length,0);
+    assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0);
+    const result={status:'PASS',browserEngine,browserName,imported:10,uniqueImports:10,tabs:2,
+      reloadPreserved:true,noEarlyTransport:true,canonicalEventBothTabs:true,admissionVersion:2,accounting};
+    writeFileSync(resolve(out,'migration-result.json'),JSON.stringify(result,null,2));
+    console.log('Browser migration evidence '+JSON.stringify(result));
+    pass('atomic migration before transport, concurrent tabs, reload and reactive recovery');
+  }finally{await a.context().close();}
+}
+
 try {
   for (const user of [aUid,bUid,cUid]) {
     await adminAuth.createUser({uid:user,email:email(user),password,emailVerified:true});
@@ -1416,6 +1514,9 @@ try {
     browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,
     cdpMetrics:browserEngine==='chromium'
   },null,2));
+  if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
+    await certifyBrowserMigration();
+  }else{
   const a = await newPage('a');
   const b = await newPage('b');
   await Promise.all([login(a,aUid),login(b,bUid)]);
@@ -1912,6 +2013,7 @@ try {
   writeFileSync(resolve(out,'result.json'),JSON.stringify({status:'PASS',browserEngine,browserName,browserVersion:browser.version(),phases,metrics,performanceSamples,historySamples,friendshipSamples,originalWorkload,originalAttempts,complementaryAttempts,spaAttempts,spaSamples,fullAttempts,resilienceAttempts,resilienceSamples,adaptiveAttempts,adaptiveSamples,concurrencyAttempts,concurrencySamples,terminalAccounting,admissionCancellationSamples,baselineComparison:baselineComparison(),
     performanceSummary:{budgetMs:PHASE_BUDGET_MS,sendReceive:sampleSummary(performanceSamples.roundTrips.map(row=>row.ms)),
       conversationSwitch:sampleSummary(performanceSamples.switches.map(row=>row.ms))}},null,2));
+  }
 } catch(error) {
   writeFileSync(resolve(out,'result.json'),JSON.stringify({status:'FAIL',browserEngine,browserName,browserVersion:browser?.version()??null,phases,performanceSamples,historySamples,baselineComparison:baselineComparison(),error:String(error)},null,2));
   for(const {name,page} of pages) await screenshot(page,name+'-failure').catch(()=>{});

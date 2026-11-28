@@ -9,7 +9,7 @@ export const MAX_WAIT_MS = 70_000;
 // Bounded uncertainty policy, not a guaranteed server processing deadline.
 export const UNCERTAINTY_MS = 130_000;
 const RECHECK_MS = 1_000;
-const STORAGE_KEY = 'friendship.pending-read-admission.v1';
+export const STORAGE_KEY = 'friendship.pending-read-admission.v1';
 const LOCK_NAME = 'friendship.pending-read-admission.v1';
 const LEASE_KEY = 'friendship.pending-read-admission.leases.v1';
 export const MAX_ACCOUNTS = 128;
