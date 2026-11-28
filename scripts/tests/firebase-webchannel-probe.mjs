@@ -22,9 +22,36 @@ const bundle=await build({entryPoints:['scripts/tests/firebase-webchannel-probe-
 const payload=bundle.outputFiles[0].text;
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><title>Firebase probe</title><script type="module" src="/client.js"></script></html>';
 const blank='<!doctype html><html lang="en"><meta charset="utf-8"><title>Replacement</title></html>';
+let proxyRequests=0;
+const firestoreChannel=path=>/^\/google\.firestore\.v1\.Firestore\/(Listen|Write)\/channel$/.test(path);
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  if(firestoreChannel(path)){
+    // Fixed upstream and channel allowlist; stream WebChannel without
+    // buffering, credentials logging or arbitrary destination selection.
+    proxyRequests++;
+    const headers={...req.headers,host:'127.0.0.1:18080'};
+    delete headers.connection;
+    const upstream=http.request({hostname:'127.0.0.1',port:18080,
+      method:req.method,path:req.url,headers},reply=>{
+      if(res.destroyed){reply.destroy();return;}
+      const responseHeaders={...reply.headers};
+      delete responseHeaders.connection;
+      res.writeHead(reply.statusCode??502,responseHeaders);
+      reply.on('error',()=>res.destroy());
+      reply.pipe(res);
+    });
+    upstream.on('error',()=>{
+      if(res.destroyed)return;
+      if(!res.headersSent)res.writeHead(502);
+      res.end();
+    });
+    req.on('aborted',()=>upstream.destroy());
+    res.on('close',()=>{if(!res.writableEnded)upstream.destroy();});
+    req.pipe(upstream);
+    return;
+  }
   if(path==='/client.js'){res.setHeader('Content-Type','text/javascript');return res.end(payload);}
   res.setHeader('Content-Type','text/html');
   res.end(path==='/next'?blank:html);
@@ -34,7 +61,7 @@ const origin='http://127.0.0.1:'+server.address().port;
 const allowed=new Set([origin,'http://127.0.0.1:19099','http://127.0.0.1:18080']);
 const endpoint=url=>{
   const u=new URL(url);
-  if(u.origin!=='http://127.0.0.1:18080')return null;
+  if(![origin,'http://127.0.0.1:18080'].includes(u.origin)||!firestoreChannel(u.pathname))return null;
   if(u.pathname.endsWith('/Listen/channel'))return 'Listen';
   if(u.pathname.endsWith('/Write/channel'))return 'Write';
   return null;
@@ -49,13 +76,21 @@ try {
   const types=await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
   browser=await types[engine].launch({headless:true});
   out.version=browser.version();
-  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume','same-document','drain-pagehide']){
+  const actions=['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume','same-document','drain-pagehide'];
+  const cases=['default','forced'].flatMap(polling=>[
+    ...actions.map(action=>({polling,action,topology:'cross-origin'})),
+    ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin'}))
+  ]);
+  for(const {polling,action,topology} of cases){
     const context=await browser.newContext({serviceWorkers:'block'});
-    const result={polling,action,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
+    const result={polling,action,topology,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
+    const proxyStart=proxyRequests;
     out.cases.push(result);
     await context.route('**/*',route=>{
       const request=route.request(),url=new URL(request.url());
-      if(!allowed.has(url.origin)){
+      if(!allowed.has(url.origin)||
+        (topology==='same-origin'&&url.origin==='http://127.0.0.1:18080')||
+        (topology==='cross-origin'&&url.origin===origin&&firestoreChannel(url.pathname))){
         result.blockedExternal++;
         // Keep unknown origin identifiers runner-local and non-reversible in
         // the artifact; disclose only known public service hostnames.
@@ -96,7 +131,7 @@ try {
       page.on('requestfailed',r=>{const row=handles.get(r);if(row){
         row.terminal='failed';row.endMs=time();row.failure=failure(r.failure()?.errorText);
       }});
-      await page.goto(origin+'/?polling='+polling);
+      await page.goto(origin+'/?polling='+polling+'&topology='+topology);
       await page.waitForFunction(()=>globalThis.probeState?.ready&&globalThis.probeState.serverSnapshot,
         null,{timeout:30_000});
       result.controls=await page.evaluate(()=>({...globalThis.probeState}));
@@ -177,9 +212,14 @@ try {
       result.errorKind=error?.name??'Error';
     }finally{
       await context.close();
+      result.proxyRequests=proxyRequests-proxyStart;
+      if(topology==='same-origin'?result.proxyRequests===0:result.proxyRequests!==0){
+        result.failed=true;
+        result.errorKind='ProxyTopologyMismatch';
+      }
     }
     console.log('Firebase webchannel case '+JSON.stringify({
-      polling,action,failed:!!result.failed,blockedExternal:result.blockedExternal,
+      polling,action,topology,proxyRequests:result.proxyRequests,failed:!!result.failed,blockedExternal:result.blockedExternal,
       activeBeforeNavigation:result.activeBeforeNavigation??[],
       writeAckBeforeNavigation:result.beforeNavigation?.writeAck??null,
       pagehideState:result.pagehideState??null,
@@ -191,7 +231,7 @@ try {
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,20);
+  assert.equal(out.cases.length,24);
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');

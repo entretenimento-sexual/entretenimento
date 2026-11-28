@@ -12,7 +12,10 @@ const forced=new URL(location.href).searchParams.get('polling')==='forced';
 const db=initializeFirestore(app,forced
   ? {experimentalForceLongPolling:true,experimentalAutoDetectLongPolling:false}
   : {});
-connectFirestoreEmulator(db,'127.0.0.1',18080);
+// Disposable comparison only: same-origin requests pass through a fixed
+// loopback streaming proxy, never a production endpoint.
+const sameOrigin=new URL(location.href).searchParams.get('topology')==='same-origin';
+connectFirestoreEmulator(db,'127.0.0.1',sameOrigin?Number(location.port):18080);
 let target, unsubscribe;
 const state=globalThis.probeState={ready:false,denied:false,serverSnapshot:false,writeAck:false,
   sdkErrors:[],cleanup:false,networkPaused:false,networkResumed:false,serverValue:null,resumeValue:null};
