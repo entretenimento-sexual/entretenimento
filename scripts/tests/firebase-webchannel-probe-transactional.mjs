@@ -15,8 +15,27 @@ const bundle=await build({
   entryPoints:['src/app/core/services/interactions/friendship/repo/pending-read-transactional-ledger.ts'],
   bundle:true,write:false,platform:'browser',format:'esm',target:'es2022'
 });
+// Exercise the two actual adapters in different documents, not a simulated
+// localStorage implementation. This is a diagnostic of the cutover hazard.
+const mixedBundle=await build({
+  stdin:{contents:`
+    import { firstValueFrom } from 'rxjs';
+    import { PendingReadAdmission } from './src/app/core/services/interactions/friendship/repo/pending-read-admission';
+    import { PendingReadAdmissionV2 } from './src/app/core/services/interactions/friendship/repo/pending-read-admission-v2';
+    export async function inspectAdmission(version, uid) {
+      const adapter=version===1?new PendingReadAdmission(document):new PendingReadAdmissionV2(document);
+      const decisions=[];
+      await firstValueFrom(adapter.wait$(uid,()=>true,()=>{},decision=>decisions.push(decision)));
+      return decisions;
+    }`,resolveDir:process.cwd(),sourcefile:'mixed-admission-probe.ts',loader:'ts'},
+  bundle:true,write:false,platform:'browser',format:'esm',target:'es2022'
+});
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
+  if(req.url==='/mixed.js'){
+    res.setHeader('Content-Type','text/javascript');
+    return res.end(mixedBundle.outputFiles[0].text);
+  }
   if(req.url==='/ledger.js'){
     res.setHeader('Content-Type','text/javascript');
     return res.end(bundle.outputFiles[0].text);
@@ -87,6 +106,42 @@ try{
     }finally{await Promise.allSettled([shared.close(),independent.close()]);}
   }
   assert.equal(out.cases.length,24);
+  // A successful diagnostic is NOT a safe migration. Old documents cannot
+  // see the V2 IndexedDB ledger. No request is sent to a backend in this test.
+  out.mixedVersion=[];
+  for(const reload of [false,true]){
+    const shared=await browser.newContext({serviceWorkers:'block'});
+    try{
+      await shared.route('**/*',route=>{
+        if(new URL(route.request().url()).origin!==origin){
+          out.blockedExternal++;return route.abort();
+        }
+        return route.continue();
+      });
+      const [oldPage,newPage]=await Promise.all([shared.newPage(),shared.newPage()]);
+      for(const page of [oldPage,newPage])page.on('pageerror',()=>out.pageErrors++);
+      await Promise.all([oldPage,newPage].map(page=>page.goto(origin)));
+      const uid='fixture-mixed-version';
+      const reserve=async(page,version)=>page.evaluate(async({uid,version})=>{
+        const {inspectAdmission}=await import('/mixed.js');
+        const results=[];
+        for(let i=0;i<10;i++)results.push(await inspectAdmission(version,uid));
+        return results;
+      },{uid,version});
+      const old=await reserve(oldPage,1);
+      assert.ok(old.every(decisions=>decisions.length===1&&decisions[0]==='reserved'),'V1 control did not reserve');
+      if(reload)await newPage.reload();
+      const fresh=await reserve(newPage,2);
+      assert.ok(fresh.every(decisions=>decisions.length===1&&decisions[0]==='reserved'),'V2 control did not reserve');
+      const row={reload,v1Reserved:old.length,v2Reserved:fresh.length,
+        combinedReserved:old.length+fresh.length,burstLimit:10,
+        safeCoexistence:old.length+fresh.length<=10,backendRequests:0};
+      out.mixedVersion.push(row);
+      console.log('Mixed version admission diagnostic '+JSON.stringify(row));
+      assert.equal(row.combinedReserved,20,'Expected independent ledger diagnostic changed');
+    }finally{await shared.close();}
+  }
+  assert.equal(out.mixedVersion.length,2);
   assert.equal(out.blockedExternal,0);
   assert.equal(out.pageErrors,0);
 }catch(error){out.failed=true;out.errorKind=error.name;process.exitCode=1;}
