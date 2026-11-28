@@ -1,0 +1,59 @@
+name: Pending Read Cutover Certification
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/pending-read-cutover-certification.yml'
+      - 'scripts/tests/pending-read-cutover.e2e.mjs'
+      - 'functions/src/friendship/**'
+      - 'functions/src/shared/security/**'
+
+permissions:
+  contents: read
+
+jobs:
+  callable:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [compatibility, draining, cutover]
+    env:
+      CI: 'true'
+      PENDING_CUTOVER_TEST_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install and build
+        run: |
+          npm ci
+          npm --prefix functions ci
+          npm run rules:build
+          npm run rules:check
+          npm run functions:build
+      - name: Configure disposable Functions revision and certify callable
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test ! -e functions/.env.local
+          trap 'rm -f functions/.env.local' EXIT
+          case "$PENDING_CUTOVER_TEST_MODE" in
+            compatibility) printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=1' > functions/.env.local ;;
+            draining) printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=2' > functions/.env.local ;;
+            cutover) printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=2' 'PENDING_FRIEND_READ_LEGACY_DRAINED_AT_MS=1' > functions/.env.local ;;
+            *) exit 1 ;;
+          esac
+          npx --no-install firebase emulators:exec --config firebase.media-e2e.json --only auth,firestore,storage,functions --project demo-entretenimento-media-e2e "node scripts/tests/pending-read-cutover.e2e.mjs"

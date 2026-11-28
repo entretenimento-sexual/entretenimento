@@ -12,6 +12,10 @@ import type {
 
 export const COMMON_APPLICATION_ERROR_REASON_MESSAGES:
   Readonly<Record<string, string>> = Object.freeze({
+    'pending-read-admission-upgrade-required':
+      'Atualize a página para continuar consultando solicitações.',
+    'pending-read-admission-draining':
+      'As consultas de solicitações estão temporariamente indisponíveis durante uma atualização.',
     plan_quote_changed:
       'O valor do plano foi atualizado. Recarregue os planos antes de continuar.',
     recurring_subscription_update_not_enabled:
@@ -72,6 +76,14 @@ export const COMMON_APPLICATION_ERROR_REASON_MESSAGES:
 
 export const COMMON_APPLICATION_ERROR_REASON_PRESENTATIONS:
   ApplicationErrorPresentationMap = Object.freeze({
+    'pending-read-admission-upgrade-required': {
+      surface: 'snackbar',
+      severity: 'warning',
+    },
+    'pending-read-admission-draining': {
+      surface: 'none',
+      severity: 'info',
+    },
     plan_quote_changed: {
       surface: 'modal',
       severity: 'info',

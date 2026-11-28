@@ -257,7 +257,37 @@ describe('ApplicationErrorService', () => {
     });
   });
 
+  it('centraliza incompatibilidade de admissão sem retry automático ou detalhe técnico', () => {
+    const descriptor = service.report(
+      { code: 'functions/failed-precondition', message: 'internal',
+        details: { reason: 'pending-read-admission-upgrade-required', minimumAdmissionVersion: 2 } },
+      { feature: 'friendship', operation: 'pendingRead', fallbackMessage: 'Falha.' }
+    );
+    expect(descriptor).toMatchObject({
+      userMessage: 'Atualize a página para continuar consultando solicitações.',
+      retryable: false, presentation: { surface: 'snackbar', severity: 'warning' },
+    });
+    expect(notifier.showApplicationError).toHaveBeenCalledTimes(1);
+    expect(globalError.handleError).toHaveBeenCalledTimes(1);
+    expect(globalError.handleError.mock.calls[0]?.[0]).toMatchObject({ skipUserNotification: true });
+  });
+
+  it('mantém indisponibilidade de transição recuperável e sem toast repetitivo', () => {
+    const descriptor = service.report(
+      { code: 'functions/unavailable', message: 'internal',
+        details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 } },
+      { feature: 'friendship', operation: 'pendingRead', fallbackMessage: 'Falha.' }
+    );
+    expect(descriptor).toMatchObject({
+      userMessage: 'As consultas de solicitações estão temporariamente indisponíveis durante uma atualização.',
+      retryable: true, presentation: { surface: 'none', severity: 'info' },
+    });
+    expect(notifier.showApplicationError).toHaveBeenCalledTimes(1);
+    expect(globalError.handleError).toHaveBeenCalledTimes(1);
+  });
+
   it('usa mensagem canônica para indisponibilidade transitória', () => {
+
     const descriptor = service.normalize(
       { code: 'functions/unavailable' },
       {
