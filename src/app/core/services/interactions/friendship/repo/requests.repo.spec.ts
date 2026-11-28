@@ -170,6 +170,7 @@ describe('RequestsRepo', () => {
     expect(callable).toHaveBeenCalledWith({
       direction: 'inbound',
       limit: 60,
+      admissionVersion: 1,
     });
     expect(items).toEqual([
       expect.objectContaining({ id: 'req-in', status: 'pending' }),
@@ -196,6 +197,7 @@ describe('RequestsRepo', () => {
     expect(callable).toHaveBeenCalledWith({
       direction: 'outbound',
       limit: 60,
+      admissionVersion: 1,
     });
     expect(items).toHaveLength(1);
   });
@@ -567,6 +569,7 @@ describe('RequestsRepo', () => {
     expect(callable).toHaveBeenCalledWith({
       direction: 'inbound',
       limit: 60,
+      admissionVersion: 1,
     });
   });
 });

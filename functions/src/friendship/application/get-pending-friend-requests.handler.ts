@@ -28,6 +28,7 @@ type FriendRequestDirection = 'inbound' | 'outbound';
 interface PendingFriendRequestsRequest {
   direction?: unknown;
   limit?: unknown;
+  admissionVersion?: unknown;
 }
 
 interface PendingFriendRequestItem {
@@ -55,6 +56,28 @@ const FRIEND_REQUEST_READ_RATE_LIMIT = Object.freeze({
   sustainedWindowMs: 10 * 60_000,
   sustainedMax: 100,
 });
+
+// Release compatibility only: the client declaration is not proof of
+// admission, authentication or authorization. The existing per-account
+// backend quota remains mandatory and uses the same key across versions.
+export function assertPendingReadAdmissionVersion(
+  declared: unknown,
+  configuredMinimum: string | undefined
+): void {
+  const minimum = configuredMinimum ?? '1';
+  if (minimum !== '1' && minimum !== '2') {
+    throw new HttpsError('internal', 'Configuração de compatibilidade indisponível.');
+  }
+  const version = declared === undefined ? 1 : declared;
+  if (version !== 1 && version !== 2) {
+    throw new HttpsError('invalid-argument', 'Versão de admissão inválida.');
+  }
+  if (minimum === '2' && version !== 2) {
+    throw new HttpsError('failed-precondition',
+      'Atualize a página para continuar consultando solicitações.',
+      { reason: 'pending-read-admission-upgrade-required', minimumAdmissionVersion: 2 });
+  }
+}
 
 function cleanUid(value: unknown): string {
   const uid = String(value ?? '').trim();
@@ -140,6 +163,13 @@ export const getPendingFriendRequests =
       }
 
       await assertInteractionAccess(viewerUid);
+
+      // Dormant by default. Set minimum=2 only after an explicit deployment
+      // decision, client migration certification and old revision drain.
+      assertPendingReadAdmissionVersion(
+        request.data?.admissionVersion,
+        process.env.PENDING_FRIEND_READ_MIN_ADMISSION_VERSION
+      );
 
       const direction = normalizeDirection(request.data?.direction);
       const limit = normalizeLimit(request.data?.limit);

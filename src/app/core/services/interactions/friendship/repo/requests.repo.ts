@@ -92,6 +92,7 @@ interface PendingWatch {
 export class RequestsRepo extends FirestoreRepoBase {
   private readonly inFlight: SessionReadInFlight<PendingRequests>;
   private readonly admission: PendingReadAdmissionPort;
+  private readonly admissionVersion: 1 | 2;
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
   private nextEpoch = 0;
@@ -110,6 +111,7 @@ export class RequestsRepo extends FirestoreRepoBase {
     this.inFlight = new SessionReadInFlight(this.session);
     const selectedAdmission = createPendingReadAdmission(this.document);
     this.admission = selectedAdmission.admission;
+    this.admissionVersion = selectedAdmission.version;
     this.privacyDebug?.log('friends', 'pending-admission-version ' +
       selectedAdmission.version);
     this.revisions$ = this.session.authUser$.pipe(
@@ -288,7 +290,7 @@ export class RequestsRepo extends FirestoreRepoBase {
   private getPendingRequestsCallable() {
     return this.inCtxSync(() =>
       httpsCallable<
-        { direction: 'inbound' | 'outbound'; limit: number },
+        { direction: 'inbound' | 'outbound'; limit: number; admissionVersion: 1 | 2 },
         {
           items: (FriendRequest & { id: string })[];
           fetchedAt: number;
@@ -340,7 +342,7 @@ export class RequestsRepo extends FirestoreRepoBase {
           this.trace('start', direction, reason);
           // Attach settlement to the underlying Promise, not RxJS finalize:
           // revocation discards the UI result but cannot abort this callable.
-          return from(this.getPendingRequestsCallable()({ direction, limit: 60 }).then(response => {
+          return from(this.getPendingRequestsCallable()({ direction, limit: 60, admissionVersion: this.admissionVersion }).then(response => {
             lease?.settleSuccess();
             return response;
           }));
