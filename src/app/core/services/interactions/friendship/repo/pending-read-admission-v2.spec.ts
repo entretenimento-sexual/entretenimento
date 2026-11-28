@@ -57,16 +57,26 @@ describe('PendingReadAdmissionV2 observable boundary', () => {
     f.view.crypto.subtle.digest = () => new Promise(resolve => { release = resolve; });
     const emitted = vi.fn();
     const complete = vi.fn();
+    const error = vi.fn();
     const open = vi.spyOn(f.view.indexedDB!, 'open');
     const sub = new PendingReadAdmissionV2(f.doc).wait$('user', () => current, () => {})
-      .subscribe({ next: emitted, complete });
-    current = false;
-    release(new Uint8Array(32).buffer);
-    await Promise.resolve(); await Promise.resolve();
-    expect(emitted).not.toHaveBeenCalled();
-    expect(complete).toHaveBeenCalledOnce();
-    expect(open).not.toHaveBeenCalled();
-    sub.unsubscribe();
+      .subscribe({ next: emitted, complete, error });
+    try {
+      expect(sub.closed).toBe(false);
+      expect(open).not.toHaveBeenCalled();
+      expect(emitted).not.toHaveBeenCalled();
+      current = false;
+      release(new Uint8Array(32).buffer);
+      // The digest mapping, rejection handler and RxJS subscription have
+      // distinct microtask boundaries. Wait for the observable terminal event.
+      await vi.waitFor(() => expect(complete).toHaveBeenCalledOnce(), { timeout: 1000 });
+      expect(error).not.toHaveBeenCalled();
+      expect(sub.closed).toBe(true);
+      expect(emitted).not.toHaveBeenCalled();
+      expect(open).not.toHaveBeenCalled();
+    } finally {
+      sub.unsubscribe();
+    }
   });
 
   it('cancels an offline wait without touching storage or opening a new transport', async () => {
