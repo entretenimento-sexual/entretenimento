@@ -1,0 +1,64 @@
+name: WebKit Playwright Version Comparison
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/webkit-playwright-version-comparison.yml'
+      - 'scripts/tests/firebase-webchannel-probe*'
+      - 'firebase.webchannel-probe.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  webkit-comparison:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: ['1.56.1', '1.65.1']
+    env:
+      CI: 'true'
+      WEBKIT_COMPARISON_VERSION: ${{ matrix.playwright }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install locked application SDK
+        run: npm ci
+      - name: Install pinned isolated Playwright
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/webkit-comparison" --no-save --package-lock=false "playwright@$WEBKIT_COMPARISON_VERSION"
+          "$RUNNER_TEMP/webkit-comparison/node_modules/.bin/playwright" --version
+          "$RUNNER_TEMP/webkit-comparison/node_modules/.bin/playwright" install --with-deps webkit
+          echo "CHAT_BROWSER_PLAYWRIGHT=$RUNNER_TEMP/webkit-comparison/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Verify native runtime error observers
+        run: |
+          node --check scripts/tests/firebase-webchannel-probe-runtime-controls.mjs
+          node scripts/tests/firebase-webchannel-probe-runtime-controls.mjs
+      - name: Compare identical strict Firebase WebChannel scenarios
+        if: always() && env.CHAT_BROWSER_PLAYWRIGHT != ''
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GCLOUD_PROJECT=demo-firebase-webchannel-probe
+          npx --no-install firebase emulators:exec --config firebase.webchannel-probe.json --only auth,firestore --project demo-firebase-webchannel-probe "node scripts/tests/firebase-webchannel-probe.mjs webkit"
+      - name: Upload comparison evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-comparison-${{ github.sha }}-${{ matrix.playwright }}
+          path: artifacts/firebase-webchannel-probe/
+          if-no-files-found: error
