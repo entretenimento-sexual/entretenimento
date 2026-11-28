@@ -46,7 +46,8 @@ import { PrivacyDebugLoggerService } from '@core/services/privacy/privacy-debug-
 import { NetworkStatusService } from '@core/services/network/network-status.service';
 
 import { FirestoreRepoBase } from './base.repo';
-import { PendingReadAdmission, type PendingReadAdmissionDecision, type PendingReadLease, type PendingReadLedgerEvidence } from './pending-read-admission';
+import { type PendingReadAdmissionDecision, type PendingReadLease, type PendingReadLedgerEvidence } from './pending-read-admission';
+import { createPendingReadAdmission, type PendingReadAdmissionPort } from './pending-read-admission.factory';
 import { FriendRequest } from '../../../../interfaces/friendship/friend-request.interface';
 
 type PendingRequests = (FriendRequest & { id: string })[];
@@ -90,7 +91,7 @@ interface PendingWatch {
 @Injectable({ providedIn: 'root' })
 export class RequestsRepo extends FirestoreRepoBase {
   private readonly inFlight: SessionReadInFlight<PendingRequests>;
-  private readonly admission: PendingReadAdmission;
+  private readonly admission: PendingReadAdmissionPort;
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
   private nextEpoch = 0;
@@ -107,7 +108,10 @@ export class RequestsRepo extends FirestoreRepoBase {
   ) {
     super(db, env);
     this.inFlight = new SessionReadInFlight(this.session);
-    this.admission = new PendingReadAdmission(this.document);
+    const selectedAdmission = createPendingReadAdmission(this.document);
+    this.admission = selectedAdmission.admission;
+    this.privacyDebug?.log('friends', 'pending-admission-version ' +
+      selectedAdmission.version);
     this.revisions$ = this.session.authUser$.pipe(
       map(user => ({ user, version: this.session.terminationVersionSnapshot })),
       distinctUntilChanged((a, b) => a.user === b.user && a.version === b.version),

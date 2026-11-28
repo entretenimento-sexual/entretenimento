@@ -72,7 +72,7 @@ const concurrencyContexts = new Set(['concurrency-tab-a','concurrency-tab-b','co
 const concurrencySamples = {stages:[], resources:[], convergences:[]};
 const pendingResources = [];
 const sharedFriendsTrace = [], sharedFriendsSamples = [], friendsPointReads = [];
-const pendingAdmission = [], pendingAdmissionDecisions = [], pendingAdmissionLedger = [];
+const pendingAdmission = [], pendingAdmissionDecisions = [], pendingAdmissionLedger = [], pendingAdmissionVersions = [];
 const admissionCancellationContext = 'admission-cancellation';
 const admissionCancellationSamples = {};
 // Independent transport barrier for the complementary offline proof.
@@ -294,6 +294,8 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     if(admission) pendingAdmission.push({context:name,document:documentNumber,operation:Number(admission[1]),direction:admission[2],event:admission[3],phase:currentPhase,atMs:performance.now()});
     const decision=/^\[Friends\] pending-admission-decision (\d+) (inbound|outbound) (reserved|waiting|no-window|no-locks|no-crypto|digest-failed|storage-failed|lock-failed)\s*$/.exec(message.text());
     if(decision) pendingAdmissionDecisions.push({context:name,document:documentNumber,operation:Number(decision[1]),direction:decision[2],decision:decision[3],phase:currentPhase,atMs:performance.now()});
+    const version=/^\[Friends\] pending-admission-version ([12])\s*$/.exec(message.text());
+    if(version) pendingAdmissionVersions.push({context:name,document:documentNumber,version:Number(version[1])});
     const ledger=/^\[Friends\] pending-admission-ledger (\d+) (inbound|outbound) (\d+) (\d+) (\d+) (\d+)\s*$/.exec(message.text());
     if(ledger) pendingAdmissionLedger.push({context:name,document:documentNumber,operation:Number(ledger[1]),
       direction:ledger[2],live:Number(ledger[3]),burst:Number(ledger[4]),future:Number(ledger[5]),delayMs:Number(ledger[6]),
@@ -1402,7 +1404,7 @@ try {
   const notice = db.doc('notifications/browser-'+id);
   await notice.set({userId:aUid,type:'chat',title:notificationTitle,body:'Synthetic browser navigation',
     route:'/chat?openChatId='+encodeURIComponent(chatId),createdAt:new Date(),updatedAt:new Date(),readAt:null,read:false});
-  server = spawn(process.execPath,['node_modules/@angular/cli/bin/ng.js','serve','--configuration=dev-emu','--host=127.0.0.1','--port=4200'],{stdio:['ignore','pipe','pipe']});
+  server = spawn(process.execPath,['node_modules/@angular/cli/bin/ng.js','serve','--configuration=dev-emu-chat-certification','--host=127.0.0.1','--port=4200'],{stdio:['ignore','pipe','pipe']});
   server.stdout.pipe(log,{end:false});
   server.stderr.pipe(log,{end:false});
   await until('Angular HTTP',async()=>{
@@ -1833,7 +1835,31 @@ try {
         const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user));
         const key=Array.from(new Uint8Array(bytes),value=>value.toString(16).padStart(2,'0')).join('');
         const now=Date.now();
-        localStorage.setItem('friendship.pending-read-admission.v1',JSON.stringify({[key]:Array(10).fill(now)}));
+        const db=await new Promise((resolve,reject)=>{
+          const open=indexedDB.open('friendship.pending-read-admission.v2',1);
+          open.onupgradeneeded=()=>open.result.createObjectStore('admission');
+          open.onsuccess=()=>resolve(open.result);
+          open.onerror=()=>reject(open.error);
+          open.onblocked=()=>reject(new Error('Cancellation fixture database blocked'));
+        });
+        try {
+          await new Promise((resolve,reject)=>{
+            const tx=db.transaction('admission','readwrite');
+            const store=tx.objectStore('admission');
+            const get=store.get('ledger');
+            get.onsuccess=()=>{
+              const ledger=get.result??{version:2,accounts:{}};
+              if(ledger.version!==2||Object.keys(ledger.accounts).length!==0){tx.abort();return;}
+              ledger.accounts[key]=Array.from({length:10},()=>({
+                id:crypto.randomUUID(),reservedAt:now,anchor:now,settled:true
+              }));
+              store.put(ledger,'ledger');
+            };
+            tx.oncomplete=()=>resolve();
+            tx.onabort=()=>reject(tx.error??new Error('Cancellation fixture transaction aborted'));
+            tx.onerror=()=>reject(tx.error);
+          });
+        } finally {db.close();}
         return now+65_000;
       },owner);
       await loginFromCurrentPage(page,owner);
@@ -1849,7 +1875,7 @@ try {
       assert.ok(waitingKeys.every(id=>!events().some(row=>key(row)===id&&row.event==='transport-started')));
       await sleep(Math.max(0,expiresAt-Date.now())+5_000);
       assert.equal(rows().length,0,'Cancelled admission started transport after quota renewed');
-      Object.assign(admissionCancellationSamples,{waitingOperations:waitingKeys.length,cancelledOperations:waitingKeys.length,transportAttempts:rows().length,observedPastRenewalMs:5_000,controlledLedger:true});
+      Object.assign(admissionCancellationSamples,{waitingOperations:waitingKeys.length,cancelledOperations:waitingKeys.length,transportAttempts:rows().length,observedPastRenewalMs:5_000,controlledLedger:true,admissionVersion:2});
       pass('logout cancels individually traced quota waits before transport and after renewal');
     } finally {
       await page.context().close();
@@ -1862,6 +1888,8 @@ try {
     const rows=[...callableCounts.values()].filter(row=>row.endpoint===endpoint);
     assert.equal(rows.reduce((sum,row)=>sum+row.rateLimited,0),0,'No HTTP 429 including reactive workload: '+endpoint);
   }
+  assert.ok(pendingAdmissionVersions.length>0,'Admission implementation trace missing');
+  assert.ok(pendingAdmissionVersions.every(row=>row.version===2),'Integrated certification must exercise V2');
   assert.ok(pendingOrigins.some(row=>row.event==='start'&&row.reason==='session'),'Session origin tracing unavailable');
   assert.ok(pendingOrigins.some(row=>row.event==='start'&&row.reason==='canonical-event'),'Canonical origin tracing unavailable');
   assert.equal(pendingOrigins.filter(row=>row.event==='start'&&row.reason==='post-mutation').length,0,'No redundant pending friendship transport after local mutation');
@@ -1900,6 +1928,8 @@ try {
   writeFileSync(resolve(out,'pending-admission-trace.json'),JSON.stringify(pendingAdmission,null,2));
   writeFileSync(resolve(out,'pending-admission-decisions.json'),JSON.stringify(pendingAdmissionDecisions,null,2));
   writeFileSync(resolve(out,'pending-admission-ledger.json'),JSON.stringify(pendingAdmissionLedger,null,2));
+  writeFileSync(resolve(out,'pending-admission-versions.json'),JSON.stringify(pendingAdmissionVersions,null,2));
+  console.log('Admission implementation evidence '+JSON.stringify({v1:pendingAdmissionVersions.filter(row=>row.version===1).length,v2:pendingAdmissionVersions.filter(row=>row.version===2).length}));
   writeFileSync(resolve(out,'admission-cancellation-samples.json'),JSON.stringify(admissionCancellationSamples,null,2));
   console.log('Admission cancellation evidence '+JSON.stringify(admissionCancellationSamples));
   writeFileSync(resolve(out,'pending-read-trace.json'),JSON.stringify(pendingReadTrace,null,2));

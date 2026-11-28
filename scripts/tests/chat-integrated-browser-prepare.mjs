@@ -18,6 +18,7 @@ for (const [from, to] of [[9099,19099],[8080,18080],[9199,19199],[5001,15001],[9
 assert.match(source, /useEmulators: true/);
 assert.match(source, /production: false/);
 writeFileSync(path, source);
+console.log('Integrated certification uses the dedicated Angular V2 build configuration.');
 const config = JSON.parse(readFileSync('firebase.media-e2e.json', 'utf8'));
 config.emulators.database = { host: '127.0.0.1', port: 19000 };
 // No RTDB social authority is tested here. Default deny for this disposable
