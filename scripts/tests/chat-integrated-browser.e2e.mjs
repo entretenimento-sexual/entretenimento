@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -52,6 +52,7 @@ const pages = [];
 const browserErrors = [];
 const nativeRuntimeFailures = [], browserNetworkFailures = [], browserNetworkErrors = [];
 const browserNetworkRequests = new Map();
+const provenanceErrors=[], provenanceNavigations=[];
 const phases = [];
 // Diagnostic-only counters: no request body, auth header, UID or URL query recorded.
 const callableCounts = new Map();
@@ -201,10 +202,19 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     return ['login','perfil','friends','chat','notificacoes','dashboard'].includes(route) ? route : 'other';
   };
   let documentNumber=0;
+  let replacement=null;
   page.on('framenavigated', frame => {
     if(frame===page.mainFrame()) pendingOrigins.push({context:name,event:'navigation',route:routeCategory(),phase:currentPhase,atMs:performance.now()});
   });
-  page.on('domcontentloaded',()=>{documentNumber++; mountedDocumentNumbers.set(page,documentNumber);});
+  page.on('domcontentloaded',()=>{
+    documentNumber++;
+    if(replacement){
+      replacement.to=documentNumber;
+      replacement.commitMs=performance.now();
+      replacement=null;
+    }
+    mountedDocumentNumbers.set(page,documentNumber);
+  });
   page.setDefaultTimeout(60_000);
   page.on('request',request=>{
     const url=new URL(request.url());
@@ -216,7 +226,14 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
       // This is a document request, not merely an Angular URL change.
       const first=url.pathname.split('/')[1];
       const route=['login','perfil','friends','chat','notificacoes','dashboard'].includes(first)?first:'other';
-      pendingOrigins.push({context:name,event:'document-request',route,phase:currentPhase,atMs:performance.now()});
+      const atMs=performance.now();
+      pendingOrigins.push({context:name,event:'document-request',route,phase:currentPhase,atMs});
+      if(browserEngine==='webkit'){
+        const ambiguous=replacement!==null;
+        if(replacement)replacement.ambiguous=true;
+        replacement={name,from:documentNumber,to:null,startMs:atMs,commitMs:null,ambiguous};
+        provenanceNavigations.push(replacement);
+      }
     }
     if(url.hostname!=='127.0.0.1'||url.port!=='15001'||request.method()!=='POST'||url.pathname.split('/').at(-1)!=='getPendingFriendRequests') return;
     let direction='unknown';
@@ -275,15 +292,28 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   });
   page.on('pageerror', error => {
     const message=String(error.message);
+    const eventId=provenanceErrors.length+1;
+    const atMs=performance.now();
+    const provenance={id:eventId,name,document:documentNumber,phase:currentPhase,atMs,
+      offlineBarrier:offlineContexts.has(context),exactSignature:false,url:null,endpoint:null};
+    provenanceErrors.push(provenance);
     const raw=message.match(/(?:https?:\/\/|\/)127\.0\.0\.1:(?:18080|15001)\/\S+(?= due to access control checks\.?$)/)?.[0];
     if(browserEngine==='webkit' && raw) {
       try {
         const url=new URL(raw.startsWith('/')?'http:/'+raw:raw);
+        // Playwright WebKit can split the native console message at the first colon.
+        // Require the exact known XHR signature rather than a generic substring.
+        const full='XMLHttpRequest cannot load '+url.href+' due to access control checks.';
+        const split=url.href.slice('http:/'.length)+' due to access control checks.';
+        provenance.exactSignature=(error.name==='XMLHttpRequest cannot load http'&&message===split)||
+          (error.name==='Error'&&message===full);
+        provenance.url=url.href;
+        provenance.endpoint=url.origin+url.pathname;
         browserNetworkErrors.push({name,phase:currentPhase,document:documentNumber,atMs:performance.now(),
           url:url.href,endpoint:url.origin+url.pathname});
       } catch { /* Malformed diagnostic must not suppress the strict pageerror gate. */ }
     }
-    browserErrors.push({name,type:'pageerror',phase:currentPhase,document:documentNumber,
+    browserErrors.push({id:eventId,name,type:'pageerror',phase:currentPhase,document:documentNumber,
       route:routeCategory(),offlineBarrier:offlineContexts.has(context),
       message:message.replace(/\?\S+/g,'?[redacted]').slice(0,600)});
   });
@@ -2101,6 +2131,16 @@ try {
     endpointCandidates:navigationProximity.filter(row=>row.endpointCandidateCount>0).length,
     exactCandidates:navigationProximity.filter(row=>row.exactCandidateCount>0).length
   }));
+  const classifications=classifyWebKitPageErrors({engine:browserEngine,errors:provenanceErrors,
+    requests:[...browserNetworkRequests.values()],navigations:provenanceNavigations,nativeFailures:nativeRuntimeFailures});
+  const classificationCounts=classifications.reduce((counts,row)=>{
+    counts[row.classification]=(counts[row.classification]??0)+1;return counts;
+  },{});
+  writeFileSync(resolve(out,'browser-pageerror-provenance.json'),JSON.stringify({
+    diagnosticOnly:true,strictPageerrorGate:true,counts:classificationCounts,classifications,
+    navigations:provenanceNavigations
+  },null,2));
+  console.log('Browser pageerror provenance '+JSON.stringify({diagnosticOnly:true,counts:classificationCounts,total:classifications.length}));
   console.log('Browser runtime evidence '+JSON.stringify({nativeRuntimeFailures:nativeRuntimeFailures.length,
     networkErrors:networkEvidence.length,matched:networkEvidence.filter(row=>row.matched).length}));
   writeFileSync(resolve(out,'callable-counts.json'),JSON.stringify([...callableCounts.values()].sort((a,b)=>b.total-a.total),null,2));

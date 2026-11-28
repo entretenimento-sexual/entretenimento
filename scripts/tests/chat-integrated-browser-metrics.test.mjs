@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
   const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:'net::ERR_ABORTED'}];
@@ -191,3 +191,46 @@ test('does not infer navigation evidence from a future or unrelated document',()
   assert.equal(row.within500Ms,false);
   assert.equal(row.endpointCandidateCount,0);
 });
+
+// Classifier is evidence only; it never controls the strict pageerror gate.
+const provenanceFixture=()=>{
+  const endpoint='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel';
+  const url=endpoint+'?SID=private';
+  const error={id:1,name:'tab',document:2,phase:'reload',atMs:1100,offlineBarrier:false,exactSignature:true,url,endpoint};
+  const request={name:'tab',document:2,url,startMs:700,endMs:1120,status:null,terminal:'failed',failureCategory:'Load request cancelled'};
+  const navigation={name:'tab',from:2,to:3,startMs:1000,commitMs:1200,ambiguous:false};
+  return {engine:'webkit',errors:[error],requests:[request],navigations:[navigation],nativeFailures:[]};
+};
+test('corroborates only an exact individual cancellation within a completed document replacement',()=>{
+  const result=classifyWebKitPageErrors(provenanceFixture());
+  assert.deepEqual(result,[{id:1,name:'tab',document:2,phase:'reload',classification:'corroborated-navigation-cancellation'}]);
+  assert.ok(!JSON.stringify(result).includes('private'));
+});
+for(const [name,change,expected] of [
+  ['other engine',f=>f.engine='firefox','other-engine'],
+  ['offline',f=>f.errors[0].offlineBarrier=true,'offline-or-unknown'],
+  ['missing offline evidence',f=>delete f.errors[0].offlineBarrier,'offline-or-unknown'],
+  ['generic message',f=>f.errors[0].exactSignature=false,'unsupported-signature'],
+  ['callable',f=>f.errors[0].endpoint='http://127.0.0.1:15001/demo/us-central1/getPendingFriendRequests','unsupported-signature'],
+  ['missing document',f=>f.errors[0].document=0,'unknown-document'],
+  ['native exception',f=>f.nativeFailures.push({kind:'error'}),'native-runtime-failure'],
+  ['native rejection',f=>f.nativeFailures.push({kind:'unhandledrejection'}),'native-runtime-failure'],
+  ['uncommitted navigation',f=>f.navigations[0].commitMs=null,'unproven-document-replacement'],
+  ['SPA navigation without replacement',f=>f.navigations=[],'unproven-document-replacement'],
+  ['ambiguous navigation',f=>f.navigations[0].ambiguous=true,'unproven-document-replacement'],
+  ['after new document',f=>f.errors[0].atMs=1250,'unproven-document-replacement'],
+  ['unrelated tab',f=>f.requests[0].name='other','unproven-exact-transport'],
+  ['unrelated document',f=>f.requests[0].document=3,'unproven-exact-transport'],
+  ['same endpoint different query',f=>f.requests[0].url+='2','unproven-exact-transport'],
+  ['missing request event',f=>f.requests=[],'unproven-exact-transport'],
+  ['ambiguous request',f=>f.requests.push({...f.requests[0]}),'unproven-exact-transport'],
+  ['HTTP failure',f=>f.requests[0].status=403,'unproven-cancellation'],
+  ['unknown transport failure',f=>f.requests[0].failureCategory='other','unproven-cancellation'],
+  ['successful transport',f=>f.requests[0].terminal='finished','unproven-cancellation'],
+  ['duplicate diagnostic',f=>f.errors.push({...f.errors[0],id:2}),'ambiguous-diagnostic']
+]){
+  test('provenance rejects '+name,()=>{
+    const fixture=provenanceFixture();change(fixture);
+    assert.equal(classifyWebKitPageErrors(fixture)[0].classification,expected);
+  });
+}

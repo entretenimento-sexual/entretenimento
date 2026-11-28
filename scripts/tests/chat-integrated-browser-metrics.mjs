@@ -151,3 +151,36 @@ export function summarizeBrowserNavigationProximity(errors, origins, requests) {
       }))};
   });
 }
+
+// Diagnostic classification only. A browser cancellation is corroborated,
+// not proof of server non-ingress or permission to waive a runtime gate.
+export function classifyWebKitPageErrors({engine,errors,requests,navigations,nativeFailures}) {
+  const firestoreEndpoint=/^http:\/\/127\.0\.0\.1:18080\/google\.firestore\.v1\.Firestore\/(Listen|Write)\/channel$/;
+  const classify=error=>{
+    if(engine!=='webkit')return 'other-engine';
+    if(error.offlineBarrier!==false)return 'offline-or-unknown';
+    if(!error.exactSignature||!firestoreEndpoint.test(error.endpoint??''))return 'unsupported-signature';
+    if(!Number.isInteger(error.document)||error.document<1||!Number.isFinite(error.atMs))return 'unknown-document';
+    // Independent DOM exceptions anywhere in the run block attribution.
+    if(nativeFailures.length)return 'native-runtime-failure';
+    const transitions=navigations.filter(n=>n.name===error.name&&n.from===error.document&&
+      n.to===n.from+1&&n.ambiguous===false&&Number.isFinite(n.startMs)&&Number.isFinite(n.commitMs)&&
+      n.startMs<=error.atMs&&error.atMs<=n.commitMs&&error.atMs-n.startMs<=500);
+    if(transitions.length!==1)return 'unproven-document-replacement';
+    const navigation=transitions[0];
+    const matches=requests.filter(row=>row.name===error.name&&row.document===error.document&&row.url===error.url&&
+      row.startMs<=error.atMs&&Number.isFinite(row.endMs)&&row.endMs>=navigation.startMs&&
+      Math.abs(row.endMs-error.atMs)<=500);
+    if(matches.length!==1)return 'unproven-exact-transport';
+    const row=matches[0];
+    if(row.status!==null||row.terminal!=='failed'||row.failureCategory!=='Load request cancelled')
+      return 'unproven-cancellation';
+    // Do not let one request account for several diagnostic events.
+    const related=errors.filter(other=>other.name===error.name&&other.document===error.document&&
+      other.url===error.url&&Math.abs(other.atMs-row.endMs)<=500);
+    if(related.length!==1)return 'ambiguous-diagnostic';
+    return 'corroborated-navigation-cancellation';
+  };
+  return errors.map(error=>({id:error.id,name:error.name,document:error.document,phase:error.phase,
+    classification:classify(error)}));
+}
