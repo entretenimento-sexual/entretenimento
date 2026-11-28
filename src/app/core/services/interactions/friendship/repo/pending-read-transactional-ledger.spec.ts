@@ -49,6 +49,44 @@ describe('PendingReadTransactionalLedger', () => {
     now++;
     expect((await ledger.reserve(account,id(20))).mode).toBe('reserved');
   });
+  it('imports live legacy anchors once across concurrent instances and keeps current V2 reservations', async () => {
+    let now = 1_000_000;
+    const factory = new IDBFactory();
+    const a = new PendingReadTransactionalLedger(factory, () => now);
+    const b = new PendingReadTransactionalLedger(factory, () => now);
+    await a.reserve(account, id(1));
+    const snapshot = JSON.stringify({[account]: [...Array(9).fill(now + 130_000), now - 605_000]});
+    const results = await Promise.all([a.importLegacySnapshot(snapshot), b.importLegacySnapshot(snapshot)]);
+    expect(results).toContainEqual({mode:'imported', accounts:1, reservations:9});
+    expect(results).toContainEqual({mode:'already-imported'});
+    const blocked = await b.reserve(account, id(2));
+    expect(blocked.mode).toBe('waiting');
+    expect(blocked.evidence).toMatchObject({live:10, burst:10, future:10});
+    expect((await b.reserve(other,id(3))).mode).toBe('reserved');
+    now += 194_999;
+    expect((await a.reserve(account,id(2))).mode).toBe('waiting');
+    now++;
+    expect((await a.reserve(account,id(2))).mode).toBe('reserved');
+    expect(await b.importLegacySnapshot(snapshot)).toEqual({mode:'already-imported'});
+  });
+  it('rejects invalid or overflowing snapshots atomically and permits a corrected import', async () => {
+    const ledger = new PendingReadTransactionalLedger(new IDBFactory(), () => 1_000_000);
+    await ledger.reserve(account,id(1));
+    await expect(ledger.importLegacySnapshot(JSON.stringify({[other]:[1_000_000],[account]:Array(50).fill(1_000_000)}))).rejects.toThrow();
+    await expect(ledger.importLegacySnapshot('{"raw-uid":[1000000]}')).rejects.toThrow();
+    const next = await ledger.reserve(other,id(2));
+    expect(next.evidence.live).toBe(0);
+    expect(await ledger.importLegacySnapshot(JSON.stringify({[account]:[1_000_000]}))).toEqual({mode:'imported',accounts:1,reservations:1});
+    expect((await ledger.reserve(account,id(3))).evidence.live).toBe(2);
+  });
+  it('does not mark an aborted legacy import complete', async () => {
+    const ledger = new PendingReadTransactionalLedger(new IDBFactory(), () => 1_000_000);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(ledger.importLegacySnapshot(null,controller.signal)).rejects.toMatchObject({name:'AbortError'});
+    expect(await ledger.importLegacySnapshot(null)).toEqual({mode:'imported',accounts:0,reservations:0});
+    expect(await ledger.importLegacySnapshot(null)).toEqual({mode:'already-imported'});
+  });
   it('does not accept malformed account or lease identifiers', async () => {
     const ledger = new PendingReadTransactionalLedger(new IDBFactory());
     await expect(ledger.reserve('raw-uid',id(1))).rejects.toThrow();

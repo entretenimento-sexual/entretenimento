@@ -11,7 +11,10 @@ const KEY = /^[a-f0-9]{64}$/;
 const ID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 interface Entry { id: string; reservedAt: number; anchor: number; settled: boolean; }
 type Accounts = Record<string, Entry[]>;
-interface Ledger { version: 2; accounts: Accounts; }
+interface Ledger { version: 2; accounts: Accounts; legacyImported?: true; }
+export type LegacyImportResult =
+  | { mode: 'imported'; accounts: number; reservations: number }
+  | { mode: 'already-imported' };
 export type TransactionalReservation =
   | { mode: 'reserved'; id: string; evidence: PendingReadLedgerEvidence }
   | { mode: 'waiting'; delay: number; evidence: PendingReadLedgerEvidence };
@@ -25,6 +28,9 @@ function decode(value: unknown, now: number): Ledger {
   const raw = value as Partial<Ledger>;
   if (raw.version !== 2 || !raw.accounts || typeof raw.accounts !== 'object' || Array.isArray(raw.accounts)) {
     throw new Error('Invalid transactional ledger schema');
+  }
+  if (raw.legacyImported !== undefined && raw.legacyImported !== true) {
+    throw new Error('Invalid legacy migration marker');
   }
   if (Object.keys(raw.accounts).length > MAX_ACCOUNTS) throw new Error('Invalid ledger account count');
   for (const [key, entries] of Object.entries(raw.accounts)) {
@@ -41,7 +47,26 @@ function decode(value: unknown, now: number): Ledger {
     const live = entries.filter(entry => entry.anchor > now - SUSTAINED_WINDOW_MS);
     if (live.length) accounts[key] = live;
   }
-  return { version: 2, accounts };
+  return raw.legacyImported ? { version: 2, accounts, legacyImported: true } : { version: 2, accounts };
+}
+
+// Legacy numeric anchors already include the uncertainty horizon when a
+// response is not settled. Preserve their full value, never shorten it.
+function decodeLegacy(snapshot: string | null, now: number): Record<string, number[]> {
+  const result: Record<string, number[]> = Object.create(null);
+  if (snapshot === null) return result;
+  const raw: unknown = JSON.parse(snapshot);
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw new Error('Invalid legacy admission ledger');
+  if (Object.keys(raw).length > MAX_ACCOUNTS) throw new Error('Invalid legacy account count');
+  for (const [key, entries] of Object.entries(raw)) {
+    if (!KEY.test(key) || !Array.isArray(entries) || entries.length > 50 ||
+        entries.some(value => !Number.isSafeInteger(value) || value > now + SUSTAINED_WINDOW_MS)) {
+      throw new Error('Invalid legacy admission entries');
+    }
+    const live = (entries as number[]).filter(value => value > now - SUSTAINED_WINDOW_MS);
+    if (live.length) result[key] = live;
+  }
+  return result;
 }
 
 /**
@@ -125,6 +150,37 @@ export class PendingReadTransactionalLedger {
         } catch (error) { cancel(error); }
       });
     } finally { db.close(); }
+  }
+
+  /**
+   * Explicit, one-time import of a stable legacy snapshot. The rollout must
+   * first fence old callable clients and drain old backend revisions and
+   * in-flight legacy reservations. This method does not establish that fence,
+   * read live localStorage, delete legacy data or authorize transport.
+   */
+  importLegacySnapshot(snapshot: string | null, signal?: AbortSignal): Promise<LegacyImportResult> {
+    return this.mutate<LegacyImportResult>((ledger, now) => {
+      if (ledger.legacyImported) return { mode: 'already-imported' };
+      const legacy = decodeLegacy(snapshot, now);
+      const keys = new Set([...Object.keys(ledger.accounts), ...Object.keys(legacy)]);
+      if (keys.size > MAX_ACCOUNTS) throw new Error('Legacy import exceeds account capacity');
+      let reservations = 0;
+      for (const [key, anchors] of Object.entries(legacy)) {
+        const entries = ledger.accounts[key] ?? [];
+        if (entries.length + anchors.length > 50) throw new Error('Legacy import exceeds reservation capacity');
+        // Synthetic IDs use a namespace disjoint from crypto.randomUUID
+        // (version 4). Keep duplicate numerical anchors as separate charges.
+        const imported = anchors.map((anchor, index): Entry => {
+          const id = '00000000-0000-0000-0000-' + String(index + 1).padStart(12, '0');
+          if (entries.some(entry => entry.id === id)) throw new Error('Legacy import lease collision');
+          return { id, reservedAt: anchor, anchor, settled: true };
+        });
+        ledger.accounts[key] = [...entries, ...imported];
+        reservations += imported.length;
+      }
+      ledger.legacyImported = true;
+      return { mode: 'imported', accounts: Object.keys(legacy).length, reservations };
+    }, signal);
   }
 
   reserve(key: string, id: string, signal?: AbortSignal): Promise<TransactionalReservation> {

@@ -139,6 +139,33 @@ try{
       out.mixedVersion.push(row);
       console.log('Mixed version admission diagnostic '+JSON.stringify(row));
       assert.equal(row.combinedReserved,20,'Expected independent ledger diagnostic changed');
+      // Both fixture producers are now idle. Import the existing V1 snapshot
+      // exactly once, concurrently, without deleting the original records.
+      const snapshot=await oldPage.evaluate(()=>localStorage.getItem('friendship.pending-read-admission.v1'));
+      assert.ok(snapshot);
+      const importFrom=page=>page.evaluate(async snapshot=>{
+        const {PendingReadTransactionalLedger}=await import('/ledger.js');
+        return new PendingReadTransactionalLedger(indexedDB).importLegacySnapshot(snapshot);
+      },snapshot);
+      const imports=await Promise.all([importFrom(oldPage),importFrom(newPage)]);
+      assert.equal(imports.filter(x=>x.mode==='imported'&&x.reservations===10).length,1);
+      assert.equal(imports.filter(x=>x.mode==='already-imported').length,1);
+      assert.equal(await oldPage.evaluate(()=>localStorage.getItem('friendship.pending-read-admission.v1')),snapshot);
+      const imported=await newPage.evaluate(async uid=>{
+        const {PendingReadTransactionalLedger}=await import('/ledger.js');
+        const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(uid));
+        const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+        return new PendingReadTransactionalLedger(indexedDB).reserve(key,crypto.randomUUID());
+      },uid);
+      assert.equal(imported.mode,'waiting');
+      assert.equal(imported.evidence.live,20);
+      row.importedReservations=10;
+      row.retainedReservations=imported.evidence.live;
+      row.idempotentImport=true;
+      console.log('Legacy reservation import diagnostic '+JSON.stringify({
+        reload,importedReservations:row.importedReservations,retainedReservations:row.retainedReservations,
+        idempotentImport:row.idempotentImport,backendRequests:0
+      }));
     }finally{await shared.close();}
   }
   assert.equal(out.mixedVersion.length,2);
