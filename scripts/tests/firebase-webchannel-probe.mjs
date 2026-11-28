@@ -22,11 +22,15 @@ const bundle=await build({entryPoints:['scripts/tests/firebase-webchannel-probe-
 const payload=bundle.outputFiles[0].text;
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><title>Firebase probe</title><script type="module" src="/client.js"></script></html>';
 const blank='<!doctype html><html lang="en"><meta charset="utf-8"><title>Replacement</title></html>';
-let proxyRequests=0;
+let proxyRequests=0, deniedControlHits=0;
 const firestoreChannel=path=>/^\/google\.firestore\.v1\.Firestore\/(Listen|Write)\/channel$/.test(path);
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  if(path==='/__probe-denied'){
+    deniedControlHits++;
+    res.writeHead(403);return res.end();
+  }
   if(firestoreChannel(path)){
     // Fixed upstream and channel allowlist; stream WebChannel without
     // buffering, credentials logging or arbitrary destination selection.
@@ -78,19 +82,30 @@ try {
   out.version=browser.version();
   const actions=['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume','same-document','drain-pagehide'];
   const cases=['default','forced'].flatMap(polling=>[
-    ...actions.map(action=>({polling,action,topology:'cross-origin'})),
-    ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin'}))
+    ...actions.map(action=>({polling,action,topology:'cross-origin',routing:'intercept-all'})),
+    ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin',routing:'intercept-all'})),
+    ...['cross-origin','same-origin'].flatMap(topology=>
+      ['graceful','abrupt'].map(action=>({polling,action,topology,routing:'deny-only'})))
   ]);
-  for(const {polling,action,topology} of cases){
+  for(const {polling,action,topology,routing} of cases){
     const context=await browser.newContext({serviceWorkers:'block'});
-    const result={polling,action,topology,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
-    const proxyStart=proxyRequests;
+    const result={polling,action,topology,routing,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[],
+      allowedIntercepted:0,deniedControlBlocked:0};
+    const proxyStart=proxyRequests, deniedStart=deniedControlHits;
     out.cases.push(result);
-    await context.route('**/*',route=>{
+    const deniedControl=url=>url.origin===origin&&url.pathname==='/__probe-denied';
+    const forbidden=url=>deniedControl(url)||!allowed.has(url.origin)||
+      (topology==='same-origin'&&url.origin==='http://127.0.0.1:18080')||
+      (topology==='cross-origin'&&url.origin===origin&&firestoreChannel(url.pathname));
+    // In deny-only mode local allowed traffic is never routed through
+    // route.continue(). All forbidden origins remain intercepted and blocked.
+    await context.route(routing==='deny-only'?forbidden:'**/*',route=>{
       const request=route.request(),url=new URL(request.url());
-      if(!allowed.has(url.origin)||
-        (topology==='same-origin'&&url.origin==='http://127.0.0.1:18080')||
-        (topology==='cross-origin'&&url.origin===origin&&firestoreChannel(url.pathname))){
+      if(deniedControl(url)){
+        result.deniedControlBlocked++;
+        return route.abort();
+      }
+      if(forbidden(url)){
         result.blockedExternal++;
         // Keep unknown origin identifiers runner-local and non-reversible in
         // the artifact; disclose only known public service hostnames.
@@ -101,6 +116,7 @@ try {
           resourceType:request.resourceType()});
         return route.abort();
       }
+      result.allowedIntercepted++;
       return route.continue();
     });
     const page=await context.newPage();
@@ -137,6 +153,12 @@ try {
       result.controls=await page.evaluate(()=>({...globalThis.probeState}));
       assert.equal(result.controls.denied,true);
       assert.deepEqual(result.controls.sdkErrors,[]);
+      // A deliberately forbidden local path tests routing enforcement without
+      // making a real external request. It must never reach the HTTP server.
+      const denied=await page.evaluate(()=>fetch('/__probe-denied').then(()=>false,()=>true));
+      assert.equal(denied,true,'Denied control unexpectedly returned a response');
+      assert.equal(result.deniedControlBlocked,1);
+      assert.equal(deniedControlHits,deniedStart);
       assert.ok(result.network.some(row=>row.channel==='Listen'),'Listen transport not observed');
       const write=page.waitForRequest(r=>endpoint(r.url())==='Write'&&r.method()==='POST',{timeout:15_000});
       await Promise.all([write,page.evaluate(()=>{globalThis.startProbeWrite();})]);
@@ -213,13 +235,19 @@ try {
     }finally{
       await context.close();
       result.proxyRequests=proxyRequests-proxyStart;
+      if(deniedControlHits!==deniedStart||result.deniedControlBlocked!==1||
+        (routing==='deny-only'?result.allowedIntercepted!==0:result.allowedIntercepted===0)){
+        result.failed=true;
+        result.errorKind='RoutingControlMismatch';
+      }
       if(topology==='same-origin'?result.proxyRequests===0:result.proxyRequests!==0){
         result.failed=true;
         result.errorKind='ProxyTopologyMismatch';
       }
     }
     console.log('Firebase webchannel case '+JSON.stringify({
-      polling,action,topology,proxyRequests:result.proxyRequests,failed:!!result.failed,blockedExternal:result.blockedExternal,
+      polling,action,topology,routing,proxyRequests:result.proxyRequests,failed:!!result.failed,blockedExternal:result.blockedExternal,
+      allowedIntercepted:result.allowedIntercepted,deniedControlBlocked:result.deniedControlBlocked,
       activeBeforeNavigation:result.activeBeforeNavigation??[],
       writeAckBeforeNavigation:result.beforeNavigation?.writeAck??null,
       pagehideState:result.pagehideState??null,
@@ -231,7 +259,7 @@ try {
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,24);
+  assert.equal(out.cases.length,32);
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');
