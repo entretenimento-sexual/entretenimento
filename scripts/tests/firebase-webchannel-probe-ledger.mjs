@@ -108,7 +108,8 @@ try{
     }catch(error){row.errorKind=error?.name??'Error';}
     finally{await Promise.allSettled([context.close(),independent.close()]);}
     console.log('Shared ledger probe '+JSON.stringify({storage,reload,rounds:row.rounds.length,
-      passed:row.rounds.filter(x=>x.pass).length,blockedExternal:row.blockedExternal,errorKind:row.errorKind??null}));
+      passed:row.rounds.filter(x=>x.pass).length,failedRounds:row.rounds.filter(x=>!x.pass),
+      blockedExternal:row.blockedExternal,errorKind:row.errorKind??null}));
   }
   assert.equal(result.cases.length,4);
   assert.ok(result.cases.every(x=>!x.errorKind&&x.blockedExternal===0&&x.rounds.length===12&&x.rounds.every(r=>r.pass)),

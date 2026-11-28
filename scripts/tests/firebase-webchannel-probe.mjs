@@ -49,7 +49,7 @@ try {
   const types=await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
   browser=await types[engine].launch({headless:true});
   out.version=browser.version();
-  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume']){
+  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume','same-document','drain-pagehide']){
     const context=await browser.newContext({serviceWorkers:'block'});
     const result={polling,action,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
     out.cases.push(result);
@@ -119,6 +119,25 @@ try {
       } else if(action==='unsubscribe-drain'){
         await page.evaluate(()=>globalThis.unsubscribeAndDrainProbe());
         await page.waitForFunction(()=>globalThis.probeState.writeAck);
+      } else if(action==='same-document'){
+        // The original SDK instance and listener must survive a client-side
+        // history change. Do not pause before this navigation control.
+        await page.evaluate(()=>history.pushState(null,'','/same-document'));
+        assert.equal(new URL(page.url()).pathname,'/same-document');
+        await page.waitForFunction(()=>globalThis.probeState.writeAck&&globalThis.probeState.serverValue===1,null,{timeout:15_000});
+        result.sameDocument=await page.evaluate(()=>({...globalThis.probeState}));
+        assert.equal(result.sameDocument.networkPaused,false);
+        assert.deepEqual(result.sameDocument.sdkErrors,[]);
+        assert.equal(result.pageErrors.length,0,'Same-document navigation page errors');
+        assert.equal(result.nativeErrors.length,0,'Same-document navigation runtime errors');
+        // Separate the client-side control from the final document disposal.
+        await page.evaluate(()=>globalThis.pauseProbe());
+      } else if(action==='drain-pagehide'){
+        await page.evaluate(()=>globalThis.drainProbe());
+        await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
+        await page.evaluate(()=>globalThis.armPagehideProbe());
+        assert.equal(await page.evaluate(()=>globalThis.probeState.networkPaused),false);
+        // No explicit pause or promise wait before the real pagehide event.
       } else if(action==='drain-disable'||action==='drain-disable-resume'){
         // Never suspend with an unacknowledged fixture write in these cases.
         await page.evaluate(()=>globalThis.drainProbe());
@@ -148,6 +167,10 @@ try {
       await page.goto(origin+'/next');
       assert.equal(new URL(page.url()).pathname,'/next');
       await page.waitForTimeout(600);
+      if(action==='drain-pagehide'){
+        result.pagehideState=await page.evaluate(()=>sessionStorage.getItem('fixture-pagehide-state'));
+        assert.ok(['started','completed'].includes(result.pagehideState),'Pagehide suspension was not invoked or rejected');
+      }
     }catch(error){
       result.failed=true;
       // Only a bounded error class; no potentially credential-bearing message.
@@ -159,6 +182,8 @@ try {
       polling,action,failed:!!result.failed,blockedExternal:result.blockedExternal,
       activeBeforeNavigation:result.activeBeforeNavigation??[],
       writeAckBeforeNavigation:result.beforeNavigation?.writeAck??null,
+      pagehideState:result.pagehideState??null,
+      sameDocumentValue:result.sameDocument?.serverValue??null,
       networkPaused:result.beforeNavigation?.networkPaused??null,
       networkResumed:result.beforeNavigation?.networkResumed??null,
       resumeValue:result.beforeNavigation?.resumeValue??null,
@@ -166,7 +191,7 @@ try {
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,16);
+  assert.equal(out.cases.length,20);
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');

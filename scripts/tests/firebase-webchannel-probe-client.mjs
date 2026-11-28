@@ -58,6 +58,19 @@ globalThis.resumeProbe=async()=>{
   state.resumeValue=fresh.data()?.value??null;
   state.networkResumed=true;
 };
+// Diagnostic only: pagehide is not awaitable by the browser. The marker
+// records invocation separately from successful asynchronous completion.
+globalThis.armPagehideProbe=()=>{
+  sessionStorage.removeItem('fixture-pagehide-state');
+  addEventListener('pagehide',()=>{
+    sessionStorage.setItem('fixture-pagehide-state','started');
+    void globalThis.pauseProbe().then(()=>{
+      sessionStorage.setItem('fixture-pagehide-state','completed');
+    }).catch(()=>{
+      sessionStorage.setItem('fixture-pagehide-state','rejected');
+    });
+  },{once:true});
+};
 globalThis.unsubscribeAndDrainProbe=async()=>{unsubscribe?.();await waitForPendingWrites(db);};
 globalThis.stopProbe=async()=>{
   await waitForPendingWrites(db);
