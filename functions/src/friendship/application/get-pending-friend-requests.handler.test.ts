@@ -4,6 +4,7 @@ import { describe, it } from 'node:test';
 import {
   friendRequestCounterpartUid,
   assertPendingReadAdmissionVersion,
+  PENDING_READ_CUTOVER_DRAIN_MS,
 } from './get-pending-friend-requests.handler';
 
 describe('pending friend requests backend-time boundary', () => {
@@ -50,7 +51,32 @@ describe('pending friend requests admission compatibility', () => {
         details: { reason: 'pending-read-admission-upgrade-required', minimumAdmissionVersion: 2 },
       });
     }
-    assert.doesNotThrow(() => assertPendingReadAdmissionVersion(2, '2'));
+    assert.throws(() => assertPendingReadAdmissionVersion(2, '2'), {
+      code: 'unavailable',
+      details: { reason: 'pending-read-admission-draining' },
+    });
+    const drainedAt = 1_000_000;
+    assert.doesNotThrow(() => assertPendingReadAdmissionVersion(
+      2, '2', String(drainedAt), drainedAt + PENDING_READ_CUTOVER_DRAIN_MS));
+    assert.throws(() => assertPendingReadAdmissionVersion(
+      2, '2', String(drainedAt), drainedAt + PENDING_READ_CUTOVER_DRAIN_MS - 1), {
+      code: 'unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs: 1 },
+    });
+    assert.throws(() => assertPendingReadAdmissionVersion(
+      1, '2', String(drainedAt), drainedAt + PENDING_READ_CUTOVER_DRAIN_MS), {
+      code: 'failed-precondition',
+    });
+  });
+
+  it('rejeita atestados inválidos de encerramento das revisões legadas', () => {
+    for (const value of ['', '0', '-1', '1e6', '1000001', '9007199254740993']) {
+      assert.throws(() => assertPendingReadAdmissionVersion(2, '2', value, 1_000_000), {
+        code: 'internal',
+      });
+    }
+    // Compatibility mode remains operational; no cutover date is required.
+    assert.doesNotThrow(() => assertPendingReadAdmissionVersion(1, '1', undefined, 1_000_000));
   });
 
   it('rejeita declarações inválidas sem assumir uma versão', () => {

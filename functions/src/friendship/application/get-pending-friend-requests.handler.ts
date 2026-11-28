@@ -49,6 +49,8 @@ interface PendingFriendRequestsResponse {
 
 const DEFAULT_LIMIT = 30;
 const MAX_LIMIT = 60;
+// Conservative client sustained horizon (605s) plus uncertainty (130s).
+export const PENDING_READ_CUTOVER_DRAIN_MS = 735_000;
 
 const FRIEND_REQUEST_READ_RATE_LIMIT = Object.freeze({
   burstWindowMs: 60_000,
@@ -62,7 +64,9 @@ const FRIEND_REQUEST_READ_RATE_LIMIT = Object.freeze({
 // backend quota remains mandatory and uses the same key across versions.
 export function assertPendingReadAdmissionVersion(
   declared: unknown,
-  configuredMinimum: string | undefined
+  configuredMinimum: string | undefined,
+  legacyDrainedAt?: string,
+  now: number = Date.now()
 ): void {
   const minimum = configuredMinimum ?? '1';
   if (minimum !== '1' && minimum !== '2') {
@@ -76,6 +80,25 @@ export function assertPendingReadAdmissionVersion(
     throw new HttpsError('failed-precondition',
       'Atualize a página para continuar consultando solicitações.',
       { reason: 'pending-read-admission-upgrade-required', minimumAdmissionVersion: 2 });
+  }
+  if (minimum === '2') {
+    // This timestamp is an operator attestation, not proof that old revisions
+    // drained. Without it the cutover is intentionally closed even to V2.
+    if (legacyDrainedAt === undefined) {
+      throw new HttpsError('unavailable', 'Atualização das consultas em andamento.',
+        { reason: 'pending-read-admission-draining' });
+    }
+    const drainedAt = Number(legacyDrainedAt);
+    if (!/^\d+$/.test(legacyDrainedAt) || !Number.isSafeInteger(drainedAt) ||
+        drainedAt <= 0 || !Number.isSafeInteger(now) || drainedAt > now ||
+        !Number.isSafeInteger(drainedAt + PENDING_READ_CUTOVER_DRAIN_MS)) {
+      throw new HttpsError('internal', 'Configuração de transição indisponível.');
+    }
+    const remaining = drainedAt + PENDING_READ_CUTOVER_DRAIN_MS - now;
+    if (remaining > 0) {
+      throw new HttpsError('unavailable', 'Atualização das consultas em andamento.',
+        { reason: 'pending-read-admission-draining', retryAfterMs: remaining });
+    }
   }
 }
 
@@ -168,7 +191,8 @@ export const getPendingFriendRequests =
       // decision, client migration certification and old revision drain.
       assertPendingReadAdmissionVersion(
         request.data?.admissionVersion,
-        process.env.PENDING_FRIEND_READ_MIN_ADMISSION_VERSION
+        process.env.PENDING_FRIEND_READ_MIN_ADMISSION_VERSION,
+        process.env.PENDING_FRIEND_READ_LEGACY_DRAINED_AT_MS
       );
 
       const direction = normalizeDirection(request.data?.direction);

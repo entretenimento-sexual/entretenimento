@@ -21,6 +21,9 @@ export class PendingReadAdmissionV2 {
   constructor(
     private readonly document?: Document,
     private readonly elapsedClock: () => number = () => performance.now(),
+    // Only a future certified cutover may supply a stable legacy snapshot.
+    // The normal V2 certification and production V1 selection are unchanged.
+    private readonly stableLegacySnapshot?: () => string | null,
   ) {}
 
   wait$(uid: string, isCurrent: () => boolean, onWait: () => void,
@@ -64,7 +67,7 @@ export class PendingReadAdmissionV2 {
       const reserve$ = (key: string, id: string): Observable<TransactionalReservation> =>
         new Observable(sink => {
           const controller = new AbortController();
-          void ledger.reserve(key, id, controller.signal).then(result => {
+          void ledger.reserve(key, id, controller.signal, this.stableLegacySnapshot).then(result => {
             if (!sink.closed) { sink.next(result); sink.complete(); }
           }, () => {
             if (sink.closed) return;

@@ -69,6 +69,29 @@ function decodeLegacy(snapshot: string | null, now: number): Record<string, numb
   return result;
 }
 
+function mergeLegacySnapshot(ledger: Ledger, snapshot: string | null, now: number): LegacyImportResult {
+  if (ledger.legacyImported) return { mode: 'already-imported' };
+  const legacy = decodeLegacy(snapshot, now);
+  const keys = new Set([...Object.keys(ledger.accounts), ...Object.keys(legacy)]);
+  if (keys.size > MAX_ACCOUNTS) throw new Error('Legacy import exceeds account capacity');
+  let reservations = 0;
+  for (const [key, anchors] of Object.entries(legacy)) {
+    const entries = ledger.accounts[key] ?? [];
+    if (entries.length + anchors.length > 50) throw new Error('Legacy import exceeds reservation capacity');
+    // Synthetic IDs use a namespace disjoint from crypto.randomUUID
+    // (version 4). Keep duplicate numerical anchors as separate charges.
+    const imported = anchors.map((anchor, index): Entry => {
+      const id = '00000000-0000-0000-0000-' + String(index + 1).padStart(12, '0');
+      if (entries.some(entry => entry.id === id)) throw new Error('Legacy import lease collision');
+      return { id, reservedAt: anchor, anchor, settled: true };
+    });
+    ledger.accounts[key] = [...entries, ...imported];
+    reservations += imported.length;
+  }
+  ledger.legacyImported = true;
+  return { mode: 'imported', accounts: Object.keys(legacy).length, reservations };
+}
+
 /**
  * v2 candidate storage. One native readwrite transaction owns the complete
  * read/modify/write of bounded, hashed-account metadata. Never emits a permit
@@ -159,33 +182,20 @@ export class PendingReadTransactionalLedger {
    * read live localStorage, delete legacy data or authorize transport.
    */
   importLegacySnapshot(snapshot: string | null, signal?: AbortSignal): Promise<LegacyImportResult> {
-    return this.mutate<LegacyImportResult>((ledger, now) => {
-      if (ledger.legacyImported) return { mode: 'already-imported' };
-      const legacy = decodeLegacy(snapshot, now);
-      const keys = new Set([...Object.keys(ledger.accounts), ...Object.keys(legacy)]);
-      if (keys.size > MAX_ACCOUNTS) throw new Error('Legacy import exceeds account capacity');
-      let reservations = 0;
-      for (const [key, anchors] of Object.entries(legacy)) {
-        const entries = ledger.accounts[key] ?? [];
-        if (entries.length + anchors.length > 50) throw new Error('Legacy import exceeds reservation capacity');
-        // Synthetic IDs use a namespace disjoint from crypto.randomUUID
-        // (version 4). Keep duplicate numerical anchors as separate charges.
-        const imported = anchors.map((anchor, index): Entry => {
-          const id = '00000000-0000-0000-0000-' + String(index + 1).padStart(12, '0');
-          if (entries.some(entry => entry.id === id)) throw new Error('Legacy import lease collision');
-          return { id, reservedAt: anchor, anchor, settled: true };
-        });
-        ledger.accounts[key] = [...entries, ...imported];
-        reservations += imported.length;
-      }
-      ledger.legacyImported = true;
-      return { mode: 'imported', accounts: Object.keys(legacy).length, reservations };
-    }, signal);
+    return this.mutate<LegacyImportResult>((ledger, now) =>
+      mergeLegacySnapshot(ledger, snapshot, now), signal);
   }
 
-  reserve(key: string, id: string, signal?: AbortSignal): Promise<TransactionalReservation> {
+  reserve(key: string, id: string, signal?: AbortSignal,
+    stableLegacySnapshot?: () => string | null): Promise<TransactionalReservation> {
     if (!KEY.test(key) || !ID.test(id)) return Promise.reject(new Error('Invalid admission key or lease'));
     return this.mutate<TransactionalReservation>((ledger, now) => {
+      // Explicit migration mode: the first import and first reservation share
+      // the same transaction. Read only when not already imported. The caller
+      // must arrange the externally verified cutover; this is not its proof.
+      if (stableLegacySnapshot && !ledger.legacyImported) {
+        mergeLegacySnapshot(ledger, stableLegacySnapshot(), now);
+      }
       const entries = ledger.accounts[key] ?? [];
       const starts = entries.map(entry => entry.anchor);
       const delay = pendingReadDelay(starts, now);

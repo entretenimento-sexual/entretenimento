@@ -39,6 +39,33 @@ describe('PendingReadAdmissionV2 observable boundary', () => {
     expect(f.storage.setItem).not.toHaveBeenCalled();
   });
 
+  it('imports legacy reservations atomically before the first migration-mode permit', async () => {
+    const f = fixture();
+    const key = '0'.repeat(64);
+    const snapshot = vi.fn(() => JSON.stringify({[key]: Array(8).fill(Date.now() + 130_000)}));
+    const a = new PendingReadAdmissionV2(f.doc, () => performance.now(), snapshot);
+    const b = new PendingReadAdmissionV2(f.doc, () => performance.now(), snapshot);
+    await Promise.all([a,b].map(adapter =>
+      firstValueFrom(adapter.wait$('user', () => true, () => {}))));
+    expect(snapshot).toHaveBeenCalledOnce();
+    const result = await new PendingReadTransactionalLedger(f.view.indexedDB!)
+      .reserve(key, '00000000-0000-4000-8000-999999999999');
+    expect(result.mode).toBe('waiting');
+    expect(result.evidence).toMatchObject({live:10, burst:10});
+  });
+
+  it('fails closed on a legacy snapshot failure without consuming a permit', async () => {
+    const f = fixture();
+    const snapshot = vi.fn(() => { throw new Error('legacy snapshot unavailable'); });
+    const admission = new PendingReadAdmissionV2(f.doc, () => performance.now(), snapshot);
+    await expect(firstValueFrom(admission.wait$('user', () => true, () => {})))
+      .rejects.toMatchObject({code:'functions/unavailable'});
+    const ledger = new PendingReadTransactionalLedger(f.view.indexedDB!);
+    expect(await ledger.importLegacySnapshot(null)).toEqual({mode:'imported',accounts:0,reservations:0});
+    expect((await ledger.reserve('0'.repeat(64),
+      '00000000-0000-4000-8000-999999999999')).evidence.live).toBe(0);
+  });
+
   it('fails closed when IndexedDB cannot be opened', async () => {
     const f = fixture();
     vi.spyOn(f.view.indexedDB!, 'open').mockImplementation(() => { throw new Error('blocked'); });
