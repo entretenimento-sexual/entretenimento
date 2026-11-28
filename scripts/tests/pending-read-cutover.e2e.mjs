@@ -1,6 +1,7 @@
 // Real callable + canonical Firestore quota; disposable CI only.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync, writeFileSync } from 'node:fs';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
@@ -17,8 +18,13 @@ assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:18080');
 assert.equal(process.env.FIREBASE_STORAGE_EMULATOR_HOST, '127.0.0.1:19199');
 assert.equal(process.env.FIREBASE_EMULATOR_HUB, '127.0.0.1:14410');
 assert.equal(process.env.GCLOUD_PROJECT ?? process.env.GCP_PROJECT ?? PROJECT, PROJECT);
-assert.ok(['compatibility', 'draining', 'cutover'].includes(mode));
-const uid = 'pending-cutover-' + randomUUID();
+const rollbackStage = ['rollback-prepare','rollback-frozen','rollback-resume'].includes(mode);
+assert.ok(rollbackStage || ['compatibility', 'draining', 'cutover'].includes(mode));
+const checkpoint = process.env.PENDING_ROLLBACK_CHECKPOINT;
+if (rollbackStage) assert.ok(checkpoint && checkpoint.startsWith(process.env.RUNNER_TEMP + '/'));
+const saved = rollbackStage && mode !== 'rollback-prepare' ? JSON.parse(readFileSync(checkpoint, 'utf8')) : null;
+if (saved) assert.match(saved.uid, /^pending-cutover-[a-f0-9-]{36}$/);
+const uid = saved?.uid ?? 'pending-cutover-' + randomUUID();
 const email = uid + '@example.test';
 const password = 'Emulator-Only-123Aa!';
 const app = initializeApp({projectId: PROJECT, apiKey: 'fake-api-key'}, uid);
@@ -47,12 +53,57 @@ async function denied(version, code, reason) {
   });
 }
 try {
-  await getAdminAuth(admin).createUser({uid, email, password, emailVerified: true});
-  await seedPublicMediaCompliance(db, [uid]);
-  await db.doc('users/' + uid).set({emailVerified: true, loginAllowed: true, accountLocked: false}, {merge: true});
+  if (!saved) {
+    await getAdminAuth(admin).createUser({uid, email, password, emailVerified: true});
+    await seedPublicMediaCompliance(db, [uid]);
+    await db.doc('users/' + uid).set({emailVerified: true, loginAllowed: true, accountLocked: false}, {merge: true});
+  }
   await signInWithEmailAndPassword(auth, email, password);
-  assert.equal((await quota.get()).exists, false);
-  if (mode === 'compatibility') {
+  if (!saved) assert.equal((await quota.get()).exists, false);
+  if (mode === 'rollback-prepare') {
+    // Seed prior sustained usage, then obtain two real V2 admissions.
+    const now = Date.now();
+    await quota.set({schemaVersion:1,action,burstWindowStartedAt:now,
+      sustainedWindowStartedAt:now,burstCount:0,sustainedCount:94,
+      updatedAt:now,expiresAt:new Date(now+600_000)});
+    await accepted(2,'inbound');
+    await accepted(2,'outbound');
+    const state=(await quota.get()).data();
+    assert.equal(state.burstCount,4);
+    assert.equal(state.sustainedCount,98);
+    await denied(1,'failed-precondition','pending-read-admission-upgrade-required');
+    assert.deepEqual((await quota.get()).data(),state);
+    // Runner-local checkpoint, synthetic account only; no production data.
+    writeFileSync(checkpoint,JSON.stringify({uid,state:{burstCount:state.burstCount,
+      burstWindowStartedAt:state.burstWindowStartedAt,sustainedCount:state.sustainedCount,
+      sustainedWindowStartedAt:state.sustainedWindowStartedAt}}),{mode:0o600});
+    console.log('Rollback prepare evidence: V2 accepted, sustained quota 98/100');
+  } else if (mode === 'rollback-frozen' || mode === 'rollback-resume') {
+    const before=(await quota.get()).data();
+    assert.ok(before,'Missing persisted canonical quota after emulator restart');
+    for(const key of Object.keys(saved.state)) assert.equal(before[key],saved.state[key],key);
+    assert.ok(Date.now()-before.sustainedWindowStartedAt<600_000,'Sustained window expired during rehearsal');
+    await denied(undefined,'failed-precondition','pending-read-admission-upgrade-required');
+    await denied(1,'failed-precondition','pending-read-admission-upgrade-required');
+    assert.deepEqual((await quota.get()).data(),before);
+    if(mode === 'rollback-frozen') {
+      await denied(2,'unavailable','pending-read-admission-draining');
+      assert.deepEqual((await quota.get()).data(),before);
+      console.log('Rollback freeze evidence: V1 and V2 rejected, quota unchanged');
+    } else {
+      await accepted(2,'outbound');
+      const after=(await quota.get()).data();
+      assert.equal(after.sustainedWindowStartedAt,before.sustainedWindowStartedAt);
+      assert.equal(after.sustainedCount,100);
+      // The burst window may legitimately renew across emulator restarts.
+      if(after.burstWindowStartedAt===before.burstWindowStartedAt)
+        assert.equal(after.burstCount,before.burstCount+2);
+      else assert.equal(after.burstCount,2);
+      await denied(2,'resource-exhausted');
+      assert.deepEqual((await quota.get()).data(),after);
+      console.log('Rollback resume evidence: persisted sustained quota 100/100, next V2 denied');
+    }
+  } else if (mode === 'compatibility') {
     await accepted(undefined, 'inbound');
     await accepted(1, 'outbound');
     await accepted(2, 'inbound');

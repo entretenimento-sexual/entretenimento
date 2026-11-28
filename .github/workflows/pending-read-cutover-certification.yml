@@ -57,3 +57,52 @@ jobs:
             *) exit 1 ;;
           esac
           npx --no-install firebase emulators:exec --config firebase.media-e2e.json --only auth,firestore,storage,functions --project demo-entretenimento-media-e2e "node scripts/tests/pending-read-cutover.e2e.mjs"
+
+  rollback-rehearsal:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install and build
+        run: |
+          npm ci
+          npm --prefix functions ci
+          npm run rules:build
+          npm run rules:check
+          npm run functions:build
+      - name: Rehearse freeze and resume across disposable emulator restarts
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_ACTIONS" = true
+          test ! -e functions/.env.local
+          export PENDING_ROLLBACK_CHECKPOINT="$RUNNER_TEMP/pending-rollback-checkpoint.json"
+          state="$RUNNER_TEMP/pending-rollback-state"
+          frozen="$RUNNER_TEMP/pending-rollback-frozen"
+          trap 'rm -f functions/.env.local "$PENDING_ROLLBACK_CHECKPOINT"; rm -rf "$state" "$frozen"' EXIT
+          certify() {
+            export PENDING_CUTOVER_TEST_MODE="$1"
+            shift
+            npx --no-install firebase emulators:exec --config firebase.media-e2e.json --only auth,firestore,storage,functions --project demo-entretenimento-media-e2e "$@" "node scripts/tests/pending-read-cutover.e2e.mjs"
+          }
+          printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=2' 'PENDING_FRIEND_READ_LEGACY_DRAINED_AT_MS=1' > functions/.env.local
+          certify rollback-prepare --export-on-exit="$state"
+          test -f "$state/firebase-export-metadata.json"
+          printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=2' > functions/.env.local
+          certify rollback-frozen --import="$state" --export-on-exit="$frozen"
+          test -f "$frozen/firebase-export-metadata.json"
+          printf '%s\n' 'PENDING_FRIEND_READ_MIN_ADMISSION_VERSION=2' 'PENDING_FRIEND_READ_LEGACY_DRAINED_AT_MS=1' > functions/.env.local
+          certify rollback-resume --import="$frozen"
