@@ -1378,30 +1378,14 @@ async function certifyConcurrency() {
   }
 }
 
-// Isolated migration workload; the preserved integrated load is unchanged.
-async function certifyBrowserMigration() {
-  const names=['migration-a','migration-b'];
-  const a=await newPage(names[0]);
-  const b=await newPage(names[1],undefined,a.context());
-  const tabs=[a,b];
-  const rows=()=>pendingAttempts.filter(row=>names.includes(row.context));
-  const events=()=>pendingAdmission.filter(row=>names.includes(row.context));
-  const wire=[];
-  for(const [index,page] of tabs.entries()) page.on('request',request=>{
-    const url=new URL(request.url());
-    if(url.hostname==='127.0.0.1'&&url.port==='15001'&&
-       url.pathname.split('/').at(-1)==='getPendingFriendRequests'&&request.method()==='POST') {
-      wire.push({context:names[index],version:request.postDataJSON()?.data?.admissionVersion,at:Date.now()});
-    }
-  });
-  const seed=(page,user)=>page.evaluate(async user=>{
+const seedLegacyMigration=(page,user)=>page.evaluate(async user=>{
     const bytes=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(user));
     const key=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
     const now=Date.now(),snapshot=JSON.stringify({[key]:Array(10).fill(now)});
     localStorage.setItem('friendship.pending-read-admission.v1',snapshot);
     return {key,snapshot,now,expiresAt:now+65_000};
   },user);
-  const inspect=(page,fixture)=>page.evaluate(async({key,snapshot,now})=>{
+const inspectLegacyMigration=(page,fixture)=>page.evaluate(async({key,snapshot,now})=>{
     const db=await new Promise((resolve,reject)=>{
       const req=indexedDB.open('friendship.pending-read-admission.v2',1);
       req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
@@ -1420,11 +1404,28 @@ async function certifyBrowserMigration() {
         originalPreserved:localStorage.getItem('friendship.pending-read-admission.v1')===snapshot};
     }finally{db.close();}
   },fixture);
-  const expected={marked:true,imported:10,unique:10,unchangedAnchors:true,originalPreserved:true};
+const expectedLegacyMigration={marked:true,imported:10,unique:10,unchangedAnchors:true,originalPreserved:true};
+
+// Isolated migration workload; the preserved integrated load is unchanged.
+async function certifyBrowserMigration() {
+  const names=['migration-a','migration-b'];
+  const a=await newPage(names[0]);
+  const b=await newPage(names[1],undefined,a.context());
+  const tabs=[a,b];
+  const rows=()=>pendingAttempts.filter(row=>names.includes(row.context));
+  const events=()=>pendingAdmission.filter(row=>names.includes(row.context));
+  const wire=[];
+  for(const [index,page] of tabs.entries()) page.on('request',request=>{
+    const url=new URL(request.url());
+    if(url.hostname==='127.0.0.1'&&url.port==='15001'&&
+       url.pathname.split('/').at(-1)==='getPendingFriendRequests'&&request.method()==='POST') {
+      wire.push({context:names[index],version:request.postDataJSON()?.data?.admissionVersion,at:Date.now()});
+    }
+  });
   try {
     currentPhase='migration: concurrent first admission';
     await Promise.all(tabs.map(page=>page.goto(BASE+'/login')));
-    const fixture=await seed(a,aUid);
+    const fixture=await seedLegacyMigration(a,aUid);
     await loginFromCurrentPage(a,aUid);
     await b.goto(BASE+'/friends/requests');
     await until('second tab route or login',()=>new URL(b.url()).pathname,path=>path==='/login'||path==='/friends/requests');
@@ -1433,8 +1434,8 @@ async function certifyBrowserMigration() {
       events().some(row=>row.context===context&&row.event==='waiting')),Boolean,30_000);
     assert.ok(Date.now()<fixture.expiresAt,'Both tabs must wait before renewal');
     assert.equal(wire.length,0,'No HTTP permit before imported quota renewal');
-    assert.deepEqual(await inspect(a,fixture),expected);
-    assert.deepEqual(await inspect(b,fixture),expected);
+    assert.deepEqual(await inspectLegacyMigration(a,fixture),expectedLegacyMigration);
+    assert.deepEqual(await inspectLegacyMigration(b,fixture),expectedLegacyMigration);
     currentPhase='migration: reload while waiting';
     const previousDocument=mountedDocumentNumbers.get(b);
     await b.reload();
@@ -1443,7 +1444,7 @@ async function certifyBrowserMigration() {
       row.context===names[1]&&row.document!==previousDocument&&row.event==='waiting'),Boolean,30_000);
     assert.ok(Date.now()<fixture.expiresAt,'Reload must remain inside imported quota window');
     assert.equal(wire.length,0,'Reload must not create quota');
-    assert.deepEqual(await inspect(b,fixture),expected);
+    assert.deepEqual(await inspectLegacyMigration(b,fixture),expectedLegacyMigration);
     currentPhase='migration: reactive recovery';
     await until('both directional reads after migration',()=>names.every(context=>
       ['inbound','outbound'].every(direction=>rows().some(row=>row.context===context&&row.direction===direction&&row.httpStatus===200))),Boolean,85_000);
@@ -1460,20 +1461,54 @@ async function certifyBrowserMigration() {
     assert.equal(sent.status,'pending');
     const card=page=>page.locator('.request-card--inbound[aria-labelledby="request-inbound-'+sent.requestId+'"]');
     await Promise.all(tabs.map(page=>card(page).waitFor({state:'visible',timeout:85_000})));
-    assert.deepEqual(await inspect(a,fixture),expected);
-    assert.deepEqual(await inspect(b,fixture),expected);
+    assert.deepEqual(await inspectLegacyMigration(a,fixture),expectedLegacyMigration);
+    assert.deepEqual(await inspectLegacyMigration(b,fixture),expectedLegacyMigration);
     await reconcilePendingTransportEvidence();
     const accounting=summarizePendingAttempts(rows());
     assert.equal(accounting.unsettled,0);
     assert.equal(accounting.httpFailures,0);
-    assert.equal(nativeRuntimeFailures.length,0);
-    assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0);
-    const result={status:'PASS',browserEngine,browserName,imported:10,uniqueImports:10,tabs:2,
+    // Record functional evidence even when the independent runtime gate fails.
+    // The final migration-only gate still rejects every native error/pageerror.
+    const result={status:'FUNCTIONAL_PASS',browserEngine,browserName,imported:10,uniqueImports:10,tabs:2,
       reloadPreserved:true,noEarlyTransport:true,canonicalEventBothTabs:true,admissionVersion:2,accounting};
     writeFileSync(resolve(out,'migration-result.json'),JSON.stringify(result,null,2));
     console.log('Browser migration evidence '+JSON.stringify(result));
-    pass('atomic migration before transport, concurrent tabs, reload and reactive recovery');
+    console.log('Functional checks passed: atomic migration before transport, concurrent tabs, reload and reactive recovery');
   }finally{await a.context().close();}
+}
+
+// A separate authenticated document proves cancellation of an imported
+// quota wait, not a directly seeded V2 ledger. No transport may outlive logout.
+async function certifyMigrationCancellation() {
+  const name='migration-cancellation';
+  const page=await newPage(name);
+  const events=()=>pendingAdmission.filter(row=>row.context===name);
+  const rows=()=>pendingAttempts.filter(row=>row.context===name);
+  const key=row=>row.document+':'+row.operation+':'+row.direction;
+  try {
+    currentPhase='migration: imported quota cancellation';
+    await page.goto(BASE+'/login');
+    const fixture=await seedLegacyMigration(page,bUid);
+    await loginFromCurrentPage(page,bUid);
+    await until('both directions waiting on imported quota',()=>['inbound','outbound'].every(direction=>
+      events().some(row=>row.direction===direction&&row.event==='waiting')),Boolean,25_000);
+    assert.deepEqual(await inspectLegacyMigration(page,fixture),expectedLegacyMigration);
+    const waiting=[...new Set(events().filter(row=>row.event==='waiting').map(key))];
+    assert.ok(waiting.length>=2);
+    assert.equal(rows().length,0,'Imported quota must prevent transport');
+    await logout(page);
+    assert.ok(Date.now()<fixture.expiresAt,'Logout must occur before imported quota renewal');
+    await until('all imported quota waits cancelled',()=>waiting.every(id=>
+      events().some(row=>key(row)===id&&row.event==='cancelled')),Boolean,20_000);
+    await sleep(Math.max(0,fixture.expiresAt-Date.now())+5_000);
+    assert.equal(rows().length,0,'Old session started transport after logout and quota renewal');
+    assert.ok(waiting.every(id=>!events().some(row=>key(row)===id&&row.event==='transport-started')));
+    assert.deepEqual(await inspectLegacyMigration(page,fixture),expectedLegacyMigration);
+    const result={status:'FUNCTIONAL_PASS',waiting:waiting.length,cancelled:waiting.length,
+      transportAttempts:rows().length,observedPastRenewalMs:5_000,legacyPreserved:true};
+    writeFileSync(resolve(out,'migration-cancellation-result.json'),JSON.stringify(result,null,2));
+    console.log('Migration cancellation evidence '+JSON.stringify(result));
+  }finally{await page.context().close();}
 }
 
 try {
@@ -1516,6 +1551,12 @@ try {
   },null,2));
   if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
     await certifyBrowserMigration();
+    await certifyMigrationCancellation();
+    // Do not downgrade the WebKit runtime gate or filter navigation errors.
+    assert.equal(nativeRuntimeFailures.length,0,'Unhandled native runtime exceptions during migration');
+    assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions during migration');
+    pass('atomic migration, concurrent tabs, reload, reactive recovery and logout cancellation');
+    writeFileSync(resolve(out,'result.json'),JSON.stringify({status:'PASS',browserEngine,browserName,phases},null,2));
   }else{
   const a = await newPage('a');
   const b = await newPage('b');
