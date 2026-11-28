@@ -52,6 +52,14 @@ jobs:
           export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/webchannel-playwright/node_modules/playwright/index.mjs"
           node --check scripts/tests/firebase-webchannel-probe-ledger.mjs
           node scripts/tests/firebase-webchannel-probe-ledger.mjs ${{ matrix.engine }}
+      - name: Validate actual transactional admission component
+        if: always() && steps.browser_install.outcome == 'success'
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/webchannel-playwright/node_modules/playwright/index.mjs"
+          node --check scripts/tests/firebase-webchannel-probe-transactional.mjs
+          node scripts/tests/firebase-webchannel-probe-transactional.mjs ${{ matrix.engine }}
       - name: Upload isolated evidence
         if: always()
         uses: actions/upload-artifact@v4

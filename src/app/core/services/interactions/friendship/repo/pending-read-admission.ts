@@ -3,16 +3,16 @@ import { EMPTY, Observable, defer, from, of, switchMap, timer, throwError } from
 // Mirrors (does not replace) the backend's 20 units/60s and 100/10min.
 // A request of 60 items costs 2 units. Rolling windows with a margin are
 // conservative relative to the authoritative fixed windows.
-const BURST_WINDOW_MS = 65_000;
-const SUSTAINED_WINDOW_MS = 605_000;
-const MAX_WAIT_MS = 70_000;
+export const BURST_WINDOW_MS = 65_000;
+export const SUSTAINED_WINDOW_MS = 605_000;
+export const MAX_WAIT_MS = 70_000;
 // Bounded uncertainty policy, not a guaranteed server processing deadline.
-const UNCERTAINTY_MS = 130_000;
+export const UNCERTAINTY_MS = 130_000;
 const RECHECK_MS = 1_000;
 const STORAGE_KEY = 'friendship.pending-read-admission.v1';
 const LOCK_NAME = 'friendship.pending-read-admission.v1';
 const LEASE_KEY = 'friendship.pending-read-admission.leases.v1';
-const MAX_ACCOUNTS = 128;
+export const MAX_ACCOUNTS = 128;
 type Ledger = Record<string, number[]>;
 type LeaseIndex = Record<string, { key: string; marker: number }>;
 
