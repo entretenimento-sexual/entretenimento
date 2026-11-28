@@ -49,7 +49,7 @@ try {
   const types=await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
   browser=await types[engine].launch({headless:true});
   out.version=browser.version();
-  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain']){
+  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume']){
     const context=await browser.newContext({serviceWorkers:'block'});
     const result={polling,action,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
     out.cases.push(result);
@@ -119,8 +119,30 @@ try {
       } else if(action==='unsubscribe-drain'){
         await page.evaluate(()=>globalThis.unsubscribeAndDrainProbe());
         await page.waitForFunction(()=>globalThis.probeState.writeAck);
+      } else if(action==='drain-disable'||action==='drain-disable-resume'){
+        // Never suspend with an unacknowledged fixture write in these cases.
+        await page.evaluate(()=>globalThis.drainProbe());
+        await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
+        await page.evaluate(()=>globalThis.pauseProbe());
+        assert.equal(await page.evaluate(()=>globalThis.probeState.networkPaused),true);
+        if(action==='drain-disable-resume'){
+          await page.evaluate(()=>globalThis.resumeProbe());
+          await page.waitForFunction(()=>globalThis.probeState.serverValue===2,null,{timeout:15_000});
+          const resumed=await page.evaluate(()=>({...globalThis.probeState}));
+          assert.equal(resumed.networkResumed,true);
+          assert.equal(resumed.networkPaused,false);
+          assert.equal(resumed.resumeValue,2);
+          assert.deepEqual(resumed.sdkErrors,[]);
+          // Test another suspension before the same full document navigation.
+          await page.evaluate(()=>globalThis.pauseProbe());
+        }
       }
       result.beforeNavigation=await page.evaluate(()=>({...globalThis.probeState}));
+      if(action==='drain-disable'||action==='drain-disable-resume'){
+        assert.equal(result.beforeNavigation.networkPaused,true);
+        assert.equal(result.beforeNavigation.writeAck,true);
+        assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
+      }
       result.activeBeforeNavigation=result.network.filter(row=>row.terminal===null).map(row=>row.channel);
       result.navigationMs=time();
       await page.goto(origin+'/next');
@@ -137,10 +159,14 @@ try {
       polling,action,failed:!!result.failed,blockedExternal:result.blockedExternal,
       activeBeforeNavigation:result.activeBeforeNavigation??[],
       writeAckBeforeNavigation:result.beforeNavigation?.writeAck??null,
+      networkPaused:result.beforeNavigation?.networkPaused??null,
+      networkResumed:result.beforeNavigation?.networkResumed??null,
+      resumeValue:result.beforeNavigation?.resumeValue??null,
+      serverValue:result.beforeNavigation?.serverValue??null,
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,12);
+  assert.equal(out.cases.length,16);
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');

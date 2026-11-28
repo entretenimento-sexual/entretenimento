@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromServer,
-  onSnapshot, waitForPendingWrites, terminate } from 'firebase/firestore';
+  onSnapshot, waitForPendingWrites, terminate, disableNetwork, enableNetwork } from 'firebase/firestore';
 
 const app=initializeApp({projectId:'demo-firebase-webchannel-probe',apiKey:'fake-api-key',
   authDomain:'localhost'});
@@ -15,7 +15,7 @@ const db=initializeFirestore(app,forced
 connectFirestoreEmulator(db,'127.0.0.1',18080);
 let target, unsubscribe;
 const state=globalThis.probeState={ready:false,denied:false,serverSnapshot:false,writeAck:false,
-  sdkErrors:[],cleanup:false};
+  sdkErrors:[],cleanup:false,networkPaused:false,networkResumed:false,serverValue:null,resumeValue:null};
 const code=error=>typeof error?.code==='string'&&/^[a-z/-]{1,80}$/.test(error.code)
   ? error.code:'other';
 const report=error=>state.sdkErrors.push(code(error));
@@ -29,7 +29,10 @@ async function setup(){
   catch(error){if(code(error)==='permission-denied')state.denied=true;else throw error;}
   if(!state.denied)throw Error('Negative control failed');
   unsubscribe=onSnapshot(target,{includeMetadataChanges:true},snapshot=>{
-    if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites)state.serverSnapshot=true;
+    if(!snapshot.metadata.fromCache&&!snapshot.metadata.hasPendingWrites){
+      state.serverSnapshot=true;
+      state.serverValue=snapshot.data()?.value??null;
+    }
   },report);
   state.ready=true;
 }
@@ -40,6 +43,21 @@ globalThis.startProbeWrite=()=>{
 globalThis.unsubscribeProbe=()=>{unsubscribe?.();};
 globalThis.drainProbe=()=>waitForPendingWrites(db);
 globalThis.terminateProbe=()=>terminate(db);
+// Pause is reversible and intentionally keeps the original listener mounted.
+globalThis.pauseProbe=async()=>{
+  await disableNetwork(db);
+  state.networkPaused=true;
+};
+globalThis.resumeProbe=async()=>{
+  await enableNetwork(db);
+  state.networkPaused=false;
+  // A distinct acknowledged write plus a server-only read proves fresh
+  // transport, not cached data. The original listener must see value 2.
+  await setDoc(target,{value:2});
+  const fresh=await getDocFromServer(target);
+  state.resumeValue=fresh.data()?.value??null;
+  state.networkResumed=true;
+};
 globalThis.unsubscribeAndDrainProbe=async()=>{unsubscribe?.();await waitForPendingWrites(db);};
 globalThis.stopProbe=async()=>{
   await waitForPendingWrites(db);
