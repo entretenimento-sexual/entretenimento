@@ -1,11 +1,12 @@
 import { initializeApp } from 'firebase/app';
-import { getAuth, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
+import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromServer,
   onSnapshot, waitForPendingWrites, terminate } from 'firebase/firestore';
 
 const app=initializeApp({projectId:'demo-firebase-webchannel-probe',apiKey:'fake-api-key',
   authDomain:'localhost'});
-const auth=getAuth(app);
+// The isolated anonymous-auth fixture does not need OAuth popup/redirect support.
+const auth=initializeAuth(app,{persistence:inMemoryPersistence});
 connectAuthEmulator(auth,'http://127.0.0.1:19099',{disableWarnings:true});
 const forced=new URL(location.href).searchParams.get('polling')==='forced';
 const db=initializeFirestore(app,forced
@@ -38,6 +39,8 @@ globalThis.startProbeWrite=()=>{
 };
 globalThis.unsubscribeProbe=()=>{unsubscribe?.();};
 globalThis.drainProbe=()=>waitForPendingWrites(db);
+globalThis.terminateProbe=()=>terminate(db);
+globalThis.unsubscribeAndDrainProbe=async()=>{unsubscribe?.();await waitForPendingWrites(db);};
 globalThis.stopProbe=async()=>{
   await waitForPendingWrites(db);
   unsubscribe?.();

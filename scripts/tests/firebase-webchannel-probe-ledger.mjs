@@ -22,10 +22,10 @@ let browser;
 try{
   const types=await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
   browser=await types[engine].launch({headless:true});
-  for(const reload of [false,true]){
+  for(const storage of ['localStorage','indexedDB'])for(const reload of [false,true]){
     const context=await browser.newContext({serviceWorkers:'block'});
     const independent=await browser.newContext({serviceWorkers:'block'});
-    const row={reload,rounds:[],blockedExternal:0};
+    const row={storage,reload,rounds:[],blockedExternal:0};
     result.cases.push(row);
     try{
       for(const ctx of [context,independent])await ctx.route('**/*',route=>{
@@ -38,18 +38,51 @@ try{
       await Promise.all([a,b,c].map(page=>page.goto(origin)));
       for(let round=0;round<12;round++){
         const key='fixture-ledger-'+round;
-        const read=page=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'[]'),key);
-        // Read and write inside exactly one Web Lock, as in the app.
-        const reserve=(page,ids)=>page.evaluate(async ({key,ids})=>{
-          if(!navigator.locks)throw Error('Web Locks unavailable');
-          return Promise.all(ids.map(id=>navigator.locks.request('fixture-quota',()=>{
-            const values=JSON.parse(localStorage.getItem(key)??'[]');
-            const before=values.length;
-            const admitted=before<10;
-            if(admitted)localStorage.setItem(key,JSON.stringify([...values,id]));
-            return {id,before,admitted};
-          })));
-        },{key,ids});
+        const transact=(page,ids)=>page.evaluate(async ({key,ids,storage})=>{
+          if(storage==='localStorage'){
+            const read=()=>JSON.parse(localStorage.getItem(key)??'[]');
+            if(ids===null)return read();
+            if(!navigator.locks)throw Error('Web Locks unavailable');
+            return Promise.all(ids.map(id=>navigator.locks.request('fixture-quota',()=>{
+              const values=read();
+              const before=values.length;
+              const admitted=before<10;
+              if(admitted)localStorage.setItem(key,JSON.stringify([...values,id]));
+              return {id,before,admitted};
+            })));
+          }
+          // No external lock or localStorage mirror: atomic read-modify-write
+          // in one native IndexedDB readwrite transaction per reservation.
+          const db=await new Promise((resolve,reject)=>{
+            const req=indexedDB.open('fixture-quota-db',1);
+            req.onupgradeneeded=()=>req.result.createObjectStore('ledger');
+            req.onsuccess=()=>resolve(req.result);
+            req.onerror=()=>reject(req.error);
+            req.onblocked=()=>reject(Error('Fixture database blocked'));
+          });
+          try{
+            const transaction=id=>new Promise((resolve,reject)=>{
+              const tx=db.transaction('ledger',id===null?'readonly':'readwrite');
+              const store=tx.objectStore('ledger');
+              let result;
+              tx.oncomplete=()=>resolve(result);
+              tx.onabort=()=>reject(tx.error??Error('Transaction aborted'));
+              tx.onerror=()=>reject(tx.error??Error('Transaction failed'));
+              const get=store.get(key);
+              get.onsuccess=()=>{
+                const values=get.result??[];
+                if(id===null){result=values;return;}
+                const before=values.length;
+                const admitted=before<10;
+                if(admitted)store.put([...values,id],key);
+                result={id,before,admitted};
+              };
+            });
+            return ids===null?await transaction(null):await Promise.all(ids.map(transaction));
+          }finally{db.close();}
+        },{key,ids,storage});
+        const read=page=>transact(page,null);
+        const reserve=(page,ids)=>transact(page,ids);
         const initial=await reserve(a,['seed-0','seed-1','seed-2','seed-3']);
         if(reload)await b.reload();
         // Require visibility across pages before contention.
@@ -74,10 +107,10 @@ try{
       }
     }catch(error){row.errorKind=error?.name??'Error';}
     finally{await Promise.allSettled([context.close(),independent.close()]);}
-    console.log('Shared ledger probe '+JSON.stringify({reload,rounds:row.rounds.length,
+    console.log('Shared ledger probe '+JSON.stringify({storage,reload,rounds:row.rounds.length,
       passed:row.rounds.filter(x=>x.pass).length,blockedExternal:row.blockedExternal,errorKind:row.errorKind??null}));
   }
-  assert.equal(result.cases.length,2);
+  assert.equal(result.cases.length,4);
   assert.ok(result.cases.every(x=>!x.errorKind&&x.blockedExternal===0&&x.rounds.length===12&&x.rounds.every(r=>r.pass)),
     'Shared storage invariant failed');
 }catch(error){result.failed=true;console.error(error.name+': shared ledger probe failed');process.exitCode=1;}

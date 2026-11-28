@@ -49,7 +49,7 @@ try {
   const types=await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
   browser=await types[engine].launch({headless:true});
   out.version=browser.version();
-  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only']){
+  for(const polling of ['default','forced'])for(const action of ['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain']){
     const context=await browser.newContext({serviceWorkers:'block'});
     const result={polling,action,network:[],pageErrors:[],nativeErrors:[],blockedExternal:0,blockedRequests:[]};
     out.cases.push(result);
@@ -113,6 +113,12 @@ try {
       } else if(action==='drain-only'){
         await page.evaluate(()=>globalThis.drainProbe());
         await page.waitForFunction(()=>globalThis.probeState.writeAck);
+      } else if(action==='terminate-only'){
+        // Diagnostic only: termination with a pending fixture write may lose it.
+        await page.evaluate(()=>globalThis.terminateProbe());
+      } else if(action==='unsubscribe-drain'){
+        await page.evaluate(()=>globalThis.unsubscribeAndDrainProbe());
+        await page.waitForFunction(()=>globalThis.probeState.writeAck);
       }
       result.beforeNavigation=await page.evaluate(()=>({...globalThis.probeState}));
       result.activeBeforeNavigation=result.network.filter(row=>row.terminal===null).map(row=>row.channel);
@@ -134,7 +140,7 @@ try {
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,8);
+  assert.equal(out.cases.length,12);
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');
