@@ -5,6 +5,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import {
   BehaviorSubject,
   distinctUntilChanged,
+  EMPTY,
   filter,
   map,
   merge,
@@ -82,25 +83,28 @@ export class CommunityDiscoverySessionBehaviorService {
      * AuthSessionService mascara `uid$` imediatamente quando o logout entra em
      * terminating, portanto o reset também acontece antes da navegação final.
      */
-    this.session.uid$
-      .pipe(
-        map(normalizeViewerUid),
-        distinctUntilChanged(),
-        tap((uid) => this.handleViewerUid(uid)),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe();
+    const viewerChanges$ = this.session.uid$.pipe(
+      map(normalizeViewerUid),
+      distinctUntilChanged(),
+      tap((uid) => this.handleViewerUid(uid)),
+      // A session transition cancels any pending route timer. Never restart
+      // dwell tracking for the previous account's route without navigation.
+      map(() => '')
+    );
 
-    if (!this.router) return;
+    const routeChanges$ = this.router
+      ? merge(
+          of(this.router.url),
+          this.router.events.pipe(
+            filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+            map((event) => event.urlAfterRedirects)
+          )
+        ).pipe(
+          map((url) => this.activeViewerUid ? communityIdFromUrl(url) : '')
+        )
+      : EMPTY;
 
-    merge(
-      of(this.router.url),
-      this.router.events.pipe(
-        filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-        map((event) => event.urlAfterRedirects)
-      )
-    ).pipe(
-      map(communityIdFromUrl),
+    merge(viewerChanges$, routeChanges$).pipe(
       distinctUntilChanged(),
       switchMap((communityId) =>
         communityId

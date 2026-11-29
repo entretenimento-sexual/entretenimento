@@ -11,6 +11,9 @@
 
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
+import { MatDialog } from '@angular/material/dialog';
+import { Router } from '@angular/router';
+import { Subject } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -34,6 +37,9 @@ describe('ErrorNotificationService', () => {
     dismiss: vi.fn(),
   };
 
+  const dialog = { open: vi.fn() };
+  const router = { navigateByUrl: vi.fn() };
+
   beforeEach(() => {
     vi.useFakeTimers();
 
@@ -41,6 +47,8 @@ describe('ErrorNotificationService', () => {
       providers: [
         ErrorNotificationService,
         { provide: MatSnackBar, useValue: snackBar },
+        { provide: MatDialog, useValue: dialog },
+        { provide: Router, useValue: router },
       ],
     });
 
@@ -160,6 +168,53 @@ describe('ErrorNotificationService', () => {
     service.showInfo('Mensagem repetida');
 
     expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('não oculta erro nem aviso persistente com texto informativo idêntico', () => {
+    service.showInfo('Atenção.');
+    service.showError('Atenção.');
+    service.showPersistent('Atenção.');
+    service.showError('Atenção.');
+
+    expect(snackBar.open.mock.calls.map(call => call[2].panelClass)).toEqual([
+      ['info-snackbar'], ['error-snackbar'], ['persistent-snackbar'],
+    ]);
+  });
+
+  it('libera a reserva quando a abertura do snackbar falha', () => {
+    snackBar.open.mockImplementationOnce(() => {
+      throw new Error('falha de abertura');
+    });
+    expect(() => service.showWarning('Tente novamente.')).toThrow('falha de abertura');
+    service.showWarning('Tente novamente.');
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('distingue modais com ações diferentes e libera a reserva ao fechar', () => {
+    const firstClosed = new Subject<boolean>();
+    const secondClosed = new Subject<boolean>();
+    const thirdClosed = new Subject<boolean>();
+    dialog.open
+      .mockReturnValueOnce({ afterClosed: () => firstClosed })
+      .mockReturnValueOnce({ afterClosed: () => secondClosed })
+      .mockReturnValueOnce({ afterClosed: () => thirdClosed });
+    const presentation = {
+      surface: 'modal' as const, severity: 'warning' as const,
+      title: 'Atenção', primaryAction: { label: 'Continuar', route: '/conta' },
+    };
+
+    service.showApplicationError('Confira os dados.', presentation);
+    service.showApplicationError('Confira os dados.', presentation);
+    service.showApplicationError('Confira os dados.', {
+      ...presentation, primaryAction: { label: 'Continuar', route: '/preferencias' },
+    });
+    expect(dialog.open).toHaveBeenCalledTimes(2);
+
+    firstClosed.complete();
+    service.showApplicationError('Confira os dados.', presentation);
+    expect(dialog.open).toHaveBeenCalledTimes(3);
+    secondClosed.complete();
+    thirdClosed.complete();
   });
 
   it('showNotification delega corretamente notificações de sucesso', () => {

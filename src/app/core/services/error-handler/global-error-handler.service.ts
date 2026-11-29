@@ -21,18 +21,18 @@ interface SanitizedErrorLog {
   message: string;
   code?: string;
   status?: number;
-  statusText?: string;
-  url?: string | null;
-  feature?: string;
-  operation?: string;
 }
 
-interface ErrorContextRecord {
-  feature?: unknown;
-  operation?: unknown;
-  scope?: unknown;
-  op?: unknown;
-}
+// Only known, non-user-controlled diagnostic identifiers may leave the app.
+const SAFE_DIAGNOSTIC_CODES = new Set([
+  'cancelled', 'unknown', 'invalid-argument', 'deadline-exceeded',
+  'not-found', 'already-exists', 'permission-denied', 'resource-exhausted',
+  'failed-precondition', 'aborted', 'out-of-range', 'unimplemented',
+  'internal', 'unavailable', 'data-loss', 'unauthenticated',
+  'auth/network-request-failed', 'auth/user-token-expired',
+  'auth/requires-recent-login', 'auth/session-changed',
+  'auth/post-login-navigation', 'storage/retry-limit-exceeded',
+]);
 
 @Injectable({ providedIn: 'root' })
 export class GlobalErrorHandlerService implements ErrorHandler {
@@ -219,9 +219,8 @@ export class GlobalErrorHandlerService implements ErrorHandler {
 
       Sentry.withScope((scope) => {
         scope.setTag('app_env', environment.env);
-        if (sanitized.feature) scope.setTag('feature', sanitized.feature);
-        if (sanitized.operation) scope.setTag('operation', sanitized.operation);
-        if (sanitized.status) {
+        if (sanitized.code) scope.setTag('error_code', sanitized.code);
+        if (sanitized.status !== undefined) {
           scope.setTag('http_status', String(sanitized.status));
         }
         scope.setExtra('sanitized', sanitized);
@@ -235,47 +234,44 @@ export class GlobalErrorHandlerService implements ErrorHandler {
   }
 
   /**
-   * Aceita o contrato moderno `context.feature/operation`, o legado
-   * `context.scope/op` e, por compatibilidade, propriedades de topo.
+   * O diagnóstico externo usa apenas categorias estáticas e códigos conhecidos.
+   * Limitar o tamanho de texto bruto não remove dados pessoais ou credenciais.
+   * Contexto livre, URL, payload e mensagem original ficam fora deste contrato.
    */
   private sanitizeError(error: Error | HttpErrorResponse): SanitizedErrorLog {
-    const anyErr = error as any;
-    const context = this.normalizeContext(anyErr?.context);
-    const feature = this.safeString(
-      anyErr?.feature ?? context?.feature ?? context?.scope
-    );
-    const operation = this.safeString(
-      anyErr?.operation ?? context?.operation ?? context?.op
-    );
+    const rawCode = (error as { code?: unknown } | null)?.code;
+    const normalizedCode = typeof rawCode === 'string'
+      ? rawCode.replace(/^(functions|firestore)\//, '')
+      : undefined;
+    const code = normalizedCode && SAFE_DIAGNOSTIC_CODES.has(normalizedCode)
+      ? normalizedCode
+      : undefined;
 
     if (error instanceof HttpErrorResponse) {
+      const status = Number.isInteger(error.status)
+        && error.status >= 0 && error.status <= 599
+        ? error.status
+        : undefined;
       return {
         name: 'HttpErrorResponse',
-        message: String(error.message ?? 'HTTP error').slice(0, 240),
-        code: typeof anyErr?.code === 'string' ? anyErr.code : undefined,
-        status: error.status,
-        statusText: String(error.statusText ?? '').slice(0, 120),
-        url: error.url ? String(error.url).slice(0, 240) : null,
-        feature,
-        operation,
+        message: 'HTTP transport failure',
+        ...(code ? { code } : {}),
+        ...(status !== undefined ? { status } : {}),
       };
     }
 
-    return {
-      name: String(
-        anyErr?.name || error?.constructor?.name || 'Error'
-      ).slice(0, 120),
-      message: String(anyErr?.message || 'Erro sem mensagem').slice(0, 240),
-      code: this.safeString(anyErr?.code),
-      feature,
-      operation,
-    };
-  }
+    const name = error instanceof TypeError ? 'TypeError'
+      : error instanceof SyntaxError ? 'SyntaxError'
+      : error instanceof RangeError ? 'RangeError'
+      : error?.name === 'ApplicationError' ? 'ApplicationError'
+      : error?.name === 'FirebaseError' ? 'FirebaseError'
+      : 'Error';
 
-  private normalizeContext(value: unknown): ErrorContextRecord | null {
-    return value && typeof value === 'object' && !Array.isArray(value)
-      ? value as ErrorContextRecord
-      : null;
+    return {
+      name,
+      message: 'Application failure',
+      ...(code ? { code } : {}),
+    };
   }
 
   private safeString(value: unknown): string | undefined {

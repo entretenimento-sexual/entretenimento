@@ -26,7 +26,7 @@ import { Injectable, inject } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
-import { take } from 'rxjs';
+import { finalize, take } from 'rxjs';
 
 import {
   ConfirmationDialogComponent,
@@ -235,15 +235,24 @@ export class ErrorNotificationService {
       presentation.title,
       this.defaultModalTitle(presentation.severity)
     );
-    const modalKey = `${presentation.severity}:${title}:${message}`;
-
-    if (this.activeModalKeys.has(modalKey)) return;
-    this.activeModalKeys.add(modalKey);
-
     const actionRoute = normalizeApplicationErrorInternalRoute(
       presentation.primaryAction?.route
     );
     const hasNavigableAction = actionRoute !== null;
+    const detail = this.normalizeOptionalUserMessage(presentation.detail);
+    const confirmLabel = this.normalizeUserMessage(
+      presentation.primaryAction?.label, 'Entendi'
+    );
+    const cancelLabel = this.normalizeUserMessage(
+      presentation.dismissLabel, 'Agora não'
+    );
+    const modalKey = JSON.stringify([
+      presentation.severity, title, message, detail,
+      confirmLabel, cancelLabel, actionRoute,
+    ]);
+
+    if (this.activeModalKeys.has(modalKey)) return;
+    this.activeModalKeys.add(modalKey);
 
     try {
       const dialogRef = this.dialog.open(ConfirmationDialogComponent, {
@@ -256,22 +265,18 @@ export class ErrorNotificationService {
           eyebrow: 'Atenção',
           title,
           message,
-          detail: this.normalizeOptionalUserMessage(presentation.detail),
+          detail,
           tone: this.resolveDialogTone(presentation.severity),
-          confirmLabel: this.normalizeUserMessage(
-            presentation.primaryAction?.label,
-            'Entendi'
-          ),
-          cancelLabel: this.normalizeUserMessage(
-            presentation.dismissLabel,
-            'Agora não'
-          ),
+          confirmLabel,
+          cancelLabel,
           showCancel: hasNavigableAction,
         },
       });
 
-      dialogRef.afterClosed().pipe(take(1)).subscribe((confirmed) => {
-        this.activeModalKeys.delete(modalKey);
+      dialogRef.afterClosed().pipe(
+        take(1),
+        finalize(() => this.activeModalKeys.delete(modalKey))
+      ).subscribe((confirmed) => {
 
         if (!confirmed || !actionRoute) return;
 
@@ -316,22 +321,29 @@ export class ErrorNotificationService {
   /**
    * Exibe uma mensagem apenas se ela não tiver sido apresentada recentemente.
    *
-   * A deduplicação é feita pelo texto seguro final. Assim, dois erros
-   * técnicos diferentes que gerem a mesma mensagem amigável não inundam a UI.
+   * Deduplica o texto seguro na mesma categoria visual, sem permitir
+   * que um aviso informativo oculte um erro ou aviso persistente.
    */
   private openUniqueMessage(
     message: string,
     panelClass: string,
     duration: number | undefined
   ): void {
-    if (!this.reserveMessage(message)) {
-      return;
-    }
+    const messageKey = JSON.stringify([panelClass, message]);
+    if (!this.reserveMessage(messageKey)) return;
 
-    this.snackBar.open(message, 'Fechar', {
-      duration,
-      panelClass: [panelClass],
-    });
+    try {
+      this.snackBar.open(message, 'Fechar', {
+        duration,
+        panelClass: [panelClass],
+      });
+    } catch (error) {
+      // A tentativa que não abriu a UI não deve consumir a reserva.
+      const timeoutId = this.recentMessages.get(messageKey);
+      if (timeoutId !== undefined) clearTimeout(timeoutId);
+      this.recentMessages.delete(messageKey);
+      throw error;
+    }
   }
 
   /**

@@ -630,7 +630,7 @@ async function certifyFriendsPagination() {
     const request=(await httpsCallable(functions,'sendFriendRequest')({targetUid:acceptor})).data;
     acceptingPage=await newPage(acceptContext);
     await login(acceptingPage,acceptor);
-    await enterMountedRoute(acceptingPage,acceptingPage.locator('#app-sidebar a[href="/friends/requests"]'),'/friends/requests');
+    await enterMountedRoute(acceptingPage,acceptingPage.locator('#app-sidebar a.universal-sidebar__link[href="/friends/requests"]'),'/friends/requests');
     const inbound=acceptingPage.locator('.request-card--inbound[aria-labelledby="request-inbound-'+request.requestId+'"]');
     await inbound.waitFor({state:'visible'});
     const begin=performance.now();
@@ -1263,7 +1263,7 @@ async function certifyConcurrency() {
     if(new URL(page.url()).pathname!=='/friends/requests') {
       // Chat has no activity hub. The actual sidebar requests link works
       // across authenticated modules, including the profile destination.
-      await page.locator('#app-sidebar a[href="/friends/requests"]').click();
+      await page.locator('#app-sidebar a.universal-sidebar__link[href="/friends/requests"]').click();
       await page.waitForURL(url=>url.pathname==='/friends/requests');
     }
     await page.getByRole('tab',{name:/Enviadas/}).click();
@@ -1523,7 +1523,7 @@ async function certifyBrowserMigration() {
     assert.ok(wire.every(row=>row.version===2&&row.at>=fixture.expiresAt),'Only V2 may start after quota renewal');
     for(const page of tabs){
       if(new URL(page.url()).pathname!=='/friends/requests'){
-        await page.locator('#app-sidebar a[href="/friends/requests"]').click();
+        await page.locator('#app-sidebar a.universal-sidebar__link[href="/friends/requests"]').click();
         await page.waitForURL(url=>url.pathname==='/friends/requests');
       }
       await page.getByRole('tab',{name:/Recebidas/}).click();

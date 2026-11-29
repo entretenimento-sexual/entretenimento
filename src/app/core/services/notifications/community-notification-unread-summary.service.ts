@@ -28,6 +28,7 @@ import {
   catchError,
   distinctUntilChanged,
   filter,
+  finalize,
   map,
   shareReplay,
   startWith,
@@ -118,6 +119,7 @@ export class CommunityNotificationUnreadSummaryService {
     EMPTY_GLOBAL_SUMMARY;
   private activeViewerUid: string | null | undefined = undefined;
   private readonly convergenceSubscriptions = new Set<string>();
+  private summaryListenerActive = false;
 
   readonly readState$: Observable<CommunityNotificationSummaryReadState> =
     this.readStateSubject.asObservable().pipe(
@@ -127,6 +129,11 @@ export class CommunityNotificationUnreadSummaryService {
 
   readonly currentUserGlobalSummary$: Observable<CommunityNotificationGlobalSummary> =
     this.session.readyAuthUser$.pipe(
+      // Reuse only a live listener for the same User object. After failure or
+      // completion, a repeated auth emission must still allow recovery.
+      distinctUntilChanged((previous, current) =>
+        previous === current && (current === null || this.summaryListenerActive)
+      ),
       switchMap((user) => {
         const uid = String(user?.uid ?? '').trim();
         this.handleViewerChange(uid || null);
@@ -142,6 +149,7 @@ export class CommunityNotificationUnreadSummaryService {
 
         this.readStateSubject.next('loading');
 
+        this.summaryListenerActive = true;
         return this.watchUserGlobalSummary$(uid).pipe(
           tap((summary) => {
             this.latestGlobalSummary = summary;
@@ -165,7 +173,8 @@ export class CommunityNotificationUnreadSummaryService {
               ready: true,
             });
           }),
-          startWith(EMPTY_GLOBAL_SUMMARY)
+          startWith(EMPTY_GLOBAL_SUMMARY),
+          finalize(() => { this.summaryListenerActive = false; })
         );
       }),
       shareReplay({ bufferSize: 1, refCount: true })
