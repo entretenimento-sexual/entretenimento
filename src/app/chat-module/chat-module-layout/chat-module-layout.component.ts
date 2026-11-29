@@ -39,6 +39,10 @@ import { ActivatedRoute } from '@angular/router';
 import {
   EMPTY,
   Observable,
+  defer,
+  firstValueFrom,
+  from,
+  merge,
   of,
 } from 'rxjs';
 
@@ -113,6 +117,7 @@ export class ChatModuleLayoutComponent implements OnInit {
   // ---------------------------------------------------------------------------
 
   readonly isSendingMessage = signal(false);
+  private activeSend: object | null = null;
   readonly loadingConversationStarter = signal(false);
   private readonly starterFeedback = signal<{ chatId: string; uid: string; message: string } | null>(null);
 
@@ -524,22 +529,61 @@ if (this.isMessageTooLong) {
 
     const sendingUid = this.activeSessionUid;
     if (!sendingUid) return;
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) return;
 
-    // Repetições da mesma intenção reutilizam a chave; texto ou contexto novo recebe outra.
-    // Reserva o envio antes do SHA-256 assíncrono para evitar cliques duplicados.
+    // Reserva a operação antes do hash: callbacks antigos não liberam envio novo.
+    const reservation = {};
+    this.activeSend = reservation;
     this.isSendingMessage.set(true);
-    let digest: string;
-    try {
-      digest = await this.hashSendContent(content);
-    } catch {
+    const release = () => {
+      if (this.activeSend !== reservation) return;
+      this.activeSend = null;
       this.isSendingMessage.set(false);
-      this.errorNotifier.showWarning('Não foi possível preparar o envio seguro desta mensagem.');
+    };
+    const isCurrent = () => this.activeSend === reservation &&
+      !this.destroyRef.destroyed && this.applicationError.isCurrentSessionOrigin(origin) &&
+      this.activeSessionUid === sendingUid && this.selectedChatId === selectedChatId &&
+      this.selectedType === selectedType;
+    const revoked$ = this.applicationError.observeSessionOriginRevocation$(origin).pipe(
+      tap(() => {
+        if (this.activeSend !== reservation) return;
+        // O rascunho em memória não pode sobreviver à revogação da origem.
+        this.messageContent = '';
+        this.pendingSend = null;
+        this.starterFeedback.set(null);
+        this.directMessageBlockedReason.set(null);
+      })
+    );
+    const cancelled$ = merge(
+      revoked$,
+      this.currentUid$.pipe(filter(uid => uid !== sendingUid)),
+      this.selectedChatId$.pipe(filter(id => id !== selectedChatId)),
+      this.selectedType$.pipe(filter(type => type !== selectedType))
+    ).pipe(take(1), tap(release));
+    let digest: string | undefined;
+    try {
+      digest = await firstValueFrom(
+        defer(() => from(this.hashSendContent(content))).pipe(
+          takeUntil(cancelled$),
+          takeUntilDestroyed(this.destroyRef)
+        ), { defaultValue: undefined }
+      );
+    } catch (error) {
+      if (isCurrent()) {
+        this.applicationError.report(error, {
+          feature: 'direct-chat', operation: 'hashSendContent',
+          fallbackMessage: 'Não foi possível preparar o envio seguro desta mensagem.',
+          presentation: { surface: 'snackbar', severity: 'warning' },
+          sessionOrigin: origin,
+        });
+      }
+      release();
       return;
     }
-    if (this.activeSessionUid !== sendingUid || this.selectedChatId !== selectedChatId ||
-        this.selectedType !== selectedType || this.trimmedMessageContent !== content ||
+    if (!digest || !isCurrent() || this.trimmedMessageContent !== content ||
         !this.canSendCurrentMessage()) {
-      this.isSendingMessage.set(false);
+      release();
       return;
     }
     // Validate persisted data even when an in-memory retry exists; purge legacy plaintext.
@@ -556,13 +600,12 @@ if (this.isMessageTooLong) {
     this.isSendingMessage.set(true);
     const sendingContent = this.messageContent;
 
-    this.sendOrchestrator
-      .send$(selectedChatId, content, requestId)
+    defer(() => this.sendOrchestrator.send$(selectedChatId, content, requestId))
       .pipe(
         take(1),
         tap((result) => {
           // Resposta antiga não pode modificar o editor da próxima conversa.
-          if (this.activeSessionUid !== sendingUid || this.selectedChatId !== selectedChatId || this.selectedType !== selectedType) return;
+          if (!isCurrent()) return;
           if (result.blockedReason) {
             this.directMessageBlockedReason.set(result.blockedReason);
           }
@@ -580,19 +623,26 @@ if (this.isMessageTooLong) {
             });
           } else if (!result.blockedReason) {
             // Falha técnica sem motivo de bloqueio: manter o rascunho para retry.
-            this.errorNotifier.showWarning(
-              'Não foi possível confirmar o envio. Verifique a conversa antes de tentar novamente.'
-            );
+            this.applicationError.report(new Error('Direct message send not confirmed'), {
+              feature: 'direct-chat', operation: 'sendMessage',
+              fallbackMessage: 'Não foi possível confirmar o envio. Verifique a conversa antes de tentar novamente.',
+              presentation: { surface: 'snackbar', severity: 'warning' },
+              sessionOrigin: origin,
+            });
           }
         }),
-        takeUntil(this.currentUid$.pipe(filter((uid) => uid !== sendingUid))),
-        takeUntil(this.selectedChatId$.pipe(filter((id) => id !== selectedChatId))),
-        takeUntil(this.selectedType$.pipe(filter((type) => type !== selectedType))),
+        catchError(error => {
+          this.applicationError.report(error, {
+            feature: 'direct-chat', operation: 'sendMessage',
+            fallbackMessage: 'Não foi possível confirmar o envio. Verifique a conversa antes de tentar novamente.',
+            presentation: { surface: isCurrent() ? 'snackbar' : 'none', severity: 'warning' },
+            sessionOrigin: origin,
+          });
+          return EMPTY;
+        }),
+        takeUntil(cancelled$),
         takeUntilDestroyed(this.destroyRef),
-        // Deve executar até quando um takeUntil cancela antes de assinar a callable.
-        finalize(() => {
-          this.isSendingMessage.set(false);
-        })
+        finalize(release)
       )
       .subscribe();
   }

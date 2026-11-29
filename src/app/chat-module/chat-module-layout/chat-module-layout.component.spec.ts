@@ -12,6 +12,7 @@ import { AuthSessionService } from '../../core/services/autentication/auth/auth-
 import { CurrentUserStoreService } from '../../core/services/autentication/auth/current-user-store.service';
 import { ErrorNotificationService } from '../../core/services/error-handler/error-notification.service';
 import { ApplicationErrorService } from '../../core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from '../../core/services/error-handler/notification-session-lifecycle.service';
 import { PrivacyDebugLoggerService } from '../../core/services/privacy/privacy-debug-logger.service';
 import { DirectChatFacade } from '../../messaging/direct-chat/application/direct-chat.facade';
 import { DirectThreadFacade } from '../../messaging/direct-chat/application/direct-thread.facade';
@@ -29,6 +30,9 @@ describe('ChatModuleLayoutComponent', () => {
   let authUid$: BehaviorSubject<string | null>;
   let selectedChatId$: BehaviorSubject<string | null>;
   let selectedType$: BehaviorSubject<'chat' | null>;
+  let revoked$: Subject<void>;
+  const origin = Object.freeze({}) as ErrorSessionOrigin;
+  const errors = { report: vi.fn(), captureSessionOrigin: vi.fn(), isCurrentSessionOrigin: vi.fn(), observeSessionOriginRevocation$: vi.fn() };
   afterEach(() => {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
@@ -37,6 +41,11 @@ describe('ChatModuleLayoutComponent', () => {
   });
 
   beforeEach(async () => {
+    revoked$ = new Subject<void>();
+    errors.report.mockClear();
+    errors.captureSessionOrigin.mockReset().mockReturnValue(origin);
+    errors.isCurrentSessionOrigin.mockReset().mockReturnValue(true);
+    errors.observeSessionOriginRevocation$.mockReset().mockReturnValue(revoked$);
     authUid$ = new BehaviorSubject<string | null>('u1');
     selectedChatId$ = new BehaviorSubject<string | null>(null);
     selectedType$ = new BehaviorSubject<'chat' | null>(null);
@@ -72,7 +81,7 @@ describe('ChatModuleLayoutComponent', () => {
         },
         {
           provide: ApplicationErrorService,
-          useValue: { report: vi.fn() },
+          useValue: errors,
         },
         {
           provide: PrivacyDebugLoggerService,
@@ -213,6 +222,8 @@ describe('ChatModuleLayoutComponent', () => {
     orchestrator.send$.mockReturnValueOnce(pending.asObservable());
     selection.selectedChatId.mockReturnValue('chat-1');
     selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
     component.canSendCurrentMessage.set(true);
     component.messageContent = 'texto para A';
     await component.sendMessage();
@@ -233,6 +244,8 @@ describe('ChatModuleLayoutComponent', () => {
     orchestrator.send$.mockReturnValueOnce(pending.asObservable());
     selection.selectedChatId.mockReturnValue('chat-1');
     selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
     component.canSendCurrentMessage.set(true);
     component.messageContent = 'texto original';
     await component.sendMessage();
@@ -290,7 +303,6 @@ describe('ChatModuleLayoutComponent', () => {
   it('informa envio não confirmado sem apagar o rascunho nem sugerir retry cego', async () => {
     const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
     const orchestrator = fixture.debugElement.injector.get(DirectChatSendOrchestrator) as any;
-    const notifier = TestBed.inject(ErrorNotificationService) as any;
     const pending = new Subject<{ messageId: string | null; blockedReason: string | null }>();
     orchestrator.send$.mockReturnValueOnce(pending.asObservable());
     selection.selectedChatId.mockReturnValue('chat-1');
@@ -305,9 +317,10 @@ describe('ChatModuleLayoutComponent', () => {
     pending.complete();
     expect(component.messageContent).toBe('não perder');
     expect(component.isSendingMessage()).toBe(false);
-    expect(notifier.showWarning).toHaveBeenCalledWith(
-      'Não foi possível confirmar o envio. Verifique a conversa antes de tentar novamente.'
-    );
+    expect(errors.report).toHaveBeenCalledWith(expect.any(Error), expect.objectContaining({
+      fallbackMessage: 'Não foi possível confirmar o envio. Verifique a conversa antes de tentar novamente.',
+      sessionOrigin: origin,
+    }));
   });
 
   it('não despacha mensagem quando o acesso é revogado durante o hash', async () => {
@@ -328,6 +341,81 @@ describe('ChatModuleLayoutComponent', () => {
     expect(orchestrator.send$.mock.calls.length).toBe(calls);
     expect(component.isSendingMessage()).toBe(false);
     expect(component.messageContent).toBe('preservar rascunho');
+  });
+
+  it('revoga preparação do hash mesmo mantendo UID e conversa, sem liberar envio novo', async () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    const orchestrator = fixture.debugElement.injector.get(DirectChatSendOrchestrator) as any;
+    selection.selectedChatId.mockReturnValue('chat-1');
+    selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
+    component.canSendCurrentMessage.set(true);
+    component.messageContent = 'texto antigo';
+    let rejectHash!: (error: unknown) => void;
+    const hash = vi.spyOn(component as any, 'hashSendContent').mockImplementationOnce(
+      () => new Promise<string>((_, reject) => { rejectHash = reject; })
+    ).mockResolvedValueOnce('a'.repeat(64));
+    const old = component.sendMessage();
+    expect(component.isSendingMessage()).toBe(true);
+    errors.isCurrentSessionOrigin.mockReturnValue(false);
+    revoked$.next();
+    expect(component.isSendingMessage()).toBe(false);
+    expect(component.messageContent).toBe('');
+    errors.isCurrentSessionOrigin.mockReturnValue(true);
+    const newRevoked = new Subject<void>();
+    errors.observeSessionOriginRevocation$.mockReturnValue(newRevoked);
+    const pending = new Subject<{ messageId: string | null; blockedReason: string | null }>();
+    orchestrator.send$.mockReturnValueOnce(pending);
+    component.messageContent = 'texto novo';
+    await component.sendMessage();
+    rejectHash(new Error('late hash'));
+    await old;
+    expect(hash).toHaveBeenCalledTimes(2);
+    expect(orchestrator.send$).toHaveBeenCalledExactlyOnceWith('chat-1', 'texto novo', expect.any(String));
+    expect(component.isSendingMessage()).toBe(true);
+    expect(component.messageContent).toBe('texto novo');
+    expect(errors.report).not.toHaveBeenCalled();
+    pending.next({ messageId: 'new', blockedReason: null });
+    expect(component.isSendingMessage()).toBe(false);
+  });
+
+  it('descarta confirmação tardia após revogação da origem com mesmo UID', async () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    const orchestrator = fixture.debugElement.injector.get(DirectChatSendOrchestrator) as any;
+    const pending = new Subject<{ messageId: string | null; blockedReason: string | null }>();
+    orchestrator.send$.mockReturnValueOnce(pending);
+    selection.selectedChatId.mockReturnValue('chat-1');
+    selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
+    component.canSendCurrentMessage.set(true);
+    component.messageContent = 'texto antigo';
+    await component.sendMessage();
+    errors.isCurrentSessionOrigin.mockReturnValue(false);
+    revoked$.next();
+    component.messageContent = 'texto novo';
+    pending.next({ messageId: 'old', blockedReason: 'old' });
+    expect(component.messageContent).toBe('texto novo');
+    expect(component.directMessageBlockedReason()).toBeNull();
+    expect(component.isSendingMessage()).toBe(false);
+  });
+
+  it('centraliza erro de despacho síncrono sem perder rascunho', async () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    const orchestrator = fixture.debugElement.injector.get(DirectChatSendOrchestrator) as any;
+    const failure = new Error('sync dispatch');
+    orchestrator.send$.mockImplementationOnce(() => { throw failure; });
+    selection.selectedChatId.mockReturnValue('chat-1');
+    selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
+    component.canSendCurrentMessage.set(true);
+    component.messageContent = 'preservar';
+    await component.sendMessage();
+    expect(errors.report).toHaveBeenCalledWith(failure, expect.objectContaining({ sessionOrigin: origin }));
+    expect(component.messageContent).toBe('preservar');
+    expect(component.isSendingMessage()).toBe(false);
   });
 
   it('reutiliza chave somente após envio não confirmado da mesma intenção', async () => {
