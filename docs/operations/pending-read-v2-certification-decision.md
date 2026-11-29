@@ -39,3 +39,15 @@ End this series of incremental attribution probes. Reopen the WebKit investigati
 4. Separately authorize production activation. Verify serving revision retirement and the conservative 735-second barrier where required, preserve canonical quota and V2 ledger, verify rollback compatibility and monitoring. Follow [rollback runbook](pending-read-admission-rollback-runbook.md). A client-only downgrade to V1 is not a rollback option after cutover.
 
 Milestones: seven of eleven completed under the established checklist; functional migration sub-evidence complete but strict migration and WebKit milestones remain blocked. Final V2 homologation and activation remain pending. This is a milestone count, not a time estimate.
+
+## Final review — B.4.3.68
+
+The six outstanding integrated jobs at application/test revision `260e02d4e88969fbc5a525350c861696ed8e0633` completed successfully. Final strict integrated matrix: 6/7 (three Chromium replicas, Chrome, Edge and Firefox passed; WebKit failed). Final strict migration matrix: 4/5; functional migration 5/5. The completed runs are linked above.
+
+Across the six passing integrated jobs, the final pending-friendship accounting recorded 716 started attempts, 664 HTTP responses, zero HTTP failures, zero rate limits and zero unsettled attempts. There were 46 recognized pre-response cancellations, six other pre-response transport failures (the resilience scenario in each run), and one post-response transport failure (already counted in responses). These are client-observed attempts, not server-side billable reads. Each passing job reported zero pageerrors and zero native runtime failures.
+
+The documentation revision `ddc31e88b82abe61ea7433a5d0c651f4127619b1` also passed [canonical Quality Gate 46245674909](https://github.com/entretenimento-sexual/entretenimento/actions/runs/46245674909), including the aggregate status, 3485 Angular tests, 2220 Functions tests and 392 additional tests. No new application revision has been certified by that documentation-only check.
+
+**Final disposition: NO-GO for full V2 homologation or activation.** The functional and backend rehearsal evidence is accepted within its tested scope; it does not waive the unexplained WebKit errors. Retain the production V1 factory and all strict criteria. The attribution-probe sequence is closed with a recorded blocker, not a successful release. Do not manufacture progress by repeating identical tests or publishing further status-only commits. Reopen only for a materially different validated approach or an upstream fix; unrelated platform work may proceed independently, preserving the release boundary.
+
+Progress remains 7/11 milestones. B.4.3.69 production activation is not authorized or eligible. This final review is a historical decision at the cited revisions, not an automatically inherited green status for a later commit.
