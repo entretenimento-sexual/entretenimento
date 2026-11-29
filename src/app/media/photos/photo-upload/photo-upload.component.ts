@@ -11,7 +11,8 @@ import {
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router, RouterModule } from '@angular/router';
-import { BehaviorSubject, EMPTY, Observable, combineLatest, from, of, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subscription, combineLatest, from, of, throwError } from 'rxjs';
+import type { ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   catchError,
   distinctUntilChanged,
@@ -58,6 +59,9 @@ const DENY_UNKNOWN: IMediaPolicyResult = { decision: 'DENY', reason: 'UNKNOWN' }
 
 type UploadPhase = 'IDLE' | 'EDITING' | 'READY' | 'UPLOADING';
 type PhotoUploadAudience = TPhotoPublishableVisibility;
+interface PhotoDraftContext {
+  readonly origin: ErrorSessionOrigin;
+}
 
 @Component({
   selector: 'app-photo-upload',
@@ -92,8 +96,12 @@ export class PhotoUploadComponent {
   readonly imageFormatLabel = MEDIA_IMAGE_FORMAT_LABEL;
   readonly imageMaxMegabytes = resolveImageMaxBytes('default') / 1024 / 1024;
 
+  private draftContext: PhotoDraftContext | null = null;
+  private draftRevocation?: Subscription;
+  private selectionGeneration = 0;
+
   constructor() {
-    this.destroyRef.onDestroy(() => this.revokePreviewUrl());
+    this.destroyRef.onDestroy(() => this.discardSessionDraft());
     this.canPublishToFriends$.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe((allowed) => {
         if (!allowed && this.audienceSubject.value === 'FRIENDS') {
@@ -217,6 +225,10 @@ export class PhotoUploadComponent {
 
     input.value = '';
 
+    const origin = this.errorHandler.captureSessionOrigin();
+    if (!origin || !this.errorHandler.isCurrentSessionOrigin(origin)) return;
+    const generation = ++this.selectionGeneration;
+
     const validation = validateImageMediaFile(file, 'default');
     if (!validation.valid) {
       this.errorNotifier.showWarning(
@@ -225,10 +237,12 @@ export class PhotoUploadComponent {
       return;
     }
 
-    combineLatest([this.policyResult$, this.ownerUid$, this.phase$])
+    combineLatest([this.policyResult$, this.ownerUid$, this.phase$, this.authSession.uid$])
       .pipe(
         take(1),
-        tap(([policyResult, ownerUid, phase]) => {
+        tap(([policyResult, ownerUid, phase, uid]) => {
+          if (generation !== this.selectionGeneration || uid !== ownerUid ||
+              !this.errorHandler.isCurrentSessionOrigin(origin)) return;
           if (phase === 'UPLOADING' || phase === 'EDITING') {
             return;
           }
@@ -248,6 +262,8 @@ export class PhotoUploadComponent {
             return;
           }
 
+          const context = this.admitDraft(origin);
+          if (!this.isCurrentDraft(context)) return;
           this.applySelectedFile(file, null);
           this.debug('fileSelectedForPreview', {
             name: file.name,
@@ -255,12 +271,15 @@ export class PhotoUploadComponent {
             size: file.size,
           });
         }),
+        takeUntil(this.errorHandler.observeSessionOriginRevocation$(origin)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
   }
 
   startUpload(): void {
+    const context = this.draftContext;
+    if (!context || !this.isCurrentDraft(context)) return;
     combineLatest([
       this.policyResult$,
       this.file$,
@@ -273,6 +292,7 @@ export class PhotoUploadComponent {
       .pipe(
         take(1),
         switchMap(([policyResult, file, ownerUid, phase, imageStateStr, audience, canPublishToFriends]) => {
+          if (!this.isCurrentDraft(context)) return EMPTY;
           if (phase === 'UPLOADING' || phase === 'EDITING') {
             return EMPTY;
           }
@@ -314,9 +334,11 @@ export class PhotoUploadComponent {
             ownerUid,
             file,
             audience,
+            context,
             imageStateStr ?? undefined
           );
         }),
+        takeUntil(this.errorHandler.observeSessionOriginRevocation$(context.origin)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
@@ -328,11 +350,13 @@ export class PhotoUploadComponent {
       return;
     }
 
+    const context = this.draftContext;
+    if (!context || !this.isCurrentDraft(context)) return;
     combineLatest([this.policyResult$, this.file$, this.ownerUid$, this.phase$])
       .pipe(
         take(1),
         switchMap(([policyResult, file, ownerUid, phase]) => {
-          if (phase !== 'READY') {
+          if (!this.isCurrentDraft(context) || phase !== 'READY') {
             return EMPTY;
           }
 
@@ -366,7 +390,7 @@ export class PhotoUploadComponent {
             })
             .pipe(
               tap((result) => {
-                if (!result) {
+                if (!result || !this.isCurrentDraft(context)) {
                   return;
                 }
 
@@ -381,32 +405,52 @@ export class PhotoUploadComponent {
                 this.applySelectedFile(result.file, result.imageStateStr);
               }),
               catchError((error) => {
+                if (!this.isCurrentDraft(context)) return EMPTY;
                 this.reportError('photo_editor_failed', error, {
                   op: 'editBeforeUpload.editor',
                   ownerUid,
                   fileName: file.name,
-                });
+                }, context.origin);
                 return EMPTY;
               }),
               takeUntil(this.authSession.uid$.pipe(filter((uid) => uid !== ownerUid))),
               takeUntil(this.ownerUid$.pipe(filter((uid) => uid !== ownerUid))),
+              takeUntil(this.errorHandler.observeSessionOriginRevocation$(context.origin)),
               finalize(() => {
-                if (this.phaseSubject.value === 'EDITING') {
+                if (this.isCurrentDraft(context) && this.phaseSubject.value === 'EDITING') {
                   this.phaseSubject.next('READY');
                 }
               })
             );
         }),
+        takeUntil(this.errorHandler.observeSessionOriginRevocation$(context.origin)),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
   }
 
+  private admitDraft(origin: ErrorSessionOrigin): PhotoDraftContext {
+    this.draftRevocation?.unsubscribe();
+    const context: PhotoDraftContext = { origin };
+    this.draftContext = context;
+    this.draftRevocation = this.errorHandler.observeSessionOriginRevocation$(origin)
+      .pipe(take(1), takeUntilDestroyed(this.destroyRef))
+      .subscribe(() => {
+        if (this.draftContext === context) this.discardSessionDraft();
+      });
+    if (!this.isCurrentDraft(context) && this.draftContext === context) this.discardSessionDraft();
+    return context;
+  }
+
+  private isCurrentDraft(context: PhotoDraftContext): boolean {
+    return this.draftContext === context && this.errorHandler.isCurrentSessionOrigin(context.origin);
+  }
+
   private discardSessionDraft(): void {
-    if (
-      !this.fileSubject.value &&
-      this.phaseSubject.value === 'IDLE'
-    ) return;
+    ++this.selectionGeneration;
+    this.draftContext = null;
+    this.draftRevocation?.unsubscribe();
+    this.draftRevocation = undefined;
 
     this.revokePreviewUrl();
     this.fileSubject.next(null);
@@ -422,13 +466,7 @@ export class PhotoUploadComponent {
       return;
     }
 
-    this.revokePreviewUrl();
-    this.fileSubject.next(null);
-    this.imageStateSubject.next(null);
-    this.previewUrlSubject.next(null);
-    this.phaseSubject.next('IDLE');
-    this.audienceSubject.next(null);
-    this.uploadPercentSubject.next(0);
+    this.discardSessionDraft();
 
     if (fileInput) {
       fileInput.value = '';
@@ -439,9 +477,11 @@ export class PhotoUploadComponent {
     ownerUid: string,
     file: File,
     audience: PhotoUploadAudience,
+    context: PhotoDraftContext,
     imageStateStr?: string
   ): Observable<IPhotoUploadFlowEvent> {
     let publicationFailed = false;
+    let succeeded = false;
 
     return this.photoUploadFlow.uploadProcessedPhotoWithProgress$({
       userId: ownerUid,
@@ -450,12 +490,14 @@ export class PhotoUploadComponent {
       mimeType: file.type,
       imageStateStr,
     }).pipe(
+      filter(() => this.isCurrentDraft(context)),
       tap((event) => {
         if (event.type === 'progress') {
           this.uploadPercentSubject.next(event.progress);
         }
       }),
       switchMap((event) => {
+        if (!this.isCurrentDraft(context)) return EMPTY;
         if (event.type === 'progress') {
           return of(event);
         }
@@ -482,8 +524,10 @@ export class PhotoUploadComponent {
         }).pipe(
           map(() => event),
           catchError((error) => {
+            if (!this.isCurrentDraft(context)) return EMPTY;
             publicationFailed = true;
             this.errorHandler.report(error, {
+              sessionOrigin: context.origin,
               operation: 'photoUpload.publishAfterUpload',
               reasonHint: 'media_publication_failed',
               silent: true,
@@ -495,11 +539,13 @@ export class PhotoUploadComponent {
               },
             });
 
+            if (!this.isCurrentDraft(context)) return EMPTY;
             return from(
               this.photoFirestore.deletePhoto(ownerUid, result.photoId)
             ).pipe(
               catchError((cleanupError) => {
                 this.errorHandler.report(cleanupError, {
+                  sessionOrigin: context.origin,
                   operation: 'photoUpload.rollbackFailedPublication',
                   reasonHint: 'photo_delete_failed',
                   silent: true,
@@ -516,11 +562,13 @@ export class PhotoUploadComponent {
           })
         );
       }),
+      filter(() => this.isCurrentDraft(context)),
       tap((event) => {
         if (event.type === 'progress') {
           return;
         }
 
+        succeeded = true;
         this.debug('uploadSuccess', event.result);
         this.uploadPercentSubject.next(100);
         if (!publicationFailed) {
@@ -531,18 +579,22 @@ export class PhotoUploadComponent {
           );
         }
 
+        if (!this.isCurrentDraft(context)) return;
         this.router
           .navigate(['/media', 'perfil', ownerUid, 'fotos'])
           .catch((navigationError) => {
+            if (!this.isCurrentDraft(context)) return;
             this.phaseSubject.next('READY');
             this.reportError(
               'media_navigation_failed',
               navigationError,
-              { op: 'uploadSelectedFile.navigateBack', ownerUid }
+              { op: 'uploadSelectedFile.navigateBack', ownerUid },
+              context.origin
             );
           });
       }),
       catchError((error) => {
+        if (!this.isCurrentDraft(context)) return EMPTY;
         this.phaseSubject.next('READY');
         this.uploadPercentSubject.next(0);
         this.reportError(
@@ -552,28 +604,39 @@ export class PhotoUploadComponent {
             op: 'uploadSelectedFile',
             ownerUid,
             fileName: file.name,
-          }
+          },
+          context.origin
         );
         return EMPTY;
       }),
       takeUntil(this.authSession.uid$.pipe(filter((uid) => uid !== ownerUid))),
       takeUntil(this.ownerUid$.pipe(filter((uid) => uid !== ownerUid))),
+      takeUntil(this.errorHandler.observeSessionOriginRevocation$(context.origin)),
       finalize(() => {
-        if (this.currentUserStore.getLoggedUserUIDSnapshot() !== ownerUid) {
-          // Não manter o arquivo selecionado nem a prévia de A após logout.
+        if (this.draftContext !== context) return;
+        if (!this.isCurrentDraft(context) || this.currentUserStore.getLoggedUserUIDSnapshot() !== ownerUid) {
           this.discardSessionDraft();
+        } else if (!succeeded && this.phaseSubject.value === 'UPLOADING') {
+          this.phaseSubject.next('READY');
+          this.uploadPercentSubject.next(0);
         }
       })
     );
   }
 
   selectAudience(audience: PhotoUploadAudience): void {
+    const context = this.draftContext;
+    if (!context || !this.isCurrentDraft(context)) return;
     if (this.phaseSubject.value === 'UPLOADING' || this.phaseSubject.value === 'EDITING') {
       return;
     }
     if (audience === 'FRIENDS') {
-      this.canPublishToFriends$.pipe(take(1), takeUntilDestroyed(this.destroyRef))
-        .subscribe((allowed) => {
+      this.canPublishToFriends$.pipe(
+        take(1),
+        takeUntil(this.errorHandler.observeSessionOriginRevocation$(context.origin)),
+        takeUntilDestroyed(this.destroyRef)
+      ).subscribe((allowed) => {
+          if (!this.isCurrentDraft(context)) return;
           if (!allowed) {
             this.errorNotifier.showWarning('Publicações para amigos exigem assinatura ativa.');
             return;
@@ -610,6 +673,7 @@ export class PhotoUploadComponent {
     if (previous?.startsWith('blob:')) {
       URL.revokeObjectURL(previous);
     }
+    this.previewUrlSubject.next(null);
   }
 
   private formatBytes(bytes: number): string {
@@ -631,9 +695,11 @@ export class PhotoUploadComponent {
   private reportError(
     reasonHint: MediaErrorReason,
     error: unknown,
-    context?: Record<string, unknown>
+    context?: Record<string, unknown>,
+    sessionOrigin?: ErrorSessionOrigin | null
   ): void {
     this.errorHandler.report(error, {
+      sessionOrigin,
       operation: String(context?.['op'] ?? 'unknown'),
       reasonHint,
       metadata: {
