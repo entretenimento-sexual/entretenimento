@@ -184,3 +184,84 @@ export function classifyWebKitPageErrors({engine,errors,requests,navigations,nat
   return errors.map(error=>({id:error.id,name:error.name,document:error.document,phase:error.phase,
     classification:classify(error)}));
 }
+
+// Keep original diagnostic dimensions without retaining arbitrary names,
+// stack traces, URLs or query strings. This is not a gate exemption.
+export function describeWebKitErrorSignature(error,raw){
+  const name=String(error.name??'');
+  const message=String(error.message??'');
+  const nameKind=['Error','XMLHttpRequest cannot load http','FetchAPI cannot load http',
+    'XMLHttpRequest cannot load','NetworkError','TypeError'].includes(name)?name:'other';
+  const suffix=' due to access control checks.';
+  const messageKind=raw&&message===raw+suffix?'bare-url':
+    raw&&message==='XMLHttpRequest cannot load '+raw+suffix?'xhr-full':
+    raw&&message==='FetchAPI cannot load '+raw+suffix?'fetch-full':'other';
+  return {nameKind,messageKind,stackPresent:typeof error.stack==='string'&&error.stack.length>0};
+}
+
+// Evidence only: XHR events are observed independently of Playwright's
+// network events. A missing event is never proof of server non-ingress.
+export function summarizeNativeXhrEvidence(errors,events,requests){
+  return errors.map(error=>{
+    const matches=events.filter(row=>row.name===error.name&&row.document===error.document&&
+      row.url===error.url&&row.event==='send'&&Number.isFinite(row.wallMs)&&
+      Math.abs(row.wallMs-error.wallMs)<=500);
+    const candidates=matches.map(send=>{
+      const related=events.filter(row=>row.name===send.name&&row.token===send.token&&row.sequence===send.sequence);
+      const terminals=related.filter(row=>['error','abort','timeout','load','throw'].includes(row.event));
+      const ends=related.filter(row=>row.event==='loadend');
+      const observed=requests.filter(row=>row.name===send.name&&row.document===send.document&&row.url===send.url&&
+        row.startMs>=send.atMs-500&&row.startMs<=send.atMs+500);
+      return {sequence:send.sequence,document:send.document,method:send.method,
+        sendDeltaMs:send.wallMs-error.wallMs,terminal:terminals.length===1?terminals[0].event:null,
+        status:ends.length===1?ends[0].status:null,terminalCount:terminals.length,loadendCount:ends.length,
+        observedNetworkRequests:observed.length};
+    });
+    const corroborated=candidates.length===1&&candidates[0].terminal==='error'&&
+      candidates[0].status===0&&candidates[0].terminalCount===1&&candidates[0].loadendCount===1;
+    return {id:error.id,name:error.name,document:error.document,signature:error.signature??null,
+      endpoint:error.endpoint??null,candidateCount:candidates.length,candidates,
+      xhrErrorCorroborated:corroborated};
+  });
+}
+
+// Passed to addInitScript as a self-contained function, only in disposable
+// WebKit CI. Observe XHR without changing requests, payloads or outcomes.
+export function installNativeXhrObservation(){
+  const prototype=XMLHttpRequest.prototype;
+  const originalOpen=prototype.open, originalSend=prototype.send;
+  const tracked=new WeakMap();
+  const token=crypto.randomUUID();
+  let sequence=0;
+  const report=(row,event,status=null)=>{
+    try{
+      void window.__chatCertificationReportXhr({...row,event,status,wallMs:Date.now()}).catch(()=>{});
+    }catch{/* observation must not affect XHR */}
+  };
+  prototype.open=function(...args){
+    const output=Reflect.apply(originalOpen,this,args);
+    tracked.delete(this);
+    // Avoid coercing arbitrary objects twice.
+    if(typeof args[0]!=='string'||typeof args[1]!=='string')return output;
+    try{
+      const url=new URL(args[1],location.href);
+      if(url.hostname==='127.0.0.1'&&['18080','15001'].includes(url.port)&&
+        ['GET','POST','OPTIONS'].includes(args[0].toUpperCase()))
+        tracked.set(this,{token,method:args[0].toUpperCase(),url:url.href});
+    }catch{/* unsupported URL */}
+    return output;
+  };
+  prototype.send=function(...args){
+    const metadata=tracked.get(this);
+    if(!metadata)return Reflect.apply(originalSend,this,args);
+    const row={...metadata,sequence:++sequence};
+    const listeners=['load','error','abort','timeout'].map(event=>[event,()=>report(row,event)]);
+    const cleanup=()=>{for(const [event,listener] of listeners)this.removeEventListener(event,listener);this.removeEventListener('loadend',finish);};
+    const finish=()=>{report(row,'loadend',this.status);cleanup();};
+    for(const [event,listener] of listeners)this.addEventListener(event,listener,{once:true});
+    this.addEventListener('loadend',finish,{once:true});
+    report(row,'send');
+    try{return Reflect.apply(originalSend,this,args);}
+    catch(error){report(row,'throw');cleanup();throw error;}
+  };
+}

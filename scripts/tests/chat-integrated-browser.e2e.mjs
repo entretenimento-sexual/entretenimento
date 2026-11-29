@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -52,7 +52,7 @@ const pages = [];
 const browserErrors = [];
 const nativeRuntimeFailures = [], browserNetworkFailures = [], browserNetworkErrors = [];
 const browserNetworkRequests = new Map();
-const provenanceErrors=[], provenanceNavigations=[];
+const provenanceErrors=[], provenanceNavigations=[], nativeXhrEvents=[];
 const phases = [];
 // Diagnostic-only counters: no request body, auth header, UID or URL query recorded.
 const callableCounts = new Map();
@@ -290,14 +290,31 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     window.addEventListener('error',event=>{if(event instanceof ErrorEvent) report('error');},true);
     window.addEventListener('unhandledrejection',()=>report('unhandledrejection'));
   });
+  if(browserEngine==='webkit'){
+    await page.exposeBinding('__chatCertificationReportXhr',(source,row)=>{
+      if(source.frame!==page.mainFrame()||!row||!['send','load','error','abort','timeout','loadend','throw'].includes(row.event)||
+        !['GET','POST','OPTIONS'].includes(row.method)||typeof row.token!=='string'||!Number.isInteger(row.sequence)||
+        !Number.isFinite(row.wallMs))return;
+      try{
+        const url=new URL(row.url);
+        if(url.origin!=='http://127.0.0.1:18080'&&url.origin!=='http://127.0.0.1:15001')return;
+        // Only runner-local memory contains the exact request URL and document token.
+        nativeXhrEvents.push({name,document:documentNumber,token:row.token,sequence:row.sequence,
+          method:row.method,url:url.href,event:row.event,status:Number.isInteger(row.status)?row.status:null,
+          wallMs:row.wallMs,atMs:performance.now()});
+      }catch{/* invalid evidence is not attributed */}
+    });
+    await page.addInitScript(installNativeXhrObservation);
+  }
   page.on('pageerror', error => {
     const message=String(error.message);
     const eventId=provenanceErrors.length+1;
     const atMs=performance.now();
-    const provenance={id:eventId,name,document:documentNumber,phase:currentPhase,atMs,
+    const provenance={id:eventId,name,document:documentNumber,phase:currentPhase,atMs,wallMs:Date.now(),
       offlineBarrier:offlineContexts.has(context),exactSignature:false,url:null,endpoint:null};
     provenanceErrors.push(provenance);
     const raw=message.match(/(?:https?:\/\/|\/)127\.0\.0\.1:(?:18080|15001)\/\S+(?= due to access control checks\.?$)/)?.[0];
+    provenance.signature=describeWebKitErrorSignature(error,raw);
     if(browserEngine==='webkit' && raw) {
       try {
         const url=new URL(raw.startsWith('/')?'http:/'+raw:raw);
@@ -2141,6 +2158,18 @@ try {
     navigations:provenanceNavigations
   },null,2));
   console.log('Browser pageerror provenance '+JSON.stringify({diagnosticOnly:true,counts:classificationCounts,total:classifications.length}));
+  const xhrEvidence=summarizeNativeXhrEvidence(provenanceErrors,nativeXhrEvents,[...browserNetworkRequests.values()]);
+  const signatures=xhrEvidence.reduce((counts,row)=>{
+    const key=(row.signature?.nameKind??'other')+':'+(row.signature?.messageKind??'other');
+    counts[key]=(counts[key]??0)+1;return counts;
+  },{});
+  writeFileSync(resolve(out,'browser-native-xhr-evidence.json'),JSON.stringify({
+    diagnosticOnly:true,observedEvents:nativeXhrEvents.length,signatures,errors:xhrEvidence
+  },null,2));
+  console.log('Browser native XHR evidence '+JSON.stringify({diagnosticOnly:true,observedEvents:nativeXhrEvents.length,
+    signatures,errors:xhrEvidence.length,exactCandidates:xhrEvidence.filter(row=>row.candidateCount===1).length,
+    xhrErrorsCorroborated:xhrEvidence.filter(row=>row.xhrErrorCorroborated).length,
+    withoutPlaywrightRequest:xhrEvidence.filter(row=>row.xhrErrorCorroborated&&row.candidates[0].observedNetworkRequests===0).length}));
   console.log('Browser runtime evidence '+JSON.stringify({nativeRuntimeFailures:nativeRuntimeFailures.length,
     networkErrors:networkEvidence.length,matched:networkEvidence.filter(row=>row.matched).length}));
   writeFileSync(resolve(out,'callable-counts.json'),JSON.stringify([...callableCounts.values()].sort((a,b)=>b.total-a.total),null,2));

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
   const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:'net::ERR_ABORTED'}];
@@ -232,5 +232,41 @@ for(const [name,change,expected] of [
   test('provenance rejects '+name,()=>{
     const fixture=provenanceFixture();change(fixture);
     assert.equal(classifyWebKitPageErrors(fixture)[0].classification,expected);
+  });
+}
+
+test('records exact signature dimensions without retaining unknown error names or raw URLs',()=>{
+  const raw='/127.0.0.1:18080/listen?SID=secret';
+  assert.deepEqual(describeWebKitErrorSignature({name:'XMLHttpRequest cannot load http',
+    message:raw+' due to access control checks.',stack:'secret'},raw),
+    {nameKind:'XMLHttpRequest cannot load http',messageKind:'bare-url',stackPresent:true});
+  assert.deepEqual(describeWebKitErrorSignature({name:'private',message:'unexpected'},raw),
+    {nameKind:'other',messageKind:'other',stackPresent:false});
+});
+const xhrFixture=()=>{
+  const endpoint='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel';
+  const url=endpoint+'?SID=secret';
+  const error={id:1,name:'tab',document:2,url,endpoint,wallMs:1100};
+  const send={name:'tab',document:2,url,token:'private-token',sequence:1,method:'POST',event:'send',wallMs:1080,atMs:1000};
+  return {errors:[error],events:[send,{...send,event:'error',wallMs:1100},{...send,event:'loadend',status:0,wallMs:1101}],requests:[]};
+};
+test('observes exact XHR status zero without claiming server non-ingress',()=>{
+  const f=xhrFixture();const [row]=summarizeNativeXhrEvidence(f.errors,f.events,f.requests);
+  assert.equal(row.xhrErrorCorroborated,true);assert.equal(row.candidates[0].observedNetworkRequests,0);
+  assert.ok(!JSON.stringify(row).includes('secret'));assert.ok(!JSON.stringify(row).includes('private-token'));
+});
+for(const [name,mutate] of [
+  ['missing terminal',f=>f.events.pop()],
+  ['status 200',f=>f.events[2].status=200],
+  ['unrelated document',f=>f.events[0].document=3],
+  ['different exact URL',f=>f.events[0].url+='x'],
+  ['ambiguous send',f=>f.events.push({...f.events[0],sequence:2})],
+  ['wrong event',f=>f.events[1].event='abort'],
+  ['different native document token',f=>f.events[2].token='other'],
+  ['outside time window',f=>f.events[0].wallMs=2000]
+]){
+  test('native XHR evidence rejects '+name,()=>{
+    const f=xhrFixture();mutate(f);
+    assert.equal(summarizeNativeXhrEvidence(f.errors,f.events,f.requests)[0].xhrErrorCorroborated,false);
   });
 }
