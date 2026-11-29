@@ -33,7 +33,6 @@ const INFRASTRUCTURE_EXCEPTIONS = new Set<string>([
 const LEGACY_MANUAL_COMPOSITION_BASELINE = new Set<string>([
   'chat-module/chat-message/chat-message.component.ts',
   'chat-module/chat-rooms/chat-rooms.component.ts',
-  'chat-module/directives/delete-direct-message.directive.ts',
   'core/services/batepapo/room-services/room-management.service.ts',
   'core/services/batepapo/room-services/room-messages.service.ts',
   'core/services/filtering/filters/region-filter.service.ts',
@@ -137,6 +136,6 @@ describe('Application error ownership boundary', () => {
   });
 
   it('mantém explícito o tamanho atual da dívida legada', () => {
-    expect(LEGACY_MANUAL_COMPOSITION_BASELINE.size).toBe(18);
+    expect(LEGACY_MANUAL_COMPOSITION_BASELINE.size).toBe(17);
   });
 });
