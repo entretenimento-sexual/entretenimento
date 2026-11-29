@@ -125,11 +125,11 @@
                     <p class="profile-videos__field-error" role="alert">Escolha quem poderá assistir a este vídeo.</p>
                   }
                   <app-video-simple-editor-controls
-                    [file]="selectedFile$ | async"
+                    [draftContext]="editorDraftContext"
                     [previewUrl]="previewUrl"
                     [disabled]="isUploadActive()"
-                    (posterChange)="onEditorPosterChange($event)"
-                    (stateChange)="onEditorStateChange($event)"
+                    (scopedPosterChange)="onEditorPosterChange($event)"
+                    (scopedStateChange)="onEditorStateChange($event)"
                   >
                     <div
                       videoEditorMediaFooter

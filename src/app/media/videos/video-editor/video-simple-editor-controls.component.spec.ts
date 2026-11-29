@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { VideoMetadataPreparationService } from 'src/app/core/services/media/video-metadata-preparation.service';
 import { VideoSimpleEditorControlsComponent } from './video-simple-editor-controls.component';
+import type { VideoEditorDraftIdentity } from 'src/app/core/services/media/video-editor-session.service';
 
 const METADATA = {
   durationMs: 30_000,
@@ -230,6 +231,44 @@ describe('VideoSimpleEditorControlsComponent', () => {
     expect(errorNotification.showSuccess).not.toHaveBeenCalled();
     expect(errorNotification.showWarning).not.toHaveBeenCalled();
     expect(component.capturingPoster$).toBeDefined();
+  });
+
+  it('não propaga capa nem feedback após revogação anterior à atualização do input', () => {
+    const identity = Object.freeze({}) as VideoEditorDraftIdentity;
+    let current = true;
+    component.draftContext = { file: new File(['a'], 'a.mp4'), identity, isCurrent: () => current };
+    const poster$ = new Subject<Blob>();
+    metadataPreparation.captureCurrentFrame$.mockReturnValue(poster$.asObservable());
+    const scoped = vi.spyOn(component.scopedPosterChange, 'emit');
+    component.capturePoster(document.createElement('video'));
+    current = false;
+    poster$.next(new Blob(['old']));
+    poster$.error(new Error('old'));
+    expect(scoped).not.toHaveBeenCalled();
+    expect(errorNotification.showSuccess).not.toHaveBeenCalled();
+    expect(errorNotification.showWarning).not.toHaveBeenCalled();
+  });
+
+  it('cancela captura da identidade anterior mesmo ao reutilizar o mesmo File', () => {
+    const file = new File(['a'], 'a.mp4');
+    const first = Object.freeze({}) as VideoEditorDraftIdentity;
+    const second = Object.freeze({}) as VideoEditorDraftIdentity;
+    let current = first;
+    const isCurrent = (identity: VideoEditorDraftIdentity) => identity === current;
+    component.draftContext = { file, identity: first, isCurrent };
+    const old$ = new Subject<Blob>();
+    metadataPreparation.captureCurrentFrame$.mockReturnValueOnce(old$.asObservable());
+    component.capturePoster(document.createElement('video'));
+    current = second;
+    component.draftContext = { file, identity: second, isCurrent };
+    const scoped = vi.spyOn(component.scopedPosterChange, 'emit');
+    old$.next(new Blob(['old']));
+    expect(scoped).not.toHaveBeenCalled();
+    expect(errorNotification.showSuccess).not.toHaveBeenCalled();
+    const fresh = new Blob(['fresh']);
+    metadataPreparation.captureCurrentFrame$.mockReturnValueOnce(of(fresh));
+    component.capturePoster(document.createElement('video'));
+    expect(scoped).toHaveBeenCalledWith({ identity: second, value: fresh });
   });
 
   it('descarta captura de capa após alterar enquadramento', () => {

@@ -39,12 +39,24 @@ import {
 } from 'src/app/core/interfaces/media/i-video-edit-recipe';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { IVideoEditorState } from 'src/app/core/services/media/video-editor-result.model';
+import type { VideoEditorDraftIdentity } from 'src/app/core/services/media/video-editor-session.service';
 import {
   IPreparedVideoMetadata,
   VideoMetadataPreparationService,
 } from 'src/app/core/services/media/video-metadata-preparation.service';
 
 export type IVideoSimpleEditorState = IVideoEditorState;
+
+export interface VideoEditorControlContext {
+  readonly file: File;
+  readonly identity: VideoEditorDraftIdentity;
+  readonly isCurrent: (identity: VideoEditorDraftIdentity) => boolean;
+}
+
+export interface VideoEditorScopedChange<T> {
+  readonly identity: VideoEditorDraftIdentity;
+  readonly value: T;
+}
 
 interface IVideoTrimTimelineState {
   readonly durationMs: number;
@@ -79,6 +91,10 @@ export class VideoSimpleEditorControlsComponent {
     new BehaviorSubject<IPreparedVideoMetadata | null>(null);
   private readonly loadingSubject = new BehaviorSubject(false);
   private readonly capturingPosterSubject = new BehaviorSubject(false);
+  private readonly selectionVersion$ = new BehaviorSubject(0);
+  private draftContextValue: VideoEditorControlContext | null = null;
+  private scopedSelection = false;
+  private resettingSelection = false;
   private disabledValue = false;
   private activeTrimHandleValue: TVideoTrimHandle = 'end';
 
@@ -87,14 +103,47 @@ export class VideoSimpleEditorControlsComponent {
 
   @Input()
   set file(value: File | null) {
-    const next = value ?? null;
-    if (this.fileSubject.value === next) {
-      return;
-    }
+    if (this.scopedSelection) return;
+    this.applySelection(value ?? null, false);
+  }
 
-    this.posterChange.emit(null);
-    this.resetForm();
+  @Input()
+  set draftContext(value: VideoEditorControlContext | null) {
+    this.scopedSelection = true;
+    const changed = this.draftContextValue?.identity !== value?.identity;
+    this.draftContextValue = value;
+    this.applySelection(value?.file ?? null, changed);
+  }
+
+  private applySelection(next: File | null, force: boolean): void {
+    if (!force && this.fileSubject.value === next) return;
+    this.selectionVersion$.next(this.selectionVersion$.value + 1);
+    this.resettingSelection = true;
+    try {
+      this.emitPoster(null);
+      this.resetForm();
+    } finally {
+      this.resettingSelection = false;
+    }
     this.fileSubject.next(next);
+  }
+
+  private isCurrentContext(context: VideoEditorControlContext | null): boolean {
+    return !this.scopedSelection ||
+      (!!context && context.identity === this.draftContextValue?.identity && context.isCurrent(context.identity));
+  }
+
+  private emitPoster(value: Blob | null, context = this.draftContextValue): void {
+    if (!this.isCurrentContext(context)) return;
+    if (context) this.scopedPosterChange.emit({ identity: context.identity, value });
+    else this.posterChange.emit(value);
+  }
+
+  private emitState(value: IVideoSimpleEditorState): void {
+    if (this.resettingSelection || !this.isCurrentContext(this.draftContextValue)) return;
+    const context = this.draftContextValue;
+    if (context) this.scopedStateChange.emit({ identity: context.identity, value });
+    else this.stateChange.emit(value);
   }
 
   @Input() previewUrl: string | null = null;
@@ -127,6 +176,8 @@ export class VideoSimpleEditorControlsComponent {
   @Output() readonly posterChange = new EventEmitter<Blob | null>();
   @Output() readonly stateChange =
     new EventEmitter<IVideoSimpleEditorState>();
+  @Output() readonly scopedPosterChange = new EventEmitter<VideoEditorScopedChange<Blob | null>>();
+  @Output() readonly scopedStateChange = new EventEmitter<VideoEditorScopedChange<IVideoSimpleEditorState>>();
 
   readonly form = this.formBuilder.nonNullable.group({
     trimStartMs: [0],
@@ -216,6 +267,7 @@ export class VideoSimpleEditorControlsComponent {
   constructor() {
     this.fileSubject.pipe(
       switchMap((file) => {
+        const selectionVersion = this.selectionVersion$.value;
         this.metadataSubject.next(null);
 
         if (!file) {
@@ -227,7 +279,7 @@ export class VideoSimpleEditorControlsComponent {
         return this.metadataPreparation.prepare$(file).pipe(
           catchError(() => of(null)),
           finalize(() => {
-            if (this.fileSubject.value === file) {
+            if (this.selectionVersion$.value === selectionVersion) {
               this.loadingSubject.next(false);
             }
           })
@@ -249,7 +301,7 @@ export class VideoSimpleEditorControlsComponent {
     this.form.controls.aspectRatio.valueChanges.pipe(
       distinctUntilChanged(),
       takeUntilDestroyed(this.destroyRef)
-    ).subscribe(() => this.posterChange.emit(null));
+    ).subscribe(() => { if (!this.resettingSelection) this.emitPoster(null); });
 
     combineLatest([
       this.fileSubject,
@@ -271,6 +323,8 @@ export class VideoSimpleEditorControlsComponent {
       this.metadataSubject.complete();
       this.loadingSubject.complete();
       this.capturingPosterSubject.complete();
+      this.draftContextValue = null;
+      this.selectionVersion$.complete();
     });
   }
 
@@ -425,12 +479,17 @@ export class VideoSimpleEditorControlsComponent {
     if (
       this.disabled ||
       this.capturingPosterSubject.value ||
-      !this.metadataSubject.value?.playbackReady
+      !this.metadataSubject.value?.playbackReady ||
+      !this.isCurrentContext(this.draftContextValue)
     ) {
       return;
     }
 
     const capturedFile = this.fileSubject.value;
+    const capturedContext = this.draftContextValue;
+    const selectionVersion = this.selectionVersion$.value;
+    const stillCurrent = () => this.fileSubject.value === capturedFile &&
+      this.selectionVersion$.value === selectionVersion && this.isCurrentContext(capturedContext);
     this.capturingPosterSubject.next(true);
 
     this.metadataPreparation.captureCurrentFrame$(
@@ -441,6 +500,7 @@ export class VideoSimpleEditorControlsComponent {
       // Uma capa iniciada para A não pode pertencer ao arquivo B nem ao
       // enquadramento anterior. Desinscreve sem emitir erro/notificação.
       takeUntil(merge(
+        this.selectionVersion$.pipe(filter(version => version !== selectionVersion)),
         this.fileSubject.pipe(filter((file) => file !== capturedFile)),
         this.form.controls.aspectRatio.valueChanges,
         this.form.controls.rotationDegrees.valueChanges
@@ -449,13 +509,14 @@ export class VideoSimpleEditorControlsComponent {
       takeUntilDestroyed(this.destroyRef)
     ).subscribe({
       next: (blob) => {
-        if (this.fileSubject.value !== capturedFile) return;
-        this.posterChange.emit(blob);
-        if (notify) {
+        if (!stillCurrent()) return;
+        this.emitPoster(blob, capturedContext);
+        if (notify && stillCurrent()) {
           this.errorNotification.showSuccess('Capa do vídeo atualizada.');
         }
       },
       error: (error: unknown) => {
+        if (!stillCurrent()) return;
         this.errorNotification.showWarning(
           error instanceof Error
             ? error.message
@@ -521,7 +582,7 @@ export class VideoSimpleEditorControlsComponent {
     const loading = this.loadingSubject.value;
 
     if (!this.fileSubject.value || loading) {
-      this.stateChange.emit({
+      this.emitState({
         recipe: DEFAULT_VIDEO_EDIT_RECIPE_INPUT,
         valid: false,
         loading,
@@ -531,14 +592,14 @@ export class VideoSimpleEditorControlsComponent {
     }
 
     try {
-      this.stateChange.emit({
+      this.emitState({
         recipe: this.buildRecipe(),
         valid: true,
         loading: false,
         error: null,
       });
     } catch (error) {
-      this.stateChange.emit({
+      this.emitState({
         recipe: DEFAULT_VIDEO_EDIT_RECIPE_INPUT,
         valid: false,
         loading: false,

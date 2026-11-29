@@ -7,5 +7,7 @@
 export {
   VideoSimpleEditorControlsComponent,
   type IVideoSimpleEditorState,
+  type VideoEditorControlContext,
+  type VideoEditorScopedChange,
   type TVideoEditorTool,
 } from './video-simple-editor-controls.component';

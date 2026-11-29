@@ -88,7 +88,7 @@ import {
   filterProfileVideoGallery,
   type ProfileVideoGalleryFilter,
 } from './profile-video-gallery.policy';
-import { VideoSimpleEditorControlsComponent } from '../video-editor/video-editor-controls.entrypoint';
+import { VideoSimpleEditorControlsComponent, type VideoEditorControlContext, type VideoEditorScopedChange } from '../video-editor/video-editor-controls.entrypoint';
 import { PublicVideoViewerLauncherService } from '../public-video-viewer/public-video-viewer-launcher.service';
 import { VideoLibraryService } from 'src/app/core/services/media/video-library.service';
 import { OwnerPrivateVideoViewerComponent } from './owner-private-video-viewer.component';
@@ -197,6 +197,7 @@ export class ProfileVideosComponent {
 
   private readonly selectedFileSubject = new BehaviorSubject<File | null>(null);
   readonly selectedFile$ = this.selectedFileSubject.asObservable();
+  editorDraftContext: VideoEditorControlContext | null = null;
 
   private readonly previewUrlSubject = new BehaviorSubject<string | null>(null);
   readonly previewUrl$ = this.previewUrlSubject.asObservable();
@@ -355,7 +356,8 @@ export class ProfileVideosComponent {
       this.revokePreviewUrl();
       this.selectedFileSubject.next(null);
       this.previewUrlSubject.next(null);
-      this.videoEditor.cancel('profile-videos');
+      this.videoEditor.cancel('profile-videos', this.editorDraftContext?.identity ?? null);
+      this.editorDraftContext = null;
     });
   }
 
@@ -414,6 +416,13 @@ export class ProfileVideosComponent {
           this.editorLaunchSubscription = null;
         }
 
+        const identity = this.videoEditor.captureDraftIdentity('profile-videos');
+        if (!identity) return;
+        this.editorDraftContext = {
+          file,
+          identity,
+          isCurrent: candidate => this.videoEditor.isCurrentDraftIdentity(candidate),
+        };
         this.uploadFailureSubject.next(null);
         this.revokePreviewUrl();
         this.selectedFileSubject.next(file);
@@ -443,14 +452,14 @@ export class ProfileVideosComponent {
     this.editorLaunchSubscription = subscription.closed ? null : subscription;
   }
 
-  onEditorPosterChange(blob: Blob | null): void {
-    if (this.isUploadActive()) return;
-    this.videoEditor.updatePoster(blob, 'profile-videos');
+  onEditorPosterChange(change: VideoEditorScopedChange<Blob | null>): void {
+    if (this.isUploadActive() || change.identity !== this.editorDraftContext?.identity) return;
+    this.videoEditor.updatePoster(change.value, 'profile-videos', change.identity);
   }
 
-  onEditorStateChange(state: IVideoEditorState): void {
-    if (this.isUploadActive()) return;
-    this.videoEditor.updateState(state, 'profile-videos');
+  onEditorStateChange(change: VideoEditorScopedChange<IVideoEditorState>): void {
+    if (this.isUploadActive() || change.identity !== this.editorDraftContext?.identity) return;
+    this.videoEditor.updateState(change.value, 'profile-videos', change.identity);
   }
 
   onUploadDialogCancel(event: Event): void {
@@ -476,6 +485,7 @@ export class ProfileVideosComponent {
 
     this.uploadFailureSubject.next(null);
     this.cancelRequestedByUser = false;
+    const identity = this.editorDraftContext?.identity ?? null;
     let subscription: Subscription | null = null;
 
     const upload$ = combineLatest([
@@ -487,6 +497,8 @@ export class ProfileVideosComponent {
     ]).pipe(
       take(1),
       switchMap(([editorState, policyResult, ownerUid, phase, canPublishToFriends]) => {
+        if (!identity || identity !== this.editorDraftContext?.identity ||
+            !this.videoEditor.isCurrentDraftIdentity(identity)) return EMPTY;
         if (this.uploadPublicationForm.controls.visibility.value === 'FRIENDS' &&
             !canPublishToFriends) {
           this.errorNotification.showWarning('Publicações para amigos exigem assinatura ativa.');
@@ -517,7 +529,7 @@ export class ProfileVideosComponent {
 
         let editorResult;
         try {
-          editorResult = this.videoEditor.complete('profile-videos');
+          editorResult = this.videoEditor.complete('profile-videos', identity);
         } catch (error) {
           this.errorNotification.showWarning(
             error instanceof Error && error.message.trim()
@@ -601,7 +613,8 @@ export class ProfileVideosComponent {
 
     this.editorLaunchSubscription?.unsubscribe();
     this.editorLaunchSubscription = null;
-    this.videoEditor.cancel('profile-videos');
+    this.videoEditor.cancel('profile-videos', this.editorDraftContext?.identity ?? null);
+    this.editorDraftContext = null;
     this.uploadFailureSubject.next(null);
     this.revokePreviewUrl();
     this.selectedFileSubject.next(null);
@@ -1232,6 +1245,7 @@ export class ProfileVideosComponent {
       return;
     }
 
+    this.editorDraftContext = null;
     this.editorLaunchSubscription?.unsubscribe();
     this.editorLaunchSubscription = null;
     this.uploadFailureSubject.next(null);
