@@ -9,6 +9,7 @@ import { Observable, combineLatest, concat, of, timer } from 'rxjs';
 import {
   distinctUntilChanged,
   map,
+  pairwise,
   shareReplay,
   startWith,
   switchMap,
@@ -37,27 +38,30 @@ export class GlobalNetworkStatusComponent {
   private readonly networkStatus = inject(NetworkStatusService);
   private readonly activity = inject(GlobalActivityService);
 
-  private readonly reconnectedVisible$: Observable<boolean> =
-    this.networkStatus.reconnected$.pipe(
-      switchMap(() =>
-        concat(
-          of(true),
-          timer(RECONNECTED_NOTICE_DURATION_MS).pipe(map(() => false))
-        )
-      ),
-      startWith(false),
-      distinctUntilChanged(),
-      shareReplay({ bufferSize: 1, refCount: true })
-    );
+  // Derive both flags from one transition, so combineLatest cannot briefly
+  // publish a reconnect notice from an earlier connectivity cycle.
+  private readonly connectivity$ = this.networkStatus.isOffline$.pipe(
+    startWith(null),
+    pairwise(),
+    switchMap(([previous, current]) => {
+      const offline = current === true;
+      const connected = { offline, reconnected: false };
+
+      if (previous !== true || offline) return of(connected);
+
+      return concat(
+        of({ offline: false, reconnected: true }),
+        timer(RECONNECTED_NOTICE_DURATION_MS).pipe(map(() => connected))
+      );
+    })
+  );
 
   readonly vm$: Observable<GlobalNetworkStatusVm> = combineLatest([
-    this.networkStatus.isOffline$,
-    this.reconnectedVisible$,
+    this.connectivity$,
     this.activity.isSlow$,
   ]).pipe(
-    map(([offline, reconnected, slowOperation]) => ({
-      offline,
-      reconnected: !offline && reconnected,
+    map(([connectivity, slowOperation]) => ({
+      ...connectivity,
       slowOperation,
     })),
     distinctUntilChanged(

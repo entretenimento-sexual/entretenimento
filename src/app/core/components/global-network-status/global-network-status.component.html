@@ -10,34 +10,26 @@
     </div>
   }
 
-  @if (vm.offline) {
-    <section
-      class="network-notice network-notice--offline"
-      role="status"
-      aria-live="assertive"
-      aria-atomic="true"
-    >
+  <div
+    role="status"
+    aria-live="polite"
+    aria-atomic="true"
+    [class.network-notice]="vm.offline || vm.reconnected"
+    [class.network-notice--offline]="vm.offline"
+    [class.network-notice--online]="vm.reconnected"
+  >
+    @if (vm.offline) {
       <span class="network-notice__icon" aria-hidden="true">!</span>
       <div>
         <strong>Sem conexão detectada</strong>
-        <p>
-          Você pode continuar consultando o que já foi carregado. Para enviar
-          ou atualizar dados, aguarde a reconexão.
-        </p>
+        <p>Para enviar ou atualizar dados, aguarde a reconexão.</p>
       </div>
-    </section>
-  } @else if (vm.reconnected) {
-    <section
-      class="network-notice network-notice--online"
-      role="status"
-      aria-live="polite"
-      aria-atomic="true"
-    >
+    } @else if (vm.reconnected) {
       <span class="network-notice__icon" aria-hidden="true">✓</span>
       <div>
-        <strong>Conexão restabelecida</strong>
-        <p>As consultas compatíveis serão atualizadas novamente.</p>
+        <strong>Conexão detectada novamente</strong>
+        <p>Os serviços podem levar alguns instantes para voltar a responder.</p>
       </div>
-    </section>
-  }
+    }
+  </div>
 }
