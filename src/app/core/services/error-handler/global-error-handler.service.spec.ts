@@ -1,11 +1,35 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import { Injector } from '@angular/core';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { GlobalErrorHandlerService } from './global-error-handler.service';
+import { ErrorNotificationService } from './error-notification.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from './notification-session-lifecycle.service';
+import { NetworkStatusService } from '../network/network-status.service';
 
 describe('GlobalErrorHandlerService — diagnostic boundary', () => {
   const service = new GlobalErrorHandlerService(Injector.create({ providers: [] }));
+
+  it('suprime feedback global de origem obsoleta sem perder diagnóstico', () => {
+    const showError = vi.fn();
+    const isCurrentOrigin = vi.fn(() => false);
+    const scoped = new GlobalErrorHandlerService(Injector.create({ providers: [
+      { provide: ErrorNotificationService, useValue: { showError } },
+      { provide: NetworkStatusService, useValue: { isOnlineSnapshot: () => true } },
+      { provide: NotificationSessionLifecycleService, useValue: { isCurrentOrigin } },
+    ] }));
+    const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => {});
+    const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => {});
+    const error = new Error('late');
+    const origin = Object.freeze({}) as ErrorSessionOrigin;
+    scoped.handleError(error, origin);
+    expect(showError).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledWith(error);
+    expect(external).toHaveBeenCalledWith(error);
+    isCurrentOrigin.mockReturnValue(true);
+    scoped.handleError(error, origin);
+    expect(showError).toHaveBeenCalledOnce();
+  });
 
   it('não exporta URL, texto HTTP, payload ou contexto livre', () => {
     const failure = Object.assign(new HttpErrorResponse({

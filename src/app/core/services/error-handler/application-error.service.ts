@@ -18,7 +18,7 @@
 // pelo chamador por código/motivo/ação, mantendo o domínio testável e previsível.
 // -----------------------------------------------------------------------------
 
-import { Injectable, inject } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 
 import { NetworkStatusService } from '../network/network-status.service';
 import {
@@ -48,6 +48,7 @@ import {
 } from './application-error-presentation.policy';
 import { ErrorNotificationService } from './error-notification.service';
 import { GlobalErrorHandlerService } from './global-error-handler.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from './notification-session-lifecycle.service';
 
 type UnknownRecord = Record<string, unknown>;
 
@@ -80,6 +81,8 @@ export interface ApplicationErrorReportOptions {
   readonly reasonPresentations?: ApplicationErrorPresentationMap;
   readonly recommendedActionPresentations?: ApplicationErrorPresentationMap;
   readonly metadata?: Readonly<Record<string, unknown>>;
+  /** undefined = legado/público; null = origem autenticada indisponível. */
+  readonly sessionOrigin?: ErrorSessionOrigin | null;
 }
 
 const COMMON_CODE_MESSAGES: Readonly<Record<string, string>> = Object.freeze({
@@ -145,6 +148,15 @@ export class ApplicationErrorService {
   private readonly notifier = inject(ErrorNotificationService);
   private readonly globalError = inject(GlobalErrorHandlerService);
   private readonly networkStatus = inject(NetworkStatusService);
+  private readonly injector = inject(Injector);
+
+  captureSessionOrigin(): ErrorSessionOrigin | null {
+    return this.injector.get(NotificationSessionLifecycleService).captureSessionOrigin();
+  }
+
+  isCurrentSessionOrigin(origin: ErrorSessionOrigin | null): boolean {
+    return this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(origin);
+  }
 
   normalize(
     error: unknown,
@@ -222,9 +234,21 @@ export class ApplicationErrorService {
     error: unknown,
     options: ApplicationErrorReportOptions
   ): ApplicationErrorDescriptor {
-    const descriptor = this.normalize(error, options);
+    const normalized = this.normalize(error, options);
+    let allowed = options.sessionOrigin === undefined;
+    if (!allowed) {
+      try {
+        allowed = this.isCurrentSessionOrigin(options.sessionOrigin ?? null);
+      } catch {
+        // Escopo explícito não verificável: fail closed para a apresentação.
+      }
+    }
+    const descriptor: ApplicationErrorDescriptor = allowed ? normalized : {
+      ...normalized,
+      presentation: { surface: 'none', severity: normalized.presentation.severity },
+    };
 
-    this.notify(descriptor);
+    if (allowed) this.notify(descriptor);
     this.reportTechnicalError(error, descriptor, options);
 
     return descriptor;

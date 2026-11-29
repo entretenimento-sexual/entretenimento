@@ -19,8 +19,13 @@ function setup(initial: { uid: string } | null = null) {
       { provide: AuthSessionService, useValue: {
         ready$, authUser$, isTerminating$,
         get isTerminatingSnapshot() { return isTerminating$.value; },
+        get currentAuthUser() { return authUser$.value; },
+        terminationVersionSnapshot: 0,
       } },
-      { provide: AuthAppBlockService, useValue: { reason$, invalidation$ } },
+      { provide: AuthAppBlockService, useValue: { reason$, invalidation$,
+        get snapshot() { return reason$.value; },
+        get invalidationSnapshot() { return invalidation$.value; },
+      } },
       { provide: ErrorNotificationService, useValue: { invalidateSessionPresentations: invalidate } },
     ],
   });
@@ -75,6 +80,49 @@ describe('NotificationSessionLifecycleService', () => {
     expect(t.invalidate).toHaveBeenCalledOnce();
     t.authUser$.next(null);
     expect(t.invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('captura origem somente em contexto autenticado pronto e mantém token opaco', () => {
+    const a = { uid: 'a' };
+    const t = setup(a);
+    expect(t.lifecycle.captureSessionOrigin()).toBeNull();
+    t.ready$.next(true);
+    const origin = t.lifecycle.captureSessionOrigin();
+    expect(origin).not.toBeNull();
+    expect(JSON.stringify(origin)).toBe('{}');
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(true);
+    t.authUser$.next(a);
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(true);
+    t.authUser$.next({ uid: 'a' });
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+    expect(t.lifecycle.isCurrentOrigin(t.lifecycle.captureSessionOrigin())).toBe(true);
+  });
+
+  it('não revalida origem anterior após retorno da mesma identidade ou logout falho', () => {
+    const a = { uid: 'a' };
+    const t = setup(a);
+    t.ready$.next(true);
+    const origin = t.lifecycle.captureSessionOrigin();
+    t.authUser$.next({ uid: 'b' });
+    t.authUser$.next(a);
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+    const next = t.lifecycle.captureSessionOrigin();
+    t.isTerminating$.next(true);
+    expect(t.lifecycle.captureSessionOrigin()).toBeNull();
+    t.isTerminating$.next(false);
+    expect(t.lifecycle.isCurrentOrigin(next)).toBe(false);
+    expect(t.lifecycle.isCurrentOrigin(t.lifecycle.captureSessionOrigin())).toBe(true);
+  });
+
+  it('revoga origem na invalidação técnica e rejeita tokens não emitidos', () => {
+    const t = setup({ uid: 'a' });
+    t.ready$.next(true);
+    const origin = t.lifecycle.captureSessionOrigin();
+    t.invalidation$.next({ uid: 'a' });
+    t.reason$.next('auth-invalid');
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+    expect(t.lifecycle.captureSessionOrigin()).toBeNull();
+    expect(t.lifecycle.isCurrentOrigin({} as NonNullable<typeof origin>)).toBe(false);
   });
 
   it('encerra a observação na destruição do injetor', () => {

@@ -7,6 +7,7 @@ import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ApplicationErrorService } from './application-error.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from './notification-session-lifecycle.service';
 import { ErrorNotificationService } from './error-notification.service';
 import { GlobalErrorHandlerService } from './global-error-handler.service';
 import { NetworkStatusService } from '../network/network-status.service';
@@ -20,16 +21,20 @@ describe('ApplicationErrorService', () => {
     handleError: vi.fn(),
   };
 
+  const origin = Object.freeze({}) as ErrorSessionOrigin;
+  const scope = { captureSessionOrigin: vi.fn(() => origin), isCurrentOrigin: vi.fn() };
   let service: ApplicationErrorService;
   let online = true;
 
   beforeEach(() => {
     vi.clearAllMocks();
     online = true;
+    scope.isCurrentOrigin.mockReturnValue(true);
 
     TestBed.configureTestingModule({
       providers: [
         ApplicationErrorService,
+        { provide: NotificationSessionLifecycleService, useValue: scope },
         { provide: ErrorNotificationService, useValue: notifier },
         { provide: GlobalErrorHandlerService, useValue: globalError },
         { provide: NetworkStatusService, useValue: { isOnlineSnapshot: () => online } },
@@ -37,6 +42,31 @@ describe('ApplicationErrorService', () => {
     });
 
     service = TestBed.inject(ApplicationErrorService);
+  });
+
+  it('preserva diagnóstico sem apresentação para origem obsoleta ou ausente', () => {
+    const captured = service.captureSessionOrigin();
+    scope.isCurrentOrigin.mockReturnValue(false);
+    const options = { feature: 'chat', operation: 'send', fallbackMessage: 'Falha.' };
+    const stale = service.report(new Error('old'), { ...options, sessionOrigin: captured });
+    const unavailable = service.report(new Error('missing'), { ...options, sessionOrigin: null });
+    expect(stale.presentation.surface).toBe('none');
+    expect(unavailable.presentation.surface).toBe('none');
+    expect(notifier.showApplicationError).not.toHaveBeenCalled();
+    expect(globalError.handleError).toHaveBeenCalledTimes(2);
+    const diagnostic = globalError.handleError.mock.calls[0][0];
+    expect(diagnostic.skipUserNotification).toBe(true);
+    expect(diagnostic.context).not.toHaveProperty('sessionOrigin');
+  });
+
+  it('preserva feedback de origem válida e o contrato legado sem origem', () => {
+    const options = { feature: 'chat', operation: 'send', fallbackMessage: 'Falha.' };
+    service.report(new Error('active'), { ...options, sessionOrigin: service.captureSessionOrigin() });
+    expect(scope.isCurrentOrigin).toHaveBeenCalledWith(origin);
+    service.report(new Error('public'), options);
+    expect(scope.isCurrentOrigin).toHaveBeenCalledTimes(1);
+    expect(notifier.showApplicationError).toHaveBeenCalledTimes(2);
+    expect(globalError.handleError).toHaveBeenCalledTimes(2);
   });
 
   it('normaliza código de Functions e prioriza reason de domínio conhecido', () => {

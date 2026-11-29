@@ -7,6 +7,7 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { environment } from 'src/environments/environment';
 
 import { ErrorNotificationService } from './error-notification.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from './notification-session-lifecycle.service';
 import {
   isTransientNetworkError,
 } from '../network/network-retry.policy';
@@ -44,7 +45,7 @@ export class GlobalErrorHandlerService implements ErrorHandler {
    * Lida com erros globais da aplicação sem duplicar feedback já emitido por
    * handlers locais. O contexto técnico é sanitizado antes de log/monitoramento.
    */
-  handleError(error: Error | HttpErrorResponse): void {
+  handleError(error: Error | HttpErrorResponse, sessionOrigin?: ErrorSessionOrigin | null): void {
     const notifier = this.injector.get(ErrorNotificationService);
 
     this.logError(error);
@@ -55,7 +56,16 @@ export class GlobalErrorHandlerService implements ErrorHandler {
       (error as any)?.skipUserNotification === true ||
       (error as any)?.silent === true;
 
-    if (!skipUserNotification) {
+    let allowed = sessionOrigin === undefined;
+    if (!skipUserNotification && !allowed) {
+      try {
+        allowed = this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(sessionOrigin ?? null);
+      } catch {
+        // Escopo explícito não verificável: preservar somente diagnóstico.
+      }
+    }
+
+    if (!skipUserNotification && allowed) {
       notifier.showError(userFacingMessage, details);
     }
 
