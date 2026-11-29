@@ -272,29 +272,30 @@ export class LogoutService {
     if (this.terminationInFlight$) return this.terminationInFlight$;
     if (this.logoutFeedback.value?.phase === 'unconfirmed') return EMPTY;
 
-    const url = this.router.url || '';
-
-    if (!this.inRegistrationFlow(url)) {
-      this.applicationError.report(new Error('Hard sign-out initiated'), {
-        feature: 'auth',
-        operation: 'hardSignOutToWelcome',
-        fallbackMessage:
-          'Sua sessão foi encerrada. Faça login novamente.',
-        presentation: { surface: 'snackbar', severity: 'error' },
-        metadata: {
-          scope: 'LogoutService',
-          reason,
-          expectedTermination: true,
-        },
-      });
-    }
-
     let shared$: Observable<void>;
     let user: Auth['currentUser'];
 
     shared$ = defer(() => {
       user = this.auth.currentUser;
       this.authSession.beginTermination();
+      // A orientação de saída pertence ao novo contexto sem sessão, não à
+      // apresentação autenticada que acabou de ser invalidada.
+      const url = this.router.url || '';
+
+      if (!this.inRegistrationFlow(url)) {
+        this.applicationError.report(new Error('Hard sign-out initiated'), {
+          feature: 'auth',
+          operation: 'hardSignOutToWelcome',
+          fallbackMessage:
+            'Sua sessão foi encerrada. Faça login novamente.',
+          presentation: { surface: 'snackbar', severity: 'error' },
+          metadata: {
+            scope: 'LogoutService',
+            reason,
+            expectedTermination: true,
+          },
+        });
+      }
       return this.stopGeolocationBestEffort$();
     }).pipe(
       switchMap(() => forkJoin([this.stopPresenceBestEffort$(), this.deactivatePushBestEffort$()])),

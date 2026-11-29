@@ -59,9 +59,9 @@ describe('ErrorNotificationService', () => {
   });
 
   afterEach(() => {
+    TestBed.resetTestingModule();
     vi.restoreAllMocks();
     vi.useRealTimers();
-    TestBed.resetTestingModule();
   });
 
   it('deve ser criado', () => {
@@ -264,6 +264,58 @@ describe('ErrorNotificationService', () => {
     expect(dialog.open).toHaveBeenCalledTimes(3);
     secondClosed.complete();
     thirdClosed.complete();
+  });
+
+  it('invalida somente o snackbar e os modais administrados e libera reservas', () => {
+    const dismissed = new Subject<void>();
+    const closed = new Subject<boolean>();
+    const dismiss = vi.fn();
+    const close = vi.fn();
+    snackBar.open.mockReturnValueOnce({ afterDismissed: () => dismissed, dismiss });
+    dialog.open.mockReturnValueOnce({ afterClosed: () => closed, close });
+    const presentation = {
+      surface: 'modal' as const, severity: 'warning' as const,
+      primaryAction: { label: 'Continuar', route: '/conta' },
+    };
+    service.showPersistent('Atenção.');
+    service.showApplicationError('Confira.', presentation);
+    service.invalidateSessionPresentations();
+    expect(dismiss).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledWith(false);
+    expect(snackBar.dismiss).not.toHaveBeenCalled();
+
+    const currentClosed = new Subject<boolean>();
+    dialog.open.mockReturnValueOnce({ afterClosed: () => currentClosed, close: vi.fn() });
+    service.showPersistent('Atenção.');
+    service.showApplicationError('Confira.', presentation);
+    dismissed.next();
+    closed.next(true);
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+    service.showApplicationError('Confira.', presentation);
+    expect(dialog.open).toHaveBeenCalledTimes(2);
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+    router.navigateByUrl.mockResolvedValueOnce(true);
+    currentClosed.next(true);
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/conta');
+  });
+
+  it('não mostra erro de navegação tardio depois de invalidar a sessão', async () => {
+    const closed = new Subject<boolean>();
+    let rejectNavigation!: (reason: Error) => void;
+    router.navigateByUrl.mockReturnValueOnce(new Promise<boolean>((_, reject) => {
+      rejectNavigation = reject;
+    }));
+    dialog.open.mockReturnValueOnce({ afterClosed: () => closed, close: vi.fn() });
+    service.showApplicationError('Confira.', {
+      surface: 'modal', severity: 'warning',
+      primaryAction: { label: 'Continuar', route: '/conta' },
+    });
+    closed.next(true);
+    expect(router.navigateByUrl).toHaveBeenCalledOnce();
+    service.invalidateSessionPresentations();
+    rejectNavigation(new Error('late navigation failure'));
+    await Promise.resolve();
+    expect(snackBar.open).not.toHaveBeenCalled();
   });
 
   it('showNotification delega corretamente notificações de sucesso', () => {

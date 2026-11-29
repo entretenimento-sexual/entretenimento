@@ -8,6 +8,7 @@ import { BehaviorSubject, firstValueFrom } from 'rxjs';
 import { describe, beforeEach, afterEach, it, expect, vi } from 'vitest';
 
 import { AppComponent } from './app.component';
+import { NotificationSessionLifecycleService } from './core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionExitService } from './core/services/autentication/auth/auth-session-exit.service';
 import { LogoutService } from './core/services/autentication/auth/logout.service';
 import { AuthOrchestratorService } from './core/services/autentication/auth/auth-orchestrator.service';
@@ -38,6 +39,7 @@ describe('AppComponent', () => {
     canReloadPendingLogout: () => false,
   };
   const orchestratorStub = { start: vi.fn() };
+  const notificationSessionLifecycleStub = { start: vi.fn() };
   const presenceOrchestratorStub = { start: vi.fn() };
   const subscriptionReconciliationStub = { start: vi.fn() };
   const subscriptionAccessStub = { start: vi.fn() };
@@ -67,6 +69,7 @@ describe('AppComponent', () => {
       declarations: [AppComponent],
       providers: [
         { provide: AuthSessionExitService, useValue: exitStub },
+        { provide: NotificationSessionLifecycleService, useValue: notificationSessionLifecycleStub },
         { provide: LogoutService, useValue: logoutStub },
         { provide: AuthOrchestratorService, useValue: orchestratorStub },
         {
@@ -225,7 +228,10 @@ describe('AppComponent', () => {
     fixture.detectChanges();
 
     expect(routerDiagnosticsStub.start).toHaveBeenCalledTimes(1);
+    expect(notificationSessionLifecycleStub.start).toHaveBeenCalledTimes(1);
     expect(exitStub.start).toHaveBeenCalledTimes(1);
+    expect(notificationSessionLifecycleStub.start.mock.invocationCallOrder[0])
+      .toBeLessThan(exitStub.start.mock.invocationCallOrder[0]);
     expect(orchestratorStub.start).toHaveBeenCalledTimes(1);
     expect(presenceOrchestratorStub.start).toHaveBeenCalledTimes(1);
     expect(subscriptionReconciliationStub.start).toHaveBeenCalledTimes(1);

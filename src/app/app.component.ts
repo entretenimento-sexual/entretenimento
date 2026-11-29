@@ -18,6 +18,7 @@ import {
   startWith,
 } from 'rxjs/operators';
 
+import { NotificationSessionLifecycleService } from './core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionExitService } from './core/services/autentication/auth/auth-session-exit.service';
 import { LogoutService } from './core/services/autentication/auth/logout.service';
 import { AuthOrchestratorService } from './core/services/autentication/auth/auth-orchestrator.service';
@@ -38,6 +39,7 @@ import { PlatformSubscriptionReconciliationService } from './payments-core/appli
 export class AppComponent implements OnInit {
   title = 'entretenimento';
   private readonly sessionExit = inject(AuthSessionExitService);
+  private readonly notificationSessionLifecycle = inject(NotificationSessionLifecycleService);
   private readonly logoutService = inject(LogoutService);
   private readonly document = inject(DOCUMENT);
   readonly sessionExitPending$ = this.sessionExit.pending$;
@@ -86,6 +88,7 @@ export class AppComponent implements OnInit {
       this.authDebug.start();
     }
 
+    this.notificationSessionLifecycle.start();
     this.sessionExit.start();
     this.orchestrator.start();
     this.presenceOrchestrator.start();

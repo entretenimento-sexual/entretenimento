@@ -685,6 +685,8 @@ describe('LogoutService global session lifecycle', () => {
 
     await firstValueFrom(service.hardSignOutToWelcome$('auth-invalid'));
 
+    expect(authSession.beginTermination.mock.invocationCallOrder[0])
+      .toBeLessThan(applicationError.report.mock.invocationCallOrder[0]);
     expect(calls).toEqual([
       'session:begin',
       'geolocation',

@@ -58,10 +58,17 @@ export class ErrorNotificationService {
     string,
     ReturnType<typeof setTimeout>
   >();
-  private readonly activeModalKeys = new Set<string>();
-  private readonly activeMessageKeys = new Map<string, symbol>();
+  private readonly activeModalKeys = new Map<string, { close?: () => void }>();
+  private readonly activeMessageKeys = new Map<string, { dismiss?: () => void }>();
+  private presentationGeneration = 0;
 
-  constructor() {}
+  constructor() {
+    this.destroyRef.onDestroy(() => {
+      this.presentationGeneration++;
+      this.clearMessageReservations();
+      this.activeModalKeys.clear();
+    });
+  }
 
   /**
    * Exibe confirmação de operação concluída.
@@ -178,7 +185,26 @@ export class ErrorNotificationService {
    */
   clearError(): void {
     this.snackBar.dismiss();
+    this.clearMessageReservations();
+  }
 
+  /**
+   * Invalida somente as apresentações administradas por este serviço.
+   * A geração muda antes do fechamento: callbacks antigos não podem atuar
+   * sobre o novo contexto, mesmo durante a animação de saída do overlay.
+   */
+  invalidateSessionPresentations(): void {
+    this.presentationGeneration++;
+    const messages = [...this.activeMessageKeys.values()];
+    const modals = [...this.activeModalKeys.values()];
+    this.clearMessageReservations();
+    this.activeModalKeys.clear();
+
+    for (const message of messages) message.dismiss?.();
+    for (const modal of modals) modal.close?.();
+  }
+
+  private clearMessageReservations(): void {
     for (const timeoutId of this.recentMessages.values()) {
       clearTimeout(timeoutId);
     }
@@ -256,7 +282,14 @@ export class ErrorNotificationService {
     ]);
 
     if (this.activeModalKeys.has(modalKey)) return;
-    this.activeModalKeys.add(modalKey);
+    const generation = this.presentationGeneration;
+    const reservation: { close?: () => void } = {};
+    this.activeModalKeys.set(modalKey, reservation);
+    const release = () => {
+      if (this.activeModalKeys.get(modalKey) === reservation) {
+        this.activeModalKeys.delete(modalKey);
+      }
+    };
 
     try {
       const dialogRef = this.dialog.open(ConfirmationDialogComponent, {
@@ -277,22 +310,31 @@ export class ErrorNotificationService {
         },
       });
 
+      reservation.close = () => dialogRef.close(false);
+      if (generation !== this.presentationGeneration) {
+        reservation.close();
+        return;
+      }
+
       dialogRef.afterClosed().pipe(
         take(1),
-        finalize(() => this.activeModalKeys.delete(modalKey))
+        takeUntilDestroyed(this.destroyRef),
+        finalize(release)
       ).subscribe((confirmed) => {
-
-        if (!confirmed || !actionRoute) return;
+        if (generation !== this.presentationGeneration || !confirmed || !actionRoute) return;
 
         void this.router.navigateByUrl(actionRoute).catch(() => {
+          if (generation !== this.presentationGeneration) return;
           this.showError(
             'Não foi possível abrir a próxima etapa. Tente novamente.'
           );
         });
       });
     } catch {
-      this.activeModalKeys.delete(modalKey);
-      this.showBySeverity(message, presentation.severity);
+      release();
+      if (generation === this.presentationGeneration) {
+        this.showBySeverity(message, presentation.severity);
+      }
     }
   }
 
@@ -338,7 +380,8 @@ export class ErrorNotificationService {
 
     // The cooldown does not replace the actual presentation lifecycle.
     // A persistent or long-duration snackbar must not reopen while visible.
-    const presentation = Symbol();
+    const generation = this.presentationGeneration;
+    const presentation: { dismiss?: () => void } = {};
     this.activeMessageKeys.set(messageKey, presentation);
     const releasePresentation = () => {
       if (this.activeMessageKeys.get(messageKey) === presentation) {
@@ -351,6 +394,11 @@ export class ErrorNotificationService {
         duration,
         panelClass: [panelClass],
       });
+      presentation.dismiss = () => snackRef.dismiss();
+      if (generation !== this.presentationGeneration) {
+        presentation.dismiss();
+        return;
+      }
       snackRef.afterDismissed().pipe(
         take(1),
         takeUntilDestroyed(this.destroyRef),
@@ -359,9 +407,11 @@ export class ErrorNotificationService {
     } catch (error) {
       releasePresentation();
       // A tentativa que não abriu a UI não deve consumir a reserva.
-      const timeoutId = this.recentMessages.get(messageKey);
-      if (timeoutId !== undefined) clearTimeout(timeoutId);
-      this.recentMessages.delete(messageKey);
+      if (generation === this.presentationGeneration) {
+        const timeoutId = this.recentMessages.get(messageKey);
+        if (timeoutId !== undefined) clearTimeout(timeoutId);
+        this.recentMessages.delete(messageKey);
+      }
       throw error;
     }
   }

@@ -1,0 +1,87 @@
+import { TestBed } from '@angular/core/testing';
+import { BehaviorSubject } from 'rxjs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { AuthSessionService } from '../autentication/auth/auth-session.service';
+import { AuthAppBlockService } from '../autentication/auth/auth-app-block.service';
+import { ErrorNotificationService } from './error-notification.service';
+import { NotificationSessionLifecycleService } from './notification-session-lifecycle.service';
+
+function setup(initial: { uid: string } | null = null) {
+  const ready$ = new BehaviorSubject(false);
+  const authUser$ = new BehaviorSubject(initial);
+  const isTerminating$ = new BehaviorSubject(false);
+  const reason$ = new BehaviorSubject<string | null>(null);
+  const invalidation$ = new BehaviorSubject<{ uid: string } | null>(null);
+  const invalidate = vi.fn();
+  TestBed.configureTestingModule({
+    providers: [
+      { provide: AuthSessionService, useValue: {
+        ready$, authUser$, isTerminating$,
+        get isTerminatingSnapshot() { return isTerminating$.value; },
+      } },
+      { provide: AuthAppBlockService, useValue: { reason$, invalidation$ } },
+      { provide: ErrorNotificationService, useValue: { invalidateSessionPresentations: invalidate } },
+    ],
+  });
+  const lifecycle = TestBed.inject(NotificationSessionLifecycleService);
+  lifecycle.start();
+  return { lifecycle, ready$, authUser$, isTerminating$, reason$, invalidation$, invalidate };
+}
+
+describe('NotificationSessionLifecycleService', () => {
+  afterEach(() => TestBed.resetTestingModule());
+
+  it('preserva o bootstrap e feedback público, e invalida ao trocar de contexto', () => {
+    const t = setup();
+    t.ready$.next(true);
+    t.lifecycle.start();
+    t.authUser$.next(null);
+    expect(t.invalidate).not.toHaveBeenCalled();
+    const a = { uid: 'a' };
+    t.authUser$.next(a);
+    t.authUser$.next(a);
+    expect(t.invalidate).toHaveBeenCalledTimes(1);
+    t.authUser$.next({ uid: 'b' });
+    expect(t.invalidate).toHaveBeenCalledTimes(2);
+    t.authUser$.next(null);
+    expect(t.invalidate).toHaveBeenCalledTimes(3);
+  });
+
+  it('distingue nova identidade operacional do mesmo UID e restauração após logout falho', () => {
+    const a = { uid: 'a' };
+    const t = setup(a);
+    t.ready$.next(true);
+    t.authUser$.next(a);
+    expect(t.invalidate).not.toHaveBeenCalled();
+    const replacement = { uid: 'a' };
+    t.authUser$.next(replacement);
+    expect(t.invalidate).toHaveBeenCalledTimes(1);
+    t.isTerminating$.next(true);
+    t.authUser$.next(null);
+    expect(t.invalidate).toHaveBeenCalledTimes(2);
+    t.authUser$.next(replacement);
+    t.isTerminating$.next(false);
+    expect(t.invalidate).toHaveBeenCalledTimes(3);
+  });
+
+  it('invalida apenas a sessão tecnicamente bloqueada e não repete no null subsequente', () => {
+    const t = setup({ uid: 'b' });
+    t.ready$.next(true);
+    t.invalidation$.next({ uid: 'a' });
+    t.reason$.next('auth-invalid');
+    expect(t.invalidate).not.toHaveBeenCalled();
+    t.invalidation$.next({ uid: 'b' });
+    expect(t.invalidate).toHaveBeenCalledOnce();
+    t.authUser$.next(null);
+    expect(t.invalidate).toHaveBeenCalledOnce();
+  });
+
+  it('encerra a observação na destruição do injetor', () => {
+    const t = setup({ uid: 'a' });
+    t.ready$.next(true);
+    TestBed.resetTestingModule();
+    t.authUser$.next({ uid: 'b' });
+    expect(t.invalidate).not.toHaveBeenCalled();
+  });
+});
