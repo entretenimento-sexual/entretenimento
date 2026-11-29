@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { firstValueFrom, defer, of, throwError } from 'rxjs';
+import { concat, firstValueFrom, defer, of, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -71,6 +71,77 @@ describe('network-retry.policy', () => {
     await expect(resultPromise).rejects.toEqual({
       code: 'functions/unavailable',
     });
+    expect(attempts).toBe(1);
+  });
+
+  it('não inicia outra leitura se a conexão cair durante o intervalo de retry', async () => {
+    let attempts = 0;
+    let online = true;
+    const failure = { code: 'functions/unavailable' };
+    const resultPromise = firstValueFrom(
+      defer(() => {
+        attempts += 1;
+        return throwError(() => failure);
+      }).pipe(
+        retryIdempotentRead({
+          maximumRetries: 2,
+          baseDelayMs: 100,
+          isOnline: () => online,
+        })
+      )
+    );
+    const assertion = expect(resultPromise).rejects.toBe(failure);
+
+    await vi.advanceTimersByTimeAsync(50);
+    online = false;
+    await vi.advanceTimersByTimeAsync(50);
+
+    await assertion;
+    expect(attempts).toBe(1);
+  });
+
+  it('limita o total de retries mesmo quando a leitura emite antes de falhar', async () => {
+    let attempts = 0;
+    const failure = { code: 'functions/unavailable' };
+    const values: string[] = [];
+    const errors: unknown[] = [];
+    const subscription = defer(() => {
+      attempts += 1;
+      return concat(of('partial'), throwError(() => failure));
+    }).pipe(
+      retryIdempotentRead({
+        maximumRetries: 2,
+        baseDelayMs: 100,
+        maximumDelayMs: 200,
+      })
+    ).subscribe({
+      next: (value) => values.push(value),
+      error: (error) => errors.push(error),
+    });
+
+    try {
+      await vi.advanceTimersByTimeAsync(300);
+      expect(attempts).toBe(3);
+      expect(values).toEqual(['partial', 'partial', 'partial']);
+      expect(errors).toEqual([failure]);
+      expect(subscription.closed).toBe(true);
+    } finally {
+      subscription.unsubscribe();
+    }
+  });
+
+  it('cancela o retry pendente quando o consumidor encerra a inscrição', async () => {
+    let attempts = 0;
+    const subscription = defer(() => {
+      attempts += 1;
+      return throwError(() => ({ code: 'functions/unavailable' }));
+    }).pipe(
+      retryIdempotentRead({ maximumRetries: 2, baseDelayMs: 100 })
+    ).subscribe({ error: () => undefined });
+
+    subscription.unsubscribe();
+    await vi.advanceTimersByTimeAsync(1_000);
+
     expect(attempts).toBe(1);
   });
 

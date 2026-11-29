@@ -8,10 +8,11 @@
 import { HttpErrorResponse } from '@angular/common/http';
 import {
   MonoTypeOperatorFunction,
+  of,
   throwError,
   timer,
 } from 'rxjs';
-import { retry } from 'rxjs/operators';
+import { mergeMap, retry } from 'rxjs/operators';
 
 const TRANSIENT_CODES = new Set([
   'auth/network-request-failed',
@@ -57,7 +58,8 @@ export function retryIdempotentRead<T>(
 
   return retry({
     count: maximumRetries,
-    resetOnSuccess: true,
+    // Bound total resubscriptions, even when a read emits before failing.
+    resetOnSuccess: false,
     delay: (error: unknown, retryCount: number) => {
       if (!isOnline() || !isTransientNetworkError(error)) {
         return throwError(() => error);
@@ -67,7 +69,11 @@ export function retryIdempotentRead<T>(
         baseDelayMs * (2 ** Math.max(0, retryCount - 1)),
         maximumDelayMs
       );
-      return timer(delayMs);
+      // Connectivity can change while waiting. Do not start another read
+      // offline, and preserve the original error for the central pipeline.
+      return timer(delayMs).pipe(
+        mergeMap(() => isOnline() ? of(0) : throwError(() => error))
+      );
     },
   });
 }
