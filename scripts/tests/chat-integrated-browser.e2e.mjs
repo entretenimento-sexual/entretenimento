@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -54,6 +54,7 @@ const nativeRuntimeFailures = [], browserNetworkFailures = [], browserNetworkErr
 const browserNetworkRequests = new Map();
 const provenanceErrors=[], provenanceNavigations=[], nativeXhrEvents=[];
 const nativeXhrObserverCoverage=new Map();
+const nativeFetchObserverCoverage=new Map();
 const phases = [];
 // Diagnostic-only counters: no request body, auth header, UID or URL query recorded.
 const callableCounts = new Map();
@@ -306,6 +307,7 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
       }catch{/* invalid evidence is not attributed */}
     });
     await page.addInitScript(installNativeXhrObservation);
+    await page.addInitScript(installNativeFetchObservation);
   }
   page.on('pageerror', error => {
     const message=String(error.message);
@@ -338,11 +340,17 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   page.on('console', message => {
     // This independent channel only records bounded counters, not URLs or tokens.
     if(browserEngine==='webkit'){
-      const marker=/^\[ChatCertification\] native-xhr (installed|token-unavailable|unsupported-open-arguments|eligible-open|eligible-send|report-(?:send|load|error|abort|timeout|loadend|throw)|binding-(?:missing|rejected|threw))$/.exec(message.text());
+      const marker=/^\[ChatCertification\] native-xhr (installed|token-unavailable|unsupported-open-arguments|open-called|send-called|eligible-open|eligible-send|report-(?:send|load|error|abort|timeout|loadend|throw)|binding-(?:missing|rejected|threw))$/.exec(message.text());
       if(marker){
         const counts=nativeXhrObserverCoverage.get(name)??{};
         counts[marker[1]]=(counts[marker[1]]??0)+1;
         nativeXhrObserverCoverage.set(name,counts);
+      }
+      const fetchMarker=/^\[ChatCertification\] native-fetch (installed|unavailable|called|unsupported-input|firestore-listen|firestore-write|firestore-other|functions|other-origin|inspection-failed|installation-failed)$/.exec(message.text());
+      if(fetchMarker){
+        const counts=nativeFetchObserverCoverage.get(name)??{};
+        counts[fetchMarker[1]]=(counts[fetchMarker[1]]??0)+1;
+        nativeFetchObserverCoverage.set(name,counts);
       }
     }
     const match=/^\[Friends\] pending-read (start|subscribe|join|signal|unsubscribe) (inbound|outbound) (session|profile|post-mutation|explicit|other|session-retry|subscriber-join|canonical-event|listener-recovery|poll|quota-wait)\s*$/.exec(message.text());
@@ -2203,9 +2211,11 @@ try {
   },{});
   writeFileSync(resolve(out,'browser-native-xhr-evidence.json'),JSON.stringify({
     diagnosticOnly:true,observedEvents:nativeXhrEvents.length,signatures,errors:xhrEvidence,
-    observerCoverage:Object.fromEntries(nativeXhrObserverCoverage)
+    observerCoverage:Object.fromEntries(nativeXhrObserverCoverage),
+    fetchCoverage:Object.fromEntries(nativeFetchObserverCoverage)
   },null,2));
   console.log('Browser native XHR observer coverage '+JSON.stringify(Object.fromEntries(nativeXhrObserverCoverage)));
+  console.log('Browser native Fetch observer coverage '+JSON.stringify(Object.fromEntries(nativeFetchObserverCoverage)));
   console.log('Browser native XHR evidence '+JSON.stringify({diagnosticOnly:true,observedEvents:nativeXhrEvents.length,
     signatures,errors:xhrEvidence.length,exactCandidates:xhrEvidence.filter(row=>row.candidateCount===1).length,
     xhrErrorsCorroborated:xhrEvidence.filter(row=>row.xhrErrorCorroborated).length,

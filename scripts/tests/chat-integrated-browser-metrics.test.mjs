@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
+import { installNativeXhrObservation, installNativeFetchObservation } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -290,7 +290,9 @@ test('XHR observer reports installation and send independently when binding is a
   assert.equal(xhr.send('{}'),'sent');
   assert.deepEqual(markers,[
     '[ChatCertification] native-xhr installed',
+    '[ChatCertification] native-xhr open-called',
     '[ChatCertification] native-xhr eligible-open',
+    '[ChatCertification] native-xhr send-called',
     '[ChatCertification] native-xhr eligible-send',
     '[ChatCertification] native-xhr report-send',
     '[ChatCertification] native-xhr binding-missing'
@@ -310,4 +312,37 @@ test('XHR observer reports token failure without changing native methods',()=>{
   assert.equal(FakeXhr.prototype.open,originalOpen);
   assert.equal(FakeXhr.prototype.send,originalSend);
   assert.deepEqual(markers,['[ChatCertification] native-xhr token-unavailable']);
+});
+
+
+test('Fetch observer distinguishes Firestore transports and preserves native return and arguments',()=>{
+  const markers=[],calls=[];
+  const promise=Promise.resolve('native-response');
+  const original=function(...args){calls.push({receiver:this,args});return promise;};
+  const context={fetch:original,URL,location:{href:'http://127.0.0.1:4200/'},console:{debug:message=>markers.push(message)}};
+  runInNewContext(`(${installNativeFetchObservation.toString()})()`,context);
+  const receiver={};
+  const init={method:'POST'};
+  const url='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel?SID=private';
+  assert.equal(context.fetch.call(receiver,url,init),promise);
+  assert.equal(calls[0].receiver,receiver);
+  assert.equal(calls[0].args[0],url);
+  assert.equal(calls[0].args[1],init);
+  assert.equal(context.fetch(new URL('http://127.0.0.1:18080/google.firestore.v1.Firestore/Write/channel')),promise);
+  assert.deepEqual(markers,['[ChatCertification] native-fetch installed','[ChatCertification] native-fetch called',
+    '[ChatCertification] native-fetch firestore-listen','[ChatCertification] native-fetch called',
+    '[ChatCertification] native-fetch firestore-write']);
+  assert.ok(!JSON.stringify(markers).includes('private'));
+});
+
+test('Fetch observer does not coerce unsupported input or suppress native errors',()=>{
+  const markers=[];
+  const error=new Error('native rejection');
+  const input={toString(){throw Error('must not coerce');}};
+  const context={fetch:arg=>{assert.equal(arg,input);throw error;},URL,
+    location:{href:'http://127.0.0.1:4200/'},console:{debug:message=>markers.push(message)}};
+  runInNewContext(`(${installNativeFetchObservation.toString()})()`,context);
+  assert.throws(()=>context.fetch(input),err=>err===error);
+  assert.deepEqual(markers,['[ChatCertification] native-fetch installed','[ChatCertification] native-fetch called',
+    '[ChatCertification] native-fetch unsupported-input']);
 });

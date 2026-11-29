@@ -256,6 +256,7 @@ export function installNativeXhrObservation(){
     }catch{diagnostic('binding-threw');/* observation must not affect XHR */}
   };
   prototype.open=function(...args){
+    diagnostic('open-called');
     const output=Reflect.apply(originalOpen,this,args);
     tracked.delete(this);
     // Avoid coercing arbitrary objects twice.
@@ -269,6 +270,7 @@ export function installNativeXhrObservation(){
     return output;
   };
   prototype.send=function(...args){
+    diagnostic('send-called');
     const metadata=tracked.get(this);
     if(!metadata)return Reflect.apply(originalSend,this,args);
     diagnostic('eligible-send');
@@ -283,4 +285,40 @@ export function installNativeXhrObservation(){
     catch(error){report(row,'throw');cleanup();throw error;}
   };
   diagnostic('installed');
+}
+
+
+// Observe Fetch invocation independently of XHR. No Promise handlers, body
+// reads, additional requests or changes to the returned native Promise.
+export function installNativeFetchObservation(){
+  const diagnostic=event=>{
+    try{console.debug('[ChatCertification] native-fetch '+event);}catch{/* diagnostic only */}
+  };
+  const originalFetch=globalThis.fetch;
+  if(typeof originalFetch!=='function'){diagnostic('unavailable');return;}
+  try{
+    globalThis.fetch=function(...args){
+      diagnostic('called');
+      try{
+        const input=args[0];
+        const raw=typeof input==='string'?input:
+          input instanceof URL?input.href:
+          typeof Request==='function'&&input instanceof Request?input.url:null;
+        if(raw===null)diagnostic('unsupported-input');
+        else{
+          const url=new URL(raw,location.href);
+          const local=url.hostname==='127.0.0.1'&&url.protocol==='http:';
+          if(local&&url.port==='18080'){
+            const path=url.pathname;
+            if(path==='/google.firestore.v1.Firestore/Listen/channel')diagnostic('firestore-listen');
+            else if(path==='/google.firestore.v1.Firestore/Write/channel')diagnostic('firestore-write');
+            else diagnostic('firestore-other');
+          }else if(local&&url.port==='15001')diagnostic('functions');
+          else diagnostic('other-origin');
+        }
+      }catch{diagnostic('inspection-failed');}
+      return Reflect.apply(originalFetch,this,args);
+    };
+    diagnostic('installed');
+  }catch{diagnostic('installation-failed');}
 }
