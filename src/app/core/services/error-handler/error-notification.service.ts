@@ -22,7 +22,8 @@
 // - a interface recebe apenas mensagens previamente definidas como seguras.
 // -----------------------------------------------------------------------------
 
-import { Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { Router } from '@angular/router';
@@ -51,12 +52,14 @@ export class ErrorNotificationService {
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly defaultDuration = 5000;
   private readonly recentMessages = new Map<
     string,
     ReturnType<typeof setTimeout>
   >();
   private readonly activeModalKeys = new Set<string>();
+  private readonly activeMessageKeys = new Map<string, symbol>();
 
   constructor() {}
 
@@ -181,6 +184,7 @@ export class ErrorNotificationService {
     }
 
     this.recentMessages.clear();
+    this.activeMessageKeys.clear();
   }
 
   /**
@@ -330,14 +334,30 @@ export class ErrorNotificationService {
     duration: number | undefined
   ): void {
     const messageKey = JSON.stringify([panelClass, message]);
-    if (!this.reserveMessage(messageKey)) return;
+    if (this.activeMessageKeys.has(messageKey) || !this.reserveMessage(messageKey)) return;
+
+    // The cooldown does not replace the actual presentation lifecycle.
+    // A persistent or long-duration snackbar must not reopen while visible.
+    const presentation = Symbol();
+    this.activeMessageKeys.set(messageKey, presentation);
+    const releasePresentation = () => {
+      if (this.activeMessageKeys.get(messageKey) === presentation) {
+        this.activeMessageKeys.delete(messageKey);
+      }
+    };
 
     try {
-      this.snackBar.open(message, 'Fechar', {
+      const snackRef = this.snackBar.open(message, 'Fechar', {
         duration,
         panelClass: [panelClass],
       });
+      snackRef.afterDismissed().pipe(
+        take(1),
+        takeUntilDestroyed(this.destroyRef),
+        finalize(releasePresentation)
+      ).subscribe();
     } catch (error) {
+      releasePresentation();
       // A tentativa que não abriu a UI não deve consumir a reserva.
       const timeoutId = this.recentMessages.get(messageKey);
       if (timeoutId !== undefined) clearTimeout(timeoutId);

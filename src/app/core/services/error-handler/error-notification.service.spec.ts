@@ -13,7 +13,7 @@ import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
 import { Router } from '@angular/router';
-import { Subject } from 'rxjs';
+import { of, Subject } from 'rxjs';
 import {
   afterEach,
   beforeEach,
@@ -55,6 +55,7 @@ describe('ErrorNotificationService', () => {
     service = TestBed.inject(ErrorNotificationService);
 
     vi.clearAllMocks();
+    snackBar.open.mockReturnValue({ afterDismissed: () => of(undefined) });
   });
 
   afterEach(() => {
@@ -168,6 +169,54 @@ describe('ErrorNotificationService', () => {
     service.showInfo('Mensagem repetida');
 
     expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('mantém aviso persistente deduplicado após o TTL até o fechamento real', () => {
+    const dismissed = new Subject<void>();
+    snackBar.open.mockReturnValueOnce({ afterDismissed: () => dismissed });
+
+    service.showPersistent('Atenção necessária.');
+    vi.advanceTimersByTime(20000);
+    service.showPersistent('Atenção necessária.');
+    expect(snackBar.open).toHaveBeenCalledTimes(1);
+
+    dismissed.complete();
+    service.showPersistent('Atenção necessária.');
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('não reabre snackbar de longa duração enquanto estiver ativo', () => {
+    const dismissed = new Subject<void>();
+    snackBar.open.mockReturnValueOnce({ afterDismissed: () => dismissed });
+
+    service.showWarning('Operação em andamento.', 15000);
+    vi.advanceTimersByTime(6000);
+    service.showWarning('Operação em andamento.', 15000);
+    expect(snackBar.open).toHaveBeenCalledTimes(1);
+
+    dismissed.next();
+    service.showWarning('Operação em andamento.', 15000);
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('fechamento tardio de reserva anterior não libera nova apresentação', () => {
+    const oldDismissed = new Subject<void>();
+    const newDismissed = new Subject<void>();
+    snackBar.open
+      .mockReturnValueOnce({ afterDismissed: () => oldDismissed })
+      .mockReturnValueOnce({ afterDismissed: () => newDismissed });
+
+    service.showPersistent('Atenção.');
+    service.clearError();
+    service.showPersistent('Atenção.');
+    oldDismissed.next();
+    vi.advanceTimersByTime(5000);
+    service.showPersistent('Atenção.');
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+
+    newDismissed.next();
+    service.showPersistent('Atenção.');
+    expect(snackBar.open).toHaveBeenCalledTimes(3);
   });
 
   it('não oculta erro nem aviso persistente com texto informativo idêntico', () => {
