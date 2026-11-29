@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { NgbModal } from '@ng-bootstrap/ng-bootstrap';
-import { firstValueFrom, of } from 'rxjs';
+import { firstValueFrom, NEVER, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -15,7 +15,13 @@ describe('PhotoEditorLauncherService', () => {
       setEditDraft: vi.fn(),
       clearDraft: vi.fn(),
     };
-    const mediaErrorMock = { report: vi.fn() };
+    const origin = Object.freeze({});
+    const mediaErrorMock = {
+      report: vi.fn(),
+      captureSessionOrigin: vi.fn(() => origin),
+      isCurrentSessionOrigin: vi.fn(() => true),
+      observeSessionOriginRevocation$: vi.fn(() => NEVER),
+    };
     const modalMock = {
       open: vi.fn(() => ({
         result: Promise.resolve(resultPayload),

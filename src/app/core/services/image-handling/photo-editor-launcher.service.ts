@@ -29,6 +29,7 @@ import {
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
 import { MediaApplicationErrorService } from '../media/media-application-error.service';
 import type { MediaErrorReason } from '../media/media-error.catalog';
+import type { ErrorSessionOrigin } from '../error-handler/notification-session-lifecycle.service';
 import {
   PhotoEditorContext,
   PhotoEditorModalProcessSuccess,
@@ -61,6 +62,8 @@ export class PhotoEditorLauncherService {
   private readonly authSession = inject(AuthSessionService);
   private readonly session = inject(PhotoEditorSessionService);
   private readonly mediaError = inject(MediaApplicationErrorService);
+  private activeLaunch: number | null = null;
+  private launchGeneration = 0;
 
   editFile$(
     file: File,
@@ -68,7 +71,7 @@ export class PhotoEditorLauncherService {
   ): Observable<PhotoEditorProcessedResult | null> {
     const options = this.normalizeOptions(sourceOrOptions);
 
-    return this.withAuthenticatedUid$(options.source, (ownerUid) => {
+    return this.withAuthenticatedUid$(options.source, (ownerUid, origin, generation, markDraft) => {
       this.session.setCreateDraft(
         file,
         ownerUid,
@@ -79,14 +82,15 @@ export class PhotoEditorLauncherService {
         }
       );
 
-      return this.openEditorModal$();
+      markDraft();
+      return this.openEditorModal$(origin, generation);
     });
   }
 
   editStoredPhoto$(
     command: StoredPhotoEditorLaunchCommand
   ): Observable<PhotoEditorProcessedResult | null> {
-    return this.withAuthenticatedUid$('profile-photos', (authenticatedUid) => {
+    return this.withAuthenticatedUid$('profile-photos', (authenticatedUid, origin, generation, markDraft) => {
       const ownerUid = String(command.ownerUid ?? '').trim();
       if (!ownerUid || ownerUid !== authenticatedUid) {
         return throwError(() => this.createMediaError(
@@ -110,43 +114,66 @@ export class PhotoEditorLauncherService {
         fileName: command.fileName ?? null,
       });
 
-      return this.openEditorModal$();
+      markDraft();
+      return this.openEditorModal$(origin, generation);
     });
   }
 
   private withAuthenticatedUid$(
     source: PhotoEditorSource,
-    factory: (uid: string) => Observable<PhotoEditorProcessedResult | null>
+    factory: (uid: string, origin: ErrorSessionOrigin, generation: number, markDraft: () => void) => Observable<PhotoEditorProcessedResult | null>
   ): Observable<PhotoEditorProcessedResult | null> {
-    return this.authSession.uid$.pipe(
-      take(1),
-      switchMap((uid) => {
-        const ownerUid = String(uid ?? '').trim();
-        if (!ownerUid) {
-          return throwError(() => this.createMediaError(
-            'photo_editor_auth_required',
-            'Usuário não autenticado para abrir o editor de fotos.'
-          ));
-        }
+    return defer(() => {
+      // Uma abertura concorrente não pode substituir o draft de um modal ativo.
+      if (this.activeLaunch !== null) return of(null);
+      const generation = ++this.launchGeneration;
+      const origin = this.mediaError.captureSessionOrigin();
+      this.activeLaunch = generation;
+      let ownsDraft = false;
 
-        return factory(ownerUid).pipe(
-          // Fechar modal e cancelar import/resultados atrasados após logout.
-          takeUntil(this.authSession.uid$.pipe(filter((nextUid) => nextUid !== ownerUid))),
-          defaultIfEmpty(null)
-        );
-      }),
-      catchError((error: unknown) => {
-        this.reportMediaError(error, source);
-        return throwError(() => error);
-      })
-    );
+      return this.authSession.uid$.pipe(
+        take(1),
+        switchMap((uid) => {
+          const ownerUid = String(uid ?? '').trim();
+          if (!ownerUid || !origin || !this.mediaError.isCurrentSessionOrigin(origin)) {
+            return throwError(() => this.createMediaError(
+              'photo_editor_auth_required',
+              'Usuário não autenticado para abrir o editor de fotos.'
+            ));
+          }
+
+          return defer(() => factory(ownerUid, origin, generation, () => { ownsDraft = true; })).pipe(
+            takeUntil(this.mediaError.observeSessionOriginRevocation$(origin)),
+            filter(() => this.mediaError.isCurrentSessionOrigin(origin)),
+            defaultIfEmpty(null)
+          );
+        }),
+        catchError((error: unknown) => {
+          this.reportMediaError(error, source, origin);
+          return origin && !this.mediaError.isCurrentSessionOrigin(origin)
+            ? of(null)
+            : throwError(() => error);
+        }),
+        finalize(() => {
+          if (this.activeLaunch !== generation) return;
+          if (ownsDraft) this.session.clearDraft();
+          this.activeLaunch = null;
+        })
+      );
+    });
   }
 
-  private openEditorModal$(): Observable<PhotoEditorProcessedResult | null> {
+  private openEditorModal$(
+    origin: ErrorSessionOrigin,
+    generation: number
+  ): Observable<PhotoEditorProcessedResult | null> {
     return from(import(
       'src/app/photo-editor/photo-editor/photo-editor.component'
     )).pipe(
       switchMap(({ PhotoEditorComponent }) => defer(() => {
+        if (!this.mediaError.isCurrentSessionOrigin(origin) || this.activeLaunch !== generation) {
+          return of(null);
+        }
         const focusOrigin = this.resolveFocusOrigin();
         this.releaseFocusBeforeModal();
 
@@ -181,15 +208,10 @@ export class PhotoEditorLauncherService {
               // Dismiss também libera buffers próprios do componente modal.
               modalRef.dismiss?.('auth-changed');
             }
-            this.session.clearDraft();
-            this.restoreFocusAfterModal(focusOrigin);
+            this.restoreFocusAfterModal(focusOrigin, origin, generation);
           })
         );
-      })),
-      catchError((error: unknown) => {
-        this.session.clearDraft();
-        return throwError(() => error);
-      })
+      }))
     );
   }
 
@@ -222,11 +244,17 @@ export class PhotoEditorLauncherService {
     }
   }
 
-  private restoreFocusAfterModal(focusOrigin: HTMLElement | null): void {
+  private restoreFocusAfterModal(
+    focusOrigin: HTMLElement | null,
+    origin: ErrorSessionOrigin,
+    generation: number
+  ): void {
     if (!focusOrigin) return;
     setTimeout(() => {
       if (
-        focusOrigin.isConnected
+        this.launchGeneration === generation
+        && this.mediaError.isCurrentSessionOrigin(origin)
+        && focusOrigin.isConnected
         && !focusOrigin.hasAttribute('disabled')
       ) {
         focusOrigin.focus({ preventScroll: true });
@@ -243,9 +271,11 @@ export class PhotoEditorLauncherService {
 
   private reportMediaError(
     error: unknown,
-    source: PhotoEditorSource
+    source: PhotoEditorSource,
+    sessionOrigin: ErrorSessionOrigin | null
   ): void {
     this.mediaError.report(error, {
+      sessionOrigin,
       operation: 'photoEditor.launch',
       reasonHint: 'photo_editor_failed',
       metadata: {

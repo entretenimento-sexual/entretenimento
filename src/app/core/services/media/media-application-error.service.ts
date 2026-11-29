@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import type { Observable } from 'rxjs';
 
 import {
   ApplicationErrorDescriptor,
@@ -49,6 +50,10 @@ export class MediaApplicationErrorService {
 
   isCurrentSessionOrigin(origin: ErrorSessionOrigin | null): boolean {
     return this.applicationError.isCurrentSessionOrigin(origin);
+  }
+
+  observeSessionOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
+    return this.applicationError.observeSessionOriginRevocation$(origin);
   }
 
   report(
