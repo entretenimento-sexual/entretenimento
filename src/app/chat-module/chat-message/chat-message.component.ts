@@ -29,7 +29,7 @@
 // - o componente deve renderizar estado e ações, não executar deleteDoc indireto.
 // ============================================================================
 import { Component, DestroyRef, inject, input, OnInit } from '@angular/core';
-import { combineLatest, from, of } from 'rxjs';
+import { combineLatest, defer, from, of } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -53,7 +53,7 @@ import { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 
 import { FirestoreUserQueryService } from 'src/app/core/services/data-handling/firestore-user-query.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
-import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
 
@@ -91,6 +91,7 @@ export class ChatMessageComponent implements OnInit {
     { emoji: '👀', label: 'Reagir com olhos' },
   ];
 
+  private readonly chatId$ = toObservable(this.chatId);
   private readonly message$ = toObservable(this.message).pipe(
     distinctUntilChanged((a, b) =>
       (a?.id ?? null) === (b?.id ?? null) &&
@@ -115,7 +116,7 @@ export class ChatMessageComponent implements OnInit {
     private readonly reactionWriter: ChatReactionWriteService,
     private readonly firestoreUserQuery: FirestoreUserQueryService,
     private readonly authSession: AuthSessionService,
-    private readonly errorNotifier: ErrorNotificationService,
+    private readonly applicationError: ApplicationErrorService,
     private readonly globalError: GlobalErrorHandlerService,
     private readonly privacyDebug: PrivacyDebugLoggerService,
   ) {}
@@ -252,18 +253,33 @@ export class ChatMessageComponent implements OnInit {
       return;
     }
 
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) return;
+
+    const isSameTarget = () => this.currentUserUid === uid &&
+      String(this.chatId() ?? '').trim() === chatId &&
+      String(this.message()?.id ?? '').trim() === messageId &&
+      this.message().deleted !== true;
+    const isCurrent = () => isSameTarget() && this.applicationError.isCurrentSessionOrigin(origin);
+    const canonicalReaction = () => this.message().deleted === true ? null :
+      String(this.message()?.reactionsByUser?.[this.currentUserUid ?? ''] ?? '').trim() || null;
     const previousReaction = this.selectedReaction;
     const nextReaction = previousReaction === emoji ? null : emoji;
     this.selectedReaction = nextReaction;
     this.isSavingReaction = true;
 
-    from(this.reactionWriter.write(chatId, messageId, uid, nextReaction))
+    defer(() => from(this.reactionWriter.write(chatId, messageId, uid, nextReaction)))
       .pipe(
+        takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
         takeUntil(this.authSession.uid$.pipe(
           filter((activeUid) => String(activeUid ?? '').trim() !== uid)
         )),
+        takeUntil(this.chatId$.pipe(
+          filter(activeChatId => String(activeChatId ?? '').trim() !== chatId)
+        )),
         takeUntil(this.message$.pipe(
-          filter((activeMessage) => String(activeMessage?.id ?? '').trim() !== messageId)
+          filter((activeMessage) => String(activeMessage?.id ?? '').trim() !== messageId ||
+            activeMessage?.deleted === true)
         )),
         tap(() => {
           this.dbg('persistDirectChatReaction -> ok', {
@@ -273,15 +289,20 @@ export class ChatMessageComponent implements OnInit {
           });
         }),
         catchError((error) => {
-          this.selectedReaction = previousReaction;
-          this.reportError(
-            'Não foi possível salvar a reação.',
-            error,
-            { op: 'persistDirectChatReaction', chatId, messageId }
-          );
+          if (isCurrent()) this.selectedReaction = canonicalReaction();
+          this.applicationError.report(error, {
+            feature: 'direct-chat',
+            operation: 'persistDirectChatReaction',
+            fallbackMessage: 'Não foi possível salvar a reação.',
+            sessionOrigin: origin,
+            ...(isSameTarget() ? {} : { presentation: { surface: 'none' as const, severity: 'error' as const } }),
+          });
           return of(void 0);
         }),
         finalize(() => {
+          // A revogação pode ocorrer mantendo o UID e o mesmo balão.
+          // Nunca preservar a projeção otimista da operação revogada.
+          if (!isCurrent()) this.selectedReaction = canonicalReaction();
           this.isSavingReaction = false;
         }),
         takeUntilDestroyed(this.destroyRef)
@@ -447,7 +468,12 @@ export class ChatMessageComponent implements OnInit {
     notifyUser = true
   ): void {
     if (notifyUser) {
-      try { this.errorNotifier.showError(userMessage); } catch { }
+      this.applicationError.report(error, {
+        feature: 'direct-chat',
+        operation: String(context?.['op'] ?? 'chat-message'),
+        fallbackMessage: userMessage,
+      });
+      return;
     }
 
     try {

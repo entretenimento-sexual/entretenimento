@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { combineLatest, distinctUntilChanged, filter, map } from 'rxjs';
+import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, take, type Observable } from 'rxjs';
 import type { User } from 'firebase/auth';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -33,10 +33,15 @@ export class NotificationSessionLifecycleService {
   private ready = false;
   private operationalUser: User | null = null;
   private generation = 0;
+  private readonly generation$ = new BehaviorSubject(0);
   private readonly origins = new WeakMap<ErrorSessionOrigin, OriginRecord>();
 
   constructor() {
-    this.destroyRef.onDestroy(() => { this.destroyed = true; });
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.generation$.next(++this.generation);
+      this.generation$.complete();
+    });
   }
 
   /** Capturar na admissão da operação, nunca no catchError. */
@@ -57,6 +62,14 @@ export class NotificationSessionLifecycleService {
     return !!record && record.generation === this.generation &&
       record.terminationVersion === this.session.terminationVersionSnapshot &&
       this.isCurrentUser(record.user);
+  }
+
+  observeOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
+    return this.generation$.pipe(
+      filter(() => !this.isCurrentOrigin(origin)),
+      take(1),
+      map(() => void 0)
+    );
   }
 
   private isCurrentUser(user: User): boolean {
@@ -92,7 +105,7 @@ export class NotificationSessionLifecycleService {
       this.operationalUser = user;
       if (!hadBaseline) return;
       // Revogar origens antes de encerrar overlays e seus callbacks.
-      this.generation++;
+      this.generation$.next(++this.generation);
       this.notifications.invalidateSessionPresentations();
     });
   }

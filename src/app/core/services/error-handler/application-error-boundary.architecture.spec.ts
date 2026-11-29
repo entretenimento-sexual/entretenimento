@@ -31,7 +31,6 @@ const INFRASTRUCTURE_EXCEPTIONS = new Set<string>([
  *   diminuir de forma explícita até chegar a zero;
  */
 const LEGACY_MANUAL_COMPOSITION_BASELINE = new Set<string>([
-  'chat-module/chat-message/chat-message.component.ts',
   'chat-module/chat-rooms/chat-rooms.component.ts',
   'core/services/batepapo/room-services/room-management.service.ts',
   'core/services/batepapo/room-services/room-messages.service.ts',
@@ -136,6 +135,6 @@ describe('Application error ownership boundary', () => {
   });
 
   it('mantém explícito o tamanho atual da dívida legada', () => {
-    expect(LEGACY_MANUAL_COMPOSITION_BASELINE.size).toBe(17);
+    expect(LEGACY_MANUAL_COMPOSITION_BASELINE.size).toBe(16);
   });
 });

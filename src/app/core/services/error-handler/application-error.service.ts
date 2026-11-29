@@ -19,6 +19,7 @@
 // -----------------------------------------------------------------------------
 
 import { Injectable, Injector, inject } from '@angular/core';
+import type { Observable } from 'rxjs';
 
 import { NetworkStatusService } from '../network/network-status.service';
 import {
@@ -156,6 +157,10 @@ export class ApplicationErrorService {
 
   isCurrentSessionOrigin(origin: ErrorSessionOrigin | null): boolean {
     return this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(origin);
+  }
+
+  observeSessionOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
+    return this.injector.get(NotificationSessionLifecycleService).observeOriginRevocation$(origin);
   }
 
   normalize(
