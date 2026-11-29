@@ -31,17 +31,49 @@ window.probe=()=>{
   try{xhr.send('{}');row.returned=true;save();}catch(e){row.threw=true;save();}
  }
 };
-// Open the signal channel before navigating; do not schedule an arbitrary delay
-// as a substitute for evidence that the server received the replacement request.
-let signal;
-window.prepareReplacement=()=>{
- signal=new EventSource('/replacement-signal');
- signal.addEventListener('ready',()=>{window.signalReady=true;});
- signal.addEventListener('replacement-held',()=>{
-  signal.close();state.replacementSignal=true;save();window.probe();
- });
+// The controller is a separate same-origin window. It must reach the original
+// document while the server holds the replacement, not the new document.
+const originalDocument=document;
+window.probeIdentity=()=>({token:state.token,original:window.document===originalDocument});
+window.triggerFromController=expected=>{
+ if(state.token!==expected||window.document!==originalDocument||state.rows.length!==0)
+   throw Error('original document unavailable');
+ state.replacementSignal=true;save();window.probe();
+ return {token:state.token,original:true,started:state.rows.length};
 };
-window.replace=()=>{if(!window.signalReady)throw Error('signal not ready');location.assign('/replacement');};
+</script></body></html>`;
+const controllerSource=`<!doctype html><html lang="en"><meta charset="utf-8"><title>controller</title><body>
+<button id="open" type="button">Open experimental window</button><script>
+const status={ready:false,received:false,triggered:false,native:[],failure:null};
+window.controllerStatus=status;
+addEventListener('error',e=>{if(e instanceof ErrorEvent)status.native.push('error');});
+addEventListener('unhandledrejection',()=>status.native.push('unhandledrejection'));
+let child,expected;
+const signal=new EventSource('/replacement-signal');
+signal.addEventListener('ready',()=>{status.ready=true;});
+document.querySelector('#open').addEventListener('click',()=>{
+ child=window.open('/initial','native-safari-experiment');
+ if(!child)status.failure='window-open-blocked';
+});
+window.childIdentity=()=>{
+ try{return child?.probeIdentity?.()??null;}catch{return null;}
+};
+window.startReplacement=token=>{
+ const identity=window.childIdentity();
+ if(!status.ready||!identity?.original||identity.token!==token)throw Error('controller not ready');
+ expected=token;
+ child.location.assign('/replacement');
+ return true;
+};
+signal.addEventListener('replacement-held',()=>{
+ status.received=true;
+ try{
+   const result=child.triggerFromController(expected);
+   status.triggered=result.original===true&&result.token===expected&&result.started===3;
+   if(!status.triggered)status.failure='trigger-not-confirmed';
+ }catch{status.failure='original-document-unavailable';}
+ signal.close();
+});
 </script></body></html>`;
 let replacement=null, signalResponse=null;
 const server=http.createServer((req,res)=>{
@@ -50,6 +82,7 @@ const server=http.createServer((req,res)=>{
  evidence.server.push(row);res.on('finish',()=>{row.finished=true;row.status=res.statusCode;});
  req.resume();res.setHeader('Cache-Control','no-store');
  if(path==='/initial'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(pageSource);}
+ else if(path==='/controller'){res.setHeader('Content-Type','text/html; charset=utf-8');res.end(controllerSource);}
  else if(path==='/replacement-signal'){
   res.setHeader('Content-Type','text/event-stream');res.setHeader('Connection','keep-alive');
   signalResponse=res;res.write('event: ready\ndata: ready\n\n');
@@ -57,7 +90,7 @@ const server=http.createServer((req,res)=>{
  }else if(path==='/replacement'){
   replacement=row;res.setHeader('Content-Type','text/html; charset=utf-8');
   if(signalResponse&&!signalResponse.destroyed)signalResponse.write('event: replacement-held\ndata: held\n\n');
-  setTimeout(()=>{row.releaseMs=Date.now();res.end('<!doctype html><html lang="en"><title>replacement</title><body>replacement</body></html>');},3500);
+  setTimeout(()=>{row.releaseMs=Date.now();res.end('<!doctype html><html lang="en"><title>replacement</title><body>replacement</body></html>');},7000);
  }else if(aliases.some(a=>path==='/api/'+a)&&req.method==='POST'){
   res.setHeader('Content-Type','application/json');res.end('{"ok":true}');
  }else{res.statusCode=404;res.end();}
@@ -102,20 +135,42 @@ try{
  evidence.control={native:control.native,rows:control.rows};
  assert.deepEqual(control.native,[]);assert.ok(control.rows.every(r=>r.returned&&!r.threw&&r.terminal==='load'&&r.status===200));
  assert.ok(aliases.every(a=>evidence.server.slice(controlStart).filter(r=>r.path==='/api/'+a&&r.finished&&r.status===200).length===1));
- await navigate();const initial=await read();const offset=evidence.server.length;
- await execute('window.prepareReplacement();return true');
- await poll(()=>execute('return window.signalReady===true'),value=>value===true);
- await execute('setTimeout(window.replace,0);return true');
+ // The signal recipient now remains mounted throughout replacement.
+ await command('POST',sessionPath+'/url',{url:origin+'/controller'});
+ const controllerHandle=await command('GET',sessionPath+'/window');
+ const beforeHandles=await command('GET',sessionPath+'/window/handles');
+ const openButton=await command('POST',sessionPath+'/element',{using:'css selector',value:'#open'});
+ const elementId=openButton['element-6066-11e4-a52e-4f735466cecf'];
+ assert.ok(elementId,'Controller button missing');
+ await command('POST',sessionPath+'/element/'+encodeURIComponent(elementId)+'/click',{});
+ const handles=await poll(()=>command('GET',sessionPath+'/window/handles'),value=>value.filter(h=>!beforeHandles.includes(h)).length===1);
+ const childHandle=handles.find(h=>!beforeHandles.includes(h));
+ assert.notEqual(childHandle,controllerHandle);
+ await command('POST',sessionPath+'/window',{handle:controllerHandle});
+ const initial=await poll(()=>execute('return window.childIdentity()'),value=>value?.original===true&&typeof value.token==='string');
+ await poll(()=>execute('return window.controllerStatus'),value=>value.ready===true&&value.failure===null);
+ const offset=evidence.server.length;
+ // Schedule only the navigation; request sends depend on actual ingress signal.
+ await execute('setTimeout(()=>window.startReplacement('+JSON.stringify(initial.token)+'),0);return true');
+ const controller=await poll(()=>execute('return window.controllerStatus'),value=>value.received||value.failure!==null);
+ evidence.controller={distinctWindows:true,signal:controller.received,triggered:controller.triggered,
+   failure:controller.failure,native:controller.native};
+ await command('POST',sessionPath+'/window',{handle:childHandle});
  await poll(()=>command('GET',sessionPath+'/title'),title=>title==='replacement');
  const observed=await read();assert.equal(observed.token,initial.token,'Original-document identity lost');
+ await command('POST',sessionPath+'/window',{handle:controllerHandle});
+ const finalController=await execute('return window.controllerStatus');
+ evidence.controller={distinctWindows:true,signal:finalController.received,triggered:finalController.triggered,
+   failure:finalController.failure,native:finalController.native};
+
  assert.ok(replacement?.finished&&Number.isFinite(replacement.releaseMs),'Replacement response not observed');
  const ingress=evidence.server.slice(offset).filter(r=>r.path.startsWith('/api/'));
- const classification=classifyNativeSafari({originalToken:initial.token,observed,replacement,ingress});
+ const classification=classifyNativeSafari({originalToken:initial.token,observed,replacement,ingress,controller:evidence.controller});
  evidence.replacement={native:observed.native,rows:observed.rows,signal:observed.replacementSignal,
   ordered:classification.ordered,complete:classification.complete,ingress:ingress.length};
  evidence.valid=classification.valid;evidence.outcome=classification.outcome;
  if(!evidence.valid)process.exitCode=1;
- console.log('Safari native provenance '+JSON.stringify({browser:evidence.browser,valid:evidence.valid,outcome:evidence.outcome}));
+ console.log('Safari native provenance '+JSON.stringify({browser:evidence.browser,valid:evidence.valid,outcome:evidence.outcome,controller:evidence.controller,ordered:classification.ordered,complete:classification.complete,requests:observed.rows.length,ingress:ingress.length}));
 }catch(error){evidence.errorKind=error.name;console.error(error);process.exitCode=1;}
 finally{
  if(session&&driver){try{await fetch('http://127.0.0.1:'+driver.spawnargs.at(-1)+'/session/'+encodeURIComponent(session),{method:'DELETE',signal:AbortSignal.timeout(5000)});}catch{}}

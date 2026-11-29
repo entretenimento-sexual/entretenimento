@@ -1,8 +1,10 @@
 // No missing observation can be interpreted as a successful diagnostic.
-export function classifyNativeSafari({originalToken, observed, replacement, ingress}) {
+export function classifyNativeSafari({originalToken, observed, replacement, ingress, controller}) {
   const aliases=['alpha','beta','gamma'];
   const rows=observed?.rows??[];
-  const ordered=!!replacement?.finished&&Number.isFinite(replacement.receivedMs)&&
+  const controllerValid=controller?.distinctWindows===true&&controller.signal===true&&controller.triggered===true&&
+    controller.failure===null&&Array.isArray(controller.native)&&controller.native.length===0;
+  const ordered=controllerValid&&!!replacement?.finished&&Number.isFinite(replacement.receivedMs)&&
     Number.isFinite(replacement.releaseMs)&&replacement.receivedMs<replacement.releaseMs&&
     observed?.token===originalToken&&observed?.replacementSignal===true&&
     rows.length===3&&aliases.every(alias=>rows.filter(row=>row.alias===alias).length===1)&&

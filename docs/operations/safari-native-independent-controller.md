@@ -1,0 +1,5 @@
+# B.4.3.75 — Native Safari independent controller
+
+The first native Safari 27.2 run [46249619401](https://github.com/entretenimento-sexual/entretenimento/actions/runs/46249619401) established SafariDriver, passed all 13 classifier tests and both intentional native exception controls, and returned an inconclusive result. The signal channel lived inside the replacing document; no experimental XHR was observed.
+
+Use a separate same-origin controller window opened by a WebDriver button click. It keeps the EventSource connection active while the child navigates. Only after server ingress is signaled may the controller invoke the original child document's probe, with identity and send-count checks. The server holds the response for a bounded observation interval, not as a substitute for ingress evidence. Record controller signal, trigger, failure and native exceptions. Missing observation, window identity failure, lost access or mixed results remain inconclusive. A native Safari result does not supersede the strict Linux Playwright gates or authorize V2 activation. No productive code or dependencies are changed.
