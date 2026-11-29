@@ -296,6 +296,14 @@ export function installNativeFetchObservation(){
   };
   const originalFetch=globalThis.fetch;
   if(typeof originalFetch!=='function'){diagnostic('unavailable');return;}
+  let sequence=0;
+  const report=url=>{
+    try{
+      const binding=globalThis.__chatCertificationReportFetch;
+      if(typeof binding!=='function')return;
+      void binding({url:url.href,sequence:++sequence,wallMs:Date.now()}).catch(()=>diagnostic('binding-rejected'));
+    }catch{diagnostic('binding-threw');}
+  };
   try{
     globalThis.fetch=function(...args){
       diagnostic('called');
@@ -315,10 +323,32 @@ export function installNativeFetchObservation(){
             else diagnostic('firestore-other');
           }else if(local&&url.port==='15001')diagnostic('functions');
           else diagnostic('other-origin');
+          if(local&&['18080','15001'].includes(url.port))report(url);
         }
       }catch{diagnostic('inspection-failed');}
       return Reflect.apply(originalFetch,this,args);
     };
     diagnostic('installed');
   }catch{diagnostic('installation-failed');}
+}
+
+
+// Diagnostic only: exact URL, runner-observed document and a bounded
+// timing window. No claim about Fetch settlement, causation or server ingress.
+// Raw URLs and query strings never leave runner-local memory here.
+export function summarizeNativeFetchEvidence(errors,calls){
+  return errors.map(error=>{
+    const eligible=typeof error.url==='string'&&error.url.length>0&&
+      Number.isInteger(error.document)&&error.document>=1&&Number.isFinite(error.wallMs);
+    const matches=eligible?calls.filter(call=>call.name===error.name&&call.document===error.document&&
+      call.url===error.url&&Number.isFinite(call.wallMs)&&
+      error.wallMs-call.wallMs>=0&&error.wallMs-call.wallMs<=500):[];
+    const unique=matches.length===1&&errors.filter(other=>other.name===error.name&&
+      other.document===error.document&&other.url===error.url&&Number.isFinite(other.wallMs)&&
+      other.wallMs-matches[0].wallMs>=0&&other.wallMs-matches[0].wallMs<=500).length===1;
+    return {id:error.id,name:error.name,document:error.document,phase:error.phase,
+      endpoint:error.endpoint??null,signature:error.signature??null,
+      candidateCount:matches.length,uniqueInvocationCandidate:unique,
+      candidates:matches.map(call=>({sequence:call.sequence,deltaMs:error.wallMs-call.wallMs}))};
+  });
 }

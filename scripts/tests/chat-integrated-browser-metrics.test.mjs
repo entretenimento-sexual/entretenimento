@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installNativeXhrObservation, installNativeFetchObservation } from './chat-integrated-browser-metrics.mjs';
+import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -345,4 +345,39 @@ test('Fetch observer does not coerce unsupported input or suppress native errors
   assert.throws(()=>context.fetch(input),err=>err===error);
   assert.deepEqual(markers,['[ChatCertification] native-fetch installed','[ChatCertification] native-fetch called',
     '[ChatCertification] native-fetch unsupported-input']);
+});
+
+
+test('Fetch observer reports exact local invocation without attaching handlers to native Promise',()=>{
+  const rows=[];
+  const promise=Promise.resolve('response');
+  const context={fetch:()=>promise,URL,location:{href:'http://127.0.0.1:4200/'},
+    __chatCertificationReportFetch:row=>{rows.push(row);return Promise.resolve();},
+    console:{debug:()=>{}}};
+  runInNewContext(`(${installNativeFetchObservation.toString()})()`,context);
+  const url='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel?SID=secret';
+  assert.equal(context.fetch(url),promise);
+  assert.equal(context.fetch('https://example.invalid/'),promise);
+  assert.equal(rows.length,1);
+  assert.equal(rows[0].url,url);
+  assert.equal(rows[0].sequence,1);
+  assert.ok(Number.isFinite(rows[0].wallMs));
+});
+
+test('Fetch evidence requires one exact prior invocation in the same document and does not expose its URL',()=>{
+  const endpoint='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel';
+  const url=endpoint+'?SID=secret';
+  const error={id:1,name:'tab',document:2,url,endpoint,wallMs:1500};
+  const call={name:'tab',document:2,url,sequence:1,wallMs:1450};
+  const [row]=summarizeNativeFetchEvidence([error],[call]);
+  assert.equal(row.uniqueInvocationCandidate,true);
+  assert.equal(row.candidateCount,1);
+  assert.ok(!JSON.stringify(row).includes('secret'));
+  for(const variant of [{...call,document:1},{...call,url:url+'x'},
+    {...call,wallMs:1501},{...call,wallMs:999},{...call,name:'other'}]){
+    assert.equal(summarizeNativeFetchEvidence([error],[variant])[0].candidateCount,0);
+  }
+  assert.equal(summarizeNativeFetchEvidence([error],[call,{...call,sequence:2}])[0].uniqueInvocationCandidate,false);
+  assert.equal(summarizeNativeFetchEvidence([error,{...error,id:2}],[call])[0].uniqueInvocationCandidate,false);
+  assert.equal(summarizeNativeFetchEvidence([{...error,url:null}],[call])[0].candidateCount,0);
 });
