@@ -1,0 +1,34 @@
+name: Safari Native Provenance
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/safari-native-provenance.yml'
+      - 'scripts/tests/safari-native-provenance*.mjs'
+permissions:
+  contents: read
+jobs:
+  native-safari:
+    if: github.ref == 'refs/heads/main'
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Test diagnostic classification
+        run: node --test scripts/tests/safari-native-provenance-metrics.test.mjs
+      - name: Enable native Safari automation
+        run: sudo /usr/bin/safaridriver --enable
+      - name: Run isolated native Safari probe
+        run: |
+          node --check scripts/tests/safari-native-provenance.mjs
+          node scripts/tests/safari-native-provenance.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: safari-native-provenance
+          path: artifacts/safari-native-provenance/
+          if-no-files-found: warn
