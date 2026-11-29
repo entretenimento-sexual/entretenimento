@@ -1,4 +1,4 @@
-import { BehaviorSubject, Subject, of } from 'rxjs';
+import { BehaviorSubject, Subject, of, filter, merge, take } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -26,7 +26,16 @@ function harness() {
     extractOwnedPrivatePhotoPath: vi.fn((_uid: string, path: string) => path),
     deleteOwnedPrivatePhoto$: vi.fn(() => of(void 0)),
   };
-  const errors = { report: vi.fn(), reportSilently: vi.fn() };
+  const revoked$ = new Subject<void>();
+  const origin = Object.freeze({});
+  let active = true;
+  const errors = {
+    report: vi.fn(), reportSilently: vi.fn(),
+    captureSessionOrigin: () => active ? origin : null,
+    isCurrentSessionOrigin: (candidate: object | null) => active && candidate === origin,
+    observeSessionOriginRevocation$: () => merge(revoked$, uid$.pipe(filter(uid => uid !== 'owner-a'))).pipe(take(1)),
+  };
+  const revoke = () => { active = false; revoked$.next(); };
   const publishedSync = { waitForPublishedReplacement$: vi.fn(() => of(void 0)) };
   const flow = new PhotoUploadFlowService(
     storage as unknown as StorageService,
@@ -36,7 +45,7 @@ function harness() {
     errors as unknown as MediaApplicationErrorService,
     { uid$: uid$.asObservable() } as AuthSessionService
   );
-  return { flow, uid$, pendingUpload$, storage, firestore, lifecycle, publishedSync, errors };
+  return { flow, uid$, pendingUpload$, storage, firestore, lifecycle, publishedSync, errors, revoke };
 }
 
 const command = () => ({
@@ -161,6 +170,46 @@ describe('PhotoUploadFlowService / sessão operacional', () => {
     expect(success).toHaveBeenCalledOnce();
     expect(failure).not.toHaveBeenCalled();
     expect(h.lifecycle.deleteOwnedPrivatePhoto$).toHaveBeenCalledOnce();
+  });
+
+  it('revoga upload no mesmo UID e impede nova admissão bloqueada', () => {
+    const h = harness();
+    const complete = vi.fn(), next = vi.fn();
+    const sub = h.flow.uploadProcessedPhotoWithProgress$(command()).subscribe({ next, complete });
+    h.revoke();
+    expect(h.uid$.value).toBe('owner-a');
+    expect(sub.closed).toBe(true);
+    expect(complete).toHaveBeenCalledOnce();
+    h.pendingUpload$.next({
+      storagePath: 'users/owner-a/uploads/images/file.jpg',
+      reservationId: 'reservation-a', location: 'https://example.test/photo.jpg',
+    });
+    expect(h.firestore.savePhotoMetadata).not.toHaveBeenCalled();
+    h.flow.uploadProcessedPhoto$(command()).subscribe({ complete });
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(h.storage.uploadOwnedPhotoFile).toHaveBeenCalledOnce();
+  });
+
+  it('revogação durante confirmação da substituição não apaga ativo anterior', async () => {
+    const h = harness();
+    const pending$ = new Subject<undefined>();
+    h.publishedSync.waitForPublishedReplacement$.mockReturnValue(pending$.asObservable());
+    const next = vi.fn(), complete = vi.fn();
+    h.flow.replaceProcessedPhoto$({
+      ...command(), photoId: 'photo-1', currentStoragePath: 'users/owner-a/uploads/images/previous.jpg',
+    }).subscribe({ next, complete });
+    h.pendingUpload$.next({
+      storagePath: 'users/owner-a/uploads/images/file.jpg',
+      reservationId: 'reservation-a', location: 'https://example.test/photo.jpg',
+    });
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.publishedSync.waitForPublishedReplacement$).toHaveBeenCalledOnce();
+    h.revoke();
+    pending$.next(undefined);
+    expect(complete).toHaveBeenCalledOnce();
+    expect(next).not.toHaveBeenCalled();
+    expect(h.lifecycle.deleteOwnedPrivatePhoto$).not.toHaveBeenCalled();
   });
 
   it('não grava estado de edição após substituição', async () => {

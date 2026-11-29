@@ -89,7 +89,7 @@ describe('photo upload path authority', () => {
       'this.photoFirestoreService.updatePhotoMetadata(',
       replaceStart
     );
-    const updateEnd = flow.indexOf('          )\n        ).pipe(', updateStart);
+    const updateEnd = flow.indexOf('            )\n          ).pipe(', updateStart);
     const criticalMetadataBlock = flow.slice(updateStart, updateEnd);
 
     expect(updateStart).toBeGreaterThan(replaceStart);
