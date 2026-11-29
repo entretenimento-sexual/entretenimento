@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { runInNewContext } from 'node:vm';
+import { installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -270,3 +272,42 @@ for(const [name,mutate] of [
     assert.equal(summarizeNativeXhrEvidence(f.errors,f.events,f.requests)[0].xhrErrorCorroborated,false);
   });
 }
+
+
+test('XHR observer reports installation and send independently when binding is absent',()=>{
+  class FakeXhr extends EventTarget {
+    open(){return 'opened';}
+    send(){return 'sent';}
+  }
+  const markers=[];
+  runInNewContext(`(${installNativeXhrObservation.toString()})()`,{
+    XMLHttpRequest:FakeXhr,crypto:{getRandomValues:bytes=>bytes.fill(7)},
+    location:{href:'http://127.0.0.1:4200/'},URL,window:{},
+    console:{debug:message=>markers.push(message)}
+  });
+  const xhr=new FakeXhr();
+  assert.equal(xhr.open('POST','http://127.0.0.1:18080/test?private=redacted'),'opened');
+  assert.equal(xhr.send('{}'),'sent');
+  assert.deepEqual(markers,[
+    '[ChatCertification] native-xhr installed',
+    '[ChatCertification] native-xhr eligible-open',
+    '[ChatCertification] native-xhr eligible-send',
+    '[ChatCertification] native-xhr report-send',
+    '[ChatCertification] native-xhr binding-missing'
+  ]);
+});
+
+test('XHR observer reports token failure without changing native methods',()=>{
+  class FakeXhr {
+    open(){}
+    send(){}
+  }
+  const originalOpen=FakeXhr.prototype.open, originalSend=FakeXhr.prototype.send;
+  const markers=[];
+  runInNewContext(`(${installNativeXhrObservation.toString()})()`,{
+    XMLHttpRequest:FakeXhr,crypto:{},console:{debug:message=>markers.push(message)}
+  });
+  assert.equal(FakeXhr.prototype.open,originalOpen);
+  assert.equal(FakeXhr.prototype.send,originalSend);
+  assert.deepEqual(markers,['[ChatCertification] native-xhr token-unavailable']);
+});

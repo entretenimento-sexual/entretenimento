@@ -231,29 +231,47 @@ export function installNativeXhrObservation(){
   const prototype=XMLHttpRequest.prototype;
   const originalOpen=prototype.open, originalSend=prototype.send;
   const tracked=new WeakMap();
-  const token=crypto.randomUUID();
+  // Independent, bounded diagnostic vocabulary; never emit request URLs,
+  // identifiers, payloads or exception messages through the console.
+  const diagnostic=event=>{
+    try{console.debug('[ChatCertification] native-xhr '+event);}catch{/* diagnostic only */}
+  };
+  let token;
+  try{
+    const generator=globalThis.crypto;
+    token=typeof generator.randomUUID==='function'
+      ? generator.randomUUID()
+      : Array.from(generator.getRandomValues(new Uint8Array(16)),byte=>byte.toString(16).padStart(2,'0')).join('');
+  }catch{
+    diagnostic('token-unavailable');
+    return;
+  }
   let sequence=0;
   const report=(row,event,status=null)=>{
+    diagnostic('report-'+event);
     try{
-      void window.__chatCertificationReportXhr({...row,event,status,wallMs:Date.now()}).catch(()=>{});
-    }catch{/* observation must not affect XHR */}
+      const binding=window.__chatCertificationReportXhr;
+      if(typeof binding!=='function'){diagnostic('binding-missing');return;}
+      void binding({...row,event,status,wallMs:Date.now()}).catch(()=>diagnostic('binding-rejected'));
+    }catch{diagnostic('binding-threw');/* observation must not affect XHR */}
   };
   prototype.open=function(...args){
     const output=Reflect.apply(originalOpen,this,args);
     tracked.delete(this);
     // Avoid coercing arbitrary objects twice.
-    if(typeof args[0]!=='string'||typeof args[1]!=='string')return output;
+    if(typeof args[0]!=='string'||typeof args[1]!=='string'){diagnostic('unsupported-open-arguments');return output;}
     try{
       const url=new URL(args[1],location.href);
       if(url.hostname==='127.0.0.1'&&['18080','15001'].includes(url.port)&&
         ['GET','POST','OPTIONS'].includes(args[0].toUpperCase()))
-        tracked.set(this,{token,method:args[0].toUpperCase(),url:url.href});
+        {tracked.set(this,{token,method:args[0].toUpperCase(),url:url.href});diagnostic('eligible-open');}
     }catch{/* unsupported URL */}
     return output;
   };
   prototype.send=function(...args){
     const metadata=tracked.get(this);
     if(!metadata)return Reflect.apply(originalSend,this,args);
+    diagnostic('eligible-send');
     const row={...metadata,sequence:++sequence};
     const listeners=['load','error','abort','timeout'].map(event=>[event,()=>report(row,event)]);
     const cleanup=()=>{for(const [event,listener] of listeners)this.removeEventListener(event,listener);this.removeEventListener('loadend',finish);};
@@ -264,4 +282,5 @@ export function installNativeXhrObservation(){
     try{return Reflect.apply(originalSend,this,args);}
     catch(error){report(row,'throw');cleanup();throw error;}
   };
+  diagnostic('installed');
 }

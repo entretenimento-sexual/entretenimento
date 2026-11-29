@@ -53,6 +53,7 @@ const browserErrors = [];
 const nativeRuntimeFailures = [], browserNetworkFailures = [], browserNetworkErrors = [];
 const browserNetworkRequests = new Map();
 const provenanceErrors=[], provenanceNavigations=[], nativeXhrEvents=[];
+const nativeXhrObserverCoverage=new Map();
 const phases = [];
 // Diagnostic-only counters: no request body, auth header, UID or URL query recorded.
 const callableCounts = new Map();
@@ -335,6 +336,15 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
       message:message.replace(/\?\S+/g,'?[redacted]').slice(0,600)});
   });
   page.on('console', message => {
+    // This independent channel only records bounded counters, not URLs or tokens.
+    if(browserEngine==='webkit'){
+      const marker=/^\[ChatCertification\] native-xhr (installed|token-unavailable|unsupported-open-arguments|eligible-open|eligible-send|report-(?:send|load|error|abort|timeout|loadend|throw)|binding-(?:missing|rejected|threw))$/.exec(message.text());
+      if(marker){
+        const counts=nativeXhrObserverCoverage.get(name)??{};
+        counts[marker[1]]=(counts[marker[1]]??0)+1;
+        nativeXhrObserverCoverage.set(name,counts);
+      }
+    }
     const match=/^\[Friends\] pending-read (start|subscribe|join|signal|unsubscribe) (inbound|outbound) (session|profile|post-mutation|explicit|other|session-retry|subscriber-join|canonical-event|listener-recovery|poll|quota-wait)\s*$/.exec(message.text());
     if(match) pendingOrigins.push({context:name,event:match[1],direction:match[2],reason:match[3],route:routeCategory(),document:documentNumber,phase:currentPhase,atMs:performance.now()});
     const admission=/^\[Friends\] pending-admission (\d+) (inbound|outbound) (queued|waiting|admitted|expired|failed|cancelled|transport-started)\s*$/.exec(message.text());
@@ -2192,8 +2202,10 @@ try {
     counts[key]=(counts[key]??0)+1;return counts;
   },{});
   writeFileSync(resolve(out,'browser-native-xhr-evidence.json'),JSON.stringify({
-    diagnosticOnly:true,observedEvents:nativeXhrEvents.length,signatures,errors:xhrEvidence
+    diagnosticOnly:true,observedEvents:nativeXhrEvents.length,signatures,errors:xhrEvidence,
+    observerCoverage:Object.fromEntries(nativeXhrObserverCoverage)
   },null,2));
+  console.log('Browser native XHR observer coverage '+JSON.stringify(Object.fromEntries(nativeXhrObserverCoverage)));
   console.log('Browser native XHR evidence '+JSON.stringify({diagnosticOnly:true,observedEvents:nativeXhrEvents.length,
     signatures,errors:xhrEvidence.length,exactCandidates:xhrEvidence.filter(row=>row.candidateCount===1).length,
     xhrErrorsCorroborated:xhrEvidence.filter(row=>row.xhrErrorCorroborated).length,
