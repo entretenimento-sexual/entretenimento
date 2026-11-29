@@ -4,6 +4,7 @@ import {
   ApplicationErrorDescriptor,
   ApplicationErrorService,
 } from 'src/app/core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   MEDIA_ERROR_CODE_MESSAGES,
   MEDIA_ERROR_CODE_PRESENTATIONS,
@@ -22,6 +23,8 @@ export interface MediaApplicationErrorOptions {
   readonly reasonHint?: MediaErrorReason;
   readonly metadata?: Readonly<Record<string, unknown>>;
   readonly silent?: boolean;
+  /** undefined: fluxo público/legado; null: origem autenticada indisponível. */
+  readonly sessionOrigin?: ErrorSessionOrigin | null;
 }
 
 /**
@@ -38,6 +41,15 @@ export interface MediaApplicationErrorOptions {
 @Injectable({ providedIn: 'root' })
 export class MediaApplicationErrorService {
   private readonly applicationError = inject(ApplicationErrorService);
+
+  /** Capturar no início da operação autenticada, nunca no catchError. */
+  captureSessionOrigin(): ErrorSessionOrigin | null {
+    return this.applicationError.captureSessionOrigin();
+  }
+
+  isCurrentSessionOrigin(origin: ErrorSessionOrigin | null): boolean {
+    return this.applicationError.isCurrentSessionOrigin(origin);
+  }
 
   report(
     error: unknown,
@@ -74,6 +86,7 @@ export class MediaApplicationErrorService {
       codePresentations: MEDIA_ERROR_CODE_PRESENTATIONS,
       reasonMessages: MEDIA_ERROR_MESSAGES,
       reasonPresentations: MEDIA_ERROR_PRESENTATIONS,
+      ...(options.sessionOrigin !== undefined ? { sessionOrigin: options.sessionOrigin } : {}),
       metadata: {
         ...(options.metadata ?? {}),
         ...(catalogReason ? { mediaErrorReason: catalogReason } : {}),
@@ -86,7 +99,8 @@ export class MediaApplicationErrorService {
     operation: string,
     fallbackMessage?: string,
     metadata?: Readonly<Record<string, unknown>>,
-    reasonHint?: MediaErrorReason
+    reasonHint?: MediaErrorReason,
+    sessionOrigin?: ErrorSessionOrigin | null
   ): ApplicationErrorDescriptor {
     return this.report(error, {
       operation,
@@ -94,6 +108,7 @@ export class MediaApplicationErrorService {
       reasonHint,
       metadata,
       silent: true,
+      sessionOrigin,
     });
   }
 
@@ -113,12 +128,14 @@ export class MediaApplicationErrorService {
   reportReasonSilently(
     reason: MediaErrorReason,
     operation: string,
-    metadata?: Readonly<Record<string, unknown>>
+    metadata?: Readonly<Record<string, unknown>>,
+    sessionOrigin?: ErrorSessionOrigin | null
   ): ApplicationErrorDescriptor {
     return this.reportReason(reason, {
       operation,
       metadata,
       silent: true,
+      sessionOrigin,
     });
   }
 

@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { describe, expect, it, vi } from 'vitest';
 
-import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+import { ApplicationErrorService, type ApplicationErrorReportOptions } from 'src/app/core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 
 import { MediaApplicationErrorService } from './media-application-error.service';
 import {
@@ -24,8 +25,11 @@ describe('MediaApplicationErrorService', () => {
         severity: 'error' as const,
       },
     };
+    const origin = Object.freeze({}) as ErrorSessionOrigin;
     const applicationErrorMock = {
-      report: vi.fn(() => descriptor),
+      report: vi.fn((_error: unknown, _options: ApplicationErrorReportOptions) => descriptor),
+      captureSessionOrigin: vi.fn(() => origin),
+      isCurrentSessionOrigin: vi.fn((candidate: ErrorSessionOrigin | null) => candidate === origin),
     };
 
     TestBed.configureTestingModule({
@@ -42,6 +46,7 @@ describe('MediaApplicationErrorService', () => {
       service: TestBed.inject(MediaApplicationErrorService),
       applicationErrorMock,
       descriptor,
+      origin,
     };
   }
 
@@ -127,6 +132,52 @@ describe('MediaApplicationErrorService', () => {
       expect.objectContaining({
         presentation: MEDIA_ERROR_PRESENTATIONS.photo_editor_failed,
         fallbackMessage: MEDIA_ERROR_MESSAGES.photo_editor_failed,
+      })
+    );
+  });
+
+  it('delega captura e validação da origem à autoridade canônica', () => {
+    const { service, applicationErrorMock, origin } = configure();
+    expect(service.captureSessionOrigin()).toBe(origin);
+    expect(service.isCurrentSessionOrigin(origin)).toBe(true);
+    expect(service.isCurrentSessionOrigin(null)).toBe(false);
+    expect(applicationErrorMock.captureSessionOrigin).toHaveBeenCalledTimes(1);
+    expect(applicationErrorMock.isCurrentSessionOrigin).toHaveBeenCalledWith(null);
+  });
+
+  it('encaminha origem explícita sem capturá-la novamente ou incluí-la em metadata', () => {
+    const { service, applicationErrorMock, origin } = configure();
+    service.report(new Error('falha'), { operation: 'photo.upload', sessionOrigin: origin });
+    expect(applicationErrorMock.report).toHaveBeenCalledWith(
+      expect.anything(), expect.objectContaining({ sessionOrigin: origin })
+    );
+    expect(applicationErrorMock.report.mock.calls.length).toBe(1);
+    expect(applicationErrorMock.report.mock.calls[0][1].metadata).not.toHaveProperty('sessionOrigin');
+    expect(applicationErrorMock.captureSessionOrigin).not.toHaveBeenCalled();
+  });
+
+  it('distingue origem indisponível explícita de chamada pública legada', () => {
+    const { service, applicationErrorMock } = configure();
+    service.reportReason('photo_upload_failed', { operation: 'photo.upload', sessionOrigin: null });
+    expect(applicationErrorMock.report).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({ sessionOrigin: null })
+    );
+    service.reportReason('photo_upload_failed', { operation: 'legacy' });
+    expect(applicationErrorMock.report.mock.lastCall?.[1]).not.toHaveProperty('sessionOrigin');
+  });
+
+  it('preserva origem nos atalhos silenciosos sem alterar sua apresentação', () => {
+    const { service, applicationErrorMock, origin } = configure();
+    service.reportSilently(new Error('falha'), 'photo.upload', undefined, undefined, undefined, origin);
+    expect(applicationErrorMock.report).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({
+        sessionOrigin: origin, presentation: { surface: 'none', severity: 'error' }
+      })
+    );
+    service.reportReasonSilently('photo_upload_failed', 'photo.upload', undefined, null);
+    expect(applicationErrorMock.report).toHaveBeenLastCalledWith(
+      expect.anything(), expect.objectContaining({
+        sessionOrigin: null, presentation: { surface: 'none', severity: 'error' }
       })
     );
   });
