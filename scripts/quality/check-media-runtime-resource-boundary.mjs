@@ -377,13 +377,32 @@ const videoUploadFlow = read(
   'src/app/core/services/media/video-upload-flow.service.ts'
 );
 requireIncludes(videoUploadFlow, [
-  'private readonly authSession = inject(AuthSessionService)',
-  'authBoundarySubscription = this.authSession.uid$.subscribe',
+  'private readonly errorHandler = inject(MediaApplicationErrorService)',
+  'const origin = this.errorHandler.captureSessionOrigin()',
+  'if (!origin || !this.errorHandler.isCurrentSessionOrigin(origin))',
+  'this.errorHandler.observeSessionOriginRevocation$(origin)',
+  '.subscribe(cancelForRevocation)',
+  'this.auth.currentUser === admittedAuthUser && this.errorHandler.isCurrentSessionOrigin(origin)',
+  'if (!cancelRequested && !isOriginCurrent()) cancelForRevocation()',
+  'if (!isOriginCurrent()) return;',
+  'cancelPendingPreparation()',
   'activeTask?.cancel()',
   'observer.complete()',
   'authBoundarySubscription?.unsubscribe()',
+  'if (!registrationStarted) void scheduleCleanup()',
   'assertNotCancelled();',
-], 'video upload auth boundary');
+  'assertActive();',
+], 'video upload operational auth boundary');
+
+requireIncludes(read(
+  'src/app/core/services/media/media-application-error.service.ts'
+), [
+  'return this.applicationError.captureSessionOrigin()',
+  'return this.applicationError.isCurrentSessionOrigin(origin)',
+  'return this.applicationError.observeSessionOriginRevocation$(origin)',
+], 'media canonical operational authority');
+
+forbid(videoUploadFlow, /this\.authSession\.uid\$\.subscribe/, 'video upload cannot rely on UID-only revocation');
 
 const videoMetadataPreparation = read(
   'src/app/core/services/media/video-metadata-preparation.service.ts'

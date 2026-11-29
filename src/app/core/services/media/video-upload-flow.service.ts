@@ -194,9 +194,9 @@ export class VideoUploadFlowService {
 
       const scheduleCleanup = (): Promise<void> => {
         cleanupChain = cleanupChain.then(async () => {
-          // Nunca efetuar rollback de A com as credenciais de uma nova
-          // identidade. Reservas e órfãos remanescentes pertencem ao backend.
-          if (this.auth.currentUser !== admittedAuthUser) return;
+          // Nunca efetuar rollback com origem revogada, inclusive quando
+          // o UID e o objeto User continuam iguais. O backend reconcilia órfãos.
+          if (!isOriginCurrent()) return;
           const cleanupTasks: Promise<void>[] = [];
 
           if (posterUploadStarted && posterPath) {
@@ -290,6 +290,7 @@ export class VideoUploadFlowService {
             reservation.reservationId,
             (task) => {
               activeTask = task;
+              if (cancelRequested || !isOriginCurrent()) task.cancel();
             },
             (progress) => {
               if (!isOriginCurrent()) { cancelForRevocation(); return; }
@@ -315,6 +316,7 @@ export class VideoUploadFlowService {
               reservation.reservationId,
               (task) => {
                 activeTask = task;
+              if (cancelRequested || !isOriginCurrent()) task.cancel();
               },
               (progress) => {
                 if (!isOriginCurrent()) { cancelForRevocation(); return; }
