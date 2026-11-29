@@ -12,7 +12,7 @@
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
-import { Router } from '@angular/router';
+import { NavigationStart, Router } from '@angular/router';
 import { of, Subject } from 'rxjs';
 import {
   afterEach,
@@ -38,7 +38,8 @@ describe('ErrorNotificationService', () => {
   };
 
   const dialog = { open: vi.fn() };
-  const router = { navigateByUrl: vi.fn() };
+  const routerEvents = new Subject<NavigationStart>();
+  const router = { navigateByUrl: vi.fn(), currentNavigation: vi.fn(), events: routerEvents };
 
   beforeEach(() => {
     vi.useFakeTimers();
@@ -55,6 +56,7 @@ describe('ErrorNotificationService', () => {
     service = TestBed.inject(ErrorNotificationService);
 
     vi.clearAllMocks();
+    router.currentNavigation.mockReturnValue(null);
     snackBar.open.mockReturnValue({ afterDismissed: () => of(undefined) });
   });
 
@@ -296,7 +298,7 @@ describe('ErrorNotificationService', () => {
     expect(snackBar.open).toHaveBeenCalledTimes(2);
     router.navigateByUrl.mockResolvedValueOnce(true);
     currentClosed.next(true);
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/conta');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/conta', { info: expect.any(Object) });
   });
 
   it('não mostra erro de navegação tardio depois de invalidar a sessão', async () => {
@@ -316,6 +318,52 @@ describe('ErrorNotificationService', () => {
     rejectNavigation(new Error('late navigation failure'));
     await Promise.resolve();
     expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it('aborta apenas a navegação de modal da geração invalidada', async () => {
+    const closed = new Subject<boolean>();
+    let resolve!: (value: boolean) => void;
+    router.navigateByUrl.mockReturnValueOnce(new Promise<boolean>(done => { resolve = done; }));
+    dialog.open.mockReturnValueOnce({ afterClosed: () => closed, close: vi.fn() });
+    service.showApplicationError('Confira.', {
+      surface: 'modal', severity: 'warning',
+      primaryAction: { label: 'Continuar', route: '/conta' },
+    });
+    closed.next(true);
+    const info = router.navigateByUrl.mock.calls[0][1].info;
+    const abort = vi.fn();
+    router.currentNavigation.mockReturnValue({ extras: { info }, abort });
+    service.invalidateSessionPresentations();
+    expect(abort).toHaveBeenCalledOnce();
+    resolve(false);
+    await Promise.resolve();
+    expect(snackBar.open).not.toHaveBeenCalled();
+  });
+
+  it('preserva navegação externa ao modal e aborta início tardio da navegação obsoleta', async () => {
+    const closed = new Subject<boolean>();
+    let resolve!: (value: boolean) => void;
+    router.navigateByUrl.mockReturnValueOnce(new Promise<boolean>(done => { resolve = done; }));
+    dialog.open.mockReturnValueOnce({ afterClosed: () => closed, close: vi.fn() });
+    service.showApplicationError('Confira.', {
+      surface: 'modal', severity: 'warning',
+      primaryAction: { label: 'Continuar', route: '/conta' },
+    });
+    closed.next(true);
+    const info = router.navigateByUrl.mock.calls[0][1].info;
+    const otherAbort = vi.fn();
+    router.currentNavigation.mockReturnValue({ extras: { info: {} }, abort: otherAbort });
+    service.invalidateSessionPresentations();
+    expect(otherAbort).not.toHaveBeenCalled();
+
+    const obsoleteAbort = vi.fn();
+    router.currentNavigation.mockReturnValue({ extras: { info }, abort: obsoleteAbort });
+    routerEvents.next(new NavigationStart(12, '/conta'));
+    expect(obsoleteAbort).toHaveBeenCalledOnce();
+    resolve(false);
+    await Promise.resolve();
+    routerEvents.next(new NavigationStart(13, '/conta'));
+    expect(obsoleteAbort).toHaveBeenCalledOnce();
   });
 
   it('showNotification delega corretamente notificações de sucesso', () => {

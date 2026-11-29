@@ -26,8 +26,8 @@ import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
-import { Router } from '@angular/router';
-import { finalize, take } from 'rxjs';
+import { NavigationStart, Router } from '@angular/router';
+import { defer, filter, finalize, from, take } from 'rxjs';
 
 import {
   ConfirmationDialogComponent,
@@ -61,10 +61,12 @@ export class ErrorNotificationService {
   private readonly activeModalKeys = new Map<string, { close?: () => void }>();
   private readonly activeMessageKeys = new Map<string, { dismiss?: () => void }>();
   private presentationGeneration = 0;
+  private readonly actionNavigationGenerations = new Map<object, number>();
 
   constructor() {
     this.destroyRef.onDestroy(() => {
       this.presentationGeneration++;
+      this.abortObsoleteActionNavigation();
       this.clearMessageReservations();
       this.activeModalKeys.clear();
     });
@@ -195,6 +197,7 @@ export class ErrorNotificationService {
    */
   invalidateSessionPresentations(): void {
     this.presentationGeneration++;
+    this.abortObsoleteActionNavigation();
     const messages = [...this.activeMessageKeys.values()];
     const modals = [...this.activeModalKeys.values()];
     this.clearMessageReservations();
@@ -323,18 +326,55 @@ export class ErrorNotificationService {
       ).subscribe((confirmed) => {
         if (generation !== this.presentationGeneration || !confirmed || !actionRoute) return;
 
-        void this.router.navigateByUrl(actionRoute).catch(() => {
-          if (generation !== this.presentationGeneration) return;
-          this.showError(
-            'Não foi possível abrir a próxima etapa. Tente novamente.'
-          );
-        });
+        this.navigateForPresentation(actionRoute, generation);
       });
     } catch {
       release();
       if (generation === this.presentationGeneration) {
         this.showBySeverity(message, presentation.severity);
       }
+    }
+  }
+
+  /**
+   * Identifica a navegação sem persistir contexto no histórico do navegador.
+   * O observador de NavigationStart também cobre uma navegação agendada ou
+   * redirecionada que só comece após a invalidação da apresentação.
+   */
+  private navigateForPresentation(route: string, generation: number): void {
+    if (generation !== this.presentationGeneration) return;
+    const info = {};
+    this.actionNavigationGenerations.set(info, generation);
+
+    const starts = this.router.events.pipe(
+      filter(event => event instanceof NavigationStart),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.abortObsoleteActionNavigation());
+
+    defer(() => from(this.router.navigateByUrl(route, { info }))).pipe(
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        starts.unsubscribe();
+        this.actionNavigationGenerations.delete(info);
+      })
+    ).subscribe({
+      error: () => {
+        if (generation !== this.presentationGeneration) return;
+        this.showError('Não foi possível abrir a próxima etapa. Tente novamente.');
+      },
+    });
+  }
+
+  private abortObsoleteActionNavigation(): void {
+    if (!this.actionNavigationGenerations.size) return;
+    const navigation = this.router.currentNavigation();
+    const info = navigation?.extras.info;
+    if (!navigation || !info || typeof info !== 'object') return;
+    const generation = this.actionNavigationGenerations.get(info);
+    // Nunca abortar navegações de login, logout, guards ou outras features
+    // apenas por coincidirem com o destino de uma ação de modal.
+    if (generation !== undefined && generation !== this.presentationGeneration) {
+      navigation.abort();
     }
   }
 
