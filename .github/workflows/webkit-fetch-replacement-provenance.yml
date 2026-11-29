@@ -1,0 +1,48 @@
+name: WebKit Fetch Replacement Provenance
+on:
+  push:
+    branches: [main, certification/webkit-xhr-observation-b438832d6]
+    paths:
+      - '.github/workflows/webkit-fetch-replacement-provenance.yml'
+      - 'scripts/tests/webkit-fetch-replacement-provenance.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  provenance:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/certification/webkit-xhr-observation-b438832d6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: ['1.56.1', '1.65.1']
+    env:
+      CI: 'true'
+      WEBKIT_COMPARISON_VERSION: ${{ matrix.playwright }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install isolated pinned runner
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/webkit-provenance" --no-save --package-lock=false "playwright@$WEBKIT_COMPARISON_VERSION"
+          "$RUNNER_TEMP/webkit-provenance/node_modules/.bin/playwright" install --with-deps webkit
+          echo "CHAT_BROWSER_PLAYWRIGHT=$RUNNER_TEMP/webkit-provenance/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Calibrate observers with intentional exceptions
+        run: node scripts/tests/firebase-webchannel-probe-runtime-controls.mjs
+      - name: Observe old document Fetch during held replacement
+        run: |
+          node --check scripts/tests/webkit-fetch-replacement-provenance.mjs
+          node scripts/tests/webkit-fetch-replacement-provenance.mjs
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-fetch-provenance-${{ matrix.playwright }}
+          path: |
+            artifacts/webkit-fetch-provenance/
+            artifacts/firebase-webchannel-probe/runtime-controls.json
+          if-no-files-found: error
