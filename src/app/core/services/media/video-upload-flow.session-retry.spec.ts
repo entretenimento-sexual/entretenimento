@@ -3,7 +3,7 @@ import { Auth } from '@angular/fire/auth';
 import { Firestore } from '@angular/fire/firestore';
 import { Functions } from '@angular/fire/functions';
 import { Storage } from '@angular/fire/storage';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, filter, take } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
@@ -24,7 +24,12 @@ describe('VideoUploadFlowService / registro após troca de conta', () => {
         { provide: Functions, useValue: {} },
         { provide: Storage, useValue: {} },
         { provide: VideoMetadataPreparationService, useValue: {} },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: {
+          reportSilently: vi.fn(),
+          captureSessionOrigin: () => Object.freeze({}),
+          isCurrentSessionOrigin: () => uid$.value === 'owner-a',
+          observeSessionOriginRevocation$: () => uid$.pipe(filter(uid => uid !== 'owner-a'), take(1)),
+        } },
         { provide: PrivacyDebugLoggerService, useValue: { log: vi.fn() } },
       ],
     });
@@ -72,7 +77,12 @@ describe('VideoUploadFlowService / registro após troca de conta', () => {
         { provide: Functions, useValue: {} },
         { provide: Storage, useValue: {} },
         { provide: VideoMetadataPreparationService, useValue: metadataPreparation },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: {
+          reportSilently: vi.fn(),
+          captureSessionOrigin: () => Object.freeze({}),
+          isCurrentSessionOrigin: () => uid$.value === 'owner-a',
+          observeSessionOriginRevocation$: () => uid$.pipe(filter(uid => uid !== 'owner-a'), take(1)),
+        } },
         { provide: PrivacyDebugLoggerService, useValue: { log: vi.fn() } },
       ],
     });

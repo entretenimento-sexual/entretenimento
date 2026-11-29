@@ -22,7 +22,7 @@ import {
 } from 'src/app/core/interfaces/media/i-video-edit-recipe';
 import { IVideoItem } from 'src/app/core/interfaces/media/i-video-item';
 import { IVideoPublicationSettingsInput } from 'src/app/core/interfaces/media/i-video-publication-config';
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import type { ErrorSessionOrigin } from '../error-handler/notification-session-lifecycle.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
 import { mapMediaUploadProgress, normalizeMediaUploadProgress } from './media-upload-progress.policy';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
@@ -132,7 +132,6 @@ export class VideoUploadFlowService {
   private readonly storage = inject(Storage);
   private readonly injector = inject(Injector);
   private readonly metadataPreparation = inject(VideoMetadataPreparationService);
-  private readonly authSession = inject(AuthSessionService);
   private readonly errorHandler = inject(MediaApplicationErrorService);
   private readonly privacyDebug = inject(PrivacyDebugLoggerService);
   private readonly reserveVideoUploadCallable = httpsCallable<
@@ -148,6 +147,8 @@ export class VideoUploadFlowService {
     command: IVideoUploadCommand
   ): Observable<IVideoUploadFlowEvent> {
     return new Observable<IVideoUploadFlowEvent>((observer) => {
+      const origin = this.errorHandler.captureSessionOrigin();
+      const admittedAuthUser = this.auth.currentUser;
       let ownerUid = '';
       let file: File;
       let sourceFormat: VideoUploadFormat;
@@ -155,6 +156,9 @@ export class VideoUploadFlowService {
 
       try {
         ownerUid = this.requireOwnedUid(command.ownerUid);
+        if (!origin || !this.errorHandler.isCurrentSessionOrigin(origin)) {
+          throw new Error('Sua sessão mudou. Selecione o vídeo novamente para continuar.');
+        }
         file = command.file;
         if (command.visibility !== 'PUBLIC' && command.visibility !== 'FRIENDS') {
           throw new Error('Escolha quem poderá assistir a este vídeo.');
@@ -167,7 +171,7 @@ export class VideoUploadFlowService {
           hasOwnerUid: !!String(command.ownerUid ?? '').trim(),
           hasFile: !!command.file,
           hasSelectedPoster: !!command.posterBlob,
-        });
+        }, origin);
         observer.error(error);
         return undefined;
       }
@@ -190,18 +194,21 @@ export class VideoUploadFlowService {
 
       const scheduleCleanup = (): Promise<void> => {
         cleanupChain = cleanupChain.then(async () => {
+          // Nunca efetuar rollback de A com as credenciais de uma nova
+          // identidade. Reservas e órfãos remanescentes pertencem ao backend.
+          if (this.auth.currentUser !== admittedAuthUser) return;
           const cleanupTasks: Promise<void>[] = [];
 
           if (posterUploadStarted && posterPath) {
             cleanupTasks.push(
-              this.deleteBinaryBestEffort(posterPath, 'poster')
+              this.deleteBinaryBestEffort(posterPath, 'poster', origin)
             );
             posterUploadStarted = false;
           }
 
           if (videoUploadStarted) {
             cleanupTasks.push(
-              this.deleteBinaryBestEffort(videoPath, 'video')
+              this.deleteBinaryBestEffort(videoPath, 'video', origin)
             );
             videoUploadStarted = false;
           }
@@ -212,34 +219,33 @@ export class VideoUploadFlowService {
         return cleanupChain;
       };
 
+      const cancelForRevocation = (): void => {
+        if (cancelRequested || completed) return;
+        cancelRequested = true;
+        cancelPendingPreparation();
+        activeTask?.cancel();
+        if (!registrationStarted) void scheduleCleanup();
+        observer.complete();
+      };
+
+      const isOriginCurrent = (): boolean =>
+        this.auth.currentUser === admittedAuthUser && this.errorHandler.isCurrentSessionOrigin(origin);
+
       const assertNotCancelled = (): void => {
-        if (cancelRequested) {
+        if (!cancelRequested && !isOriginCurrent()) cancelForRevocation();
+        if (cancelRequested || observer.closed) {
           throw new VideoUploadCancelledError();
         }
       };
 
-      authBoundarySubscription = this.authSession.uid$.subscribe((uid) => {
-        const activeUid = String(uid ?? '').trim();
-
-        if (activeUid === ownerUid) {
-          return;
-        }
-
-        cancelRequested = true;
-        cancelPendingPreparation();
-        activeTask?.cancel();
-
-        if (!registrationStarted) {
-          void scheduleCleanup();
-        }
-
-        observer.complete();
-      });
+      authBoundarySubscription = this.errorHandler.observeSessionOriginRevocation$(origin)
+        .subscribe(cancelForRevocation);
 
       const run = async (): Promise<void> => {
         try {
           assertNotCancelled();
           observer.next({ type: 'progress', phase: 'preparing', progress: 2 });
+          assertNotCancelled();
 
           const editRecipe =
             command.editRecipe ?? DEFAULT_VIDEO_EDIT_RECIPE_INPUT;
@@ -274,6 +280,7 @@ export class VideoUploadFlowService {
           assertNotCancelled();
 
           observer.next({ type: 'progress', phase: 'preparing', progress: 6 });
+          assertNotCancelled();
           videoUploadStarted = true;
 
           const videoBinary = await this.uploadBinary(
@@ -285,6 +292,8 @@ export class VideoUploadFlowService {
               activeTask = task;
             },
             (progress) => {
+              if (!isOriginCurrent()) { cancelForRevocation(); return; }
+              if (cancelRequested || observer.closed) return;
               observer.next({
                 type: 'progress',
                 phase: 'uploading-video',
@@ -308,6 +317,8 @@ export class VideoUploadFlowService {
                 activeTask = task;
               },
               (progress) => {
+                if (!isOriginCurrent()) { cancelForRevocation(); return; }
+                if (cancelRequested || observer.closed) return;
                 observer.next({
                   type: 'progress',
                   phase: 'uploading-poster',
@@ -342,8 +353,9 @@ export class VideoUploadFlowService {
           }, assertNotCancelled);
           assertNotCancelled();
 
-          completed = true;
           observer.next({ type: 'progress', phase: 'saving', progress: 100 });
+          assertNotCancelled();
+          completed = true;
           observer.next({
             type: 'success',
             result: {
@@ -390,7 +402,8 @@ export class VideoUploadFlowService {
             await scheduleCleanup();
           }
 
-          if (cancelRequested || error instanceof VideoUploadCancelledError) {
+          if (!isOriginCurrent()) cancelForRevocation();
+          if (cancelRequested || observer.closed || error instanceof VideoUploadCancelledError) {
             return;
           }
 
@@ -402,7 +415,7 @@ export class VideoUploadFlowService {
             sourceExtension: sourceFormat.extension,
             sizeBytes: file.size,
             registrationStarted,
-          });
+          }, origin);
           observer.error(error);
         }
       };
@@ -413,14 +426,13 @@ export class VideoUploadFlowService {
         authBoundarySubscription?.unsubscribe();
         authBoundarySubscription = null;
 
-        if (completed || registrationStarted) {
-          return;
-        }
-
+        if (completed) return;
+        // Unsubscribe também invalida uma eventual repetição da callable.
+        // Não apagar binários cujo registro backend já foi iniciado.
         cancelRequested = true;
         cancelPendingPreparation();
         activeTask?.cancel();
-        void scheduleCleanup();
+        if (!registrationStarted) void scheduleCleanup();
       };
     });
   }
@@ -510,14 +522,15 @@ export class VideoUploadFlowService {
 
   private deleteBinaryBestEffort(
     storagePath: string,
-    assetKind: 'video' | 'poster'
+    assetKind: 'video' | 'poster',
+    origin: ErrorSessionOrigin
   ): Promise<void> {
     return deleteObject(ref(this.storage, storagePath)).catch((error) => {
       if (this.isObjectNotFoundError(error)) {
         return;
       }
 
-      this.reportCleanupError(error, assetKind);
+      this.reportCleanupError(error, assetKind, origin);
     });
   }
 
@@ -654,17 +667,19 @@ export class VideoUploadFlowService {
 
   private reportCleanupError(
     error: unknown,
-    assetKind: 'video' | 'poster'
+    assetKind: 'video' | 'poster',
+    origin: ErrorSessionOrigin
   ): void {
     this.reportError(error, {
       op: 'rollbackUploadedBinary',
       assetKind,
-    });
+    }, origin);
   }
 
   private reportError(
     error: unknown,
-    context: Record<string, unknown>
+    context: Record<string, unknown>,
+    origin: ErrorSessionOrigin | null
   ): void {
     this.errorHandler.reportSilently(
       error,
@@ -674,7 +689,8 @@ export class VideoUploadFlowService {
         scope: 'VideoUploadFlowService',
         ...context,
       },
-      'video_upload_failed'
+      'video_upload_failed',
+      origin
     );
   }
 
