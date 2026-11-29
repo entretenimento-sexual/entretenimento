@@ -385,8 +385,13 @@ async function setVerifiedOffline(page, offline) {
   await page.waitForFunction(value=>navigator.onLine===!value,offline,{timeout:10_000});
 }
 async function login(page,user) {
-  await page.goto(BASE+'/login');
+  // A logout already presents the real login form. Do not replace its document
+  // just to submit the next credentials; isolation must also hold in-place.
+  const existingLogin=new URL(page.url()).pathname==='/login'&&await page.locator('#email').isVisible();
+  if(!existingLogin) await page.goto(BASE+'/login');
+  const previousDocument=mountedDocumentNumbers.get(page);
   await loginFromCurrentPage(page,user);
+  if(existingLogin) assert.equal(mountedDocumentNumbers.get(page),previousDocument,'In-place login replaced document');
 }
 async function loginFromCurrentPage(page,user) {
   await page.locator('#email').fill(email(user));
@@ -399,6 +404,26 @@ async function logout(page) {
   if (await menu.isVisible()) await menu.click();
   await page.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
   await page.locator('#email').waitFor({state:'visible'});
+}
+// Use real Angular links for incidental authenticated screen entry. The explicit
+// deep-link, hard-reload, concurrent-tab and history-reentry scenarios below
+// remain document navigations; never bypass a real link with goto on failure.
+async function enterMountedRoute(page,link,path) {
+  const before=mountedDocumentNumbers.get(page);
+  assert.ok(Number.isInteger(before)&&before>0,'Mounted document required: '+path);
+  await link.click();
+  await page.waitForURL(url=>url.pathname===path);
+  assert.equal(mountedDocumentNumbers.get(page),before,'Incidental route replaced document: '+path);
+}
+async function enterNotifications(page) {
+  await enterMountedRoute(page,page.locator('app-user-activity-hub a[href="/notificacoes"]'),'/notificacoes');
+  await page.getByRole('heading',{name:'Notificações',exact:true}).waitFor({state:'visible'});
+}
+async function enterFriendsList(page) {
+  if(new URL(page.url()).pathname!=='/dashboard/principal')
+    await enterMountedRoute(page,page.locator('#app-sidebar').getByRole('link',{name:'Ir para Hoje',exact:true}),'/dashboard/principal');
+  await enterMountedRoute(page,page.getByRole('listitem',{name:'Ver todas as conexões',exact:true}),'/dashboard/friends/list');
+  await page.locator('app-friend-list-page').waitFor({state:'visible'});
 }
 const composer = page => page.locator('.chat-shell__composer-main textarea');
 const send = page => page.getByRole('button',{name:'Enviar',exact:true});
@@ -586,7 +611,7 @@ async function certifyFriendsPagination() {
   try {
     currentPhase='friends-pagination: 27 equal timestamps';
     await login(page,owner);
-    await page.goto(BASE+'/dashboard/friends/list');
+    await enterFriendsList(page);
     await list.waitFor({state:'visible'});
     await until('first friends page or completed pagination',()=>cards.count(),count=>count===24||count===27,30_000);
     await list.locator('.infinite-sentinel').scrollIntoViewIfNeeded();
@@ -605,7 +630,7 @@ async function certifyFriendsPagination() {
     const request=(await httpsCallable(functions,'sendFriendRequest')({targetUid:acceptor})).data;
     acceptingPage=await newPage(acceptContext);
     await login(acceptingPage,acceptor);
-    await acceptingPage.goto(BASE+'/friends/requests');
+    await enterMountedRoute(acceptingPage,acceptingPage.locator('#app-sidebar a[href="/friends/requests"]'),'/friends/requests');
     const inbound=acceptingPage.locator('.request-card--inbound[aria-labelledby="request-inbound-'+request.requestId+'"]');
     await inbound.waitFor({state:'visible'});
     const begin=performance.now();
@@ -765,7 +790,7 @@ async function certifyFriendsPagination() {
     currentPhase='friends-pagination: different authenticated viewer';
     await logout(page);
     await login(page,other);
-    await page.goto(BASE+'/dashboard/friends/list');
+    await enterFriendsList(page);
     await list.waitFor({state:'visible'});
     await end.waitFor({state:'visible'});
     assert.equal(await cards.count(),0,'Old viewer cards leaked after identity change');
@@ -1609,7 +1634,7 @@ try {
   const b = await newPage('b');
   await Promise.all([login(a,aUid),login(b,bUid)]);
   // A enters through the actual notification UI; B opens the canonical route.
-  await a.goto(BASE+'/notificacoes');
+  await enterNotifications(a);
   await a.getByRole('button',{name:'Abrir notificação: '+notificationTitle,exact:true}).click();
   await ready(a);
   await openChat(b,chatId);
@@ -1697,7 +1722,7 @@ try {
   pass('live recovery and retained authorized history');
   await logout(a);
   await login(a,cUid);
-  await a.goto(BASE+'/notificacoes');
+  await enterNotifications(a);
   await a.getByRole('heading',{name:'Notificações',exact:true}).waitFor();
   assert.equal(await a.getByText(notificationTitle,{exact:true}).count(),0);
   await a.goto(BASE+'/chat?openChatId='+encodeURIComponent(chatId));
