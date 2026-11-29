@@ -1,6 +1,7 @@
 import { Injectable, Optional } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
+import type { User } from 'firebase/auth';
 import { BehaviorSubject, Observable, distinctUntilChanged, map } from 'rxjs';
 
 import {
@@ -44,18 +45,43 @@ export class VideoEditorSessionService {
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTeardownReasonValue: VideoEditorSessionTeardownReason | null = null;
   private activeOwnerUid: string | null = null;
+  private activeAuthUser: User | null = null;
+  private activeTerminationVersion: number | null = null;
 
   constructor(@Optional() private readonly authSession: AuthSessionService | null = null) {
-    this.authSession?.uid$?.pipe(takeUntilDestroyed()).subscribe((uid) => {
-      this.activeOwnerUid = String(uid ?? '').trim() || null;
-      this.clearIfOwnerMismatch(this.activeOwnerUid);
-    });
+    if (this.authSession?.authUser$) {
+      // A identidade canônica distingue sessões sucessivas do mesmo UID.
+      // Reemissões do mesmo objeto, como refresh de token, preservam a edição.
+      this.authSession.authUser$.pipe(takeUntilDestroyed()).subscribe(user => {
+        const version = this.authSession!.terminationVersionSnapshot;
+        const changed = this.activeAuthUser !== user || this.activeTerminationVersion !== version;
+        this.activeAuthUser = user;
+        this.activeTerminationVersion = version;
+        this.activeOwnerUid = user?.uid ?? null;
+        if (changed || !user) this.clearDraft(undefined, 'auth-changed');
+      });
+    } else {
+      // Compatibilidade com consumidores isolados/test doubles de UID.
+      this.authSession?.uid$?.pipe(takeUntilDestroyed()).subscribe(uid => {
+        this.activeOwnerUid = String(uid ?? '').trim() || null;
+        this.clearIfOwnerMismatch(this.activeOwnerUid);
+      });
+    }
+  }
+
+  private isActiveOwner(ownerUid: string): boolean {
+    if (!this.authSession) return true;
+    if (this.authSession.isTerminatingSnapshot || this.activeOwnerUid !== ownerUid) return false;
+    return !this.authSession.authUser$ || (
+      this.activeAuthUser !== null &&
+      this.activeAuthUser === this.authSession.currentAuthUser &&
+      this.activeTerminationVersion === this.authSession.terminationVersionSnapshot
+    );
   }
 
   private assertActiveOwner(ownerUid: string): void {
     if (
-      this.authSession &&
-      (this.authSession.isTerminatingSnapshot || this.activeOwnerUid !== ownerUid)
+      !this.isActiveOwner(ownerUid)
     ) {
       this.clearDraft(undefined, 'auth-changed');
       throw new Error('Sua sessão de usuário mudou. Selecione o vídeo novamente para continuar.');
@@ -266,8 +292,7 @@ export class VideoEditorSessionService {
     }
 
     if (
-      this.authSession &&
-      (this.authSession.isTerminatingSnapshot || draft.ownerUid !== this.activeOwnerUid)
+      !this.isActiveOwner(draft.ownerUid)
     ) {
       this.clearDraft(undefined, 'auth-changed');
       return null;

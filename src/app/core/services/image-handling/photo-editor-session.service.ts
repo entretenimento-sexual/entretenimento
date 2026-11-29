@@ -8,6 +8,7 @@
 import { Injectable, Optional } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
+import type { User } from 'firebase/auth';
 import { BehaviorSubject, Observable } from 'rxjs';
 
 import {
@@ -61,28 +62,47 @@ export type IPhotoEditorDraft =
 export class PhotoEditorSessionService {
   private readonly draftSubject = new BehaviorSubject<IPhotoEditorDraft | null>(null);
   private activeOwnerUid: string | null = null;
+  private activeAuthUser: User | null = null;
+  private activeTerminationVersion: number | null = null;
 
   readonly draft$: Observable<IPhotoEditorDraft | null> = this.draftSubject.asObservable();
 
   constructor(@Optional() private readonly authSession: AuthSessionService | null = null) {
     // O próprio domínio de rascunhos observa a autoridade de Auth. Não depende
     // da abertura do modal/launcher para descartar File e URLs privadas.
-    this.authSession?.uid$?.pipe(takeUntilDestroyed()).subscribe((uid) => {
-      this.activeOwnerUid = String(uid ?? '').trim() || null;
-      if (this.draftSubject.value?.ownerUid !== this.activeOwnerUid) {
-        this.clearDraft();
-      }
-    });
+    if (this.authSession?.authUser$) {
+      // A identidade canônica distingue sessões sucessivas do mesmo UID.
+      // Reemissões do mesmo objeto, como refresh de token, preservam a edição.
+      this.authSession.authUser$.pipe(takeUntilDestroyed()).subscribe(user => {
+        const version = this.authSession!.terminationVersionSnapshot;
+        const changed = this.activeAuthUser !== user || this.activeTerminationVersion !== version;
+        this.activeAuthUser = user;
+        this.activeTerminationVersion = version;
+        this.activeOwnerUid = user?.uid ?? null;
+        if (changed || !user) this.clearDraft();
+      });
+    } else {
+      // Compatibilidade com consumidores isolados/test doubles de UID.
+      this.authSession?.uid$?.pipe(takeUntilDestroyed()).subscribe(uid => {
+        this.activeOwnerUid = String(uid ?? '').trim() || null;
+        if (this.draftSubject.value?.ownerUid !== this.activeOwnerUid) this.clearDraft();
+      });
+    }
+  }
+
+  private isActiveOwner(ownerUid: string): boolean {
+    if (!this.authSession) return true;
+    if (this.authSession.isTerminatingSnapshot || this.activeOwnerUid !== ownerUid) return false;
+    return !this.authSession.authUser$ || (
+      this.activeAuthUser !== null &&
+      this.activeAuthUser === this.authSession.currentAuthUser &&
+      this.activeTerminationVersion === this.authSession.terminationVersionSnapshot
+    );
   }
 
   private requireCurrentOwner(uid: string): string {
     const ownerUid = String(uid ?? '').trim();
-    if (!ownerUid ||
-      (this.authSession && (
-        this.authSession.isTerminatingSnapshot ||
-        this.activeOwnerUid !== ownerUid
-      ))
-    ) {
+    if (!ownerUid || !this.isActiveOwner(ownerUid)) {
       this.clearDraft();
       throw new Error('Sua sessão mudou. Selecione a foto novamente para editar.');
     }
@@ -132,8 +152,7 @@ export class PhotoEditorSessionService {
   peekDraft(): IPhotoEditorDraft | null {
     const draft = this.draftSubject.value;
     if (
-      draft && this.authSession &&
-      (this.authSession.isTerminatingSnapshot || draft.ownerUid !== this.activeOwnerUid)
+      draft && !this.isActiveOwner(draft.ownerUid)
     ) {
       this.clearDraft();
       return null;
