@@ -790,7 +790,10 @@ async function certifyFriendsPagination() {
     currentPhase='friends-pagination: different authenticated viewer';
     await logout(page);
     await login(page,other);
-    await enterFriendsList(page);
+    // The dashboard shortcut only exists when the viewer has connections.
+    // Use the permanent sidebar link for the intentionally empty account.
+    await enterMountedRoute(page,page.locator('#app-sidebar a.universal-sidebar__link[href="/friends/list"]'),'/friends/list');
+    await page.locator('app-friend-list-page').waitFor({state:'visible'});
     await list.waitFor({state:'visible'});
     await end.waitFor({state:'visible'});
     assert.equal(await cards.count(),0,'Old viewer cards leaked after identity change');
