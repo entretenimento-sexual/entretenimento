@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { BehaviorSubject, Observable, firstValueFrom, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -17,10 +17,17 @@ function makeVideo(name = 'video.mp4'): File {
 
 function configure(uid$: Observable<string | null>) {
   const session = new VideoEditorSessionService();
+  let origin: object | null = Object.freeze({});
+  const revocation = new Subject<void>();
   const mediaError = {
     report: vi.fn(),
     reportSilently: vi.fn(),
+    captureSessionOrigin: vi.fn(() => origin),
+    isCurrentSessionOrigin: vi.fn((candidate: object | null) => !!candidate && candidate === origin),
+    observeSessionOriginRevocation$: vi.fn(() => revocation.asObservable()),
   };
+  const revokeOrigin = () => { origin = null; revocation.next(); };
+  const renewOrigin = () => { origin = Object.freeze({}); };
   const authSession = {
     uid$,
     isTerminatingSnapshot: false,
@@ -40,6 +47,8 @@ function configure(uid$: Observable<string | null>) {
     session,
     mediaError,
     authSession,
+    revokeOrigin,
+    renewOrigin,
   };
 }
 
@@ -219,6 +228,51 @@ describe('VideoEditorLauncherService', () => {
     expect(result.context).toBe('profile-video');
     expect(session.peekDraft()).toBeNull();
     expect(session.lastTeardownReason).toBe('completed');
+  });
+
+  it('revoga a edição quando a origem operacional é invalidada sem mudança de UID', async () => {
+    const { launcher, session, revokeOrigin, renewOrigin } = configure(of('owner-a'));
+    await firstValueFrom(launcher.launchFile$(makeVideo('old.mp4'), { source: 'profile-videos' }));
+    const oldIdentity = launcher.captureDraftIdentity('profile-videos');
+    expect(oldIdentity).not.toBeNull();
+    revokeOrigin();
+    expect(session.peekDraft()).toBeNull();
+    expect(session.lastTeardownReason).toBe('auth-changed');
+    renewOrigin();
+    await firstValueFrom(launcher.launchFile$(makeVideo('new.mp4'), { source: 'profile-videos' }));
+    const newIdentity = launcher.captureDraftIdentity('profile-videos');
+    expect(newIdentity).not.toBe(oldIdentity);
+    const poster = new Blob(['late']);
+    launcher.updatePoster(poster, 'profile-videos', oldIdentity);
+    launcher.updateState({ ...EMPTY_VIDEO_EDITOR_STATE, valid: true }, 'profile-videos', oldIdentity);
+    launcher.cancel('profile-videos', oldIdentity);
+    expect(() => launcher.complete('profile-videos', oldIdentity)).toThrow('Sua sessão');
+    expect(session.peekDraft()?.state.valid).toBe(false);
+    expect(session.peekDraft()?.posterBlob).toBeNull();
+    launcher.updatePoster(poster, 'profile-videos', newIdentity);
+    expect(session.peekDraft()?.posterBlob).toBe(poster);
+    launcher.cancel('profile-videos', newIdentity);
+  });
+
+  it('não reutiliza identidade após substituir a edição na mesma sessão', async () => {
+    const { launcher, session } = configure(of('owner-a'));
+    const file = makeVideo();
+    await firstValueFrom(launcher.launchFile$(file, { source: 'profile-videos' }));
+    const oldIdentity = launcher.captureDraftIdentity();
+    await firstValueFrom(launcher.launchFile$(file, { source: 'profile-videos' }));
+    const newIdentity = launcher.captureDraftIdentity();
+    expect(newIdentity).not.toBe(oldIdentity);
+    launcher.cancel('profile-videos', oldIdentity);
+    expect(session.peekDraft()?.file).toBe(file);
+    launcher.cancel('profile-videos', newIdentity);
+  });
+
+  it('rejeita abertura quando a origem operacional está indisponível', async () => {
+    const { launcher, session, mediaError, revokeOrigin } = configure(of('owner-a'));
+    revokeOrigin();
+    await expect(firstValueFrom(launcher.launchFile$(makeVideo()))).rejects.toThrow('Usuário não autenticado');
+    expect(session.peekDraft()).toBeNull();
+    expect(mediaError.report).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ sessionOrigin: null }));
   });
 
   it('cancela apenas a origem solicitada', () => {

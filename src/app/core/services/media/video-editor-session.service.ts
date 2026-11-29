@@ -27,6 +27,10 @@ export type VideoEditorSessionTeardownReason =
 
 export const VIDEO_EDITOR_DRAFT_IDLE_TTL_MS = 15 * 60 * 1000;
 
+declare const videoEditorDraftIdentityBrand: unique symbol;
+/** Identidade efêmera de uma edição, não serializável nem reutilizável. */
+export type VideoEditorDraftIdentity = Readonly<{ [videoEditorDraftIdentityBrand]: true }>;
+
 export interface IVideoEditorDraft {
   readonly source: VideoEditorSource;
   readonly context: VideoEditorContext;
@@ -42,6 +46,7 @@ export interface IVideoEditorDraft {
 export class VideoEditorSessionService {
   private readonly draftSubject =
     new BehaviorSubject<IVideoEditorDraft | null>(null);
+  private draftIdentity: VideoEditorDraftIdentity | null = null;
   private expiryTimer: ReturnType<typeof setTimeout> | null = null;
   private lastTeardownReasonValue: VideoEditorSessionTeardownReason | null = null;
   private activeOwnerUid: string | null = null;
@@ -123,6 +128,7 @@ export class VideoEditorSessionService {
     const expiresAt = createdAt + VIDEO_EDITOR_DRAFT_IDLE_TTL_MS;
 
     this.lastTeardownReasonValue = null;
+    this.draftIdentity = Object.freeze({}) as VideoEditorDraftIdentity;
     this.draftSubject.next({
       source,
       context,
@@ -134,6 +140,15 @@ export class VideoEditorSessionService {
       expiresAt,
     });
     this.scheduleExpiry(expiresAt);
+  }
+
+  captureDraftIdentity(source?: VideoEditorSource): VideoEditorDraftIdentity | null {
+    const draft = this.currentLiveDraft();
+    return draft && (!source || draft.source === source) ? this.draftIdentity : null;
+  }
+
+  isCurrentDraftIdentity(identity: VideoEditorDraftIdentity | null): boolean {
+    return !!identity && this.captureDraftIdentity() === identity;
   }
 
   updateState(state: IVideoEditorState, ownerUid: string): void {
@@ -242,6 +257,7 @@ export class VideoEditorSessionService {
     this.cancelExpiryTimer();
 
     if (draft) {
+      this.draftIdentity = null;
       this.lastTeardownReasonValue = reason;
       // Remover o draft do BehaviorSubject elimina as referências fortes
       // mantidas pelo editor ao File e ao poster Blob. O chamador que recebeu
