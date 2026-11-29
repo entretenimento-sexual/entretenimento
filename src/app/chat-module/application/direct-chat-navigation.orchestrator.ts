@@ -1,11 +1,12 @@
 import { Injectable } from '@angular/core';
 import { ActivatedRoute, ParamMap, Router } from '@angular/router';
-import { EMPTY, Observable, combineLatest, defer, of, throwError } from 'rxjs';
+import { EMPTY, Observable, combineLatest, defer, of, throwError, startWith } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
   map,
   switchMap,
+  tap,
 } from 'rxjs/operators';
 
 import { FirestoreUserQueryService } from 'src/app/core/services/data-handling/firestore-user-query.service';
@@ -38,7 +39,8 @@ export class DirectChatNavigationOrchestrator {
   observeResolvedDeepLinks$(
     currentUid$: Observable<string | null>,
     queryParamMap$: Observable<ParamMap>,
-    onError?: (error: unknown) => void
+    onError?: (error: unknown) => void,
+    sessionChanges$: Observable<void> = EMPTY
   ): Observable<ResolvedDirectChatDeepLink | null> {
     const queryDeepLink$ = queryParamMap$.pipe(
       map((query): DirectChatDeepLinkPayload => ({
@@ -54,24 +56,32 @@ export class DirectChatNavigationOrchestrator {
     // A pending URL is a one-shot intent of the session that received it.
     return defer(() => {
       let previous: DirectChatDeepLinkPayload | null = null;
+      let delivered = false;
       return combineLatest([
         currentUid$.pipe(map(uid => uid?.trim() || null), distinctUntilChanged()),
         queryDeepLink$,
+        sessionChanges$.pipe(startWith(void 0)),
       ]).pipe(
         switchMap(([uid, payload]) => {
           const repeatedPayload = previous === payload;
           previous = payload;
+          if (!repeatedPayload) delivered = false;
           if (!payload.openChatId && !payload.withUser) return EMPTY;
 
-          // Same payload after an owner transition: cancel the old resolution
-          // and consume the URL, never resolve it under the replacement owner.
-          if (repeatedPayload || !uid) return of(null);
+          // UID e geração podem mudar juntos. O switchMap cancela a resolução
+          // anterior, mas a mesma intenção deve ser entregue no máximo uma vez.
+          if (delivered) return EMPTY;
+          if (repeatedPayload || !uid) {
+            delivered = true;
+            return of(null);
+          }
 
           return defer(() => this.resolveDeepLink$(uid, payload)).pipe(
             catchError(error => {
               onError?.(error);
               return of(null);
-            })
+            }),
+            tap(() => { delivered = true; })
           );
         })
       );

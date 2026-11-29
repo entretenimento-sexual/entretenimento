@@ -159,6 +159,10 @@ export class ApplicationErrorService {
     return this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(origin);
   }
 
+  observeSessionChanges$(): Observable<void> {
+    return this.injector.get(NotificationSessionLifecycleService).observeSessionChanges$();
+  }
+
   observeSessionOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
     return this.injector.get(NotificationSessionLifecycleService).observeOriginRevocation$(origin);
   }

@@ -118,6 +118,7 @@ export class ChatModuleLayoutComponent implements OnInit {
 
   readonly isSendingMessage = signal(false);
   private activeSend: object | null = null;
+  private activeStarter: object | null = null;
   readonly loadingConversationStarter = signal(false);
   private readonly starterFeedback = signal<{ chatId: string; uid: string; message: string } | null>(null);
 
@@ -137,23 +138,39 @@ export class ChatModuleLayoutComponent implements OnInit {
     const uid = this.activeSessionUid;
     if (!chatId || !uid || !this.canRequestConversationStarter || this.loadingConversationStarter()) return;
 
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) return;
+    const reservation = {};
+    this.activeStarter = reservation;
+    const isCurrent = () => this.activeStarter === reservation &&
+      !this.destroyRef.destroyed && this.applicationError.isCurrentSessionOrigin(origin) &&
+      this.selectedChatId === chatId && this.selectedType === 'chat' && this.activeSessionUid === uid;
     this.starterFeedback.set(null);
     this.loadingConversationStarter.set(true);
-    this.directChat.getConversationStarter$(chatId).pipe(
+    defer(() => this.directChat.getConversationStarter$(chatId)).pipe(
       take(1),
+      takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
       takeUntil(this.selectedChatId$.pipe(filter((id) => id !== chatId))),
       takeUntil(this.currentUid$.pipe(filter((activeUid) => activeUid !== uid))),
       takeUntil(this.selectedType$.pipe(filter((type) => type !== 'chat'))),
       takeUntilDestroyed(this.destroyRef),
       catchError((error) => {
         const message = 'Não foi possível buscar uma sugestão agora.';
-        this.starterFeedback.set({ chatId, uid, message });
-        this.reportError(message, error, { op: 'getDirectConversationStarter' }, false);
+        if (isCurrent()) this.starterFeedback.set({ chatId, uid, message });
+        this.applicationError.report(error, {
+          feature: 'direct-chat', operation: 'getDirectConversationStarter',
+          fallbackMessage: message, presentation: { surface: 'none', severity: 'error' },
+          sessionOrigin: origin,
+        });
         return EMPTY;
       }),
-      finalize(() => this.loadingConversationStarter.set(false))
+      finalize(() => {
+        if (this.activeStarter !== reservation) return;
+        this.activeStarter = null;
+        this.loadingConversationStarter.set(false);
+      })
     ).subscribe((pace) => {
-      if (!this.canRequestConversationStarter || this.selectedChatId !== chatId || this.activeSessionUid !== uid) return;
+      if (!isCurrent() || !this.canRequestConversationStarter) return;
       const option = resolveConversationPace(pace);
       this.starterFeedback.set({
         chatId, uid,
@@ -276,6 +293,9 @@ get shouldShowComposerHelp(): boolean {
 
   ngOnInit(): void {
     this.observeAuthenticatedUser();
+    this.applicationError.observeSessionChanges$().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.clearSessionComposer());
     this.observeChatDeepLink();
     this.observeSelectionPeerContext();
     this.observeComposePermissions();
@@ -320,12 +340,7 @@ get shouldShowComposerHelp(): boolean {
             const previousUid = this.activeSessionUid;
             if (previousUid && previousUid !== uid) this.clearPersistedSendIntents(previousUid);
             this.activeSessionUid = uid;
-            this.pendingSend = null;
-            this.messageContent = '';
-            this.starterFeedback.set(null);
-            this.selectionContext.clear();
-            this.directMessageBlockedReason.set(null);
-            this.canSendCurrentMessage.set(false);
+            this.clearSessionComposer();
           }
 
           this.dbg('observeAuthenticatedUser()', {
@@ -347,6 +362,20 @@ get shouldShowComposerHelp(): boolean {
       .subscribe();
   }
 
+  private clearSessionComposer(): void {
+    this.activeSend = null;
+    this.activeStarter = null;
+    this.isSendingMessage.set(false);
+    this.loadingConversationStarter.set(false);
+    this.pendingSend = null;
+    this.messageContent = '';
+    this.starterFeedback.set(null);
+    this.selectionContext.clear();
+    this.directMessageBlockedReason.set(null);
+    this.canSendCurrentMessage.set(false);
+    this.sendStatusMessageSignal.set('Selecione uma conversa para enviar mensagem.');
+  }
+
   // ---------------------------------------------------------------------------
   // Deep-link
   // ---------------------------------------------------------------------------
@@ -359,7 +388,8 @@ get shouldShowComposerHelp(): boolean {
           error,
           { op: 'observeChatDeepLink' },
           true
-        )
+        ),
+        this.applicationError.observeSessionChanges$()
       )
       .pipe(
         tap((resolved) => {

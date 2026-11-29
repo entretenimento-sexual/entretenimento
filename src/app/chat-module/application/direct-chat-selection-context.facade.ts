@@ -1,6 +1,6 @@
 import { Injectable, computed, signal } from '@angular/core';
 import { toObservable } from '@angular/core/rxjs-interop';
-import { Observable, combineLatest, defer, of } from 'rxjs';
+import { Observable, combineLatest, defer, of, throwError } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -26,6 +26,7 @@ export interface DirectChatSelectionEvent {
 
 @Injectable()
 export class DirectChatSelectionContextFacade {
+  private peerVersion = 0;
   private readonly selectedChatIdSignal = signal<string | null>(null);
   private readonly selectedTypeSignal =
     signal<DirectChatSelectionType | null>(null);
@@ -157,6 +158,7 @@ export class DirectChatSelectionContextFacade {
   }
 
   clearPeer(): void {
+    this.peerVersion++;
     this.activePeerUidSignal.set(null);
     this.activePeerNameSignal.set(null);
     this.activePeerPhotoURLSignal.set(null);
@@ -210,13 +212,14 @@ export class DirectChatSelectionContextFacade {
       this.clearPeer();
     }
     this.activePeerUidSignal.set(safePeerUid);
+    const version = ++this.peerVersion;
 
-    return this.navigationOrchestrator.resolvePeer$(safePeerUid).pipe(
+    return defer(() => this.navigationOrchestrator.resolvePeer$(safePeerUid)).pipe(
       take(1),
       tap((peer) => {
         // An older lookup must not paint a name or photo on a newly
         // selected conversation, even if the source ignores cancellation.
-        if (this.activePeerUidSignal() !== safePeerUid) {
+        if (this.peerVersion !== version || this.activePeerUidSignal() !== safePeerUid) {
           return;
         }
         this.activePeerNameSignal.set(
@@ -230,7 +233,9 @@ export class DirectChatSelectionContextFacade {
             null
         );
       }),
-      map(() => void 0)
+      map(() => void 0),
+      catchError(error => this.peerVersion === version && this.activePeerUidSignal() === safePeerUid
+        ? throwError(() => error) : of(void 0))
     );
   }
 

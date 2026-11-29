@@ -214,6 +214,23 @@ describe('DirectChatSelectionContextFacade', () => {
     subscription.unsubscribe();
   });
 
+  it('não revalida resolução antiga ao retornar ao mesmo chat e peer', () => {
+    const old$ = new Subject<{ uid: string; name: string; photoURL: null }>();
+    const next$ = new Subject<{ uid: string; name: string; photoURL: null }>();
+    const resolvePeer$ = vi.fn().mockReturnValueOnce(old$).mockReturnValueOnce(next$);
+    const { facade } = setup({ resolvePeer$ });
+    facade.select('chat-1', 'chat');
+    const old = facade.resolvePeer$('peer-1').subscribe();
+    facade.clear();
+    facade.select('chat-1', 'chat');
+    const next = facade.resolvePeer$('peer-1').subscribe();
+    next$.next({ uid: 'peer-1', name: 'Atual', photoURL: null });
+    old$.next({ uid: 'peer-1', name: 'Antigo', photoURL: null });
+    expect(facade.activePeerName()).toBe('Atual');
+    old.unsubscribe();
+    next.unsubscribe();
+  });
+
   it('recupera falha de identidade pública ao selecionar outra conversa', async () => {
     const selectedChat$ = new BehaviorSubject({
       id: 'chat-1', participants: ['me', 'peer-1'],

@@ -31,8 +31,9 @@ describe('ChatModuleLayoutComponent', () => {
   let selectedChatId$: BehaviorSubject<string | null>;
   let selectedType$: BehaviorSubject<'chat' | null>;
   let revoked$: Subject<void>;
+  let changes$: Subject<void>;
   const origin = Object.freeze({}) as ErrorSessionOrigin;
-  const errors = { report: vi.fn(), captureSessionOrigin: vi.fn(), isCurrentSessionOrigin: vi.fn(), observeSessionOriginRevocation$: vi.fn() };
+  const errors = { report: vi.fn(), captureSessionOrigin: vi.fn(), isCurrentSessionOrigin: vi.fn(), observeSessionOriginRevocation$: vi.fn(), observeSessionChanges$: vi.fn() };
   afterEach(() => {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
@@ -42,6 +43,8 @@ describe('ChatModuleLayoutComponent', () => {
 
   beforeEach(async () => {
     revoked$ = new Subject<void>();
+    changes$ = new Subject<void>();
+    errors.observeSessionChanges$.mockReset().mockReturnValue(changes$);
     errors.report.mockClear();
     errors.captureSessionOrigin.mockReset().mockReturnValue(origin);
     errors.isCurrentSessionOrigin.mockReset().mockReturnValue(true);
@@ -213,6 +216,43 @@ describe('ChatModuleLayoutComponent', () => {
     expect(component.messageContent).toContain('Também gosto de conversar um pouco primeiro');
     expect(component.conversationStarterFeedback).toContain('Vocês dois preferem conversar');
     expect(orchestrator.send$).not.toHaveBeenCalled();
+  });
+
+  it('limpa rascunho ocioso e seleção na troca operacional com mesmo UID', () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    selection.clear.mockClear();
+    component.messageContent = 'texto privado';
+    component.canSendCurrentMessage.set(true);
+    component.directMessageBlockedReason.set('estado anterior');
+    changes$.next();
+    expect(component.activeSessionUid).toBe('u1');
+    expect(component.messageContent).toBe('');
+    expect(component.directMessageBlockedReason()).toBeNull();
+    expect(component.canSendCurrentMessage()).toBe(false);
+    expect(selection.clear).toHaveBeenCalledOnce();
+  });
+
+  it('descarta sugestão antiga após revogação com mesmo UID sem roubar foco', () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    const pending = new Subject<any>();
+    vi.mocked(TestBed.inject(DirectChatService).getConversationStarter$).mockReturnValueOnce(pending);
+    selection.selectedChatId.mockReturnValue('chat-1');
+    selection.selectedType.mockReturnValue('chat');
+    selectedChatId$.next('chat-1');
+    selectedType$.next('chat');
+    component.canSendCurrentMessage.set(true);
+    const composer = { focus: vi.fn() } as unknown as HTMLTextAreaElement;
+    component.requestConversationStarter(composer);
+    expect(component.loadingConversationStarter()).toBe(true);
+    errors.isCurrentSessionOrigin.mockReturnValue(false);
+    changes$.next();
+    revoked$.next();
+    component.messageContent = 'novo rascunho';
+    pending.next('talk_first');
+    expect(component.messageContent).toBe('novo rascunho');
+    expect(component.conversationStarterFeedback).toBe('');
+    expect(composer.focus).not.toHaveBeenCalled();
+    expect(component.loadingConversationStarter()).toBe(false);
   });
 
   it('não limpa rascunho da nova conversa após resposta atrasada de envio', async () => {

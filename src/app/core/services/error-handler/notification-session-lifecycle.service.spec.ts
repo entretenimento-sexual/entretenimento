@@ -125,6 +125,19 @@ describe('NotificationSessionLifecycleService', () => {
     expect(t.lifecycle.isCurrentOrigin({} as NonNullable<typeof origin>)).toBe(false);
   });
 
+  it('emite transições de sessão sem reproduzir baseline e sem novo listener Firebase', () => {
+    const t = setup({ uid: 'a' });
+    const change = vi.fn();
+    const sub = t.lifecycle.observeSessionChanges$().subscribe(change);
+    t.ready$.next(true);
+    expect(change).not.toHaveBeenCalled();
+    t.authUser$.next({ uid: 'a' });
+    expect(change).toHaveBeenCalledOnce();
+    t.isTerminating$.next(true);
+    expect(change).toHaveBeenCalledTimes(2);
+    sub.unsubscribe();
+  });
+
   it('encerra a observação na destruição do injetor', () => {
     const t = setup({ uid: 'a' });
     t.ready$.next(true);

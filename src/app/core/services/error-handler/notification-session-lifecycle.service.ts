@@ -1,6 +1,6 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, take, type Observable } from 'rxjs';
+import { BehaviorSubject, combineLatest, distinctUntilChanged, filter, map, skip, take, type Observable } from 'rxjs';
 import type { User } from 'firebase/auth';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -62,6 +62,11 @@ export class NotificationSessionLifecycleService {
     return !!record && record.generation === this.generation &&
       record.terminationVersion === this.session.terminationVersionSnapshot &&
       this.isCurrentUser(record.user);
+  }
+
+  /** Eventos de transição, sem reproduzir a baseline para novos consumidores. */
+  observeSessionChanges$(): Observable<void> {
+    return this.generation$.pipe(skip(1), map(() => void 0));
   }
 
   observeOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
