@@ -63,7 +63,7 @@ let browser;
 try{
   browser=await webkit.launch({headless:true});
   result.browser=browser.version();
-  for(const transportOrigin of [origin,crossOrigin])for(const kind of ['control','replacement']){
+  for(const transportOrigin of [origin,crossOrigin])for(const kind of ['control','replacement','drain-before-replacement','resume-after-replacement']){
     const context=await browser.newContext({serviceWorkers:'block'});
     const page=await context.newPage();
     const cell={kind,topology:transportOrigin===origin?'same-origin':'cross-origin',nativeErrors:[],pageErrors:[],externalRequests:0,requests:[],server:[]};
@@ -88,7 +88,7 @@ try{
         cell.pageErrors.push({alias:alias??null,accessControl:!!alias});
       });
       await page.goto(origin+'/initial');
-      const handle=await page.evaluateHandle(paths=>{
+      const createObserver=()=>page.evaluateHandle(paths=>{
         const identity=crypto.randomUUID();
         const initialOrigin=location.origin;
         return {identity,async observe(){
@@ -111,9 +111,12 @@ try{
           return {identity,sameOrigin:location.origin===initialOrigin,requests};
         }};
       },paths.map(path=>transportOrigin+path));
-      const identity=await handle.evaluate(value=>value.identity);
+      let handle=await createObserver();
+      let identity=await handle.evaluate(value=>value.identity);
+      const initialIdentity=identity;
       const offset=ledger.length;
-      if(kind==='replacement'){
+      const startHeldReplacement=async()=>{
+        assert.equal(navigation,undefined);
         holdReplacement=true;
         const received=new Promise(ok=>{signalReplacement=ok;});
         navigation=page.goto(origin+'/replacement',{timeout:30_000}).then(response=>({status:response?.status()}),()=>({status:null}));
@@ -121,28 +124,61 @@ try{
         assert.equal(ledger.slice(offset).filter(row=>row.alias==='replacement').length,1);
         assert.equal(ledger.slice(offset).find(row=>row.alias==='replacement').finished,false);
         cell.replacementHeld=true;
-      }
-      let observed;
-      try{observed=await bounded(handle.evaluate(value=>value.observe()),'old document observation');}
-      finally{releaseReplacement?.();}
-      cell.identityMatches=observed.identity===identity&&observed.sameOrigin;
-      cell.requests=observed.requests.map(({index,...row})=>({alias:aliases[index],...row}));
-      if(navigation){
+      };
+      const completeReplacement=async()=>{
+        releaseReplacement?.();
         assert.equal((await navigation).status,200);
         assert.equal(await page.title(),'replacement');
         cell.replacementCompleted=true;
+      };
+      if(kind==='replacement'||kind==='resume-after-replacement'){
+        await startHeldReplacement();
       }
+      if(kind==='resume-after-replacement'){
+        // No application transport during the held replacement; prove the
+        // same workload reaches the server once the new document is ready.
+        assert.equal(ledger.slice(offset).filter(row=>aliases.includes(row.alias)).length,0);
+        await completeReplacement();
+        handle=await createObserver();
+        identity=await handle.evaluate(value=>value.identity);
+        cell.newDocumentVerified=identity!==initialIdentity;
+        assert.equal(cell.newDocumentVerified,true);
+      }
+      let observed;
+      try{observed=await bounded(handle.evaluate(value=>value.observe()),'document observation');}
+      finally{releaseReplacement?.();}
+      cell.identityMatches=observed.identity===identity&&observed.sameOrigin;
+      cell.requests=observed.requests.map(({index,...row})=>({alias:aliases[index],...row}));
+      if(kind==='drain-before-replacement'){
+        // Do not drop or retry any request: every call must complete before
+        // the replacement is initiated.
+        assert.ok(cell.requests.every(row=>row.terminal==='fulfilled'&&row.status===200));
+        assert.ok(aliases.every(alias=>ledger.slice(offset).filter(row=>row.alias===alias&&row.finished&&row.status===200).length===1));
+        cell.drainedBeforeReplacement=true;
+        await startHeldReplacement();
+      }
+      if(navigation&&!cell.replacementCompleted)await completeReplacement();
       await page.waitForTimeout(600);
       cell.server=ledger.slice(offset).map(row=>({...row}));
       assert.equal(cell.externalRequests,0);
       assert.equal(cell.identityMatches,true);
       assert.equal(cell.requests.length,3);
       assert.ok(cell.requests.every(row=>row.returned&&!row.threw&&row.settled));
-      if(kind==='control'){
+      if(kind!=='replacement'){
         assert.ok(cell.requests.every(row=>row.terminal==='fulfilled'&&row.status===200));
         assert.deepEqual(cell.nativeErrors,[]);
         assert.deepEqual(cell.pageErrors,[]);
         assert.ok(aliases.every((a,index)=>cell.server.filter(row=>row.alias===a&&row.method===(index===0?'GET':'POST')&&row.finished&&row.status===200).length===1));
+        if(kind==='drain-before-replacement'||kind==='resume-after-replacement'){
+          assert.equal(cell.replacementHeld,true);
+          assert.equal(cell.replacementCompleted,true);
+          const replacementIndex=cell.server.findIndex(row=>row.alias==='replacement');
+          assert.ok(replacementIndex>=0);
+          const workloadIndices=cell.server.flatMap((row,index)=>aliases.includes(row.alias)?[index]:[]);
+          assert.equal(workloadIndices.length,3);
+          assert.ok(workloadIndices.every(index=>kind==='drain-before-replacement'?index<replacementIndex:index>replacementIndex));
+          cell.mitigationVerified=true;
+        }
       }
     }finally{
       releaseReplacement?.();releaseReplacement=undefined;holdReplacement=false;
@@ -158,9 +194,13 @@ try{
       nav.pageErrors.length===3&&matched&&!nav.server.some(row=>aliases.includes(row.alias));
     return {topology:nav.topology,outcome:reproduced?'mechanism-reproduced':'target-not-reproduced'};
   });
+  result.mitigations=result.cells.filter(cell=>['drain-before-replacement','resume-after-replacement'].includes(cell.kind))
+    .map(cell=>({topology:cell.topology,kind:cell.kind,verified:cell.mitigationVerified===true}));
+  assert.equal(result.mitigations.length,4);
+  assert.ok(result.mitigations.every(row=>row.verified));
   result.valid=true;
   result.outcome=result.outcomes.some(row=>row.outcome==='mechanism-reproduced')?'mechanism-reproduced':'target-not-reproduced';
-  console.log('WebKit Fetch provenance result '+JSON.stringify({playwright:version,browser:result.browser,valid:result.valid,outcome:result.outcome,outcomes:result.outcomes}));
+  console.log('WebKit Fetch provenance result '+JSON.stringify({playwright:version,browser:result.browser,valid:result.valid,outcome:result.outcome,outcomes:result.outcomes,mitigations:result.mitigations}));
   // A valid diagnostic outcome is not a pass of the application runtime gate.
 }catch(error){
   result.errorKind=error.name;console.error(error);process.exitCode=1;
