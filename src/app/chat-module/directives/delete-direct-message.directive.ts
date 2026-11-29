@@ -14,11 +14,12 @@
 import { Directive, HostBinding, HostListener, Input, OnDestroy } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Subscription, of } from 'rxjs';
-import { catchError, switchMap, take } from 'rxjs/operators';
+import { catchError, finalize, switchMap, take } from 'rxjs/operators';
 
 import { DirectMessageActionsService } from 'src/app/messaging/direct-chat/services/direct-message-actions.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
-import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { DeleteMessageConfirmDialogComponent } from '../modals/delete-message-confirm-dialog/delete-message-confirm-dialog.component';
 
 @Directive({
@@ -47,7 +48,7 @@ export class DeleteDirectMessageDirective implements OnDestroy {
     private readonly directMessageActions: DirectMessageActionsService,
     private readonly dialog: MatDialog,
     private readonly errorNotifier: ErrorNotificationService,
-    private readonly globalError: GlobalErrorHandlerService,
+    private readonly applicationError: ApplicationErrorService,
   ) {}
 
   ngOnDestroy(): void {
@@ -72,11 +73,14 @@ export class DeleteDirectMessageDirective implements OnDestroy {
     }
 
     this.sub?.unsubscribe();
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin) return;
 
     this.sub = this.confirmDelete$()
       .pipe(
         switchMap((confirmed) => {
-          if (!confirmed) {
+          // A confirmação pertence à conta que abriu o diálogo.
+          if (!confirmed || !this.applicationError.isCurrentSessionOrigin(origin)) {
             return of(void 0);
           }
 
@@ -84,21 +88,12 @@ export class DeleteDirectMessageDirective implements OnDestroy {
           return this.directMessageActions.deleteDirectMessage$(chatId, messageId);
         }),
         catchError((error) => {
-          this.errorNotifier.showError('Não foi possível apagar a mensagem.');
-          this.reportError(error, chatId, messageId);
+          this.reportError(error, origin);
           return of(void 0);
-        })
+        }),
+        finalize(() => { this.busy = false; })
       )
-      .subscribe({
-        next: () => {
-          this.busy = false;
-        },
-        error: (error) => {
-          this.busy = false;
-          this.errorNotifier.showError('Não foi possível apagar a mensagem.');
-          this.reportError(error, chatId, messageId);
-        },
-      });
+      .subscribe();
   }
 
   private confirmDelete$() {
@@ -114,30 +109,23 @@ export class DeleteDirectMessageDirective implements OnDestroy {
       );
     } catch {
       if (typeof window === 'undefined' || typeof window.confirm !== 'function') {
-        return of(true);
+        return of(false);
       }
 
       return of(window.confirm('Apagar esta mensagem? Esta ação não pode ser desfeita.'));
     }
   }
 
-  private reportError(error: unknown, chatId: string, messageId: string): void {
+  private reportError(error: unknown, origin: ErrorSessionOrigin): void {
     try {
-      const err = error instanceof Error
-        ? error
-        : new Error('Falha ao apagar mensagem direta.');
-
-      (err as any).original = error;
-      (err as any).context = {
-        scope: 'DeleteDirectMessageDirective',
-        chatId,
-        messageId,
-      };
-      (err as any).skipUserNotification = true;
-
-      this.globalError.handleError(err);
+      this.applicationError.report(error, {
+        feature: 'direct-chat',
+        operation: 'deleteDirectMessage',
+        fallbackMessage: 'Não foi possível apagar a mensagem.',
+        sessionOrigin: origin,
+      });
     } catch {
-      // noop
+      // O diagnóstico não pode impedir a liberação do estado ocupado.
     }
   }
 }
