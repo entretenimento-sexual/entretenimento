@@ -138,6 +138,26 @@ describe('NotificationSessionLifecycleService', () => {
     sub.unsubscribe();
   });
 
+  it('aguarda baseline e não expõe UID técnico durante bloqueio operacional', () => {
+    const t = setup({ uid: 'a' });
+    const values: Array<string | null> = [];
+    const changes = vi.fn();
+    const sub = t.lifecycle.observeOperationalUid$().subscribe(uid => values.push(uid));
+    const transition = t.lifecycle.observeSessionChanges$().subscribe(changes);
+    expect(values).toEqual([]);
+    t.ready$.next(true);
+    expect(values).toEqual(['a']);
+    expect(changes).not.toHaveBeenCalled();
+    t.invalidation$.next({ uid: 'a' });
+    t.reason$.next('auth-invalid');
+    expect(values).toEqual(['a', null]);
+    expect(t.lifecycle.captureSessionOrigin()).toBeNull();
+    t.reason$.next(null);
+    expect(values).toEqual(['a', null, 'a']);
+    sub.unsubscribe();
+    transition.unsubscribe();
+  });
+
   it('encerra a observação na destruição do injetor', () => {
     const t = setup({ uid: 'a' });
     t.ready$.next(true);

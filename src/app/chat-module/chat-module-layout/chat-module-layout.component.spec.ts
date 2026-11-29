@@ -33,7 +33,7 @@ describe('ChatModuleLayoutComponent', () => {
   let revoked$: Subject<void>;
   let changes$: Subject<void>;
   const origin = Object.freeze({}) as ErrorSessionOrigin;
-  const errors = { report: vi.fn(), captureSessionOrigin: vi.fn(), isCurrentSessionOrigin: vi.fn(), observeSessionOriginRevocation$: vi.fn(), observeSessionChanges$: vi.fn() };
+  const errors = { report: vi.fn(), captureSessionOrigin: vi.fn(), isCurrentSessionOrigin: vi.fn(), observeSessionOriginRevocation$: vi.fn(), observeSessionChanges$: vi.fn(), observeOperationalUid$: vi.fn() };
   afterEach(() => {
     for (let i = sessionStorage.length - 1; i >= 0; i--) {
       const key = sessionStorage.key(i);
@@ -50,6 +50,7 @@ describe('ChatModuleLayoutComponent', () => {
     errors.isCurrentSessionOrigin.mockReset().mockReturnValue(true);
     errors.observeSessionOriginRevocation$.mockReset().mockReturnValue(revoked$);
     authUid$ = new BehaviorSubject<string | null>('u1');
+    errors.observeOperationalUid$.mockReset().mockReturnValue(authUid$);
     selectedChatId$ = new BehaviorSubject<string | null>(null);
     selectedType$ = new BehaviorSubject<'chat' | null>(null);
     await TestBed.configureTestingModule({
@@ -222,14 +223,24 @@ describe('ChatModuleLayoutComponent', () => {
     const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
     selection.clear.mockClear();
     component.messageContent = 'texto privado';
+    const key = 'chat-send-intent:u1:chat-1';
+    sessionStorage.setItem(key, JSON.stringify({ requestId: 'old' }));
     component.canSendCurrentMessage.set(true);
     component.directMessageBlockedReason.set('estado anterior');
     changes$.next();
     expect(component.activeSessionUid).toBe('u1');
+    expect(sessionStorage.getItem(key)).toBeNull();
     expect(component.messageContent).toBe('');
     expect(component.directMessageBlockedReason()).toBeNull();
     expect(component.canSendCurrentMessage()).toBe(false);
     expect(selection.clear).toHaveBeenCalledOnce();
+  });
+
+  it('não admite seleção manual com sessão operacional indisponível', () => {
+    const selection = fixture.debugElement.injector.get(DirectChatSelectionContextFacade) as any;
+    errors.captureSessionOrigin.mockReturnValue(null);
+    component.onChatSelected({ id: 'chat-1', type: 'chat' });
+    expect(selection.selectEvent).not.toHaveBeenCalled();
   });
 
   it('descarta sugestão antiga após revogação com mesmo UID sem roubar foco', () => {

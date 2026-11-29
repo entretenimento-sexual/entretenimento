@@ -66,7 +66,19 @@ export class NotificationSessionLifecycleService {
 
   /** Eventos de transição, sem reproduzir a baseline para novos consumidores. */
   observeSessionChanges$(): Observable<void> {
-    return this.generation$.pipe(skip(1), map(() => void 0));
+    return this.generation$.pipe(distinctUntilChanged(), skip(1), filter(() => !this.destroyed), map(() => void 0));
+  }
+
+  /** Aguardar baseline pronta; nunca expor UID técnico de sessão bloqueada. */
+  observeOperationalUid$(): Observable<string | null> {
+    return this.generation$.pipe(
+      filter(() => this.ready && !this.destroyed),
+      map(() => {
+        const user = this.operationalUser;
+        return user && this.isCurrentUser(user) ? user.uid : null;
+      }),
+      distinctUntilChanged()
+    );
   }
 
   observeOriginRevocation$(origin: ErrorSessionOrigin): Observable<void> {
@@ -108,7 +120,10 @@ export class NotificationSessionLifecycleService {
       const hadBaseline = this.ready;
       this.ready = true;
       this.operationalUser = user;
-      if (!hadBaseline) return;
+      if (!hadBaseline) {
+        this.generation$.next(this.generation);
+        return;
+      }
       // Revogar origens antes de encerrar overlays e seus callbacks.
       this.generation$.next(++this.generation);
       this.notifications.invalidateSessionPresentations();

@@ -3,7 +3,7 @@ name: Chat Integrated Browser Certification
 on:
   workflow_dispatch:
   push:
-    branches: [main]
+    branches: [main, certification/webkit-xhr-observation-b438832d6]
     paths:
       - '.github/workflows/chat-integrated-browser-certification.yml'
       - 'scripts/tests/chat-integrated-browser*.mjs'
@@ -26,7 +26,7 @@ concurrency:
 
 jobs:
   chat-browser:
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/certification/webkit-xhr-observation-b438832d6'
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false

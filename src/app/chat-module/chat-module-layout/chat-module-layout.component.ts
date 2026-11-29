@@ -295,7 +295,12 @@ get shouldShowComposerHelp(): boolean {
     this.observeAuthenticatedUser();
     this.applicationError.observeSessionChanges$().pipe(
       takeUntilDestroyed(this.destroyRef)
-    ).subscribe(() => this.clearSessionComposer());
+    ).subscribe(() => {
+      // Só eventos reais de transição chegam aqui. A restauração normal
+      // após reload permanece disponível na baseline.
+      if (this.activeSessionUid) this.clearPersistedSendIntents(this.activeSessionUid);
+      this.clearSessionComposer();
+    });
     this.observeChatDeepLink();
     this.observeSelectionPeerContext();
     this.observeComposePermissions();
@@ -382,7 +387,7 @@ get shouldShowComposerHelp(): boolean {
 
   private observeChatDeepLink(): void {
     this.navigationOrchestrator
-      .observeResolvedDeepLinks$(this.currentUid$, this.route.queryParamMap, error =>
+      .observeResolvedDeepLinks$(this.applicationError.observeOperationalUid$(), this.route.queryParamMap, error =>
         this.reportError(
           'Não foi possível abrir a conversa automaticamente.',
           error,
@@ -398,6 +403,11 @@ get shouldShowComposerHelp(): boolean {
             return;
           }
 
+          const origin = this.applicationError.captureSessionOrigin();
+          if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) {
+            this.consumeDeepLinkQueryParams();
+            return;
+          }
           this.selectionContext.select(resolved.chatId, 'chat');
           this.directMessageBlockedReason.set(null);
 
@@ -502,6 +512,8 @@ get shouldShowComposerHelp(): boolean {
   // ---------------------------------------------------------------------------
 
   onChatSelected(event: DirectChatSelectionEvent): void {
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) return;
     if (!this.selectionContext.selectEvent(event)) {
       this.dbg('onChatSelected() ignorado', {
         hasEvent: !!event,
@@ -714,7 +726,8 @@ if (this.isMessageTooLong) {
       }
       return { uid, chatId, contentHash, requestId: record['requestId'], createdAt: record['createdAt'] };
     } catch {
-      sessionStorage.removeItem(key);
+      // O próprio acesso ao armazenamento pode estar bloqueado pelo browser.
+      try { sessionStorage.removeItem(key); } catch { /* best effort */ }
       return null;
     }
   }
