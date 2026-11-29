@@ -3,7 +3,7 @@ import { Auth } from '@angular/fire/auth';
 import { Functions } from '@angular/fire/functions';
 import { Storage } from '@angular/fire/storage';
 import type { UploadTask } from 'firebase/storage';
-import { BehaviorSubject, Observable, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, of, filter, merge, take } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
@@ -44,6 +44,9 @@ describe('StorageService / upload resumível e sessão', () => {
     sub.unsubscribe();
     expect(h.unsubscribe).toHaveBeenCalledOnce();
     expect(h.cancel).toHaveBeenCalledOnce();
+    progress.mockClear();
+    h.progress();
+    expect(progress).not.toHaveBeenCalled();
   });
 
   it('conclusão normal não tenta cancelar transferência encerrada', () => {
@@ -57,8 +60,11 @@ describe('StorageService / upload resumível e sessão', () => {
     expect(h.cancel).not.toHaveBeenCalled();
   });
 
-  it('troca de UID cancela a operação sem entregar sucesso ou erro ao usuário', () => {
+  it.each(['uid', 'operational'] as const)('revogação %s cancela a operação sem entregar sucesso ou erro ao usuário', (mode) => {
     const uid$ = new BehaviorSubject<string | null>('u1');
+    const revoked$ = new Subject<void>();
+    const origin = Object.freeze({});
+    let active = true;
     const report = vi.fn();
     TestBed.configureTestingModule({
       providers: [
@@ -72,7 +78,12 @@ describe('StorageService / upload resumível e sessão', () => {
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: ErrorNotificationService, useValue: {} },
-        { provide: MediaApplicationErrorService, useValue: { report } },
+        { provide: MediaApplicationErrorService, useValue: {
+          report,
+          captureSessionOrigin: () => active ? origin : null,
+          isCurrentSessionOrigin: (candidate: object | null) => active && candidate === origin && uid$.value === 'u1',
+          observeSessionOriginRevocation$: () => merge(revoked$, uid$.pipe(filter(uid => uid !== 'u1'))).pipe(take(1)),
+        } },
         { provide: PrivacyDebugLoggerService, useValue: { log: vi.fn() } },
       ],
     });
@@ -96,7 +107,8 @@ describe('StorageService / upload resumível e sessão', () => {
       'u1'
     ).subscribe({ next: success, complete });
 
-    uid$.next('u2');
+    if (mode === 'uid') uid$.next('u2');
+    else { active = false; revoked$.next(); }
     expect(sub.closed).toBe(true);
     expect(complete).toHaveBeenCalledOnce();
     expect(cancelled).toHaveBeenCalledOnce();

@@ -1,12 +1,13 @@
 import { Injectable, inject } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, defer, throwError } from 'rxjs';
+import { EMPTY, Observable, defer, throwError } from 'rxjs';
 import { filter, map, switchMap, take, takeUntil } from 'rxjs/operators';
 
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
 import { FirestoreContextService } from '../data-handling/firestore/core/firestore-context.service';
 import { StorageService } from './storage.service';
 import { validateImageMediaFile } from '../media/media-format.policy';
+import { MediaApplicationErrorService } from '../media/media-application-error.service';
 
 export interface PublishedPhotoReplacementCommand {
   readonly ownerUid: string;
@@ -31,9 +32,13 @@ export class PublishedPhotoReplacementService {
   private readonly functions = inject(Functions);
   private readonly auth = inject(AuthSessionService);
   private readonly context = inject(FirestoreContextService);
+  private readonly mediaError = inject(MediaApplicationErrorService);
 
   replace$(command: PublishedPhotoReplacementCommand): Observable<void> {
     return defer(() => {
+      const origin = this.mediaError.captureSessionOrigin();
+      if (!origin || !this.mediaError.isCurrentSessionOrigin(origin)) return EMPTY;
+      const isCurrent = () => this.mediaError.isCurrentSessionOrigin(origin);
       const ownerUid = String(command.ownerUid ?? '').trim();
       const photoId = String(command.photoId ?? '').trim();
       const version = Number(command.expectedAssetVersion);
@@ -51,29 +56,35 @@ export class PublishedPhotoReplacementService {
           if (uid !== ownerUid) {
             return throwError(() => new Error('Sessão diferente do proprietário.'));
           }
+          if (!isCurrent()) return EMPTY;
           const storagePath = this.storage.buildOwnedImageUploadPath(
             ownerUid, file.name
           );
           return this.storage.uploadOwnedPhotoFile(
             file, storagePath, ownerUid
           ).pipe(
-            switchMap((upload) => this.context.deferPromise$(() => {
-              const callable = httpsCallable<
-                {
-                  ownerUid: string; photoId: string;
-                  sourceStoragePath: string; reservationId: string;
-                  expectedAssetVersion: number;
-                },
-                ReplacePublishedPhotoResponse
-              >(this.functions, 'replacePublishedPhoto');
-              return callable({
-                ownerUid,
-                photoId,
-                sourceStoragePath: upload.storagePath,
-                reservationId: upload.reservationId,
-                expectedAssetVersion: version,
+            switchMap((upload) => defer(() => {
+              if (!isCurrent()) return EMPTY;
+              return this.context.deferPromise$(() => {
+                if (!isCurrent()) throw new Error('Sua sessão mudou. Selecione a foto novamente.');
+                const callable = httpsCallable<
+                  {
+                    ownerUid: string; photoId: string;
+                    sourceStoragePath: string; reservationId: string;
+                    expectedAssetVersion: number;
+                  },
+                  ReplacePublishedPhotoResponse
+                >(this.functions, 'replacePublishedPhoto');
+                return callable({
+                  ownerUid,
+                  photoId,
+                  sourceStoragePath: upload.storagePath,
+                  reservationId: upload.reservationId,
+                  expectedAssetVersion: version,
+                });
               });
             })),
+            filter(() => isCurrent()),
             map(({ data }) => {
               if (!data?.replaced || data.photoId !== photoId ||
                   !Number.isSafeInteger(data.assetVersion)) {
@@ -83,7 +94,9 @@ export class PublishedPhotoReplacementService {
             })
           );
         }),
-        takeUntil(this.auth.uid$.pipe(filter((uid) => uid !== ownerUid)))
+        takeUntil(this.auth.uid$.pipe(filter((uid) => uid !== ownerUid))),
+        takeUntil(this.mediaError.observeSessionOriginRevocation$(origin)),
+        filter(() => isCurrent())
       );
     });
   }

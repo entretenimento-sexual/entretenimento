@@ -29,7 +29,8 @@ import {
   type UploadMetadata,
   type UploadTask,
 } from 'firebase/storage';
-import { Observable, defer, from, of, throwError } from 'rxjs';
+import { EMPTY, Observable, defer, from, of, throwError } from 'rxjs';
+import type { ErrorSessionOrigin } from '../error-handler/notification-session-lifecycle.service';
 import { catchError, filter, map, switchMap, takeUntil } from 'rxjs/operators';
 import { AuthSessionService } from '../autentication/auth/auth-session.service';
 import { MediaApplicationErrorService } from '../media/media-application-error.service';
@@ -80,6 +81,7 @@ export function observeStorageUploadTask$(
     const unsubscribe = task.on(
       'state_changed',
       (snapshot) => {
+        if (observer.closed || settled) return;
         const progress = snapshot.totalBytes
           ? (snapshot.bytesTransferred / snapshot.totalBytes) * 100
           : 0;
@@ -142,6 +144,7 @@ export class StorageService {
       notifyUser?: boolean;
       fallbackMessage?: string;
       reasonHint?: MediaErrorReason;
+      sessionOrigin?: ErrorSessionOrigin | null;
     } = {}
   ): void {
     this.mediaError.report(original, {
@@ -150,6 +153,7 @@ export class StorageService {
         options.fallbackMessage ?? 'Não foi possível concluir a operação de armazenamento.',
       reasonHint: options.reasonHint,
       silent: options.notifyUser !== true,
+      sessionOrigin: options.sessionOrigin,
       metadata: {
         scope: 'StorageService',
         ...(meta ?? {}),
@@ -495,72 +499,81 @@ export class StorageService {
     userId: string,
     progressCallback?: (progress: number) => void
   ): Observable<PhotoUploadAssetResult> {
-    let safeUid = '';
-
     return defer(() => {
-      safeUid = this.requireAuthenticatedOwnerUid(userId);
+      const origin = this.mediaError.captureSessionOrigin();
+      if (!origin || !this.mediaError.isCurrentSessionOrigin(origin)) return EMPTY;
+      let safeUid = '';
+      const isCurrent = () => this.mediaError.isCurrentSessionOrigin(origin);
+      return defer(() => {
+        safeUid = this.requireAuthenticatedOwnerUid(userId);
 
-      return this.validateImageFile(file).pipe(
-        switchMap(() => {
-          const storagePath = this.resolveOwnedUploadPath(
-            path,
-            safeUid,
-            'image',
-            file
-          );
+        return this.validateImageFile(file).pipe(
+          switchMap(() => {
+            if (!isCurrent()) return EMPTY;
+            const storagePath = this.resolveOwnedUploadPath(
+              path,
+              safeUid,
+              'image',
+              file
+            );
 
-          return this.reservePhotoUpload$(
-            safeUid,
-            storagePath,
-            file
-          ).pipe(
-            switchMap((reservationId) =>
-              this.uploadResumablePath$(
-                storagePath,
-                file,
-                'image',
-                progressCallback,
-                this.buildUploadMetadata(file, 'image', reservationId)
-              ).pipe(
-                switchMap(() =>
-                  this.resolveReadableLocation$(storagePath).pipe(
-                    map((location) => ({
-                      storagePath,
-                      reservationId,
-                      location,
-                    }))
+            return this.reservePhotoUpload$(
+              safeUid,
+              storagePath,
+              file
+            ).pipe(
+              switchMap((reservationId) =>
+                isCurrent() ? this.uploadResumablePath$(
+                  storagePath,
+                  file,
+                  'image',
+                  progress => { if (isCurrent()) progressCallback?.(progress); },
+                  this.buildUploadMetadata(file, 'image', reservationId)
+                ).pipe(
+                  switchMap(() =>
+                    isCurrent() ? this.resolveReadableLocation$(storagePath).pipe(
+                      map((location) => ({
+                        storagePath,
+                        reservationId,
+                        location,
+                      }))
+                    ) : EMPTY
                   )
-                )
+                ) : EMPTY
               )
-            )
-          );
-        })
-      );
-    }).pipe(
-      takeUntil(this.ownerSessionEnded$(this.sanitizeUid(userId))),
-      catchError((error) => {
-        const errorMsg = this.extractErrorMessage(error);
-        this.dbg('uploadOwnedPhotoFile failed', {
-          errorMsg,
-          hasRequestedPath: !!String(path ?? '').trim(),
-          hasUserId: !!safeUid,
-        });
-        this.routeError(
-          'uploadOwnedPhotoFile',
-          error,
-          this.getSafeStorageDebugMeta('image', file, {
+            );
+          })
+        );
+      }).pipe(
+        takeUntil(this.ownerSessionEnded$(this.sanitizeUid(userId))),
+        takeUntil(this.mediaError.observeSessionOriginRevocation$(origin)),
+        filter(() => isCurrent()),
+        catchError((error) => {
+          if (!isCurrent()) return EMPTY;
+          const errorMsg = this.extractErrorMessage(error);
+          this.dbg('uploadOwnedPhotoFile failed', {
+            errorMsg,
             hasRequestedPath: !!String(path ?? '').trim(),
             hasUserId: !!safeUid,
-          }),
-          {
-            notifyUser: true,
-            fallbackMessage: 'Não foi possível concluir o upload da foto.',
-            reasonHint: 'photo_upload_failed',
-          }
-        );
-        return throwError(() => error);
-      })
-    );
+          });
+          this.routeError(
+            'uploadOwnedPhotoFile',
+            error,
+            this.getSafeStorageDebugMeta('image', file, {
+              hasRequestedPath: !!String(path ?? '').trim(),
+              hasUserId: !!safeUid,
+            }),
+            {
+              notifyUser: true,
+              fallbackMessage: 'Não foi possível concluir o upload da foto.',
+              reasonHint: 'photo_upload_failed',
+              sessionOrigin: origin,
+            }
+          );
+          return throwError(() => error);
+        })
+      );
+    });
   }
 
   uploadFile(

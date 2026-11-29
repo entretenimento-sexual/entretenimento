@@ -25,6 +25,29 @@ describe('substituição canônica de foto publicada', () => {
     expect(service).not.toContain('updatePhotoMetadata(');
     expect(service).not.toContain('saveImageState(');
   });
+  it('substituição exige origem operacional e revalida antes da callable', () => {
+    const service = source('src/app/core/services/image-handling/published-photo-replacement.service.ts');
+    expect(service).toContain('this.mediaError.captureSessionOrigin()');
+    expect(service).toContain('this.mediaError.observeSessionOriginRevocation$(origin)');
+    const callable = service.indexOf('const callable = httpsCallable');
+    const revalidation = service.lastIndexOf('if (!isCurrent())', callable);
+    expect(revalidation).toBeGreaterThan(service.indexOf('this.context.deferPromise
+    const backend = source('functions/src/media/application/replace-published-photo.handler.ts');
+    expect(backend).toContain('enforceAppCheck: REQUIRE_CALLABLE_APP_CHECK');
+    expect(backend).toContain('assertMediaAuthoringEligibility(ownerUid)');
+    expect(backend).toContain('tx.get(publicationRef)');
+    expect(backend).toContain('tx.get(projectionRef)');
+    expect(backend).toContain('tx.get(reservationRef)');
+    expect(backend).toContain('normalizeGcsGeneration(metadata.generation)');
+    expect(backend).toContain('deleteGenerationPinnedVideoFile(');
+    expect(backend).toContain('sourceStoragePath: FieldValue.delete()');
+    expect(backend).toContain('previousPath');
+  });
+});
+));
+    expect(callable).toBeGreaterThan(revalidation);
+    expect(service).toContain('filter(() => isCurrent())');
+  });
   it('backend revalida publicação, geração, moderação e autoriza somente com App Check', () => {
     const backend = source('functions/src/media/application/replace-published-photo.handler.ts');
     expect(backend).toContain('enforceAppCheck: REQUIRE_CALLABLE_APP_CHECK');
