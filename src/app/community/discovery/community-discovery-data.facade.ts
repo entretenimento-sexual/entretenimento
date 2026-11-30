@@ -1,5 +1,6 @@
 // src/app/community/discovery/community-discovery-data.facade.ts
 import { Injectable, inject } from '@angular/core';
+import type { User } from 'firebase/auth';
 import {
   Observable,
   Subject,
@@ -135,7 +136,7 @@ export class CommunityDiscoveryDataFacade {
 
   connect(config: CommunityDiscoveryDataConfig): Observable<CommunityDiscoveryState> {
     return defer(() => {
-      let previousUser: import('firebase/auth').User | null | undefined;
+      let previousUser: User | null | undefined;
       return this.session.authUser$.pipe(
         distinctUntilChanged(),
         // O objeto User distingue duas sessões consecutivas com o mesmo UID.
@@ -145,8 +146,7 @@ export class CommunityDiscoveryDataFacade {
           previousUser = user;
           if (replacedSameUid) this.discoveryCache.invalidateCurrentViewer();
           let bypassNextCache = replacedSameUid;
-          return
-          this.loadRequests$.pipe(
+          return this.loadRequests$.pipe(
             startWith<CommunityDiscoveryLoadRequest>({
               cursor: null,
               append: false,
