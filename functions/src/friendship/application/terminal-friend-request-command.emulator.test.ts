@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { db } from '../../firebaseApp';
 import {
@@ -154,4 +154,42 @@ test('receipt TTL extends beyond replay deadline and purge drains both participa
   assert.equal(await adapter.deleteFriendRequestsPage(unrelated.a, 'requester', 10), 2);
   assert.equal((await receipts.where('requesterKey', '==', key).get()).size, 0);
   assert.equal(await adapter.deleteFriendRequestsPage(unrelated.a, 'requester', 10), 0);
+});
+
+test('fresh send and cancel share atomic quota while historical replay stays read-only', async () => {
+  const f = await fixture();
+  const hash = createHash('sha256').update('friendship-command-mutation:' + f.a).digest('hex');
+  const quota = db.doc('backend_rate_limits/backend-rate-limit__' + hash);
+  // Preseed eight admitted mutations to avoid timing-dependent multi-cycle tests.
+  const now = Date.now();
+  await quota.set({
+    burstWindowStartedAt: now, burstCount: 8,
+    sustainedWindowStartedAt: now, sustainedCount: 8,
+  });
+  const cancel = command(f.incarnationId);
+  const canceled = await executeCancelFriendRequest(f.a, f.requestId, cancel);
+  const sendId = `${Date.now()}:${randomUUID()}`;
+  const sent = await executeSendFriendRequest(f.a, f.b, null, sendId);
+  assert.equal((await quota.get()).get('burstCount'), 10);
+  const before = await f.req.get();
+  const revisionBefore = await f.revisions();
+  const auditBefore = (await f.audit()).size;
+  await assert.rejects(
+    executeCancelFriendRequest(f.a, f.requestId, command(sent.incarnationId)),
+    { code: 'resource-exhausted' }
+  );
+  assert.deepEqual(await executeCancelFriendRequest(f.a, f.requestId, cancel), canceled);
+  assert.deepEqual(await executeSendFriendRequest(f.a, f.b, null, sendId), sent);
+  assert.equal((await quota.get()).get('burstCount'), 10);
+  assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
+  assert.deepEqual(await f.revisions(), revisionBefore);
+  assert.equal((await f.audit()).size, auditBefore);
+  // Counterpart has its own quota and is not blocked by the sender's limit.
+  const declined = await executeDeclineFriendRequest(f.b, f.requestId, command(sent.incarnationId));
+  assert.equal(declined.status, 'declined');
+  await assert.rejects(
+    executeSendFriendRequest(f.a, f.b, null, `${Date.now()}:${randomUUID()}`),
+    { code: 'resource-exhausted' }
+  );
+  assert.equal((await f.req.get()).get('status'), 'declined');
 });

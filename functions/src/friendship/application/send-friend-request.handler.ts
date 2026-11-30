@@ -26,7 +26,7 @@ import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import { isBilateralBlockActive } from './bilateral-block-access.policy';
 import {
-  digest, validateCommandId, friendshipReceiptRetentionFields,
+  digest, validateCommandId, friendshipReceiptRetentionFields, consumeFriendshipCommandMutationQuota,
 } from './friendship-command-receipt';
 
 interface SendFriendRequestPayload {
@@ -311,6 +311,10 @@ export async function executeSendFriendRequest(
         'failed-precondition',
         'Este perfil já enviou uma solicitação para você. Revise suas solicitações recebidas.'
       );
+    }
+
+    if (commandId !== undefined) {
+      await consumeFriendshipCommandMutationQuota(transaction, requesterUid);
     }
 
     const now = FieldValue.serverTimestamp();

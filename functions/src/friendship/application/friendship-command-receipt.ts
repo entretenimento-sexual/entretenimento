@@ -2,10 +2,28 @@ import { createHash } from 'node:crypto';
 import type { Transaction } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { db, FieldValue, Timestamp } from '../../firebaseApp';
+import { consumeBackendRateLimitQuotaInTransaction } from '../../shared/security/backend-rate-limit.service';
 
 const COMMAND_WINDOW_MS = 24 * 60 * 60 * 1000;
 const COMMAND_CLOCK_SKEW_MS = 60 * 1000;
 const RECEIPT_CLEANUP_GRACE_MS = 60 * 60 * 1000;
+
+// Shared across all new command mutations; replays never consume mutation quota.
+const FRIENDSHIP_COMMAND_MUTATION_LIMIT = Object.freeze({
+  burstWindowMs: 60_000,
+  burstMax: 10,
+  sustainedWindowMs: 10 * 60_000,
+  sustainedMax: 60,
+});
+
+export function consumeFriendshipCommandMutationQuota(transaction: Transaction, actorUid: string): Promise<void> {
+  return consumeBackendRateLimitQuotaInTransaction(transaction, {
+    action: 'friendship-command-mutation',
+    subject: actorUid,
+    config: FRIENDSHIP_COMMAND_MUTATION_LIMIT,
+    message: 'Muitas alterações de solicitações em pouco tempo.',
+  });
+}
 
 export function validateCommandId(commandId: string): void {
   const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
@@ -79,6 +97,7 @@ export async function prepareTerminalFriendRequestCommand(
   if (currentIncarnation !== command.incarnationId || currentStatus !== 'pending') {
     throw new HttpsError('failed-precondition', 'Esta instância da solicitação não está pendente.');
   }
+  await consumeFriendshipCommandMutationQuota(transaction, actorUid);
   return {
     replay: false,
     record: () => {
