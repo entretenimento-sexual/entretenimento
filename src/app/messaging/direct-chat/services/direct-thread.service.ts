@@ -38,6 +38,7 @@ import { Timestamp } from 'firebase/firestore';
 import { ChatService } from '@core/services/batepapo/chat-service/chat.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { ErrorNotificationService } from '@core/services/error-handler/error-notification.service';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
 
@@ -148,14 +149,18 @@ export class DirectThreadService {
       return throwError(() => new Error('Cursor histórico inválido.'));
     }
 
+    const origin = this.applicationError.captureSessionOrigin();
     return defer(() => combineLatest([
       this.accessControl.authUid$,
       this.accessControl.canListenRealtime$,
     ]).pipe(
       take(1),
       switchMap(([ownerUid, allowed]) => {
-        if (!ownerUid || !allowed) return of([] as Message[]);
-        return this.chatService.getMessages(safeChatId, lastMessageTimestamp, safeMessageId).pipe(
+        if (!ownerUid || !allowed || !origin || !this.applicationError.isCurrentSessionOrigin(origin)) {
+          return of([] as Message[]);
+        }
+        return defer(() => this.chatService.getMessages(safeChatId, lastMessageTimestamp, safeMessageId)).pipe(
+          takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
           takeUntil(combineLatest([
             this.accessControl.authUid$,
             this.accessControl.canListenRealtime$,
@@ -204,22 +209,24 @@ export class DirectThreadService {
       return of(null);
     }
 
+    const origin = this.applicationError.captureSessionOrigin();
     return defer(() => combineLatest([
       this.accessControl.authUid$,
       this.accessControl.canListenRealtime$,
     ]).pipe(
       take(1),
       switchMap(([ownerUid, canSend]) => {
-        if (!ownerUid || !canSend) {
+        if (!ownerUid || !canSend || !origin || !this.applicationError.isCurrentSessionOrigin(origin)) {
           return of(null);
         }
 
-        return from(this.sendDirectMessageCallable({
+        return defer(() => from(this.sendDirectMessageCallable({
           chatId: safeChatId,
           content: safeContent,
           clientRequestId: safeClientRequestId,
-        })).pipe(
+        }))).pipe(
           map((result) => {
+            if (!this.applicationError.isCurrentSessionOrigin(origin)) return null;
             const messageId = String(result.data?.messageId ?? '').trim();
             if (!messageId) {
               throw new Error('Resposta inválida ao enviar mensagem direta.');
@@ -232,11 +239,13 @@ export class DirectThreadService {
             return messageId;
           }),
           catchError((error) => {
-            this.reportSendMessageError(error, safeChatId);
+            if (!this.applicationError.isCurrentSessionOrigin(origin)) return of(null);
+            this.reportSendMessageError(error, safeChatId, origin);
             return throwError(() => error);
           }),
           // Cancelamento lógico: a callable já enviada pode continuar no
           // backend, mas resposta/erro da sessão antiga não chegam à UI.
+          takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
           takeUntil(combineLatest([
             this.accessControl.authUid$,
             this.accessControl.canListenRealtime$,
@@ -267,21 +276,23 @@ export class DirectThreadService {
       return of(void 0);
     }
 
+    const origin = this.applicationError.captureSessionOrigin();
     return combineLatest([
       this.accessControl.authUid$,
       this.accessControl.canListenRealtime$,
     ]).pipe(
       take(1),
       switchMap(([ownerUid, canDelete]) => {
-        if (!ownerUid || !canDelete) {
+        if (!ownerUid || !canDelete || !origin || !this.applicationError.isCurrentSessionOrigin(origin)) {
           return of(void 0);
         }
 
-        return from(this.deleteDirectMessageCallable({
+        return defer(() => from(this.deleteDirectMessageCallable({
           chatId: safeChatId,
           messageId: safeMessageId,
-        })).pipe(
+        }))).pipe(
           map(() => void 0),
+          takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
           takeUntil(combineLatest([
             this.accessControl.authUid$,
             this.accessControl.canListenRealtime$,
@@ -295,6 +306,7 @@ export class DirectThreadService {
             });
           }),
           catchError((error) => {
+            if (!this.applicationError.isCurrentSessionOrigin(origin)) return of(void 0);
             this.reportSilent(error, 'chat.delete', {
               chatId: safeChatId,
               messageId: safeMessageId,
@@ -394,7 +406,8 @@ export class DirectThreadService {
 
   private reportSendMessageError(
     error: unknown,
-    chatId: string
+    chatId: string,
+    origin: ErrorSessionOrigin
   ): void {
     const userMessage = this.getSendMessageUserMessage(error);
 
@@ -411,6 +424,7 @@ export class DirectThreadService {
           'resource-exhausted': userMessage,
         },
         presentation: { surface: 'snackbar', severity: 'error' },
+        sessionOrigin: origin,
         metadata: {
           scope: 'DirectThreadService',
           context: 'DirectThreadService.sendMessage$',
@@ -419,7 +433,7 @@ export class DirectThreadService {
       });
     } catch {
       // Mantém a mensagem de UX se a própria camada canônica falhar.
-      this.notifyError(userMessage);
+      if (this.applicationError.isCurrentSessionOrigin(origin)) this.notifyError(userMessage);
     }
   }
 

@@ -23,7 +23,11 @@ describe('DirectThreadService', () => {
 
   let applicationErrorMock: {
     report: MockFn;
+    captureSessionOrigin: MockFn;
+    isCurrentSessionOrigin: MockFn;
+    observeSessionOriginRevocation$: MockFn;
   };
+  let replaceSession: () => void;
 
   let errorNotifierMock: {
     showWarning: MockFn;
@@ -61,8 +65,14 @@ describe('DirectThreadService', () => {
       deleteMessage: vi.fn(),
     };
 
+    let origin = {};
+    const revoked$ = new Subject<void>();
+    replaceSession = () => { origin = {}; revoked$.next(); };
     applicationErrorMock = {
       report: vi.fn(),
+      captureSessionOrigin: vi.fn(() => origin),
+      isCurrentSessionOrigin: vi.fn(candidate => candidate === origin),
+      observeSessionOriginRevocation$: vi.fn(candidate => candidate === origin ? revoked$ : of(void 0)),
     };
 
     errorNotifierMock = {
@@ -90,6 +100,36 @@ describe('DirectThreadService', () => {
       errorNotifierMock,
       privacyDebugMock
     );
+  });
+
+  it('não despacha envio ou exclusão preparados em geração anterior do mesmo UID', async () => {
+    const send$ = service.sendMessage$('chat-1', 'conteúdo', 'req-1');
+    const delete$ = service.deleteMessage$('chat-1', 'msg-1');
+    replaceSession();
+    expect(await firstValueFrom(send$)).toBeNull();
+    await firstValueFrom(delete$);
+    expect(sendCallableMock).not.toHaveBeenCalled();
+    expect(deleteCallableMock).not.toHaveBeenCalled();
+  });
+
+  it('descarta respostas de envio e exclusão em voo na substituição operacional', async () => {
+    let resolveSend!: (value: unknown) => void;
+    let resolveDelete!: (value: unknown) => void;
+    sendCallableMock.mockReturnValue(new Promise(r => { resolveSend = r; }));
+    deleteCallableMock.mockReturnValue(new Promise(r => { resolveDelete = r; }));
+    const next = vi.fn();
+    const complete = vi.fn();
+    service.sendMessage$('chat-1', 'conteúdo', 'req-1').subscribe({ next, complete });
+    service.deleteMessage$('chat-1', 'msg-1').subscribe({ next, complete });
+    expect(sendCallableMock).toHaveBeenCalledTimes(1);
+    expect(deleteCallableMock).toHaveBeenCalledTimes(1);
+    replaceSession();
+    resolveSend({ data: { chatId: 'chat-1', messageId: 'stale' } });
+    resolveDelete({ data: { chatId: 'chat-1', messageId: 'msg-1', deleted: true } });
+    await Promise.resolve();
+    expect(complete).toHaveBeenCalledTimes(2);
+    expect(next).not.toHaveBeenCalled();
+    expect(applicationErrorMock.report).not.toHaveBeenCalled();
   });
 
   it('deve ser criado', () => {
@@ -377,6 +417,7 @@ describe('DirectThreadService', () => {
           'Esta conversa não está disponível para mensagens.',
       },
       presentation: { surface: 'snackbar', severity: 'error' },
+      sessionOrigin: expect.any(Object),
       metadata: {
         scope: 'DirectThreadService',
         context: 'DirectThreadService.sendMessage$',
