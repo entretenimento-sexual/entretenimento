@@ -6,7 +6,7 @@ on:
       - '.github/workflows/controlled-document-transport-probe.yml'
       - 'scripts/tests/firebase-webchannel-probe.mjs'
       - 'scripts/tests/firebase-webchannel-probe-client.mjs'
-      - 'src/app/core/firebase/controlled-document-transport-transition*.ts'
+      - 'src/test/controlled-document-transport/**'
       - 'firebase.webchannel-probe.json'
       - 'package-lock.json'
   workflow_dispatch:

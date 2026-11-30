@@ -1,6 +1,6 @@
 import { initializeApp } from 'firebase/app';
 import { firstValueFrom } from 'rxjs';
-import { ControlledDocumentTransportTransition } from '../../src/app/core/firebase/controlled-document-transport-transition.ts';
+import { ControlledDocumentTransportTransition } from '../../src/test/controlled-document-transport/controlled-document-transport-transition.ts';
 import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromServer,
   onSnapshot, waitForPendingWrites, terminate, disableNetwork, enableNetwork } from 'firebase/firestore';

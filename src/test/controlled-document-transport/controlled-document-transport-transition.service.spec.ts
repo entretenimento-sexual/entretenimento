@@ -2,11 +2,11 @@ import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject, filter, firstValueFrom, map, take } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ApplicationErrorService } from '../services/error-handler/application-error.service';
+import { ApplicationErrorService } from '../../app/core/services/error-handler/application-error.service';
 import {
   NotificationSessionLifecycleService,
   type ErrorSessionOrigin,
-} from '../services/error-handler/notification-session-lifecycle.service';
+} from '../../app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   CONTROLLED_DOCUMENT_FIRESTORE_TRANSPORT,
   ControlledDocumentTransportTransitionService,

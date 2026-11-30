@@ -3,11 +3,11 @@ import { Firestore } from '@angular/fire/firestore';
 import { disableNetwork, enableNetwork, waitForPendingWrites } from 'firebase/firestore';
 import { combineLatest, defer, distinctUntilChanged, finalize, map, Observable, of, Subscription, tap } from 'rxjs';
 
-import { ApplicationErrorService } from '../services/error-handler/application-error.service';
+import { ApplicationErrorService } from '../../app/core/services/error-handler/application-error.service';
 import {
   NotificationSessionLifecycleService,
   type ErrorSessionOrigin,
-} from '../services/error-handler/notification-session-lifecycle.service';
+} from '../../app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   ControlledDocumentTransportTransition,
   type ControlledDocumentTransportPort,
