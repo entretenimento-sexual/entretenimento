@@ -1,0 +1,58 @@
+name: Controlled Document Transport Probe
+on:
+  push:
+    branches: [main, certification/webkit-xhr-observation-b438832d6]
+    paths:
+      - '.github/workflows/controlled-document-transport-probe.yml'
+      - 'scripts/tests/firebase-webchannel-probe.mjs'
+      - 'scripts/tests/firebase-webchannel-probe-client.mjs'
+      - 'src/app/core/firebase/controlled-document-transport-transition*.ts'
+      - 'firebase.webchannel-probe.json'
+      - 'package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  probe:
+    if: github.ref == 'refs/heads/main' || github.ref == 'refs/heads/certification/webkit-xhr-observation-b438832d6'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        engine: [chromium, firefox, webkit]
+    env:
+      CI: 'true'
+      CONTROLLED_DOCUMENT_PROBE: '1'
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Install locked SDK
+        run: npm ci
+      - name: Install isolated browser runner
+        run: |
+          npm install --prefix "$RUNNER_TEMP/webchannel-playwright" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/webchannel-playwright/node_modules/.bin/playwright" install --with-deps ${{ matrix.engine }}
+      - name: Certify actual coordinator against disposable Firestore
+        shell: bash
+        run: |
+          set -euo pipefail
+          export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/webchannel-playwright/node_modules/playwright/index.mjs"
+          export GCLOUD_PROJECT=demo-firebase-webchannel-probe
+          node --check scripts/tests/firebase-webchannel-probe-client.mjs
+          node --check scripts/tests/firebase-webchannel-probe.mjs
+          npx --no-install firebase emulators:exec --config firebase.webchannel-probe.json --only auth,firestore --project demo-firebase-webchannel-probe "node scripts/tests/firebase-webchannel-probe.mjs ${{ matrix.engine }}"
+      - name: Upload isolated evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: controlled-document-transport-${{ matrix.engine }}
+          path: artifacts/firebase-webchannel-probe/
+          if-no-files-found: error

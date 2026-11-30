@@ -81,7 +81,11 @@ try {
   browser=await types[engine].launch({headless:true});
   out.version=browser.version();
   const actions=['graceful','abrupt','unsubscribe-only','drain-only','terminate-only','unsubscribe-drain','drain-disable','drain-disable-resume','same-document','drain-pagehide'];
-  const cases=['default','forced'].flatMap(polling=>[
+  const controlledOnly=process.env.CONTROLLED_DOCUMENT_PROBE==='1';
+  const cases=controlledOnly?['default','forced'].flatMap(polling=>
+    ['cross-origin','same-origin'].flatMap(topology=>
+      ['controlled-prepare','controlled-restore'].map(action=>({polling,action,topology,routing:'deny-only'})))):
+    ['default','forced'].flatMap(polling=>[
     ...actions.map(action=>({polling,action,topology:'cross-origin',routing:'intercept-all'})),
     ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin',routing:'intercept-all'})),
     ...['cross-origin','same-origin'].flatMap(topology=>
@@ -162,7 +166,23 @@ try {
       assert.ok(result.network.some(row=>row.channel==='Listen'),'Listen transport not observed');
       const write=page.waitForRequest(r=>endpoint(r.url())==='Write'&&r.method()==='POST',{timeout:15_000});
       await Promise.all([write,page.evaluate(()=>{globalThis.startProbeWrite();})]);
-      if(action==='graceful'){
+      if(action==='controlled-prepare'||action==='controlled-restore'){
+        assert.equal(await page.evaluate(()=>globalThis.prepareControlledProbe()),'prepared');
+        await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
+        assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
+        assert.equal(await page.evaluate(()=>globalThis.probeState.controlledAdmission),false);
+        if(action==='controlled-restore'){
+          assert.equal(await page.evaluate(()=>globalThis.restoreControlledProbe()),true);
+          assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(2)),true);
+          await page.waitForFunction(()=>globalThis.probeState.serverValue===2,null,{timeout:15_000});
+          result.controlledRestored=await page.evaluate(()=>({...globalThis.probeState}));
+          assert.equal(result.controlledRestored.controlledAcceptedWrites,1);
+          assert.equal(result.controlledRestored.controlledAdmission,true);
+          assert.equal(await page.evaluate(()=>globalThis.prepareControlledProbe()),'prepared');
+          assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
+        }
+        result.controlled=true;
+      } else if(action==='graceful'){
         await page.evaluate(()=>globalThis.stopProbe());
         await page.waitForFunction(()=>globalThis.probeState.cleanup&&globalThis.probeState.writeAck);
       } else if(action==='unsubscribe-only'){
@@ -219,6 +239,15 @@ try {
         assert.equal(result.beforeNavigation.writeAck,true);
         assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
       }
+      if(controlledOnly){
+        assert.equal(result.beforeNavigation.networkPaused,true);
+        assert.equal(result.beforeNavigation.controlledAdmission,false);
+        assert.equal(result.beforeNavigation.writeAck,true);
+        assert.equal(result.beforeNavigation.controlledRejectedWrites,action==='controlled-restore'?2:1);
+        assert.equal(result.beforeNavigation.controlledAcceptedWrites,action==='controlled-restore'?1:0);
+        assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
+        assert.equal(result.beforeNavigation.controlledStates.at(-1),'prepared');
+      }
       result.activeBeforeNavigation=result.network.filter(row=>row.terminal===null).map(row=>row.channel);
       result.navigationMs=time();
       await page.goto(origin+'/next');
@@ -256,10 +285,15 @@ try {
       networkResumed:result.beforeNavigation?.networkResumed??null,
       resumeValue:result.beforeNavigation?.resumeValue??null,
       serverValue:result.beforeNavigation?.serverValue??null,
+      controlled:result.controlled??false,controlledAdmission:result.beforeNavigation?.controlledAdmission??null,
+      controlledRejectedWrites:result.beforeNavigation?.controlledRejectedWrites??null,
+      controlledAcceptedWrites:result.beforeNavigation?.controlledAcceptedWrites??null,
+      controlledStates:result.beforeNavigation?.controlledStates??[],
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,32);
+  assert.equal(out.cases.length,controlledOnly?8:32);
+  if(controlledOnly)assert.ok(out.cases.every(c=>c.controlled===true),'Controlled consumer was not exercised');
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
     'Observed runtime error; inspect diagnostic evidence');
@@ -268,5 +302,5 @@ finally{
   await browser?.close();
   server.closeAllConnections();
   await new Promise(ok=>server.close(ok));
-  await writeFile(resolve(dir,engine+'.json'),JSON.stringify(out,null,2));
+  await writeFile(resolve(dir,(process.env.CONTROLLED_DOCUMENT_PROBE==='1'?'controlled-':'')+engine+'.json'),JSON.stringify(out,null,2));
 }

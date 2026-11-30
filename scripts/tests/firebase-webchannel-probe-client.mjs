@@ -1,4 +1,6 @@
 import { initializeApp } from 'firebase/app';
+import { firstValueFrom } from 'rxjs';
+import { ControlledDocumentTransportTransition } from '../../src/app/core/firebase/controlled-document-transport-transition.ts';
 import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromServer,
   onSnapshot, waitForPendingWrites, terminate, disableNetwork, enableNetwork } from 'firebase/firestore';
@@ -22,6 +24,30 @@ const state=globalThis.probeState={ready:false,denied:false,serverSnapshot:false
 const code=error=>typeof error?.code==='string'&&/^[a-z/-]{1,80}$/.test(error.code)
   ? error.code:'other';
 const report=error=>state.sdkErrors.push(code(error));
+const transition=new ControlledDocumentTransportTransition({
+  drain:()=>waitForPendingWrites(db),
+  suspend:async()=>{await disableNetwork(db);state.networkPaused=true;},
+  resume:async()=>{await enableNetwork(db);state.networkPaused=false;},
+  report
+});
+let admissionOpen=true;
+state.controlledAdmission=true;
+state.controlledRejectedWrites=0;
+state.controlledAcceptedWrites=0;
+state.controlledStates=[];
+transition.canAdmit$.subscribe(open=>{admissionOpen=open;state.controlledAdmission=open;});
+transition.state$.subscribe(value=>state.controlledStates.push(value));
+// This fixture is a real SDK consumer of the coordinator's admission stream.
+// It deliberately never queues a denied write for replay.
+globalThis.controlledProbeWrite=async value=>{
+  if(!admissionOpen){state.controlledRejectedWrites++;return false;}
+  state.controlledAcceptedWrites++;
+  await setDoc(target,{value});
+  return true;
+};
+globalThis.prepareControlledProbe=()=>firstValueFrom(transition.prepare$(()=>auth.currentUser!==null));
+globalThis.restoreControlledProbe=()=>firstValueFrom(transition.resume$());
+
 async function setup(){
   const {user}=await signInAnonymously(auth);
   target=doc(db,'probe',user.uid);
