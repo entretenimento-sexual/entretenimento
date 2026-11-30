@@ -426,6 +426,14 @@ function validateCommunityNotificationClientBoundary(architectureViolations) {
     const globalDocumentPattern = /doc\(\s*this\.firestore\s*,\s*['"]community_notification_summaries['"]\s*,\s*uid\s*\)/m;
     const collectionDataCount = countMatches(ownerSource, /\bcollectionData\s*\(/gm);
     const docDataCount = countMatches(ownerSource, /\bdocData\s*\(/gm);
+    const globalObserver = ownerSource.slice(
+      ownerSource.indexOf('private watchUserGlobalSummary$('),
+      ownerSource.indexOf('private watchSuppressionConvergence(')
+    );
+    const confirmedGlobalObserver =
+      countMatches(globalObserver, /\bonSnapshot\s*\(/gm) === 1 &&
+      /onSnapshot\(\s*summaryRef,\s*\{\s*includeMetadataChanges:\s*true\s*\}/m.test(globalObserver) &&
+      /snapshot\.metadata\.fromCache\s*\|\|\s*snapshot\.metadata\.hasPendingWrites\s*\?\s*EMPTY_GLOBAL_SUMMARY/m.test(globalObserver);
     const summaryMapDerivesFromAttentionWindow =
       /currentUserSummaryMap\$[\s\S]{0,220}=\s*this\.currentUserSummaries\$\.pipe\s*\(/m.test(
         ownerSource
@@ -449,10 +457,10 @@ function validateCommunityNotificationClientBoundary(architectureViolations) {
       );
     }
 
-    if (docDataCount < 1) {
+    if (docDataCount !== 0 || !confirmedGlobalObserver) {
       architectureViolations.push(
         `${COMMUNITY_NOTIFICATION_SUMMARY_OWNER} `
-          + '(resumo global deve usar docData no documento único do usuário)'
+          + '(resumo global deve usar um onSnapshot com metadados e rejeitar cache/escritas pendentes no documento único do usuário)'
       );
     }
 
