@@ -1,9 +1,9 @@
 import { TestBed } from '@angular/core/testing';
 import { Firestore } from '@angular/fire/firestore';
-import { BehaviorSubject, Subject, map } from 'rxjs';
+import { BehaviorSubject, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import type { User } from 'firebase/auth';
-import { AuthSessionService } from '../autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from '../error-handler/notification-session-lifecycle.service';
 import { FirestoreContextService } from '../data-handling/firestore/core/firestore-context.service';
 import { ApplicationErrorService } from '../error-handler/application-error.service';
 import {
@@ -15,12 +15,11 @@ describe('community unread summary session transition', () => {
   it('permite reabrir a consulta encerrada para a mesma identidade', () => {
     const user = { uid: 'a' } as User;
     const readyAuthUser$ = new BehaviorSubject<User | null>(user);
-    const readyUid$ = readyAuthUser$.pipe(map(value => value?.uid ?? null));
     const first$ = new Subject<CommunityNotificationGlobalSummary>();
     const retry$ = new Subject<CommunityNotificationGlobalSummary>();
     TestBed.configureTestingModule({ providers: [
       { provide: Firestore, useValue: {} },
-      { provide: AuthSessionService, useValue: { readyUid$, readyAuthUser$ } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => readyAuthUser$ } },
       { provide: FirestoreContextService, useValue: {} },
       { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
     ] });
@@ -45,12 +44,11 @@ describe('community unread summary session transition', () => {
   it('compartilha o listener e não o reabre para a mesma identidade operacional', () => {
     const user = { uid: 'a' } as User;
     const readyAuthUser$ = new BehaviorSubject<User | null>(user);
-    const readyUid$ = readyAuthUser$.pipe(map(value => value?.uid ?? null));
     const first$ = new Subject<CommunityNotificationGlobalSummary>();
     const replacement$ = new Subject<CommunityNotificationGlobalSummary>();
     TestBed.configureTestingModule({ providers: [
       { provide: Firestore, useValue: {} },
-      { provide: AuthSessionService, useValue: { readyUid$, readyAuthUser$ } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => readyAuthUser$ } },
       { provide: FirestoreContextService, useValue: {} },
       { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
     ] });
@@ -76,6 +74,13 @@ describe('community unread summary session transition', () => {
       expect(values.at(-1)).toBe(7);
       expect(first$.observed).toBe(true);
 
+      const local = service as unknown as {
+        applyLocalSuppressionFromSummary: (id: string, summary: { communityId: string; unreadCount: number; priorityUnreadCount: number; hasPriorityUnread: boolean; updatedAt: number }) => void;
+      };
+      local.applyLocalSuppressionFromSummary('community-1', {
+        communityId: 'community-1', unreadCount: 2, priorityUnreadCount: 0, hasPriorityUnread: false, updatedAt: 1,
+      });
+      expect(values.at(-1)).toBe(5);
       readyAuthUser$.next({ uid: 'a' } as User);
       expect(watch).toHaveBeenCalledTimes(2);
       expect(first$.observed).toBe(false);
@@ -96,7 +101,6 @@ describe('community unread summary session transition', () => {
 
   it('limpa imediatamente o contador antes de receber o resumo da nova conta', () => {
     const readyAuthUser$ = new BehaviorSubject<User | null>({ uid: 'a' } as User);
-    const readyUid$ = readyAuthUser$.pipe(map(user => user?.uid ?? null));
     const a$ = new Subject<CommunityNotificationGlobalSummary>();
     const b$ = new Subject<CommunityNotificationGlobalSummary>();
     const summary = (unreadCount: number): CommunityNotificationGlobalSummary => ({
@@ -106,7 +110,7 @@ describe('community unread summary session transition', () => {
     });
     TestBed.configureTestingModule({ providers: [
       { provide: Firestore, useValue: {} },
-      { provide: AuthSessionService, useValue: { readyUid$, readyAuthUser$ } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => readyAuthUser$ } },
       { provide: FirestoreContextService, useValue: {} },
       { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
     ] });

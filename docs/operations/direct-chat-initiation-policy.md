@@ -92,3 +92,7 @@ do verificador; a auditoria de consumidores restantes continua necessária.
 Envio, exclusão e paginação histórica passam a capturar a origem operacional antes da assinatura, e operações pendentes são revogadas pela autoridade de sessão. O adaptador de exclusão legado usa a mesma fronteira; não cria um novo listener Firebase. Cancelamento cliente não desfaz gravações já autorizadas no servidor. A validação Angular integrada e a auditoria das notificações e demais consumidores continuam pendentes.
 
 Os comandos de leitura de notificações também compartilham a origem operacional, preservando payloads e resultados válidos. Revogação encerra o fluxo sem emitir sucesso artificial. Nenhum listener adicional foi introduzido; a leitura reativa e os agregados de não lidas permanecem sob auditoria.
+
+## B.4.3.88.3.5C — Observadores agregados
+
+Central de notificações, contagem não lida do Chat e resumo global de Comunidades observam a identidade operacional em vez de deduplicar por UID. Substituição da geração revoga observadores anteriores, limpa estados agregados e reinicia somente observações autorizadas. A supressão local de unread de Comunidades é descartada também em substituição de sessão do mesmo UID. O listener de convergência temporário rejeita cache/escritas pendentes e é cancelado pela origem; o resumo global não reutiliza snapshots de cache. Mantida a arquitetura de um documento global por usuário e consulta limitada de convergência. Certificação Angular e medições de recursos ainda pendentes.

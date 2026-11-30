@@ -16,7 +16,6 @@ import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Firestore,
   doc,
-  docData,
 } from '@angular/fire/firestore';
 import {
   BehaviorSubject,
@@ -38,7 +37,9 @@ import {
   tap,
 } from 'rxjs/operators';
 
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import type { User } from 'firebase/auth';
+import { onSnapshot } from 'firebase/firestore';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import {
@@ -105,7 +106,7 @@ const EMPTY_GLOBAL_SUMMARY: CommunityNotificationGlobalSummary = Object.freeze({
 @Injectable({ providedIn: 'root' })
 export class CommunityNotificationUnreadSummaryService {
   private readonly firestore = inject(Firestore);
-  private readonly session = inject(AuthSessionService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly firestoreContext = inject(FirestoreContextService);
   private readonly applicationError = inject(ApplicationErrorService);
   private readonly destroyRef = inject(DestroyRef);
@@ -117,8 +118,8 @@ export class CommunityNotificationUnreadSummaryService {
     new BehaviorSubject<ReadonlyMap<string, number>>(new Map<string, number>());
   private latestGlobalSummary: CommunityNotificationGlobalSummary =
     EMPTY_GLOBAL_SUMMARY;
-  private activeViewerUid: string | null | undefined = undefined;
-  private readonly convergenceSubscriptions = new Set<string>();
+  private activeViewer: User | null | undefined = undefined;
+  private readonly convergenceSubscriptions = new Map<string, object>();
   private summaryListenerActive = false;
 
   readonly readState$: Observable<CommunityNotificationSummaryReadState> =
@@ -128,7 +129,7 @@ export class CommunityNotificationUnreadSummaryService {
     );
 
   readonly currentUserGlobalSummary$: Observable<CommunityNotificationGlobalSummary> =
-    this.session.readyAuthUser$.pipe(
+    this.lifecycle.observeOperationalUser$().pipe(
       // Reuse only a live listener for the same User object. After failure or
       // completion, a repeated auth emission must still allow recovery.
       distinctUntilChanged((previous, current) =>
@@ -136,7 +137,7 @@ export class CommunityNotificationUnreadSummaryService {
       ),
       switchMap((user) => {
         const uid = String(user?.uid ?? '').trim();
-        this.handleViewerChange(uid || null);
+        this.handleViewerChange(user);
 
         if (!uid) {
           this.readStateSubject.next('ready');
@@ -153,7 +154,7 @@ export class CommunityNotificationUnreadSummaryService {
         return this.watchUserGlobalSummary$(uid).pipe(
           tap((summary) => {
             this.latestGlobalSummary = summary;
-            this.readStateSubject.next('ready');
+            this.readStateSubject.next(summary.ready ? 'ready' : 'loading');
           }),
           catchError((error: unknown) => {
             if (isFirebasePermissionDeniedError(error)) {
@@ -168,10 +169,8 @@ export class CommunityNotificationUnreadSummaryService {
 
             this.readStateSubject.next('error');
             this.reportReadError(error, uid, 'watchUserGlobalSummary');
-            return of({
-              ...EMPTY_GLOBAL_SUMMARY,
-              ready: true,
-            });
+            this.latestGlobalSummary = { ...EMPTY_GLOBAL_SUMMARY, ready: true };
+            return of(this.latestGlobalSummary);
           }),
           startWith(EMPTY_GLOBAL_SUMMARY),
           finalize(() => { this.summaryListenerActive = false; })
@@ -227,19 +226,18 @@ export class CommunityNotificationUnreadSummaryService {
     );
 
   constructor() {
-    this.session.readyUid$
+    this.lifecycle.observeOperationalUser$()
       .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((uid) =>
-        this.handleViewerChange(String(uid ?? '').trim() || null)
-      );
+      .subscribe(user => this.handleViewerChange(user));
   }
 
   suppressCommunitySocialUnreadAfterMembershipExit(
     communityIdValue: string
   ): void {
     const communityId = communityIdValue.trim();
-    const uid = this.activeViewerUid ?? null;
-    if (!communityId || !uid) return;
+    const viewer = this.activeViewer;
+    const uid = viewer?.uid;
+    if (!communityId || !viewer || !uid) return;
 
     const immediate = this.latestGlobalSummary.attentionWindow.find(
       (item) => item.communityId === communityId
@@ -248,7 +246,7 @@ export class CommunityNotificationUnreadSummaryService {
       this.applyLocalSuppressionFromSummary(communityId, immediate);
     }
 
-    this.watchSuppressionConvergence(uid, communityId);
+    this.watchSuppressionConvergence(viewer, communityId);
   }
 
   private watchUserGlobalSummary$(
@@ -261,18 +259,24 @@ export class CommunityNotificationUnreadSummaryService {
         uid
       );
 
-      return docData(summaryRef) as Observable<
-        CommunityNotificationGlobalSummaryDocument | undefined
-      >;
-    }).pipe(
-      map((document) => this.toGlobalSummary(document))
-    );
+      return new Observable<CommunityNotificationGlobalSummary>(sink => onSnapshot(
+        summaryRef, { includeMetadataChanges: true }, snapshot => sink.next(
+          snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites
+            ? EMPTY_GLOBAL_SUMMARY
+            : this.toGlobalSummary(snapshot.data() as CommunityNotificationGlobalSummaryDocument | undefined)
+        ), error => sink.error(error)
+      ));
+    });
   }
 
-  private watchSuppressionConvergence(uid: string, communityId: string): void {
-    const key = `${uid}:${communityId}`;
+  private watchSuppressionConvergence(viewer: User, communityId: string): void {
+    const uid = viewer.uid;
+    const origin = this.lifecycle.captureSessionOrigin();
+    if (!origin || this.activeViewer !== viewer || !this.lifecycle.isCurrentOrigin(origin)) return;
+    const key = JSON.stringify([uid, communityId]);
     if (this.convergenceSubscriptions.has(key)) return;
-    this.convergenceSubscriptions.add(key);
+    const token = {};
+    this.convergenceSubscriptions.set(key, token);
 
     this.firestoreContext.deferObservable$(() => {
       const summaryRef = doc(
@@ -283,9 +287,13 @@ export class CommunityNotificationUnreadSummaryService {
         communityId
       );
 
-      return docData(summaryRef) as Observable<
-        CommunityNotificationUnreadSummaryDocument | undefined
-      >;
+      return new Observable<CommunityNotificationUnreadSummaryDocument | undefined>(sink => onSnapshot(
+        summaryRef, { includeMetadataChanges: true }, snapshot => {
+          if (!snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites) {
+            sink.next(snapshot.data() as CommunityNotificationUnreadSummaryDocument | undefined);
+          }
+        }, error => sink.error(error)
+      ));
     }).pipe(
       map((document) => this.toSummary({
         ...(document ?? {}),
@@ -303,9 +311,7 @@ export class CommunityNotificationUnreadSummaryService {
       ),
       take(1),
       takeUntil(
-        this.session.readyUid$.pipe(
-          filter((activeUid) => String(activeUid ?? '').trim() !== uid)
-        )
+        this.lifecycle.observeOriginRevocation$(origin)
       ),
       catchError((error: unknown) => {
         this.reportReadError(
@@ -316,10 +322,11 @@ export class CommunityNotificationUnreadSummaryService {
         this.clearLocalSuppression(communityId);
         return of(null);
       }),
-      takeUntilDestroyed(this.destroyRef)
-    ).subscribe({
-      complete: () => this.convergenceSubscriptions.delete(key),
-    });
+      takeUntilDestroyed(this.destroyRef),
+      finalize(() => {
+        if (this.convergenceSubscriptions.get(key) === token) this.convergenceSubscriptions.delete(key);
+      })
+    ).subscribe();
   }
 
   private applyLocalSuppressionFromSummary(
@@ -366,10 +373,10 @@ export class CommunityNotificationUnreadSummaryService {
     }
   }
 
-  private handleViewerChange(uid: string | null): void {
-    if (this.activeViewerUid === uid) return;
+  private handleViewerChange(viewer: User | null): void {
+    if (this.activeViewer === viewer) return;
 
-    this.activeViewerUid = uid;
+    this.activeViewer = viewer;
     this.latestGlobalSummary = EMPTY_GLOBAL_SUMMARY;
     this.convergenceSubscriptions.clear();
 
