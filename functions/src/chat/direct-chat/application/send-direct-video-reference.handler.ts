@@ -15,7 +15,7 @@ import {
   assertMessagingAccountOperational,
 } from '../../shared/messaging-account.policy';
 import type { MessagingUserDoc } from '../../shared/messaging.types';
-import { assertDirectChatEmailVerified } from '../domain/direct-chat.policy';
+import { assertDirectChatEmailVerified, hasBilateralDirectChatConsent } from '../domain/direct-chat.policy';
 import {
   DIRECT_MESSAGE_POLICY_VERSION,
   DIRECT_MESSAGE_RATE_LIMIT_ACTION,
@@ -73,7 +73,7 @@ function buildMessageId(chatId: string, actorUid: string, requestId: string): st
 }
 
 function assertAcceptedFriendship(actorExists: boolean, targetExists: boolean): void {
-  if (!actorExists || !targetExists) {
+  if (!hasBilateralDirectChatConsent({ actorHasAcceptedFriendEdge: actorExists, targetHasAcceptedFriendEdge: targetExists })) {
     throw new HttpsError(
       'failed-precondition',
       'A conexão precisa estar aceita para enviar mensagens.'

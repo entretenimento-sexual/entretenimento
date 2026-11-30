@@ -41,7 +41,7 @@ import { db, FieldValue } from '../../../firebaseApp';
 import { assertCallableAppCheck } from '../../../shared/security/callable-app-check';
 import { consumeBackendRateLimitQuotaInTransaction } from '../../../shared/security/backend-rate-limit.service';
 import { FUNCTIONS_REGION } from '../../../config/functions-region';
-import { assertDirectChatEmailVerified } from '../domain/direct-chat.policy';
+import { assertDirectChatEmailVerified, hasBilateralDirectChatConsent } from '../domain/direct-chat.policy';
 
 import {
   assertMessagingAccountOperational,
@@ -125,7 +125,7 @@ function assertAcceptedFriendshipForDirectMessage(params: {
   actorFriendExists: boolean;
   targetFriendExists: boolean;
 }): void {
-  if (!params.actorFriendExists || !params.targetFriendExists) {
+  if (!hasBilateralDirectChatConsent({ actorHasAcceptedFriendEdge: params.actorFriendExists, targetHasAcceptedFriendEdge: params.targetFriendExists })) {
     throw new HttpsError(
       'failed-precondition',
       'A conexão precisa estar aceita para enviar mensagens.'

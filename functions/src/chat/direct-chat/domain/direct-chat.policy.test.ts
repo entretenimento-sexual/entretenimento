@@ -4,6 +4,9 @@ import {
   ENSURE_DIRECT_CHAT_LEGACY_SCAN_LIMIT,
   ENSURE_DIRECT_CHAT_RATE_LIMIT_CONFIG,
   assertCanCreateNewDirectChat,
+  assertPlatformAllowsNewDirectChat,
+  resolveDirectChatInitiationMode,
+  hasBilateralDirectChatConsent,
   buildDirectChatPairIdentity,
   isEligibleExistingDirectChat,
 } from './direct-chat.policy';
@@ -89,4 +92,23 @@ describe('ensureDirectChat canonical pair policy', () => {
       config: ENSURE_DIRECT_CHAT_RATE_LIMIT_CONFIG,
     }).allowed, false);
   });
+  it('mantém a política beta e falha fechado para modos inválidos ou pausa', () => {
+    assert.equal(resolveDirectChatInitiationMode('accepted-friendship'), 'accepted-friendship');
+    assert.equal(resolveDirectChatInitiationMode('paused'), 'paused');
+    for (const invalid of ['', 'all-users', 'premium', true, null]) {
+      assert.equal(resolveDirectChatInitiationMode(invalid), 'paused');
+    }
+    assert.doesNotThrow(() => assertPlatformAllowsNewDirectChat('accepted-friendship'));
+    assert.throws(() => assertPlatformAllowsNewDirectChat('paused'),
+      (error: any) => error?.code === 'failed-precondition' && error?.details?.reason === 'direct_chat_initiation_paused');
+  });
+
+  it('preserva consentimento bilateral em toda combinação de arestas', () => {
+    for (const actor of [true, false]) for (const target of [true, false]) {
+      assert.equal(hasBilateralDirectChatConsent({
+        actorHasAcceptedFriendEdge: actor, targetHasAcceptedFriendEdge: target,
+      }), actor && target);
+    }
+  });
+
 });

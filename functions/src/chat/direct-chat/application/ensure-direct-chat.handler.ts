@@ -41,6 +41,7 @@ import {
   ENSURE_DIRECT_CHAT_RATE_LIMIT_CONFIG,
   ENSURE_DIRECT_CHAT_LEGACY_SCAN_LIMIT,
   assertCanCreateNewDirectChat,
+  assertPlatformAllowsNewDirectChat,
   assertDirectChatEmailVerified,
   isEligibleExistingDirectChat,
 } from '../domain/direct-chat.policy';
@@ -489,6 +490,8 @@ export const ensureDirectChat = onCall<EnsureDirectChatRequest>(
         };
       }
 
+      // Interromper somente criações; resolução de conversas existentes mantém o contrato atual.
+      assertPlatformAllowsNewDirectChat();
       transaction.set(deterministicChatRef, {
         participants,
         participantsKey: canonicalKey,

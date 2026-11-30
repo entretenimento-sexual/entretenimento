@@ -43,16 +43,17 @@ private dbg(msg: string, extra?: unknown): void {
     this.access.canEnterCore$,
     this.access.canUseAdultSocial$,
     this.access.authUid$,
+    this.operationalUser$,
   ]).pipe(
-    map(([canEnterCore, canUseAdultSocial, uid]) => {
+    map(([canEnterCore, canUseAdultSocial, uid, user]) => {
       const cleanUid = (uid ?? '').trim() || null;
 
       return {
         canRun:
           canEnterCore === true &&
           canUseAdultSocial === true &&
-          !!cleanUid,
-        uid: cleanUid,
+          !!cleanUid && user?.uid === cleanUid,
+        uid: user?.uid === cleanUid ? cleanUid : null,
       };
     }),
     distinctUntilChanged((a, b) =>

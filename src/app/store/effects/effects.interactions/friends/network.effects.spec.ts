@@ -82,6 +82,8 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     ]);
     output.length = 0;
     uid.next('user-b');
+    expect(output).toEqual([]);
+    session.next({ uid: 'user-b' } as User);
     expect(output).toEqual([
       A.loadBlockedUsers({ uid: 'user-b' }),
       RT.startFriendsListener({ uid: 'user-b' }),
@@ -229,4 +231,24 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     expect(svc.endFriendship).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
   });
+  it('reabre o bootstrap após revogação operacional mantendo o UID técnico', () => {
+    const output: unknown[] = [];
+    const sub = effects.bootstrapOnEligibleUser$.subscribe(action => output.push(action));
+    expect(output).toHaveLength(4);
+    output.length = 0;
+    blocked.next(true);
+    expect(output).toContainEqual(RT.stopFriendsListener());
+    expect(output).toContainEqual(RT.stopInboundRequestsListener());
+    expect(output).toContainEqual(RT.stopOutboundRequestsListener());
+    output.length = 0;
+    blocked.next(false);
+    expect(output).toEqual([
+      A.loadBlockedUsers({ uid: 'user-a' }),
+      RT.startFriendsListener({ uid: 'user-a' }),
+      RT.startInboundRequestsListener({ uid: 'user-a' }),
+      RT.startOutboundRequestsListener({ uid: 'user-a' }),
+    ]);
+    sub.unsubscribe();
+  });
+
 });

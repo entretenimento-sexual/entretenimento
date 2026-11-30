@@ -18,6 +18,29 @@ import type { BackendFixedWindowRateLimitConfig } from '../../../shared/security
 
 export const DIRECT_CHAT_POLICY_VERSION = 'direct-chat-v2' as const;
 
+// Configuração exclusiva do backend, nunca fornecida pelo cliente.
+// Ausência mantém o contrato beta; valor inválido suspende novas criações.
+export type DirectChatInitiationMode = 'accepted-friendship' | 'paused';
+export const DIRECT_CHAT_BETA_INITIATION_MODE: DirectChatInitiationMode = 'accepted-friendship';
+
+export function resolveDirectChatInitiationMode(
+  configured: unknown = process.env.DIRECT_CHAT_INITIATION_MODE
+): DirectChatInitiationMode {
+  if (configured === undefined) return DIRECT_CHAT_BETA_INITIATION_MODE;
+  return configured === 'accepted-friendship' ? configured : 'paused';
+}
+
+/** Apenas criação de nova thread; não revoga histórico nem altera autorização de envio. */
+export function assertPlatformAllowsNewDirectChat(
+  mode: DirectChatInitiationMode = resolveDirectChatInitiationMode()
+): void {
+  if (mode !== 'accepted-friendship') {
+    throw new HttpsError('failed-precondition',
+      'A iniciação de novas conversas está temporariamente indisponível.',
+      { reason: 'direct_chat_initiation_paused' });
+  }
+}
+
 export function assertDirectChatEmailVerified(
   emailVerified: unknown,
   message = 'Confirme seu e-mail para conversar.'
@@ -71,19 +94,18 @@ export interface DirectChatConsentContext {
   targetHasAcceptedFriendEdge: boolean;
 }
 
-/**
- * Autoriza a criação de uma NOVA conversa direta.
- *
- * Não é aplicada à adoção de uma conversa legada já existente, porque essa
- * thread pode conter histórico válido dos usuários.
+/** Predicado único de consentimento social vigente para abertura e envio. */
+export function hasBilateralDirectChatConsent(consent: DirectChatConsentContext): boolean {
+  return consent.actorHasAcceptedFriendEdge === true && consent.targetHasAcceptedFriendEdge === true;
+}
+
+/** Autoriza abertura/resolução, inclusive adoção de histórico, no contrato beta.
+ * A disponibilidade para leitura de históricos é uma fronteira independente.
  */
 export function assertCanCreateNewDirectChat(
   consent: DirectChatConsentContext
 ): void {
-  if (
-    consent.actorHasAcceptedFriendEdge !== true ||
-    consent.targetHasAcceptedFriendEdge !== true
-  ) {
+  if (!hasBilateralDirectChatConsent(consent)) {
     throw new HttpsError(
       'failed-precondition',
       'Para iniciar uma conversa direta, a conexão precisa estar aceita.'
