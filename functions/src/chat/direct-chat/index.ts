@@ -13,3 +13,8 @@ export { reconcileDirectChatAccess } from './application/reconcile-direct-chat-a
 export { listDirectChatCandidates } from './application/list-direct-chat-candidates.handler';
 
 export { syncDirectChatDiscoveryLifecycle } from './application/direct-chat-discovery-invalidation.trigger';
+
+export {
+  getAdminDirectChatInitiationSettings,
+  updateAdminDirectChatInitiationSettings,
+} from './application/admin-direct-chat-initiation-settings.handler';

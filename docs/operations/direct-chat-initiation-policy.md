@@ -7,3 +7,24 @@ A abertura/resolução, texto, referência de vídeo e reconciliação usam o pr
 Para uma política mais permissiva no futuro, revisar conjuntamente criação, envio, projeção direct_chat_access, escritores de amizade/bloqueio, descoberta, CTAs, regras de acesso, consentimento do destinatário, antiflood e testes de regressão. Não ativar um novo modo apenas no cliente ou por alteração isolada da criação. Uma configuração administrativa dinâmica com auditoria e sincronização de CTAs é uma extensão futura; atualmente a mudança é de configuração de ambiente de Functions e requer implantação. A pausa pode ser comunicada pelo erro canônico; a UI ainda não antecipa essa configuração.
 
 Nesta intervenção não houve mudança de ambiente, implantação ou ativação V2.
+
+## B.4.3.88.3.4N.1 — Autoridade administrativa persistente (candidato)
+
+A configuração persistida fica em `platform_chat_settings/direct_chat_initiation`. Somente
+as callables administrativas podem ler a projeção sanitizada e alterar a política; exigem
+App Check e autorização administrativa atual dentro da transação. Alterações exigem também
+autenticação recente, revisão esperada e justificativa. Cada revisão cria um registro privado
+em `platform_chat_initiation_audit`; a escrita de política e auditoria é atômica. Reversões
+são novas revisões, nunca edição da trilha anterior. Apenas os dois modos beta são aceitos.
+
+O modo de ambiente original continua sendo a trava de emergência. Durante a transição,
+a ausência inicial de documento mantém o beta; documentos malformados suspendem novas
+criações. Antes de habilitar a operação administrativa em produção, inicializar e verificar a
+política persistida e configurar `DIRECT_CHAT_INITIATION_REQUIRE_PERSISTED=true`, para que
+até uma ausência inesperada suspenda novas conversas. Nenhuma dessas mudanças de ambiente
+é realizada por este candidato. A leitura da política ocorre na transação de criação, sem cache
+permissivo; não altera resolução de históricos, consentimento bilateral ou envio.
+
+O painel administrativo, projeção reativa para CTAs, testes integrados de Rules e emulador,
+certificação e implantação permanecem etapas independentes. Não ativar o candidato antes de
+certificar a inicialização, a revogação administrativa e a concorrência entre criação e pausa.

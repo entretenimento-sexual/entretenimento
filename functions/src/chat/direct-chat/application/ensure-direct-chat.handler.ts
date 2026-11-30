@@ -47,6 +47,8 @@ import {
 } from '../domain/direct-chat.policy';
 import { assertNoDirectMessagingBlock } from '../domain/direct-message.policy';
 import { stageDirectChatDiscoveryReferences } from './direct-chat-discovery.references';
+import { effectiveDirectChatInitiationMode } from '../domain/direct-chat-initiation-settings.policy';
+import { readDirectChatInitiationSettings } from './direct-chat-initiation-settings.firestore';
 
 interface EnsureDirectChatRequest {
   otherUserUid?: unknown;
@@ -491,7 +493,8 @@ export const ensureDirectChat = onCall<EnsureDirectChatRequest>(
       }
 
       // Interromper somente criações; resolução de conversas existentes mantém o contrato atual.
-      assertPlatformAllowsNewDirectChat();
+      const initiationSettings = await readDirectChatInitiationSettings(transaction);
+      assertPlatformAllowsNewDirectChat(effectiveDirectChatInitiationMode(initiationSettings));
       transaction.set(deterministicChatRef, {
         participants,
         participantsKey: canonicalKey,

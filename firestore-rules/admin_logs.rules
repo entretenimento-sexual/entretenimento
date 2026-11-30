@@ -31,3 +31,12 @@ match /account_privilege_audit/{auditId} {
   // O próprio titular consulta somente uma projeção via callable autenticada.
   allow read, write: if false;
 }
+
+// Política e trilha administrativa: apenas Admin SDK; projeções via callable.
+match /platform_chat_settings/{settingId} {
+  allow read, write: if false;
+}
+
+match /platform_chat_initiation_audit/{revisionId} {
+  allow read, write: if false;
+}
