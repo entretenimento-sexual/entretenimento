@@ -13,6 +13,7 @@ import { Observable, defer, from } from 'rxjs';
 import { map } from 'rxjs/operators';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 
 export type PublicMediaReadType = 'PHOTO' | 'VIDEO';
 export type PublicMediaReadMode =
@@ -50,7 +51,8 @@ export interface PublicMediaReadResponse {
 export class PublicMediaReadBoundaryService {
   private readonly functions = inject(Functions);
   private readonly session = inject(AuthSessionService);
-  private readonly inFlight = new SessionReadInFlight<PublicMediaReadResponse>(this.session);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
+  private readonly inFlight = new SessionReadInFlight<PublicMediaReadResponse>(this.session, this.lifecycle);
 
   private readonly callable = httpsCallable<
     PublicMediaReadRequest,

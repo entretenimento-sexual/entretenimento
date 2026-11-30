@@ -9,6 +9,7 @@
 import { Injectable, inject } from '@angular/core';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { Observable, defer, from, throwError } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
@@ -63,10 +64,11 @@ export interface PublicProfileReadResponse {
 export class PublicProfileReadBoundaryService {
   private readonly functions = inject(Functions);
   private readonly session = inject(AuthSessionService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
 
   // Compartilha apenas solicitações simultâneas. Respostas concluídas NÃO são
   // armazenadas: a autorização e o ciclo de vida seguem no backend.
-  private readonly inFlight = new SessionReadInFlight<PublicProfileReadResponse>(this.session);
+  private readonly inFlight = new SessionReadInFlight<PublicProfileReadResponse>(this.session, this.lifecycle);
   private readonly quotaCooldownByViewer = new Map<
     string, { until: number; error: unknown }
   >();
@@ -81,6 +83,12 @@ export class PublicProfileReadBoundaryService {
     preferencesRevision?: number
   ): Observable<PublicProfileReadResponse> {
     return defer(() => {
+      const origin = this.lifecycle.captureSessionOrigin();
+      if (!this.lifecycle.isCurrentOrigin(origin)) {
+        return throwError(() => Object.assign(new Error('Sessão operacional indisponível para leitura.'), {
+          code: 'functions/unauthenticated',
+        }));
+      }
       const viewerUid = this.session.currentAuthUser?.uid?.trim() ?? '';
       const now = Date.now();
 
@@ -102,7 +110,7 @@ export class PublicProfileReadBoundaryService {
           map((response) => response.data),
           tap({
             error: (error: unknown) => {
-              if (!viewerUid || !this.isRateLimited(error)) return;
+              if (!this.lifecycle.isCurrentOrigin(origin) || !viewerUid || !this.isRateLimited(error)) return;
               this.quotaCooldownByViewer.set(viewerUid, {
                 until: Date.now() + this.retryAfterMs(error),
                 error,

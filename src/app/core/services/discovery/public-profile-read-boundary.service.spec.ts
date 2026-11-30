@@ -1,7 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { Functions } from '@angular/fire/functions';
-import { BehaviorSubject, firstValueFrom } from 'rxjs';
+import { BehaviorSubject, filter, firstValueFrom, map, take } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -27,12 +28,14 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
   let service: PublicProfileReadBoundaryService;
   let uid$: BehaviorSubject<string | null>;
   let terminationVersion: number;
+  let operational$: BehaviorSubject<boolean>;
 
   beforeEach(() => {
     callable.mockReset();
     auth = { currentUser: { uid: 'viewer-a' } };
     uid$ = new BehaviorSubject<string | null>('viewer-a');
     terminationVersion = 0;
+    operational$ = new BehaviorSubject(true);
     TestBed.configureTestingModule({
       providers: [
         PublicProfileReadBoundaryService,
@@ -43,6 +46,11 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
           isTerminatingSnapshot: false,
         } },
         { provide: Functions, useValue: {} },
+        { provide: NotificationSessionLifecycleService, useValue: {
+          captureSessionOrigin: () => operational$.value ? {} : null,
+          isCurrentOrigin: (origin: unknown) => !!origin && operational$.value,
+          observeOriginRevocation$: () => operational$.pipe(filter(active => !active), take(1), map(() => void 0)),
+        } },
       ],
     });
     service = TestBed.inject(PublicProfileReadBoundaryService);
@@ -213,4 +221,23 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
       .resolves.toEqual(page());
     expect(callable).toHaveBeenCalledTimes(2);
   });
+  it('nega nova consulta durante revogação operacional sem alterar o UID técnico', async () => {
+    let rejectOld!: (reason: unknown) => void;
+    callable.mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectOld = reject; }));
+    const onError = vi.fn();
+    const previous = service.read$({ uids: ['a'] }).subscribe({ error: onError });
+    const technical = auth.currentUser;
+    operational$.next(false);
+    expect(previous.closed).toBe(true);
+    await expect(firstValueFrom(service.read$({ uids: ['a'] }))).rejects.toMatchObject({ code: 'functions/unauthenticated' });
+    expect(callable).toHaveBeenCalledTimes(1);
+    operational$.next(true);
+    expect(auth.currentUser).toBe(technical);
+    rejectOld(Object.assign(new Error('old quota'), { code: 'functions/resource-exhausted' }));
+    callable.mockResolvedValueOnce({ data: page('fresh') });
+    await expect(firstValueFrom(service.read$({ uids: ['a'] }))).resolves.toEqual(page('fresh'));
+    expect(onError).not.toHaveBeenCalled();
+    expect(callable).toHaveBeenCalledTimes(2);
+  });
+
 });

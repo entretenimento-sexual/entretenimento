@@ -3,6 +3,7 @@ import { ActivatedRoute, convertToParamMap } from '@angular/router';
 import { BehaviorSubject, NEVER, of } from 'rxjs';
 
 import { AuthSessionService } from './core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from './core/services/error-handler/notification-session-lifecycle.service';
 import { ApplicationErrorService } from './core/services/error-handler/application-error.service';
 import { ProfilePreferencesService } from './preferences/services/profile-preferences.service';
 import { CommunityCreationGateService } from './community/community-create/community-creation-gate.service';
@@ -307,6 +308,11 @@ const sessionBehavior = {
     { provide: CommunityDiscoverySessionBehaviorService, useValue: sessionBehavior },
     { provide: CommunityCreationGateService, useValue: { requestCreation$: () => NEVER } },
     { provide: AuthSessionService, useValue: { uid$: of('visual-user') } },
+    { provide: NotificationSessionLifecycleService, useValue: {
+      observeOperationalUser$: () => of({ uid: 'visual-user' }),
+      captureSessionOrigin: () => ({}),
+      isCurrentOrigin: (origin: unknown) => !!origin,
+    } },
     { provide: ProfilePreferencesService, useValue: { getProfile$: () => of(null) } },
     {
       provide: ApplicationErrorService,
