@@ -40,6 +40,7 @@ import {
 import type { User } from 'firebase/auth';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 import { PrivacyDebugLoggerService } from '@core/services/privacy/privacy-debug-logger.service';
 
@@ -74,6 +75,7 @@ interface RevisionScope {
 }
 const UNKNOWN_REVISIONS: Revisions = { inbound: null, outbound: null };
 interface PendingWatch {
+  readonly origin: ErrorSessionOrigin | null;
   readonly user: User;
   readonly version: number;
   readonly refresh: Subject<ReadReason>;
@@ -95,6 +97,7 @@ export class RequestsRepo extends FirestoreRepoBase {
   private readonly admissionVersion: 1 | 2;
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
+  private readonly operationalUser$: Observable<User | null>;
   private nextEpoch = 0;
   private nextAdmissionOperation = 0;
   constructor(
@@ -105,16 +108,18 @@ export class RequestsRepo extends FirestoreRepoBase {
     private readonly applicationError: ApplicationErrorService,
     @Optional() private readonly privacyDebug?: PrivacyDebugLoggerService,
     @Optional() private readonly network?: NetworkStatusService,
-    @Optional() @Inject(DOCUMENT) private readonly document?: Document
+    @Optional() @Inject(DOCUMENT) private readonly document?: Document,
+    @Optional() private readonly lifecycle?: NotificationSessionLifecycleService
   ) {
     super(db, env);
-    this.inFlight = new SessionReadInFlight(this.session);
+    this.inFlight = new SessionReadInFlight(this.session, this.lifecycle ?? undefined);
+    this.operationalUser$ = this.lifecycle?.observeOperationalUser$() ?? this.session.authUser$;
     const selectedAdmission = createPendingReadAdmission(this.document);
     this.admission = selectedAdmission.admission;
     this.admissionVersion = selectedAdmission.version;
     this.privacyDebug?.log('friends', 'pending-admission-version ' +
       selectedAdmission.version);
-    this.revisions$ = this.session.authUser$.pipe(
+    this.revisions$ = this.operationalUser$.pipe(
       map(user => ({ user, version: this.session.terminationVersionSnapshot })),
       distinctUntilChanged((a, b) => a.user === b.user && a.version === b.version),
       switchMap(({ user, version }): Observable<RevisionScope | null> => {
@@ -143,6 +148,18 @@ export class RequestsRepo extends FirestoreRepoBase {
       share({ connector: () => new ReplaySubject<RevisionScope | null>(1),
         resetOnError: true, resetOnComplete: true, resetOnRefCountZero: true })
     );
+  }
+
+  private captureOrigin(): ErrorSessionOrigin | null {
+    return this.lifecycle?.captureSessionOrigin() ?? null;
+  }
+
+  private originCurrent(origin: ErrorSessionOrigin | null): boolean {
+    return !this.lifecycle || this.lifecycle.isCurrentOrigin(origin);
+  }
+
+  private originRevoked$(origin: ErrorSessionOrigin | null): Observable<void> {
+    return this.lifecycle && origin ? this.lifecycle.observeOriginRevocation$(origin) : EMPTY;
   }
 
   private trace(event: 'start' | 'subscribe' | 'join' | 'signal' | 'unsubscribe', direction: RequestDirection, reason: ReadReason): void {
@@ -237,9 +254,10 @@ export class RequestsRepo extends FirestoreRepoBase {
     return defer(() => {
       const user = this.session.currentAuthUser;
       const version = this.session.terminationVersionSnapshot;
-      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot) return EMPTY;
+      const origin = this.captureOrigin();
+      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot || !this.originCurrent(origin)) return EMPTY;
       const current = () => this.session.currentAuthUser === user &&
-        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot;
+        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot && this.originCurrent(origin);
       return this.revisions$.pipe(
         filter((scope): scope is RevisionScope => scope !== null &&
           scope.user === user && scope.version === version && current()),
@@ -248,7 +266,8 @@ export class RequestsRepo extends FirestoreRepoBase {
         distinctUntilChanged((a, b) => a.confirmed === b.confirmed && a.key === b.key),
         map(event => event.confirmed),
         takeUntil(this.session.authUser$.pipe(filter(() => !current()))),
-        takeUntil(this.session.uid$.pipe(filter(() => !current())))
+        takeUntil(this.session.uid$.pipe(filter(() => !current()))),
+        takeUntil(this.originRevoked$(origin))
       );
     });
   }
@@ -315,8 +334,9 @@ export class RequestsRepo extends FirestoreRepoBase {
     return this.inFlight.read$(JSON.stringify([direction, epoch]), markStarted => {
       const user = this.session.currentAuthUser;
       const version = this.session.terminationVersionSnapshot;
+      const origin = this.captureOrigin();
       const isCurrent = () => this.session.currentAuthUser === user &&
-        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot;
+        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot && this.originCurrent(origin);
       const operation = ++this.nextAdmissionOperation;
       let terminal = false;
       let lease: PendingReadLease | undefined;
@@ -359,7 +379,8 @@ export class RequestsRepo extends FirestoreRepoBase {
     return defer(() => {
       const user = this.session.currentAuthUser;
       const version = this.session.terminationVersionSnapshot;
-      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot) {
+      const origin = this.captureOrigin();
+      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot || !this.originCurrent(origin)) {
         return this.loadPendingRequests$(uid, direction, -1, consumer); // existing typed session error
       }
       return this.directionEpoch$(user, version, direction).pipe(
@@ -367,7 +388,8 @@ export class RequestsRepo extends FirestoreRepoBase {
         take(1),
         takeUntil(this.session.authUser$.pipe(filter(active =>
           active?.uid !== uid || this.session.currentAuthUser !== user ||
-          this.session.terminationVersionSnapshot !== version || this.session.isTerminatingSnapshot)))
+          this.session.terminationVersionSnapshot !== version || this.session.isTerminatingSnapshot))),
+        takeUntil(this.originRevoked$(origin))
       );
     });
   }
@@ -389,7 +411,8 @@ export class RequestsRepo extends FirestoreRepoBase {
       const reason: ReadReason = ++subscriptions > 1 && consumer === 'session' ? 'session-retry' : consumer;
       const user = this.session.currentAuthUser;
       const version = this.session.terminationVersionSnapshot;
-      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot) {
+      const origin = this.captureOrigin();
+      if (!user || user.uid !== uid || this.session.isTerminatingSnapshot || !this.originCurrent(origin)) {
         // Preserve the existing session boundary and its typed error.
         return this.listPendingRequests$(uid, direction, consumer);
       }
@@ -397,15 +420,16 @@ export class RequestsRepo extends FirestoreRepoBase {
       const key = JSON.stringify([uid, direction]);
       const isCurrent = () => this.session.currentAuthUser === user &&
         this.session.terminationVersionSnapshot === version &&
-        !this.session.isTerminatingSnapshot;
+        !this.session.isTerminatingSnapshot && this.originCurrent(origin);
       let entry = this.watches.get(key);
-      if (!entry || entry.user !== user || entry.version !== version) {
+      if (!entry || entry.user !== user || entry.version !== version || !this.originCurrent(entry.origin)) {
         const refresh = new Subject<ReadReason>();
         let pending = false;
         let previousEpoch: RevisionEpoch | undefined;
         const revoked$ = merge(
           this.session.uid$.pipe(filter(activeUid => activeUid !== uid || !isCurrent())),
-          this.session.authUser$.pipe(filter(activeUser => activeUser?.uid !== uid || !isCurrent()))
+          this.session.authUser$.pipe(filter(activeUser => activeUser?.uid !== uid || !isCurrent())),
+          this.originRevoked$(origin)
         );
         const release = () => {
           if (this.watches.get(key) === created) this.watches.delete(key);
@@ -475,7 +499,7 @@ export class RequestsRepo extends FirestoreRepoBase {
           share({ connector: () => new Subject<PendingRequests>(),
             resetOnError: true, resetOnComplete: true, resetOnRefCountZero: true })
         );
-        const created: PendingWatch = { user, version, refresh, stream$, pending: () => pending };
+        const created: PendingWatch = { origin, user, version, refresh, stream$, pending: () => pending };
         entry = created;
         this.watches.set(key, created);
       }

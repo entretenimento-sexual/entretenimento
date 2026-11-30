@@ -100,7 +100,8 @@ describe('ensureDirectChat canonical pair policy', () => {
     }
     assert.doesNotThrow(() => assertPlatformAllowsNewDirectChat('accepted-friendship'));
     assert.throws(() => assertPlatformAllowsNewDirectChat('paused'),
-      (error: any) => error?.code === 'failed-precondition' && error?.details?.reason === 'direct_chat_initiation_paused');
+      (error: any) => error?.code === 'failed-precondition' &&
+        error?.details?.reason === 'direct_chat_initiation_paused');
   });
 
   it('preserva consentimento bilateral em toda combinação de arestas', () => {

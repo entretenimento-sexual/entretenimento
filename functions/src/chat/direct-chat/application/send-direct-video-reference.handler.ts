@@ -73,7 +73,10 @@ function buildMessageId(chatId: string, actorUid: string, requestId: string): st
 }
 
 function assertAcceptedFriendship(actorExists: boolean, targetExists: boolean): void {
-  if (!hasBilateralDirectChatConsent({ actorHasAcceptedFriendEdge: actorExists, targetHasAcceptedFriendEdge: targetExists })) {
+  if (!hasBilateralDirectChatConsent({
+    actorHasAcceptedFriendEdge: actorExists,
+    targetHasAcceptedFriendEdge: targetExists,
+  })) {
     throw new HttpsError(
       'failed-precondition',
       'A conexão precisa estar aceita para enviar mensagens.'

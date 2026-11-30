@@ -1,11 +1,13 @@
 // src/app/core/services/interactions/friendship/repo/requests.repo.spec.ts
 import { EnvironmentInjector } from '@angular/core';
-import { BehaviorSubject, Observable, firstValueFrom, take, throwError } from 'rxjs';
+import { BehaviorSubject, Observable, combineLatest, filter, firstValueFrom, map, take, throwError } from 'rxjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('RequestsRepo', () => {
   let RequestsRepoToken: any;
   let repo: any;
+  let active$: BehaviorSubject<boolean>;
+  let generation: number;
   let uid$: BehaviorSubject<string | null>;
   let authUser$: BehaviorSubject<{ uid: string } | null>;
   let session: { currentAuthUser: { uid: string } | null; uid$: BehaviorSubject<string | null>; authUser$: BehaviorSubject<{ uid: string } | null>; terminationVersionSnapshot: number; isTerminatingSnapshot: boolean };
@@ -73,7 +75,18 @@ describe('RequestsRepo', () => {
     visibility = 'visible';
     visibilityEvents = new EventTarget();
     Object.defineProperty(visibilityEvents, 'visibilityState', { get: () => visibility });
-    repo = new RequestsRepoToken(db, env, functions, session, { report }, { log }, { isOnline$: online$ }, visibilityEvents);
+    active$ = new BehaviorSubject(true);
+    generation = 0;
+    const isCurrentOrigin = (origin: { generation: number } | null) =>
+      active$.value && origin?.generation === generation;
+    const lifecycle = {
+      observeOperationalUser$: () => combineLatest([authUser$, active$]).pipe(map(([user, active]) => active ? user : null)),
+      captureSessionOrigin: () => active$.value ? { generation } : null,
+      isCurrentOrigin,
+      observeOriginRevocation$: (origin: { generation: number }) => active$.pipe(
+        filter(() => !isCurrentOrigin(origin)), take(1), map(() => void 0)),
+    };
+    repo = new RequestsRepoToken(db, env, functions, session, { report }, { log }, { isOnline$: online$ }, visibilityEvents, lifecycle);
   });
 
   it('compartilha revisão de amizades com solicitações sem gerar leituras redundantes', async () => {
@@ -572,4 +585,30 @@ describe('RequestsRepo', () => {
       admissionVersion: 1,
     });
   });
+  it('revoga admissão em espera e listeners sem alterar a identidade técnica', async () => {
+    const cleanup = vi.fn();
+    const admission = vi.spyOn(repo.admission, 'wait$').mockImplementation(() =>
+      new Observable<void>(() => cleanup));
+    const oldUser = session.currentAuthUser;
+    const pending = repo.watchOutboundRequests('bob', 'session').subscribe();
+    const membership = repo.watchFriendshipMembership('bob').subscribe();
+    expect(admission).toHaveBeenCalledTimes(1);
+    generation++;
+    active$.next(false);
+    expect(pending.closed).toBe(true);
+    expect(membership.closed).toBe(true);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(callable).not.toHaveBeenCalled();
+    await expect(firstValueFrom(repo.listOutboundRequests('bob'))).rejects.toMatchObject({
+      code: 'functions/unauthenticated',
+    });
+    expect(admission).toHaveBeenCalledTimes(1);
+    active$.next(true);
+    expect(session.currentAuthUser).toBe(oldUser);
+    admission.mockRestore();
+    callable.mockResolvedValueOnce({ data: { items: [] } });
+    await expect(firstValueFrom(repo.listOutboundRequests('bob'))).resolves.toEqual([]);
+    expect(callable).toHaveBeenCalledTimes(1);
+  });
+
 });

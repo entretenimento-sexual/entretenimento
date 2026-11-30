@@ -125,7 +125,10 @@ function assertAcceptedFriendshipForDirectMessage(params: {
   actorFriendExists: boolean;
   targetFriendExists: boolean;
 }): void {
-  if (!hasBilateralDirectChatConsent({ actorHasAcceptedFriendEdge: params.actorFriendExists, targetHasAcceptedFriendEdge: params.targetFriendExists })) {
+  if (!hasBilateralDirectChatConsent({
+    actorHasAcceptedFriendEdge: params.actorFriendExists,
+    targetHasAcceptedFriendEdge: params.targetFriendExists,
+  })) {
     throw new HttpsError(
       'failed-precondition',
       'A conexão precisa estar aceita para enviar mensagens.'

@@ -5,7 +5,11 @@ import { db, FieldValue } from '../../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../../config/functions-region';
 import { assertCallableAppCheck } from '../../../shared/security/callable-app-check';
 import { consumeBackendRateLimitQuota } from '../../../shared/security/backend-rate-limit.service';
-import { assertDirectChatEmailVerified, ENSURE_DIRECT_CHAT_RATE_LIMIT_CONFIG, hasBilateralDirectChatConsent } from '../domain/direct-chat.policy';
+import {
+  assertDirectChatEmailVerified,
+  ENSURE_DIRECT_CHAT_RATE_LIMIT_CONFIG,
+  hasBilateralDirectChatConsent,
+} from '../domain/direct-chat.policy';
 import { assertMessagingAccountOperational } from '../../shared/messaging-account.policy';
 import type { MessagingUserDoc } from '../../shared/messaging.types';
 import { assertPlatformAccountAccessData } from '../../../account_lifecycle/interaction-access.policy';
