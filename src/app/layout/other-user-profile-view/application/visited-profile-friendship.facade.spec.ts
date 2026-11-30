@@ -35,7 +35,7 @@ describe('VisitedProfileFriendshipFacade', () => {
     const facade = new VisitedProfileFriendshipFacade(
       { watchOutboundRequests, watchFriends, watchBlocked } as any,
       { report } as any,
-      { authUser$: auth } as any
+      { observeOperationalUser$: () => auth } as any
     );
 
     return { facade, watchOutboundRequests, watchFriends, watchBlocked, report, auth };
@@ -114,6 +114,39 @@ describe('VisitedProfileFriendshipFacade', () => {
         hasTargetUid: true,
       },
     });
+    subscription.unsubscribe();
+  });
+
+  it('não publica amizade ou pendência como confirmadas quando qualquer leitura falha', () => {
+    const { facade } = setup({
+      friends: [{ friendUid: 'target' }],
+      outbound: [{ targetUid: 'target', status: 'pending' }],
+      blockedError: new Error('offline'),
+    });
+    const { values, subscription } = collect(facade);
+    expect(values.at(-1)).toEqual({
+      isFriend: false, hasPendingOutboundRequest: false,
+      statusVerified: false, blockedByViewer: false,
+    });
+    subscription.unsubscribe();
+  });
+
+  it('revoga as três fontes quando a identidade operacional é bloqueada sem signOut', () => {
+    const { facade, auth, watchFriends, watchOutboundRequests, watchBlocked } = setup();
+    const friends$ = new Subject<any[]>();
+    const outbound$ = new Subject<any[]>();
+    const blocked$ = new Subject<boolean>();
+    watchFriends.mockReturnValue(friends$);
+    watchOutboundRequests.mockReturnValue(outbound$);
+    watchBlocked.mockReturnValue(blocked$);
+    const { values, subscription } = collect(facade);
+    friends$.next([{ friendUid: 'target' }]); outbound$.next([]); blocked$.next(false);
+    expect(values.at(-1)?.isFriend).toBe(true);
+    auth.next(null);
+    expect(values.at(-1)?.statusVerified).toBe(false);
+    expect(friends$.observed || outbound$.observed || blocked$.observed).toBe(false);
+    friends$.next([{ friendUid: 'target' }]);
+    expect(values.at(-1)?.isFriend).toBe(false);
     subscription.unsubscribe();
   });
 

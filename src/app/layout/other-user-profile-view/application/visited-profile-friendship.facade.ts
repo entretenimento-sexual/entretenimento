@@ -11,7 +11,7 @@ import {
 
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 
 export interface VisitedProfileFriendshipRelation {
   isFriend: boolean;
@@ -40,7 +40,7 @@ export class VisitedProfileFriendshipFacade {
   constructor(
     private readonly friendshipService: FriendshipService,
     private readonly applicationError: ApplicationErrorService,
-    private readonly session: AuthSessionService
+    private readonly lifecycle: NotificationSessionLifecycleService
   ) {}
 
   observe$(
@@ -51,7 +51,7 @@ export class VisitedProfileFriendshipFacade {
       viewerUid$.pipe(distinctUntilChanged()),
       targetUid$.pipe(distinctUntilChanged()),
       this.refreshSubject,
-      this.session.authUser$.pipe(distinctUntilChanged()),
+      this.lifecycle.observeOperationalUser$().pipe(distinctUntilChanged()),
     ]).pipe(
       switchMap(([viewerUid, targetUid, , user]) => {
         const safeViewerUid = String(viewerUid ?? '').trim();
@@ -105,23 +105,20 @@ export class VisitedProfileFriendshipFacade {
         ]).pipe(
           map(([outboundRequests, friends, blocked]) => {
             const blockedByViewer = blocked === true;
+            const confirmed = typeof blocked === 'boolean' && Array.isArray(outboundRequests) && Array.isArray(friends);
             return {
               viewerUid: safeViewerUid,
               targetUid: safeTargetUid,
               relation: {
                 // A known outgoing block disables all social actions.
                 // Failure/unknown never becomes an inferred permission.
-                statusVerified: blockedByViewer || (
-                  typeof blocked === 'boolean' &&
-                  Array.isArray(outboundRequests) &&
-                  Array.isArray(friends)
-                ),
+                statusVerified: blockedByViewer || confirmed,
                 blockedByViewer,
-                isFriend: !blockedByViewer && (friends ?? []).some(
+                isFriend: confirmed && !blockedByViewer && (friends ?? []).some(
                   (friend) =>
                     String(friend?.friendUid ?? '').trim() === safeTargetUid
                 ),
-                hasPendingOutboundRequest: !blockedByViewer && (outboundRequests ?? []).some(
+                hasPendingOutboundRequest: confirmed && !blockedByViewer && (outboundRequests ?? []).some(
                   (request) =>
                     String(request?.targetUid ?? '').trim() === safeTargetUid &&
                     request?.status === 'pending'
