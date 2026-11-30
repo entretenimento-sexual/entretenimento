@@ -561,7 +561,8 @@ export class PhotoUploadComponent {
             );
           })
         );
-      }),
+      })
+    ).pipe(
       filter(() => this.isCurrentDraft(context)),
       tap((event) => {
         if (event.type === 'progress') {
