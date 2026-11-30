@@ -11,82 +11,180 @@ export interface ControlledDocumentTransportPort {
   report(error: unknown, phase: 'prepare' | 'resume'): void;
 }
 
+type Settlement = { kind: 'ok' } | { kind: 'error'; error: unknown };
+type DeadlineResult = Settlement | { kind: 'timeout' };
+interface TransitionAttempt { cancelled: boolean; }
+
 /**
  * Preparation only for explicitly controlled document replacement.
  * Consumers must close their own admissions using canAdmit$ and the existing
  * operational generation. This is not an authentication authority or a
  * global SDK interception. Native navigation is deliberately not intercepted.
+ *
+ * SDK promises are not abortable. A deadline bounds the caller's wait, not
+ * the underlying operation. Admission stays closed until compensation settles.
  */
 export class ControlledDocumentTransportTransition {
   private readonly state = new BehaviorSubject<ControlledDocumentTransportState>('idle');
   readonly state$ = this.state.asObservable();
   readonly canAdmit$ = this.state$.pipe(map(state => state === 'idle'), distinctUntilChanged());
 
-  private cancelled = false;
+  private active: TransitionAttempt | null = null;
 
-  constructor(private readonly port: ControlledDocumentTransportPort, private readonly drainTimeoutMs = 3000) {}
+  constructor(
+    private readonly port: ControlledDocumentTransportPort,
+    private readonly drainTimeoutMs = 3000,
+    private readonly suspendTimeoutMs = 3000,
+    private readonly resumeTimeoutMs = 3000
+  ) {}
 
   prepare$(isCurrent: () => boolean): Observable<ControlledDocumentTransportResult> {
     return defer(() => {
-      if (this.state.value !== 'idle') return of<ControlledDocumentTransportResult>('busy');
-      if (!isCurrent()) return of<ControlledDocumentTransportResult>('cancelled');
-      this.cancelled = false;
+      if (this.active) return of<ControlledDocumentTransportResult>('busy');
+      try {
+        if (!isCurrent()) return of<ControlledDocumentTransportResult>('cancelled');
+      } catch (error: unknown) {
+        this.report(error, 'prepare');
+        return of<ControlledDocumentTransportResult>('failed');
+      }
+      if (this.active) return of<ControlledDocumentTransportResult>('busy');
+      const attempt: TransitionAttempt = { cancelled: false };
+      this.active = attempt;
       this.state.next('draining');
-      return from(this.prepare(isCurrent));
+      return from(this.prepare(attempt, isCurrent));
     });
   }
 
   /** Cancellation cannot abort an SDK promise that has already started. */
   cancel(): void {
-    this.cancelled = true;
+    const attempt = this.active;
+    if (!attempt) return;
+    attempt.cancelled = true;
+    if (this.state.value === 'prepared') void this.restore(attempt);
   }
 
   /** The caller must restore if navigation is abandoned after preparation. */
   resume$(): Observable<boolean> {
     return defer(() => {
-      if (this.state.value !== 'prepared' && this.state.value !== 'recovery-required') return of(false);
-      return from(this.restore());
+      const attempt = this.active;
+      if (!attempt || (this.state.value !== 'prepared' && this.state.value !== 'recovery-required')) {
+        return of(false);
+      }
+      return from(this.restore(attempt));
     });
   }
 
-  private async prepare(isCurrent: () => boolean): Promise<ControlledDocumentTransportResult> {
+  private async prepare(attempt: TransitionAttempt, isCurrent: () => boolean): Promise<ControlledDocumentTransportResult> {
     let suspensionAttempted = false;
     try {
-      await firstValueFrom(from(this.port.drain()).pipe(timeout({ first: this.drainTimeoutMs })));
-      if (this.cancelled || !isCurrent()) {
-        this.state.next('idle');
+      if (!this.isEligible(attempt, isCurrent)) {
+        this.release(attempt);
+        return 'cancelled';
+      }
+      const drain = await this.withDeadline(this.settle(() => this.port.drain()), this.drainTimeoutMs);
+      if (drain.kind !== 'ok') {
+        this.report(this.failure(drain, 'drain'), 'prepare');
+        this.release(attempt);
+        return 'failed';
+      }
+      if (!this.isEligible(attempt, isCurrent)) {
+        this.release(attempt);
         return 'cancelled';
       }
       this.state.next('suspending');
       // Subscribers can synchronously invalidate the generation during emission.
-      if (this.cancelled || !isCurrent()) {
-        this.state.next('idle');
+      if (!this.isEligible(attempt, isCurrent)) {
+        this.release(attempt);
         return 'cancelled';
       }
       suspensionAttempted = true;
-      await this.port.suspend();
-      if (this.cancelled || !isCurrent()) return (await this.restore()) ? 'cancelled' : 'failed';
+      const suspension = this.settle(() => this.port.suspend());
+      const result = await this.withDeadline(suspension, this.suspendTimeoutMs);
+      if (result.kind === 'timeout') {
+        attempt.cancelled = true;
+        this.report(this.failure(result, 'suspend'), 'prepare');
+        // Do not resume before the outstanding suspension actually settles.
+        // Keep the same attempt exclusively responsible for compensation.
+        void suspension.then(late => {
+          if (late.kind === 'error') this.report(late.error, 'prepare');
+          return this.restore(attempt);
+        });
+        return 'failed';
+      }
+      if (result.kind === 'error') {
+        this.report(result.error, 'prepare');
+        await this.restore(attempt);
+        return 'failed';
+      }
+      if (!this.isEligible(attempt, isCurrent)) return (await this.restore(attempt)) ? 'cancelled' : 'failed';
       this.state.next('prepared');
+      // An observer may synchronously cancel or resume on the prepared event.
+      if (this.active !== attempt || this.state.value !== 'prepared') return 'cancelled';
+      if (!this.isEligible(attempt, isCurrent)) return (await this.restore(attempt)) ? 'cancelled' : 'failed';
       return 'prepared';
     } catch (error: unknown) {
       this.report(error, 'prepare');
-      if (suspensionAttempted) await this.restore();
-      else this.state.next('idle');
+      if (suspensionAttempted) await this.restore(attempt);
+      else this.release(attempt);
       return 'failed';
     }
   }
 
-  private async restore(): Promise<boolean> {
+  private isEligible(attempt: TransitionAttempt, isCurrent: () => boolean): boolean {
+    return this.active === attempt && !attempt.cancelled && isCurrent();
+  }
+
+  private async restore(attempt: TransitionAttempt): Promise<boolean> {
+    if (this.active !== attempt || this.state.value === 'restoring') return false;
     this.state.next('restoring');
-    try {
-      await this.port.resume();
-      this.state.next('idle');
-      return true;
-    } catch (error: unknown) {
-      this.state.next('recovery-required');
-      this.report(error, 'resume');
+    const restoration = this.settle(() => this.port.resume());
+    const result = await this.withDeadline(restoration, this.resumeTimeoutMs);
+    if (result.kind === 'timeout') {
+      this.report(this.failure(result, 'resume'), 'resume');
+      // A second enableNetwork or a new suspension must not race this promise.
+      void restoration.then(late => this.finishRestore(attempt, late));
       return false;
     }
+    return this.finishRestore(attempt, result);
+  }
+
+  private finishRestore(attempt: TransitionAttempt, result: Settlement): boolean {
+    if (this.active !== attempt) return false;
+    if (result.kind === 'ok') {
+      this.release(attempt);
+      return true;
+    }
+    this.report(result.error, 'resume');
+    this.state.next('recovery-required');
+    return false;
+  }
+
+  private release(attempt: TransitionAttempt): void {
+    if (this.active !== attempt) return;
+    this.active = null;
+    this.state.next('idle');
+  }
+
+  private settle(operation: () => Promise<void>): Promise<Settlement> {
+    // Attach both terminal handlers even if the caller's deadline expires.
+    try {
+      return Promise.resolve(operation()).then(
+        (): Settlement => ({ kind: 'ok' }),
+        (error: unknown): Settlement => ({ kind: 'error', error })
+      );
+    } catch (error: unknown) {
+      return Promise.resolve({ kind: 'error', error });
+    }
+  }
+
+  private withDeadline(settlement: Promise<Settlement>, milliseconds: number): Promise<DeadlineResult> {
+    return firstValueFrom(from(settlement).pipe(
+      timeout({ first: milliseconds, with: () => of<DeadlineResult>({ kind: 'timeout' }) })
+    ));
+  }
+
+  private failure(result: Exclude<DeadlineResult, { kind: 'ok' }>, operation: string): unknown {
+    return result.kind === 'error' ? result.error : new Error('Document transport deadline: ' + operation);
   }
 
   private report(error: unknown, phase: 'prepare' | 'resume'): void {
