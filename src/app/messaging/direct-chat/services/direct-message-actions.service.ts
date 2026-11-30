@@ -12,8 +12,9 @@
 
 import { Injectable } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, defer, from } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { EMPTY, Observable, defer, from } from 'rxjs';
+import { map, takeUntil } from 'rxjs/operators';
+import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 
 interface DeleteDirectMessagePayload {
   chatId: string;
@@ -33,19 +34,28 @@ export class DirectMessageActionsService {
     DeleteDirectMessageResponse
   >(this.functions, 'deleteDirectMessage');
 
-  constructor(private readonly functions: Functions) {}
+  constructor(
+    private readonly functions: Functions,
+    private readonly applicationError: ApplicationErrorService
+  ) {}
 
   deleteDirectMessage$(chatId: string, messageId: string): Observable<void> {
     const safeChatId = String(chatId ?? '').trim();
     const safeMessageId = String(messageId ?? '').trim();
 
-    return defer(() =>
-      from(
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin || !safeChatId || !safeMessageId) return EMPTY;
+    return defer(() => {
+      if (!this.applicationError.isCurrentSessionOrigin(origin)) return EMPTY;
+      return defer(() => from(
         this.deleteDirectMessageCallable({
           chatId: safeChatId,
           messageId: safeMessageId,
         })
-      )
-    ).pipe(map(() => void 0));
+      )).pipe(
+        takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
+        map(() => void 0)
+      );
+    });
   }
 }

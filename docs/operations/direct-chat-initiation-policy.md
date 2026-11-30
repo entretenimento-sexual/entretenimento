@@ -86,3 +86,7 @@ O verificador auth:signout-boundary deve exigir simultaneamente ausência de cac
 e ausência de escritas pendentes no listener administrativo, preservando a verificação
 de privilégios atuais. O próximo Quality Gate certificará os novos testes e a alteração
 do verificador; a auditoria de consumidores restantes continua necessária.
+
+## B.4.3.88.3.5B — Operações de thread
+
+Envio, exclusão e paginação histórica passam a capturar a origem operacional antes da assinatura, e operações pendentes são revogadas pela autoridade de sessão. O adaptador de exclusão legado usa a mesma fronteira; não cria um novo listener Firebase. Cancelamento cliente não desfaz gravações já autorizadas no servidor. A validação Angular integrada e a auditoria das notificações e demais consumidores continuam pendentes.
