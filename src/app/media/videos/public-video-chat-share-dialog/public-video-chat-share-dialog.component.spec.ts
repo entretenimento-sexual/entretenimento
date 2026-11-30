@@ -6,6 +6,7 @@ import {
 import { BehaviorSubject, Subject, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { PublicVideoChatShareService } from 'src/app/core/services/media/public-video-chat-share.service';
@@ -31,6 +32,7 @@ describe('PublicVideoChatShareDialogComponent', () => {
   let observeCanSendToChat$: ReturnType<typeof vi.fn>;
   let sendToChat$: ReturnType<typeof vi.fn>;
   let showSuccess: ReturnType<typeof vi.fn>;
+  let replaceSession: () => void;
 
   beforeEach(() => {
     allowed$ = new BehaviorSubject(true);
@@ -40,6 +42,14 @@ describe('PublicVideoChatShareDialogComponent', () => {
     close = vi.fn();
     sendToChat$ = vi.fn(() => of('message_1'));
     showSuccess = vi.fn();
+    let origin = {};
+    const revoked$ = new Subject<void>();
+    replaceSession = () => { origin = {}; revoked$.next(); };
+    const lifecycle = {
+      captureSessionOrigin: () => origin,
+      isCurrentOrigin: (candidate: unknown) => candidate === origin,
+      observeOriginRevocation$: (candidate: unknown) => candidate === origin ? revoked$ : of(void 0),
+    };
 
     TestBed.configureTestingModule({
       imports: [PublicVideoChatShareDialogComponent],
@@ -57,6 +67,7 @@ describe('PublicVideoChatShareDialogComponent', () => {
         },
         { provide: MatDialogRef, useValue: { close } },
         { provide: AuthSessionService, useValue: { uid$ } },
+        { provide: NotificationSessionLifecycleService, useValue: lifecycle },
         {
           provide: DirectChatFacade,
           useValue: {
@@ -191,6 +202,25 @@ describe('PublicVideoChatShareDialogComponent', () => {
     expect(fixture.nativeElement.textContent).toContain('Compartilhamento encerrado');
     expect(fixture.nativeElement.textContent).not.toContain('Outro perfil');
     fixture.componentInstance.sendTo(CHAT);
+    expect(sendToChat$).toHaveBeenCalledTimes(1);
+    expect(showSuccess).not.toHaveBeenCalled();
+    expect(close).not.toHaveBeenCalled();
+  });
+
+  it('encerra seletor e envio na substituição operacional sem mudança de UID', () => {
+    const fixture = TestBed.createComponent(PublicVideoChatShareDialogComponent);
+    fixture.detectChanges();
+    const pending = new Subject<string>();
+    sendToChat$.mockReturnValue(pending);
+    const component = fixture.componentInstance;
+    component.sendTo(CHAT);
+    expect(component.sendingChatId()).toBe(CHAT.id);
+    replaceSession();
+    expect(component.sendingChatId()).toBeNull();
+    expect(component.canSendTo(CHAT)).toBe(false);
+    expect(allowed$.observers).toHaveLength(0);
+    pending.next('late');
+    component.sendTo(CHAT);
     expect(sendToChat$).toHaveBeenCalledTimes(1);
     expect(showSuccess).not.toHaveBeenCalled();
     expect(close).not.toHaveBeenCalled();

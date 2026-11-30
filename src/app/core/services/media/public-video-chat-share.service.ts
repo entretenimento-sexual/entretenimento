@@ -6,6 +6,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 
 
+import type { ErrorSessionOrigin } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 
@@ -55,8 +56,10 @@ export class PublicVideoChatShareService {
     videoId: string;
   }): Observable<string | null> {
     const session = this.session();
+    const origin = this.globalErrorHandler.captureSessionOrigin();
     const expectedActorUid = this.normalizeId(params.expectedActorUid);
-    if (!expectedActorUid || session.uid !== expectedActorUid) return of(null);
+    if (!expectedActorUid || session.uid !== expectedActorUid || !origin ||
+      !this.globalErrorHandler.isCurrentSessionOrigin(origin)) return of(null);
     const chatId = this.normalizeId(params.chatId);
     const ownerUid = this.normalizeId(params.ownerUid);
     const videoId = this.normalizeId(params.videoId);
@@ -70,18 +73,22 @@ export class PublicVideoChatShareService {
 
     return defer(() => {
       // Cold requests prepared by an old session must not dispatch after relogin.
-      if (this.session() !== session) return of(null);
+      if (this.session() !== session || !this.globalErrorHandler.isCurrentSessionOrigin(origin)) return of(null);
       return defer(() => from(this.callable({
         chatId,
         expectedActorUid,
         clientRequestId: this.createClientRequestId(),
         publicVideoReference: { ownerUid, videoId },
       }))).pipe(
+        takeUntil(this.globalErrorHandler.observeSessionOriginRevocation$(origin)),
         takeUntil(this.authSession.uid$.pipe(filter(uid => uid !== expectedActorUid))),
-        map(result => this.session() === session && result.data?.chatId === chatId
+        map(result => this.session() === session && this.globalErrorHandler.isCurrentSessionOrigin(origin) &&
+          result.data?.chatId === chatId
           ? String(result.data?.messageId ?? '').trim() || null : null),
         catchError((error: unknown) => {
-          if (this.session() === session) this.reportError(error, { chatId, ownerUid, videoId });
+          if (this.session() === session && this.globalErrorHandler.isCurrentSessionOrigin(origin)) {
+            this.reportError(error, { chatId, ownerUid, videoId }, origin);
+          }
           return of(null);
         })
       );
@@ -134,10 +141,21 @@ export class PublicVideoChatShareService {
 
   private reportError(
     error: unknown,
-    context: Record<string, unknown>
+    context: Record<string, unknown>,
+    origin: ErrorSessionOrigin
   ): void {
     this.globalErrorHandler.report(error, {
-      operation: 'sendToChat$',
+      operation: 'sendToChat
+      fallbackMessage: this.resolveUserMessage(error),
+      metadata: {
+        scope: 'PublicVideoChatShareService',
+        ...context,
+      },
+    });
+  }
+}
+,
+      sessionOrigin: origin,
       fallbackMessage: this.resolveUserMessage(error),
       metadata: {
         scope: 'PublicVideoChatShareService',

@@ -11,7 +11,7 @@ import {
   MatDialogModule,
   MatDialogRef,
 } from '@angular/material/dialog';
-import { Observable, Subscription, of } from 'rxjs';
+import { Observable, Subscription, merge, of } from 'rxjs';
 import { distinctUntilChanged, filter, finalize, map, shareReplay, startWith, switchMap, take, takeUntil, takeWhile } from 'rxjs/operators';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 
@@ -19,6 +19,7 @@ import { IPublicVideoItem } from 'src/app/core/interfaces/media/i-public-video-i
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { PublicVideoChatShareService } from 'src/app/core/services/media/public-video-chat-share.service';
 import { DirectChatFacade } from 'src/app/messaging/direct-chat/application/direct-chat.facade';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { DirectChatListItem, DirectChatListState } from 'src/app/messaging/direct-chat/models/direct-chat.models';
 
@@ -47,10 +48,14 @@ export class PublicVideoChatShareDialogComponent {
 
   private readonly destroyRef = inject(DestroyRef);
   private readonly authSession = inject(AuthSessionService);
-  // A picker is a single-session intent. Once the original UID disappears,
-  // even a new login with the same UID must open a new picker.
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
+  private readonly openingOrigin = this.lifecycle.captureSessionOrigin();
+  // A picker belongs to its opening generation; the same UID cannot rearm it.
   private readonly expectedActorUid = String(this.data?.expectedActorUid ?? '').trim();
-  private readonly sessionOwner$ = this.authSession.uid$.pipe(
+  private readonly sessionOwner$ = (this.openingOrigin ? merge(
+    this.authSession.uid$.pipe(map(uid => this.lifecycle.isCurrentOrigin(this.openingOrigin) ? uid : null)),
+    this.lifecycle.observeOriginRevocation$(this.openingOrigin).pipe(map(() => null))
+  ) : of(null)).pipe(
     takeWhile(uid => !!uid && uid === this.expectedActorUid, true),
     map(uid => uid && uid === this.expectedActorUid ? uid : null),
     distinctUntilChanged(),
@@ -129,7 +134,8 @@ export class PublicVideoChatShareDialogComponent {
 
   canSendTo(item: DirectChatListItem): boolean {
     const key = this.sendAccessKey(item);
-    return !!this.sessionOwner() && item.canOpen === true && key !== null &&
+    return this.lifecycle.isCurrentOrigin(this.openingOrigin) && !!this.sessionOwner() &&
+      item.canOpen === true && key !== null &&
       this.sendAccess().get(key) === true;
   }
   readonly sendingChatId = signal<string | null>(null);
