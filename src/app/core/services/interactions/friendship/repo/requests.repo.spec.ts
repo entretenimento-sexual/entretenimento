@@ -586,29 +586,99 @@ describe('RequestsRepo', () => {
     });
   });
   it('revoga admissão em espera e listeners sem alterar a identidade técnica', async () => {
+    vi.useFakeTimers();
     const cleanup = vi.fn();
     const admission = vi.spyOn(repo.admission, 'wait$').mockImplementation(() =>
       new Observable<void>(() => cleanup));
     const oldUser = session.currentAuthUser;
     const pending = repo.watchOutboundRequests('bob', 'session').subscribe();
     const membership = repo.watchFriendshipMembership('bob').subscribe();
-    expect(admission).toHaveBeenCalledTimes(1);
-    generation++;
-    active$.next(false);
-    expect(pending.closed).toBe(true);
-    expect(membership.closed).toBe(true);
-    expect(cleanup).toHaveBeenCalledOnce();
-    expect(callable).not.toHaveBeenCalled();
-    await expect(firstValueFrom(repo.listOutboundRequests('bob'))).rejects.toMatchObject({
-      code: 'functions/unauthenticated',
-    });
-    expect(admission).toHaveBeenCalledTimes(1);
-    active$.next(true);
-    expect(session.currentAuthUser).toBe(oldUser);
-    admission.mockRestore();
-    callable.mockResolvedValueOnce({ data: { items: [] } });
-    await expect(firstValueFrom(repo.listOutboundRequests('bob'))).resolves.toEqual([]);
-    expect(callable).toHaveBeenCalledTimes(1);
+    try {
+      // O primeiro timer(0) é assíncrono; aguardar a admissão real antes de revogar.
+      await vi.advanceTimersByTimeAsync(0);
+      expect(admission).toHaveBeenCalledTimes(1);
+      expect(onSnapshot).toHaveBeenCalledTimes(1);
+      generation++;
+      active$.next(false);
+      expect(pending.closed).toBe(true);
+      expect(membership.closed).toBe(true);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(revision$.observers).toHaveLength(0);
+      expect(online$.observers).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(181_000);
+      expect(callable).not.toHaveBeenCalled();
+      await expect(firstValueFrom(repo.listOutboundRequests('bob'))).rejects.toMatchObject({
+        code: 'functions/unauthenticated',
+      });
+      expect(admission).toHaveBeenCalledTimes(1);
+      active$.next(true);
+      expect(session.currentAuthUser).toBe(oldUser);
+      admission.mockRestore();
+      callable.mockResolvedValueOnce({ data: { items: [] } });
+      await expect(firstValueFrom(repo.listOutboundRequests('bob'))).resolves.toEqual([]);
+      expect(callable).toHaveBeenCalledTimes(1);
+    } finally {
+      pending.unsubscribe();
+      membership.unsubscribe();
+      admission.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('revoga o relógio antes da primeira admissão sem iniciar transporte', async () => {
+    vi.useFakeTimers();
+    const cleanup = vi.fn();
+    const admission = vi.spyOn(repo.admission, 'wait$').mockImplementation(() =>
+      new Observable<void>(() => cleanup));
+    const pending = repo.watchOutboundRequests('bob', 'session').subscribe();
+    const membership = repo.watchFriendshipMembership('bob').subscribe();
+    try {
+      expect(admission).not.toHaveBeenCalled();
+      expect(onSnapshot).toHaveBeenCalledTimes(1);
+      generation++;
+      active$.next(false);
+      expect(pending.closed).toBe(true);
+      expect(membership.closed).toBe(true);
+      active$.next(true);
+      await vi.advanceTimersByTimeAsync(181_000);
+      expect(admission).not.toHaveBeenCalled();
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(callable).not.toHaveBeenCalled();
+      expect(revision$.observers).toHaveLength(0);
+      expect(online$.observers).toHaveLength(0);
+      expect(onSnapshot).toHaveBeenCalledTimes(1);
+    } finally {
+      pending.unsubscribe();
+      membership.unsubscribe();
+      admission.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('descarta resposta em trânsito de origem revogada mesmo após restaurar o mesmo UID', async () => {
+    const oldUser = session.currentAuthUser;
+    let finishOld!: (value: unknown) => void;
+    callable.mockImplementationOnce(() => new Promise(resolve => { finishOld = resolve; }));
+    const stale = vi.fn();
+    const old = repo.listOutboundRequests('bob').subscribe(stale);
+    try {
+      expect(callable).toHaveBeenCalledTimes(1);
+      generation++;
+      active$.next(false);
+      expect(old.closed).toBe(true);
+      active$.next(true);
+      expect(session.currentAuthUser).toBe(oldUser);
+      callable.mockResolvedValueOnce({ data: { items: [{ id: 'fresh' }] } });
+      await expect(firstValueFrom(repo.listOutboundRequests('bob'))).resolves.toEqual([{ id: 'fresh' }]);
+      finishOld({ data: { items: [{ id: 'obsolete' }] } });
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(stale).not.toHaveBeenCalled();
+      expect(callable).toHaveBeenCalledTimes(2);
+      expect(revision$.observers).toHaveLength(0);
+    } finally {
+      old.unsubscribe();
+    }
   });
 
 });
