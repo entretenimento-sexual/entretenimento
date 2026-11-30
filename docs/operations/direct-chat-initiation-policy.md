@@ -47,3 +47,19 @@ dos CTAs de Perfis, Explorar, Amizades e Chat fica para N.2B: os controles atuai
 criação e abertura de históricos, portanto não se pode aplicar a pausa indiscriminadamente
 à disponibilidade bilateral ou ao envio. Antes do deploy, certificar a projeção, sessão,
 Rules, concorrência, painel e consumidores; nenhuma ativação foi feita.
+
+## B.4.3.88.3.4N.2B — Integração de consumidores (candidato)
+
+Classificação explícita dos dois exports administrativos na allowlist canônica, mantendo a
+verificação de superfície pública. Os CTAs do card compartilhado, perfil visitado e modal
+consomem a projeção confirmada por um Observable comum, somente enquanto o acesso bilateral
+está disponível. A pausa muda a apresentação para abertura de histórico; não altera a
+permissão de envio já existente. A ausência de projeção não concede autorização: o backend
+mantém a decisão transacional, inclusive durante inicialização da versão beta.
+
+A intenção `existingOnly: true` restringe o callable existente a localizar/adotar histórico
+válido: nunca cria uma thread, mesmo se o administrador retomar a política entre clique e
+transação. Clientes antigos mantêm o payload e a autorização de criação atual. O erro por
+pausa ou ausência de histórico usa o catálogo central. Deep links com chatId e o compositor
+existente não são submetidos à pausa. Ainda é necessário certificar todos os consumidores
+legados e as superfícies de mídia, e validar a projeção sob revogação e concorrência.

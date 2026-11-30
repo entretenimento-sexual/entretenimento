@@ -10,17 +10,20 @@
 // - Manter amizade, chat, erro global e debug fora da camada visual.
 
 import { CommonModule } from '@angular/common';
+import { DirectChatInitiationPolicyService } from 'src/app/messaging/direct-chat/services/direct-chat-initiation-policy.service';
+import { directChatExistingOnly, directChatOpenLabel, type DirectChatInitiationPolicyProjection } from 'src/app/messaging/direct-chat/models/direct-chat-initiation-policy.model';
 import { DirectChatAvailabilityService } from 'src/app/messaging/direct-chat/services/direct-chat-availability.service';
 import {
   ChangeDetectionStrategy,
   ChangeDetectorRef,
   Component,
   DestroyRef,
+  Signal,
   OnDestroy,
   OnInit,
   inject,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import { Router, RouterModule } from '@angular/router';
 import { MatDialog } from '@angular/material/dialog';
 import { MatMenuModule } from '@angular/material/menu';
@@ -121,9 +124,11 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   readonly blockActionBusy$ = new BehaviorSubject(false);
   private readonly dialog = inject(MatDialog);
   private readonly chatAvailability = inject(DirectChatAvailabilityService);
+  private readonly initiationPolicy = inject(DirectChatInitiationPolicyService);
 
   readonly friendshipInteractionState$: Observable<FriendshipInteractionState>;
   readonly directChatAvailable$: Observable<boolean>;
+  readonly initiationPolicySnapshot: Signal<DirectChatInitiationPolicyProjection | null>;
   readonly publicIntentContext$: Observable<VisitedProfileIntentContextVm | null>;
 
   uid: string | null = null;
@@ -162,6 +167,9 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
       distinctUntilChanged(),
       shareReplay({ bufferSize: 1, refCount: true })
     );
+    this.initiationPolicySnapshot = toSignal(this.directChatAvailable$.pipe(
+      switchMap(available => available ? this.initiationPolicy.configuredPolicy$ : of(null))
+    ), { initialValue: null });
     this.publicIntentContext$ = this.buildPublicIntentContextStream();
   }
 
@@ -462,6 +470,8 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     this.visitedFriendship.refresh();
   }
 
+  directChatActionLabel(): string { return directChatOpenLabel(this.initiationPolicySnapshot()); }
+
   startDirectChat(): void {
     const targetUid = (this.uid ?? '').trim();
 
@@ -469,13 +479,15 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
       return;
     }
 
+    const existingOnly = directChatExistingOnly(this.initiationPolicySnapshot());
     this.directChatBusy$.next(true);
 
     this.directChatAvailable$
       .pipe(
         take(1),
         switchMap(available => available && this.viewedProfileUid$.value === targetUid
-          ? this.interactionOrchestrator.prepareDirectChat$(targetUid)
+          ? (existingOnly ? this.interactionOrchestrator.prepareDirectChat$(targetUid, true)
+            : this.interactionOrchestrator.prepareDirectChat$(targetUid))
           : of(null)),
         // The backend remains authoritative for an already dispatched callable.
         takeUntil(this.directChatAvailable$.pipe(filter(available => !available))),

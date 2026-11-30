@@ -112,16 +112,17 @@ export class VisitedProfileInteractionOrchestrator {
     );
   }
 
-  prepareDirectChat$(targetUid: string): Observable<string | null> {
+  prepareDirectChat$(targetUid: string, existingOnly = false): Observable<string | null> {
     const safeTargetUid = String(targetUid ?? '').trim();
 
     if (!safeTargetUid) {
       return of(null);
     }
 
-    return this.directChatService
-      .ensureDirectChatIdWithUser$(safeTargetUid)
-      .pipe(
+    const chat$ = existingOnly
+      ? this.directChatService.ensureDirectChatIdWithUser$(safeTargetUid, true)
+      : this.directChatService.ensureDirectChatIdWithUser$(safeTargetUid);
+    return chat$.pipe(
         take(1),
         catchError((error) => {
           this.applicationError.report(error, {
