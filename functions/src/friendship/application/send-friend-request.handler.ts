@@ -15,6 +15,7 @@
 // - respeita bloqueios bilaterais;
 // - notificação social respeita preferências do destinatário.
 // -----------------------------------------------------------------------------
+import { createHash, randomUUID } from 'node:crypto';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import {
@@ -33,6 +34,27 @@ interface SendFriendRequestPayload {
 interface SendFriendRequestResponse {
   requestId: string;
   status: 'pending';
+}
+
+interface SendFriendRequestCommandResponse extends SendFriendRequestResponse {
+  incarnationId: string;
+}
+
+const COMMAND_WINDOW_MS = 24 * 60 * 60 * 1000;
+const COMMAND_CLOCK_SKEW_MS = 60 * 1000;
+
+function validateCommandId(commandId: string): void {
+  const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
+  const now = Date.now();
+  const issuedAt = match ? Number(match[1]) : NaN;
+  if (!Number.isSafeInteger(issuedAt) || issuedAt > now + COMMAND_CLOCK_SKEW_MS ||
+      issuedAt <= now - COMMAND_WINDOW_MS) {
+    throw new HttpsError('invalid-argument', 'Identificador de comando inválido ou expirado.');
+  }
+}
+
+function digest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
 interface FriendshipUserDoc {
@@ -172,9 +194,37 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
       );
     }
 
-    const requestId = buildRequestId(requesterUid, targetUid);
+    const outcome = await executeSendFriendRequest(requesterUid, targetUid, message);
+    return { requestId: outcome.requestId, status: outcome.status };
+  }
+);
 
-    await db.runTransaction(async (transaction) => {
+/**
+ * Internal transaction entry point. The optional command contract is not yet
+ * exposed by the callable: migration, rate limits, purge and terminal command
+ * incarnation checks must be certified before activation.
+ */
+export async function executeSendFriendRequest(
+  requesterUid: string,
+  targetUid: string,
+  rawMessage: string | null,
+  commandId?: string
+): Promise<SendFriendRequestCommandResponse> {
+    const message = normalizeMessage(rawMessage);
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(requesterUid) ||
+        !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || requesterUid === targetUid) {
+      throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
+    }
+    if (commandId !== undefined) validateCommandId(commandId);
+    const requestId = buildRequestId(requesterUid, targetUid);
+    const incarnationId = randomUUID();
+    const receiptRef = commandId === undefined ? null :
+      db.collection('friendship_command_receipts').doc(digest([requesterUid, commandId]));
+    const binding = digest(['send-friend-request', targetUid, message]);
+
+    return db.runTransaction(async (transaction): Promise<SendFriendRequestCommandResponse> => {
+      if (commandId !== undefined) validateCommandId(commandId);
+      const receipt = receiptRef ? await transaction.get(receiptRef) : null;
       const requesterRef = db.collection('users').doc(requesterUid);
       const targetRef = db.collection('users').doc(targetUid);
 
@@ -224,10 +274,6 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
       assertPlatformAccountAccessData(requester);
       assertPlatformAccountAccessData(target);
 
-      if (requesterFriendSnapshot.exists || targetFriendSnapshot.exists) {
-        throw new HttpsError('already-exists', 'Vocês já estão conectados.');
-      }
-
       if (
         isBilateralBlockActive({
           actorBlock: requesterBlockSnapshot.data(),
@@ -238,6 +284,22 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
           'permission-denied',
           'Não foi possível enviar esta conexão.'
         );
+      }
+
+      // Authorization is checked even on replay. A receipt is historical,
+      // never proof of current friendship or permission.
+      if (receipt?.exists) {
+        if (receipt.get('binding') !== binding ||
+            receipt.get('requestId') !== requestId ||
+            receipt.get('status') !== 'pending' ||
+            typeof receipt.get('incarnationId') !== 'string') {
+          throw new HttpsError('failed-precondition', 'Comando incompatível.');
+        }
+        return { requestId, status: 'pending', incarnationId: receipt.get('incarnationId') as string };
+      }
+
+      if (requesterFriendSnapshot.exists || targetFriendSnapshot.exists) {
+        throw new HttpsError('already-exists', 'Vocês já estão conectados.');
       }
 
       const existingRequest = requestSnapshot.data() as
@@ -273,6 +335,7 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
         requesterUid,
         targetUid,
         message,
+        incarnationId,
         status: 'pending',
         createdAt: now,
         updatedAt: now,
@@ -300,15 +363,16 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
         requesterUid,
         targetUid,
         requestId,
+        incarnationId,
         notificationSuppressed: !allowsConnectionNotifications(targetPreferences),
         createdAt: now,
         source: 'callable',
       });
+      if (receiptRef) {
+        transaction.create(receiptRef, {
+          binding, requestId, incarnationId, status: 'pending', createdAt: now,
+        });
+      }
+      return { requestId, status: 'pending', incarnationId };
     });
-
-    return {
-      requestId,
-      status: 'pending',
-    };
-  }
-);
+}

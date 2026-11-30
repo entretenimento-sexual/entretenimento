@@ -76,6 +76,7 @@ try {
   const command = [
     'node --test --test-concurrency=1',
     'functions/lib/friendship/application/public-media-access.emulator.test.js',
+    'functions/lib/friendship/application/send-friend-request-command.emulator.test.js',
   ].join(' ');
   const child = spawn(process.execPath, [
     cli, 'emulators:exec', '--only', 'firestore',

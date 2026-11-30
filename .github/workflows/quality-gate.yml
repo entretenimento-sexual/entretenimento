@@ -371,6 +371,7 @@ jobs:
         run: |
           set -o pipefail
           npm run test:friendship:bilateral:e2e 2>&1 | tee logs/bilateral-block-two-sessions.log
+          node scripts/quality/run-public-media-access-emulator.mjs 2>&1 | tee logs/friendship-transaction-emulator.log
 
       - name: Run authenticated Media revocation E2E
         id: media_revocation_e2e
