@@ -2,10 +2,10 @@ import { TestBed } from '@angular/core/testing';
 import { Actions } from '@ngrx/effects';
 import { Action } from '@ngrx/store';
 import { provideMockStore } from '@ngrx/store/testing';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, combineLatest, map, distinctUntilChanged } from 'rxjs';
 import type { User } from 'firebase/auth';
 import { vi } from 'vitest';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
 import type { Friend, FriendsPageCursor } from 'src/app/core/interfaces/friendship/friend.interface';
@@ -20,6 +20,7 @@ describe('FriendsPaginationEffects / sessão operacional', () => {
   const page = { items: [{ friendUid: 'peer-25' }] as Friend[], nextAfter: cursor, reachedEnd: true };
   let actions: Subject<Action>;
   let session: BehaviorSubject<User | null>;
+  let blocked: BehaviorSubject<boolean>;
   let pending: Subject<typeof page>;
   let list: ReturnType<typeof vi.fn>;
   let watch: ReturnType<typeof vi.fn>;
@@ -29,6 +30,7 @@ describe('FriendsPaginationEffects / sessão operacional', () => {
   beforeEach(() => {
     actions = new Subject<Action>();
     session = new BehaviorSubject<User | null>(user('owner'));
+    blocked = new BehaviorSubject(false);
     pending = new Subject<typeof page>();
     list = vi.fn(() => pending.asObservable());
     watch = vi.fn(() => pending.asObservable());
@@ -37,7 +39,7 @@ describe('FriendsPaginationEffects / sessão operacional', () => {
     TestBed.configureTestingModule({ providers: [
       FriendsPaginationEffects,
       { provide: Actions, useValue: new Actions(actions) },
-      { provide: AuthSessionService, useValue: { authUser$: session.asObservable() } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => combineLatest([session, blocked]).pipe(map(([user, blocked]) => blocked ? null : user), distinctUntilChanged()) } },
       { provide: FriendshipService, useValue: { listFriendsPage: list, watchFriendsPage: watch, watchFriendshipMembership: observeMembership } },
       { provide: GlobalErrorHandlerService, useValue: { handleError: vi.fn() } },
       provideMockStore({ selectors: [
@@ -166,6 +168,24 @@ describe('FriendsPaginationEffects / sessão operacional', () => {
     actions.next(P.loadFriendsFirstPage({ uid: 'owner' }));
     pending.error(new Error('read failed'));
     expect(results).toEqual([P.loadFriendsPageFailure({ uid: 'owner', error: 'read failed', replace: true })]);
+    sub.unsubscribe();
+  });
+  it('cancela paginação e impede nova leitura durante revogação com o mesmo User', () => {
+    const results: unknown[] = [];
+    const sub = effects.loadNext$.subscribe(value => results.push(value));
+    const action = P.loadFriendsNextPage({ uid: 'owner' });
+    actions.next(action);
+    blocked.next(true);
+    expect(session.value?.uid).toBe('owner');
+    pending.next(page);
+    actions.next(action);
+    expect(list).toHaveBeenCalledTimes(1);
+    expect(results).toEqual([]);
+    blocked.next(false);
+    actions.next(action);
+    pending.next(page);
+    expect(list).toHaveBeenCalledTimes(2);
+    expect(results).toHaveLength(1);
     sub.unsubscribe();
   });
 });

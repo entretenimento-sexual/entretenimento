@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { Actions } from '@ngrx/effects';
-import { BehaviorSubject, Observable, Subject } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, combineLatest, map, distinctUntilChanged } from 'rxjs';
 import { vi } from 'vitest';
 
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import type { User } from 'firebase/auth';
 import type { FriendshipVersion } from 'src/app/core/interfaces/friendship/friend.interface';
 import * as P from '../../../actions/actions.interactions/friends/friends-pagination.actions';
@@ -24,6 +24,7 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
   let effects: FriendsNetworkEffects;
   let pendingMutation: Subject<FriendshipVersion | null>;
   let session: BehaviorSubject<User | null>;
+  let blocked: BehaviorSubject<boolean>;
   let notifier: { showSuccess: ReturnType<typeof vi.fn>; showError: ReturnType<typeof vi.fn> };
 
   beforeEach(() => {
@@ -33,6 +34,7 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     pendingBlocked = new Subject();
     pendingMutation = new Subject<FriendshipVersion | null>();
     session = new BehaviorSubject<User | null>({ uid: 'user-a' } as User);
+    blocked = new BehaviorSubject(false);
     notifier = { showSuccess: vi.fn(), showError: vi.fn() };
     TestBed.configureTestingModule({
       providers: [
@@ -50,7 +52,7 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
           canEnterCore$: new BehaviorSubject(true),
           canUseAdultSocial$: new BehaviorSubject(true),
         } },
-        { provide: AuthSessionService, useValue: { authUser$: session.asObservable() } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => combineLatest([session, blocked]).pipe(map(([user, blocked]) => blocked ? null : user), distinctUntilChanged()) } },
         { provide: ErrorNotificationService, useValue: notifier },
         { provide: PrivacyDebugLoggerService, useValue: { log: vi.fn() } },
       ],
@@ -207,6 +209,24 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     expect(output).toEqual([]);
     actions.next(authSessionChanged({ uid: 'user-a', emailVerified: true, sessionReplaced: true }));
     expect(output).toEqual([A.loadBlockedUsers({ uid: 'user-a' })]);
+    sub.unsubscribe();
+  });
+  it('cancela retorno e impede nova operação durante revogação mantendo User e UID', () => {
+    const outputs: unknown[] = [];
+    const sub = effects.endFriendship$.subscribe(action => outputs.push(action));
+    const action = A.endFriendship({ ownerUid: 'user-a', friendUid: 'peer' });
+    const svc = TestBed.inject(FriendshipService);
+    actions.next(action);
+    blocked.next(true);
+    expect(session.value?.uid).toBe('user-a');
+    pendingMutation.next(null);
+    actions.next(action);
+    expect(svc.endFriendship).toHaveBeenCalledTimes(1);
+    expect(outputs).toEqual([]);
+    expect(notifier.showSuccess).not.toHaveBeenCalled();
+    blocked.next(false);
+    actions.next(action);
+    expect(svc.endFriendship).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
   });
 });

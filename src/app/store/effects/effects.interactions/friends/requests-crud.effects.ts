@@ -1,7 +1,8 @@
 // src/app/store/effects/effects.interactions/friends/requests-crud.effects.ts
 import { Injectable, inject } from '@angular/core';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { of } from 'rxjs';
+import { EMPTY, defer, of, type Observable } from 'rxjs';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   catchError,
   concatMap,
@@ -11,6 +12,8 @@ import {
   map,
   mergeMap,
   switchMap,
+  takeUntil,
+  withLatestFrom,
 } from 'rxjs/operators';
 
 import * as A from '../../../actions/actions.interactions/actions.friends';
@@ -23,6 +26,15 @@ export class FriendsRequestsCrudEffects {
   private readonly actions$ = inject(Actions);
   private readonly svc = inject(FriendshipService);
   private readonly notifier = inject(ErrorNotificationService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
+  private readonly operationalUser$ = this.lifecycle.observeOperationalUser$();
+
+  private runInOrigin$<T>(origin: ErrorSessionOrigin | null, work: () => Observable<T>): Observable<T> {
+    return defer(() => {
+      if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return EMPTY;
+      return defer(work).pipe(takeUntil(this.lifecycle.observeOriginRevocation$(origin)));
+    });
+  }
 
   /**
    * Trava local por requestId.
@@ -63,8 +75,11 @@ export class FriendsRequestsCrudEffects {
   sendFriendRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.sendFriendRequest),
-      exhaustMap(({ requesterUid, targetUid, message }) =>
-        this.svc.sendRequest(requesterUid, targetUid, message).pipe(
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user && action.requesterUid === user.uid),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      exhaustMap(({ action: { requesterUid, targetUid, message }, origin }) =>
+        this.runInOrigin$(origin, () => this.svc.sendRequest(requesterUid, targetUid, message).pipe(
           map(() => A.sendFriendRequestSuccess()),
           catchError((err) => {
             const msg = String(
@@ -75,7 +90,7 @@ export class FriendsRequestsCrudEffects {
 
             return of(A.sendFriendRequestFailure({ error: msg }));
           })
-        )
+        ))
       )
     )
   );
@@ -86,9 +101,11 @@ export class FriendsRequestsCrudEffects {
   loadOutboundRequests$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.loadOutboundRequests),
-      filter(({ uid }) => !!uid),
-      switchMap(({ uid, source }) =>
-        (source ? this.svc.listOutboundRequests(uid, source) : this.svc.listOutboundRequests(uid)).pipe(
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user && action.uid === user.uid),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      switchMap(({ action: { uid, source }, origin }) =>
+        this.runInOrigin$(origin, () => (source ? this.svc.listOutboundRequests(uid, source) : this.svc.listOutboundRequests(uid)).pipe(
           map((requests) =>
             A.loadOutboundRequestsSuccess({ requests })
           ),
@@ -99,7 +116,7 @@ export class FriendsRequestsCrudEffects {
               })
             )
           )
-        )
+        ))
       )
     )
   );
@@ -122,15 +139,18 @@ export class FriendsRequestsCrudEffects {
   cancelOutbound$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.cancelFriendRequest),
+      withLatestFrom(this.operationalUser$),
+      filter(([, user]) => !!user),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
 
       /**
        * Se o mesmo requestId for disparado várias vezes,
        * apenas a primeira action passa.
        */
-      filter(({ requestId }) => this.tryLockCancelRequest(requestId)),
-
-      mergeMap(({ requestId }) =>
-        this.svc.cancelOutboundRequest(requestId).pipe(
+      mergeMap(({ action: { requestId }, origin }) =>
+        this.runInOrigin$(origin, () => {
+          if (!this.tryLockCancelRequest(requestId)) return EMPTY;
+          return defer(() => this.svc.cancelOutboundRequest(requestId)).pipe(
           map(() => A.cancelFriendRequestSuccess({ requestId })),
 
           catchError((err) => {
@@ -151,7 +171,8 @@ export class FriendsRequestsCrudEffects {
           finalize(() => {
             this.unlockCancelRequest(requestId);
           })
-        )
+          );
+        })
       )
     )
   );
@@ -162,9 +183,11 @@ export class FriendsRequestsCrudEffects {
   loadInboundRequests$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.loadInboundRequests),
-      filter(({ uid }) => !!uid),
-      switchMap(({ uid, source }) =>
-        (source ? this.svc.listInboundRequests(uid, source) : this.svc.listInboundRequests(uid)).pipe(
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user && action.uid === user.uid),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      switchMap(({ action: { uid, source }, origin }) =>
+        this.runInOrigin$(origin, () => (source ? this.svc.listInboundRequests(uid, source) : this.svc.listInboundRequests(uid)).pipe(
           map((requests) =>
             A.loadInboundRequestsSuccess({ requests })
           ),
@@ -175,7 +198,7 @@ export class FriendsRequestsCrudEffects {
               })
             )
           )
-        )
+        ))
       )
     )
   );
@@ -190,8 +213,11 @@ export class FriendsRequestsCrudEffects {
   acceptRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.acceptFriendRequest),
-      concatMap(({ requestId, requesterUid, targetUid }) =>
-        this.svc.acceptRequest(requestId, requesterUid, targetUid).pipe(
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user && action.targetUid === user.uid),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      concatMap(({ action: { requestId, requesterUid, targetUid }, origin }) =>
+        this.runInOrigin$(origin, () => this.svc.acceptRequest(requestId, requesterUid, targetUid).pipe(
           map(() => A.acceptFriendRequestSuccess({ requestId })),
           catchError((err) =>
             of(
@@ -200,7 +226,7 @@ export class FriendsRequestsCrudEffects {
               })
             )
           )
-        )
+        ))
       )
     )
   );
@@ -211,8 +237,11 @@ export class FriendsRequestsCrudEffects {
   declineRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.declineFriendRequest),
-      concatMap(({ requestId }) =>
-        this.svc.declineRequest(requestId).pipe(
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      concatMap(({ action: { requestId }, origin }) =>
+        this.runInOrigin$(origin, () => this.svc.declineRequest(requestId).pipe(
           map(() => A.declineFriendRequestSuccess({ requestId })),
           catchError((err) =>
             of(
@@ -221,7 +250,7 @@ export class FriendsRequestsCrudEffects {
               })
             )
           )
-        )
+        ))
       )
     )
   );

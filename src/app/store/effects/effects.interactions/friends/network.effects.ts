@@ -9,7 +9,7 @@ import * as RT from '../../../actions/actions.interactions/friends/friends-realt
 import { authSessionChanged } from '../../../actions/actions.user/auth.actions';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import * as P from '../../../actions/actions.interactions/friends/friends-pagination.actions';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
@@ -22,7 +22,7 @@ export class FriendsNetworkEffects {
     private access: AccessControlService,
     private notifier: ErrorNotificationService,
     private privacyDebug: PrivacyDebugLoggerService,
-    private session: AuthSessionService
+    private lifecycle: NotificationSessionLifecycleService
   ) {}
 
 private dbg(msg: string, extra?: unknown): void {
@@ -38,6 +38,7 @@ private dbg(msg: string, extra?: unknown): void {
    * - exige uid válido
    * - quando qualquer gate fecha, para listeners e limpa estado derivado
    */
+  private readonly operationalUser$ = this.lifecycle.observeOperationalUser$();
   private readonly gate$ = combineLatest([
     this.access.canEnterCore$,
     this.access.canUseAdultSocial$,
@@ -108,11 +109,11 @@ private dbg(msg: string, extra?: unknown): void {
   loadFriends$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.loadFriends),
-      withLatestFrom(this.access.authUid$, this.session.authUser$),
+      withLatestFrom(this.access.authUid$, this.operationalUser$),
       filter(([{ uid }, currentUid, user]) => uid === currentUid && user?.uid === uid),
       switchMap(([{ uid }, , user]) =>
         this.svc.listFriends(uid).pipe(
-          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== uid))),
           map(friends => A.loadFriendsSuccess({ friends })),
           catchError(err => of(A.loadFriendsFailure({ error: String(err?.message ?? err) })))
@@ -124,11 +125,11 @@ private dbg(msg: string, extra?: unknown): void {
   endFriendship$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.endFriendship),
-      withLatestFrom(this.access.authUid$, this.session.authUser$),
+      withLatestFrom(this.access.authUid$, this.operationalUser$),
       filter(([{ ownerUid }, currentUid, user]) => ownerUid === currentUid && user?.uid === ownerUid),
       mergeMap(([{ ownerUid, friendUid }, , user]) =>
         this.svc.endFriendship(ownerUid, friendUid).pipe(
-          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
           mergeMap(endedThrough => {
             this.notifier.showSuccess('Amizade desfeita.');
@@ -150,11 +151,11 @@ private dbg(msg: string, extra?: unknown): void {
   blockUser$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.blockUser),
-    withLatestFrom(this.access.authUid$, this.session.authUser$),
+    withLatestFrom(this.access.authUid$, this.operationalUser$),
     filter(([{ ownerUid }, currentUid, user]) => ownerUid === currentUid && user?.uid === ownerUid),
     mergeMap(([{ ownerUid, targetUid, reason }, , user]) =>
         this.svc.blockUser(ownerUid, targetUid, reason).pipe(
-        takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+        takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
           mergeMap(() => of(
             A.blockUserSuccess({ ownerUid, targetUid }),
@@ -169,11 +170,11 @@ private dbg(msg: string, extra?: unknown): void {
   unblockUser$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.unblockUser),
-    withLatestFrom(this.access.authUid$, this.session.authUser$),
+    withLatestFrom(this.access.authUid$, this.operationalUser$),
     filter(([{ ownerUid }, currentUid, user]) => ownerUid === currentUid && user?.uid === ownerUid),
     mergeMap(([{ ownerUid, targetUid }, , user]) =>
         this.svc.unblockUser(ownerUid, targetUid).pipe(
-        takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+        takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
           mergeMap(() => of(
             A.unblockUserSuccess({ ownerUid, targetUid }),
@@ -188,11 +189,11 @@ private dbg(msg: string, extra?: unknown): void {
   loadBlocked$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.loadBlockedUsers),
-      withLatestFrom(this.access.authUid$, this.session.authUser$),
+      withLatestFrom(this.access.authUid$, this.operationalUser$),
       filter(([{ uid }, currentUid, user]) => uid === currentUid && user?.uid === uid),
       switchMap(([{ uid }, , user]) =>
         this.svc.listBlocked(uid).pipe(
-          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== uid))),
           map(blocked => A.loadBlockedUsersSuccess({ blocked })),
           catchError(err => of(A.loadBlockedUsersFailure({ error: String(err?.message ?? err) })))

@@ -12,7 +12,7 @@ import { of } from 'rxjs';
 import { catchError, filter, map, switchMap, exhaustMap, tap, takeUntil } from 'rxjs/operators';
 
 import * as P from '../../../actions/actions.interactions/friends/friends-pagination.actions';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AppState } from 'src/app/store/states/app.state';
 import {
@@ -27,7 +27,7 @@ export class FriendsPaginationEffects {
   private readonly actions$ = inject(Actions);
   private readonly store = inject(Store<AppState>);
   private readonly svc = inject(FriendshipService);
-  private readonly session = inject(AuthSessionService);
+  private readonly operationalUser$ = inject(NotificationSessionLifecycleService).observeOperationalUser$();
   private readonly globalErrorHandler = inject(GlobalErrorHandlerService);
 
   private readonly debugEnabled =
@@ -62,13 +62,13 @@ export class FriendsPaginationEffects {
       ofType(P.loadFriendsFirstPage, P.refreshFriendsPage),
       filter(({ uid }) => !!(uid ?? '').trim()),
       tap(({ uid, pageSize }) => this.debug('first-or-refresh:action', { uid, pageSize })),
-      concatLatestFrom(() => this.session.authUser$),
+      concatLatestFrom(() => this.operationalUser$),
       filter(([action, user]) => !!user && user.uid === action.uid),
       switchMap(([{ uid, pageSize }, user]) => {
         const size = pageSize ?? 24;
 
         return this.svc.watchFriendsPage(uid, size).pipe(
-          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.actions$.pipe(ofType(P.resetFriendsPagination), filter(event => event.uid === uid))),
           tap(({ items, nextAfter, reachedEnd }) =>
             this.debug('first-or-refresh:svc:ok', {
@@ -105,10 +105,10 @@ export class FriendsPaginationEffects {
   invalidateTailOnMembership$ = createEffect(() =>
     this.actions$.pipe(
       ofType(P.loadFriendsFirstPage, P.refreshFriendsPage),
-      concatLatestFrom(() => this.session.authUser$),
+      concatLatestFrom(() => this.operationalUser$),
       filter(([action, user]) => !!user && user.uid === action.uid),
       switchMap(([{ uid }, user]) => this.svc.watchFriendshipMembership(uid).pipe(
-        takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+        takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
         takeUntil(this.actions$.pipe(ofType(P.resetFriendsPagination), filter(event => event.uid === uid))),
         map(confirmed => P.invalidateFriendsTail({ uid, confirmed })),
         catchError(err => {
@@ -126,7 +126,7 @@ export class FriendsPaginationEffects {
       tap(({ uid, pageSize }) => this.debug('next:action', { uid, pageSize })),
       concatLatestFrom((action) => [
         this.store.select(selectFriendsPageSlice(action.uid)),
-        this.session.authUser$,
+        this.operationalUser$,
       ]),
       filter(([action, slice, user]) => {
         const reachedEnd = slice?.reachedEnd ?? true;
@@ -150,7 +150,7 @@ export class FriendsPaginationEffects {
         this.debug('next:svc:call', { uid: action.uid, size, after });
 
         return this.svc.listFriendsPage(action.uid, size, after).pipe(
-          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.operationalUser$.pipe(filter(current => current !== user))),
           takeUntil(this.actions$.pipe(
             ofType(P.loadFriendsFirstPage, P.refreshFriendsPage, P.resetFriendsPagination),
             filter(event => event.uid === action.uid)
