@@ -107,6 +107,7 @@ describe('CommunityDiscoveryPageComponent / apresentação contextual', () => {
         {
           provide: AuthSessionService,
           useValue: {
+            authUser$: of({ uid: 'viewer-1' }),
             uid$: of('viewer-1'),
             readyUid$: of('viewer-1'),
           },
