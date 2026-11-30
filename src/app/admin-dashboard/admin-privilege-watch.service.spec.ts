@@ -6,6 +6,7 @@ describe('AdminPrivilegeWatchService / estado canônico', () => {
   it('permite somente privilégio confirmado pelo servidor', () => {
     expect(adminPrivilegeSnapshotAllows(admin, false)).toBe(true);
     expect(adminPrivilegeSnapshotAllows(admin, true)).toBe(false);
+    expect(adminPrivilegeSnapshotAllows(admin, false, true)).toBe(false);
   });
 
   it('nega revogação, exclusão e suspensão', () => {
@@ -14,5 +15,7 @@ describe('AdminPrivilegeWatchService / estado canônico', () => {
     expect(adminPrivilegeSnapshotAllows({ ...admin, suspended: true }, false)).toBe(false);
     expect(adminPrivilegeSnapshotAllows({ ...admin, accountLocked: true }, false)).toBe(false);
     expect(adminPrivilegeSnapshotAllows({ ...admin, loginAllowed: false }, false)).toBe(false);
+    expect(adminPrivilegeSnapshotAllows({ ...admin, deletionRequestedAt: 1 }, false)).toBe(false);
+    expect(adminPrivilegeSnapshotAllows({ ...admin, ageReverificationRestrictedAt: 1 }, false)).toBe(false);
   });
 });
