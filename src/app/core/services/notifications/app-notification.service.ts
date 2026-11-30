@@ -33,6 +33,7 @@ import { recoverDirectChatListener$ } from 'src/app/messaging/direct-chat/servic
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
   BehaviorSubject,
+  EMPTY,
   Observable,
   combineLatest,
   defer,
@@ -47,6 +48,7 @@ import {
   shareReplay,
   startWith,
   switchMap,
+  takeUntil,
   tap,
 } from 'rxjs/operators';
 
@@ -258,16 +260,16 @@ export class AppNotificationService {
       return throwError(() => new Error('Notificação inválida.'));
     }
 
-    return defer(() => from(this.markNotificationReadCallable({
+    return this.runSessionCommand$(() => this.markNotificationReadCallable({
       notificationId: safeNotificationId,
-    }))).pipe(
+    })).pipe(
       map(() => undefined),
       catchError((error) => throwError(() => error))
     );
   }
 
   markAllAsRead$(): Observable<MarkAllNotificationsReadResult> {
-    return defer(() => from(this.markAllNotificationsReadCallable({}))).pipe(
+    return this.runSessionCommand$(() => this.markAllNotificationsReadCallable({})).pipe(
       map((response) => {
         const parsedUpdated = Math.trunc(Number(response.data?.updated ?? 0));
         const updated = Number.isFinite(parsedUpdated)
@@ -282,6 +284,18 @@ export class AppNotificationService {
       }),
       catchError((error) => throwError(() => error))
     );
+  }
+
+  /** A read command is an intent of its original session, including same-UID replacement. */
+  private runSessionCommand$<T>(request: () => Promise<T>): Observable<T> {
+    const origin = this.applicationError.captureSessionOrigin();
+    if (!origin) return EMPTY;
+    return defer(() => {
+      if (!this.applicationError.isCurrentSessionOrigin(origin)) return EMPTY;
+      return defer(() => from(request())).pipe(
+        takeUntil(this.applicationError.observeSessionOriginRevocation$(origin))
+      );
+    });
   }
 
   private watchForUserQuery$(

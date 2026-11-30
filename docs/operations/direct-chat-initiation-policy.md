@@ -90,3 +90,5 @@ do verificador; a auditoria de consumidores restantes continua necessária.
 ## B.4.3.88.3.5B — Operações de thread
 
 Envio, exclusão e paginação histórica passam a capturar a origem operacional antes da assinatura, e operações pendentes são revogadas pela autoridade de sessão. O adaptador de exclusão legado usa a mesma fronteira; não cria um novo listener Firebase. Cancelamento cliente não desfaz gravações já autorizadas no servidor. A validação Angular integrada e a auditoria das notificações e demais consumidores continuam pendentes.
+
+Os comandos de leitura de notificações também compartilham a origem operacional, preservando payloads e resultados válidos. Revogação encerra o fluxo sem emitir sucesso artificial. Nenhum listener adicional foi introduzido; a leitura reativa e os agregados de não lidas permanecem sob auditoria.
