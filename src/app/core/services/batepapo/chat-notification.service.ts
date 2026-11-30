@@ -8,6 +8,7 @@ import { Firestore } from '@angular/fire/firestore';
 import { collection, query, where, onSnapshot, getDocs } from 'firebase/firestore';
 import { ChatRepository } from '../data-handling/firestore/repositories/chat.repository';
 import { ApplicationErrorService } from '../error-handler/application-error.service';
+import { NotificationSessionLifecycleService } from '../error-handler/notification-session-lifecycle.service';
 import { AccessControlService } from '../autentication/auth/access-control.service';
 import { DirectReceiptsService } from 'src/app/messaging/direct-chat/services/direct-receipts.service';
 import { recoverDirectChatListener$ } from 'src/app/messaging/direct-chat/services/direct-chat-listener-recovery';
@@ -22,17 +23,18 @@ export class ChatNotificationService {
   readonly pendingInvitesCount$ = this.pendingInvitesCount.asObservable();
   readonly activeChatId$ = this.activeChatId.asObservable();
 
-  private readonly authorizedUid$ = combineLatest([
+  private readonly authorizedUser$ = combineLatest([
+    this.lifecycle.observeOperationalUser$(),
     this.accessControl.authUid$, this.accessControl.canRunChatRealtime$,
   ]).pipe(
-    map(([uid, allowed]) => allowed ? uid : null),
+    map(([user, uid, allowed]) => allowed && user?.uid === uid ? user : null),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  readonly unreadState$: Observable<DirectUnreadState> = this.authorizedUid$.pipe(
-    switchMap(uid => uid
-      ? this.observeUnreadForUser$(uid).pipe(startWith({ ownerUid: uid, counts: new Map<string, number>() }))
+  readonly unreadState$: Observable<DirectUnreadState> = this.authorizedUser$.pipe(
+    switchMap(user => user
+      ? this.observeUnreadForUser$(user.uid).pipe(startWith({ ownerUid: user.uid, counts: new Map<string, number>() }))
       : of({ ownerUid: null, counts: new Map<string, number>() })),
     catchError(error => {
       this.handleRealtimeError('Não foi possível acompanhar mensagens não lidas.', error, 'unreadState$');
@@ -52,7 +54,8 @@ export class ChatNotificationService {
     private readonly applicationError: ApplicationErrorService,
     private readonly accessControl: AccessControlService,
     private readonly directReceipts: DirectReceiptsService,
-    private readonly chatsRepo: ChatRepository
+    private readonly chatsRepo: ChatRepository,
+    private readonly lifecycle: NotificationSessionLifecycleService
   ) {}
 
   setActiveChat(chatId: string | null | undefined, _reason?: string): void {
@@ -71,11 +74,14 @@ export class ChatNotificationService {
 
   monitorUnreadMessages(userId: string): void {
     this.legacyMonitor?.unsubscribe();
-    this.legacyMonitor = this.authorizedUid$.pipe(
-      filter(uid => uid === userId),
+    const origin = this.lifecycle.captureSessionOrigin();
+    if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return;
+    this.legacyMonitor = this.authorizedUser$.pipe(
       take(1),
-      switchMap(() => this.unreadState$),
-      takeUntil(this.authorizedUid$.pipe(filter(uid => uid !== userId)))
+      switchMap(user => user?.uid === userId ? this.unreadState$.pipe(
+        takeUntil(this.authorizedUser$.pipe(filter(current => current !== user)))
+      ) : of(null)),
+      takeUntil(this.lifecycle.observeOriginRevocation$(origin))
     ).subscribe();
   }
 
@@ -165,17 +171,21 @@ export class ChatNotificationService {
   resetUnreadMessagesForChat(chatId: string): void {
     const id = chatId?.trim();
     if (!id || id.includes('/')) return;
-    this.authorizedUid$.pipe(
+    const origin = this.lifecycle.captureSessionOrigin();
+    if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return;
+    this.authorizedUser$.pipe(
       take(1),
-      switchMap(uid => !uid ? of(0) : defer(() => from(getDocs(query(
+      switchMap(user => !user ? of(0) : defer(() => from(getDocs(query(
         collection(this.db, 'chats', id, 'messages'),
         where('status', 'in', ['sent', 'delivered'])
       )))).pipe(
-        switchMap(snapshot => this.directReceipts.markDeliveredAsRead$(id, uid,
+        switchMap(snapshot => this.directReceipts.markDeliveredAsRead$(id, user.uid,
           snapshot.docs.map(doc => ({ ...doc.data(), id: doc.id }) as Message))),
-        takeUntil(this.authorizedUid$.pipe(filter(current => current !== uid)))
+        takeUntil(this.authorizedUser$.pipe(filter(current => current !== user)))
       )),
+      takeUntil(this.lifecycle.observeOriginRevocation$(origin)),
       catchError(error => {
+        if (!this.lifecycle.isCurrentOrigin(origin)) return of(0);
         this.handleRealtimeError('Erro ao atualizar recibos', error, 'resetUnreadMessagesForChat');
         return of(0);
       })
