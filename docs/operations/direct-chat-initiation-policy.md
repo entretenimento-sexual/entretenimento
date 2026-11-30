@@ -74,3 +74,15 @@ registry e outro coordenador de reconciliação, sem herdar cooldown ou operaç�
 O modal vincula sua abertura à geração, enquanto superfícies persistentes podem revalidar.
 Não altera envio, histórico, Rules nem o gate de criação. A certificação deve medir
 o número de listeners, os eventos de revogação, zero 429 e a matriz de navegadores.
+
+## B.4.3.88.3.5A — Fronteiras de operações legadas
+
+A abertura de chat pelo serviço canônico e o envio de referência de vídeo capturam a
+origem operacional no momento da intenção, rejeitam assinaturas tardias e descartam
+respostas e erros de outra geração, mesmo quando o UID não muda. O seletor de conversas
+revoga a lista e todas as assinaturas dependentes na troca de geração. Não altera a
+política de criação ou o acesso autorizado aos históricos.
+O verificador auth:signout-boundary deve exigir simultaneamente ausência de cache
+e ausência de escritas pendentes no listener administrativo, preservando a verificação
+de privilégios atuais. O próximo Quality Gate certificará os novos testes e a alteração
+do verificador; a auditoria de consumidores restantes continua necessária.

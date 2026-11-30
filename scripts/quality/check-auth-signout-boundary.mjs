@@ -202,7 +202,7 @@ for (const required of [
 for (const required of [
   'onSnapshot(',
   'snapshot.metadata.fromCache',
-  'adminPrivilegeSnapshotAllows(value, snapshot.metadata.fromCache)',
+  'snapshot.metadata.hasPendingWrites',
   "value['role'] === 'admin'",
   'subscriber.error(error)',
 ]) {
@@ -210,8 +210,11 @@ for (const required of [
     credentialViolations.push('Listener admin deve observar revogação: ' + required);
   }
 }
-if (!/return\s+!fromCache\s*&&\s*!!value/.test(adminPrivilegeWatchSource)) {
-  credentialViolations.push('Listener admin deve negar snapshots de cache.');
+if (!/adminPrivilegeSnapshotAllows\(\s*value,\s*snapshot\.metadata\.fromCache,\s*snapshot\.metadata\.hasPendingWrites\s*\)/.test(adminPrivilegeWatchSource)) {
+  credentialViolations.push('Listener admin deve encaminhar cache e escritas pendentes ao predicado de revogação.');
+}
+if (!/return\s+!fromCache\s*&&\s*!hasPendingWrites\s*&&\s*!!value/.test(adminPrivilegeWatchSource)) {
+  credentialViolations.push('Listener admin deve negar snapshots de cache e escritas pendentes.');
 }
 
 // Revogação de staff não pode depender exclusivamente de claims do JWT.
