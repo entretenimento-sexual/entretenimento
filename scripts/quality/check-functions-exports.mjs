@@ -107,6 +107,10 @@ const expectedDeploymentExports = [
   'finalizeProfileAvatar',
   'findCommunityInviteCandidate',
   'getAccountDeletionOperations',
+  // Política bilateral: App Check e autorização administrativa atual na transação.
+  // Alteração também exige autenticação recente, revisão esperada e auditoria atômica.
+  'getAdminDirectChatInitiationSettings',
+  'updateAdminDirectChatInitiationSettings',
   'getAdminUserDetail',
   'getAdminUserOverview',
   'getAdminUsersPage',

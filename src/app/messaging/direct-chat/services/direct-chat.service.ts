@@ -44,6 +44,7 @@ import { ErrorNotificationService } from '@core/services/error-handler/error-not
 
 interface EnsureDirectChatPayload {
   otherUserUid: string;
+  existingOnly?: true;
 }
 
 interface EnsureDirectChatResponse {
@@ -158,7 +159,7 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
    * - não permite abrir chat consigo mesmo;
    * - falhas do callable usam uma única fronteira canônica de erro.
    */
-  ensureDirectChatIdWithUser$(otherUserUid: string): Observable<string | null> {
+  ensureDirectChatIdWithUser$(otherUserUid: string, existingOnly = false): Observable<string | null> {
     const safeOtherUid = (otherUserUid ?? '').trim();
     if (!safeOtherUid) return of(null);
 
@@ -190,7 +191,9 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
         // A promise HTTPS pode continuar no backend; seu resultado/erro tardio
         // não deve tocar a UI da nova sessão.
         return defer(() =>
-          from(this.ensureDirectChatCallable({ otherUserUid: safeOtherUid }))
+          from(this.ensureDirectChatCallable({
+            otherUserUid: safeOtherUid, ...(existingOnly ? { existingOnly: true as const } : {}),
+          }))
         ).pipe(
           map((result) => {
             const chatId = String(result.data?.chatId ?? '').trim();

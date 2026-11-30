@@ -1,11 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  directChatExistingOnly, directChatOpenLabel,
   parseAdminDirectChatInitiationSettings,
   parseDirectChatInitiationProjection,
 } from './direct-chat-initiation-policy.model';
 
 describe('direct chat initiation policy projections', () => {
   const enabled = { schemaVersion: 1, revision: 2, mode: 'accepted-friendship' };
+
+  it('limits a confirmed pause to history without treating beta or unknown as permission', () => {
+    expect(directChatExistingOnly(null)).toBe(false);
+    expect(directChatOpenLabel(null)).toBe('Conversar');
+    expect(directChatExistingOnly({ revision: 1, mode: 'accepted-friendship' })).toBe(false);
+    expect(directChatExistingOnly({ revision: 2, mode: 'paused' })).toBe(true);
+    expect(directChatOpenLabel({ revision: 2, mode: 'paused' })).toBe('Abrir conversa existente');
+  });
 
   it('never trusts cached or locally pending projection data', () => {
     expect(parseDirectChatInitiationProjection(enabled, false)).toBeNull();

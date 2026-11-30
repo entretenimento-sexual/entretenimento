@@ -41,9 +41,9 @@ run('ensureDirectChat — Firestore Emulator transaction and access', () => {
     };
   }
 
-  function ensure() {
+  function ensure(existingOnly?: boolean) {
     return invoke({
-      data: { otherUserUid: targetUid },
+      data: { otherUserUid: targetUid, ...(existingOnly === undefined ? {} : { existingOnly }) },
       app: { appId: 'test-chat-app' },
       auth: { uid: actorUid, token: { email_verified: true } },
     }, {});
@@ -80,6 +80,14 @@ run('ensureDirectChat — Firestore Emulator transaction and access', () => {
     cleanup?.();
   });
 
+  it('modo somente histórico nunca cria nova conversa, mesmo com amizade bilateral', async () => {
+    await assert.rejects(ensure(true), (error: any) =>
+      error?.details?.reason === 'direct_chat_existing_only'
+    );
+    assert.equal((await canonicalRef.get()).exists, false);
+    assert.equal((await registryRef.get()).exists, false);
+  });
+
   it('duas aberturas simultâneas convergem ao mesmo chat determinístico', async () => {
     const [first, second] = await Promise.all([ensure(), ensure()]);
     assert.equal(first.chatId, canonicalRef.id);
@@ -98,6 +106,12 @@ run('ensureDirectChat — Firestore Emulator transaction and access', () => {
       assert.deepEqual(reference.data(), { version: 1, chatId: canonicalRef.id });
     }
     assert.equal((await db.doc(`direct_chat_discovery/${actorUid}/chats/foreign-chat`).get()).exists, false);
+  });
+
+  it('modo somente histórico resolve conversa existente sem criar outra', async () => {
+    const result = await ensure(true);
+    assert.equal(result.chatId, canonicalRef.id);
+    assert.equal(result.created, false);
   });
 
   for (const [label, blockRef] of [

@@ -55,3 +55,12 @@ export function parseAdminDirectChatInitiationSettings(value: unknown): AdminDir
   }
   return { status, revision, configuredMode: configuredMode as DirectChatInitiationMode | null, effectiveMode };
 }
+
+/** A confirmed pause restricts intent; unknown is never an authorization. */
+export function directChatExistingOnly(policy: DirectChatInitiationPolicyProjection | null): boolean {
+  return policy?.mode === 'paused';
+}
+
+export function directChatOpenLabel(policy: DirectChatInitiationPolicyProjection | null): string {
+  return directChatExistingOnly(policy) ? 'Abrir conversa existente' : 'Conversar';
+}

@@ -16,6 +16,10 @@ export const COMMON_APPLICATION_ERROR_REASON_MESSAGES:
       'Atualize a página para continuar consultando solicitações.',
     'pending-read-admission-draining':
       'As consultas de solicitações estão temporariamente indisponíveis durante uma atualização.',
+    direct_chat_initiation_paused:
+      'Novas conversas estão temporariamente suspensas. Conversas existentes autorizadas continuam disponíveis.',
+    direct_chat_existing_only:
+      'Não há conversa existente para abrir. Novas conversas não foram iniciadas.',
     plan_quote_changed:
       'O valor do plano foi atualizado. Recarregue os planos antes de continuar.',
     recurring_subscription_update_not_enabled:
@@ -84,6 +88,8 @@ export const COMMON_APPLICATION_ERROR_REASON_PRESENTATIONS:
       surface: 'none',
       severity: 'info',
     },
+    direct_chat_initiation_paused: { surface: 'snackbar', severity: 'warning' },
+    direct_chat_existing_only: { surface: 'snackbar', severity: 'info' },
     plan_quote_changed: {
       surface: 'modal',
       severity: 'info',

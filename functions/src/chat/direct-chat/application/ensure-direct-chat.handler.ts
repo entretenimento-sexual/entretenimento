@@ -52,6 +52,7 @@ import { readDirectChatInitiationSettings } from './direct-chat-initiation-setti
 
 interface EnsureDirectChatRequest {
   otherUserUid?: unknown;
+  existingOnly?: unknown;
 }
 
 interface EnsureDirectChatResponse {
@@ -139,6 +140,10 @@ export const ensureDirectChat = onCall<EnsureDirectChatRequest>(
     assertCallableAppCheck(request.app);
     const actorUid = normalizeUid(request.auth?.uid);
     const targetUid = normalizeUid(request.data?.otherUserUid);
+    const existingOnly = request.data?.existingOnly;
+    if (existingOnly !== undefined && typeof existingOnly !== 'boolean') {
+      throw new HttpsError('invalid-argument', 'Modo de resolução inválido.');
+    }
 
     if (!actorUid) {
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
@@ -493,6 +498,11 @@ export const ensureDirectChat = onCall<EnsureDirectChatRequest>(
       }
 
       // Interromper somente criações; resolução de conversas existentes mantém o contrato atual.
+      if (existingOnly === true) {
+        throw new HttpsError('failed-precondition', 'Não há conversa existente para abrir.', {
+          reason: 'direct_chat_existing_only',
+        });
+      }
       const initiationSettings = await readDirectChatInitiationSettings(transaction);
       assertPlatformAllowsNewDirectChat(effectiveDirectChatInitiationMode(initiationSettings));
       transaction.set(deterministicChatRef, {
