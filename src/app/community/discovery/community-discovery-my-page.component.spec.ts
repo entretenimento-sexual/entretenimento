@@ -107,7 +107,7 @@ describe('CommunityDiscoveryPageComponent / Minhas comunidades', () => {
         {
           provide: AuthSessionService,
           useValue: {
-            uid$: of(null),
+            authUser$: of(null), uid$: of(null),
             readyUid$: of(null),
           },
         },

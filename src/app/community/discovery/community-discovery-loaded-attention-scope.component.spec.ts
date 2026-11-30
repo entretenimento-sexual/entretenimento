@@ -79,7 +79,7 @@ describe('CommunityDiscoveryPageComponent / escopo de atenção carregada', () =
         },
         {
           provide: AuthSessionService,
-          useValue: { uid$: of(null), readyUid$: of(null) },
+          useValue: { authUser$: of(null), uid$: of(null), readyUid$: of(null) },
         },
         {
           provide: ProfilePreferencesService,

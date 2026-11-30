@@ -138,11 +138,12 @@ private dbg(msg: string, extra?: unknown): void {
   blockUser$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.blockUser),
-    withLatestFrom(this.access.authUid$),
-    filter(([{ ownerUid }, currentUid]) => ownerUid === currentUid),
-    mergeMap(([{ ownerUid, targetUid, reason }]) =>
+    withLatestFrom(this.access.authUid$, this.session.authUser$),
+    filter(([{ ownerUid }, currentUid, user]) => ownerUid === currentUid && user?.uid === ownerUid),
+    mergeMap(([{ ownerUid, targetUid, reason }, , user]) =>
         this.svc.blockUser(ownerUid, targetUid, reason).pipe(
-        takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
+        takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
           mergeMap(() => of(
             A.blockUserSuccess({ ownerUid, targetUid }),
             A.loadBlockedUsers({ uid: ownerUid })
@@ -156,11 +157,12 @@ private dbg(msg: string, extra?: unknown): void {
   unblockUser$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.unblockUser),
-    withLatestFrom(this.access.authUid$),
-    filter(([{ ownerUid }, currentUid]) => ownerUid === currentUid),
-    mergeMap(([{ ownerUid, targetUid }]) =>
+    withLatestFrom(this.access.authUid$, this.session.authUser$),
+    filter(([{ ownerUid }, currentUid, user]) => ownerUid === currentUid && user?.uid === ownerUid),
+    mergeMap(([{ ownerUid, targetUid }, , user]) =>
         this.svc.unblockUser(ownerUid, targetUid).pipe(
-        takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
+        takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
+          takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== ownerUid))),
           mergeMap(() => of(
             A.unblockUserSuccess({ ownerUid, targetUid }),
             A.loadBlockedUsers({ uid: ownerUid })
@@ -174,10 +176,11 @@ private dbg(msg: string, extra?: unknown): void {
   loadBlocked$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.loadBlockedUsers),
-      withLatestFrom(this.access.authUid$),
-      filter(([{ uid }, currentUid]) => uid === currentUid),
-      switchMap(([{ uid }]) =>
+      withLatestFrom(this.access.authUid$, this.session.authUser$),
+      filter(([{ uid }, currentUid, user]) => uid === currentUid && user?.uid === uid),
+      switchMap(([{ uid }, , user]) =>
         this.svc.listBlocked(uid).pipe(
+          takeUntil(this.session.authUser$.pipe(filter(current => current !== user))),
           takeUntil(this.access.authUid$.pipe(filter(currentUid => currentUid !== uid))),
           map(blocked => A.loadBlockedUsersSuccess({ blocked })),
           catchError(err => of(A.loadBlockedUsersFailure({ error: String(err?.message ?? err) })))

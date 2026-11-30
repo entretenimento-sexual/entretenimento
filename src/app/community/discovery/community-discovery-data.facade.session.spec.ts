@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject, Subject, of } from 'rxjs';
+import type { User } from 'firebase/auth';
 import { describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
@@ -10,11 +11,12 @@ import { CommunityDiscoveryCacheService } from './community-discovery-cache.serv
 import { CommunityDiscoveryDataFacade, type CommunityDiscoveryDataConfig } from './community-discovery-data.facade';
 
 describe('CommunityDiscoveryDataFacade - troca de conta', () => {
-  it('cancela consulta e cards de A sem gravá-los no cache de B', () => {
-    const uid$ = new BehaviorSubject<string | null>('viewer-a');
+  it.each(['viewer-b', 'viewer-a'])('cancela consulta e cards da sessão anterior ao receber %s', (nextUid) => {
+    const user$ = new BehaviorSubject<User | null>({ uid: 'viewer-a' } as User);
     const pageA$ = new Subject<CommunityDiscoveryPage>();
     const pageB$ = new Subject<CommunityDiscoveryPage>();
     const rememberPage = vi.fn();
+    const invalidateCurrentViewer = vi.fn();
     const getDiscoveryPage$ = vi.fn()
       .mockReturnValueOnce(pageA$.asObservable())
       .mockReturnValueOnce(pageB$.asObservable());
@@ -22,11 +24,11 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     TestBed.configureTestingModule({
       providers: [
         CommunityDiscoveryDataFacade,
-        { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
+        { provide: AuthSessionService, useValue: { authUser$: user$.asObservable() } },
         { provide: CommunityPreviewRepository, useValue: { getDiscoveryPage$ } },
         {
           provide: CommunityDiscoveryCacheService,
-          useValue: { readSnapshot$: vi.fn(() => of(null)), rememberPage },
+          useValue: { readSnapshot$: vi.fn(() => of(null)), rememberPage, invalidateCurrentViewer },
         },
         { provide: ApplicationErrorService, useValue: { normalize: vi.fn(), report: vi.fn() } },
       ],
@@ -43,7 +45,8 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     const sub = facade.connect(config).subscribe((state) => states.push(state));
 
     expect(getDiscoveryPage$).toHaveBeenCalledTimes(1);
-    uid$.next('viewer-b');
+    user$.next({ uid: nextUid } as User);
+    expect(invalidateCurrentViewer).toHaveBeenCalledTimes(nextUid === 'viewer-a' ? 1 : 0);
     expect(getDiscoveryPage$).toHaveBeenCalledTimes(2);
     expect(states.at(-1)).toMatchObject({ status: 'loading', items: [] });
 

@@ -81,7 +81,7 @@ describe('CommunityDiscoveryPageComponent / Locais', () => {
         {
           provide: AuthSessionService,
           useValue: {
-            uid$: of(null),
+            authUser$: of(null), uid$: of(null),
             readyUid$: of(null),
           },
         },

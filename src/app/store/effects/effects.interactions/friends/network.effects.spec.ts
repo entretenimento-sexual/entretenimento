@@ -175,4 +175,28 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     sub.unsubscribe();
   });
 
+  it('descarta bloqueio, desbloqueio e leitura de bloqueados após substituição com mesmo UID', () => {
+    const output: unknown[] = [];
+    const subscriptions = [
+      effects.blockUser$.subscribe(action => output.push(action)),
+      effects.unblockUser$.subscribe(action => output.push(action)),
+      effects.loadBlocked$.subscribe(action => output.push(action)),
+    ];
+    actions.next(A.blockUser({ ownerUid: 'user-a', targetUid: 'peer', reason: 'test' }));
+    actions.next(A.unblockUser({ ownerUid: 'user-a', targetUid: 'other' }));
+    actions.next(A.loadBlockedUsers({ uid: 'user-a' }));
+    const svc = TestBed.inject(FriendshipService);
+    expect(svc.blockUser).toHaveBeenCalledTimes(1);
+    expect(svc.unblockUser).toHaveBeenCalledTimes(1);
+    expect(svc.listBlocked).toHaveBeenCalledTimes(1);
+    session.next({ uid: 'user-a' } as User);
+    pendingMutation.next(null);
+    pendingBlocked.next([{ uid: 'old-block' }]);
+    expect(output).toEqual([]);
+    pendingMutation.error(new Error('old mutation'));
+    pendingBlocked.error(new Error('old read'));
+    expect(output).toEqual([]);
+    subscriptions.forEach(subscription => subscription.unsubscribe());
+  });
+
 });

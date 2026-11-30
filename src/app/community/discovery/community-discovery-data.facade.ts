@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import {
   Observable,
   Subject,
+  defer,
   catchError,
   concat,
   distinctUntilChanged,
@@ -133,31 +134,39 @@ export class CommunityDiscoveryDataFacade {
   readonly pageLoaded$ = this.pageLoadedSubject.asObservable();
 
   connect(config: CommunityDiscoveryDataConfig): Observable<CommunityDiscoveryState> {
-    return this.session.uid$.pipe(
-      distinctUntilChanged(),
-      // Troca A→B invalida imediatamente a visualização e cancela a consulta
-      // anterior. Assim um resultado tardio de A não é exibido nem gravado
-      // pelo rememberPage() sob a identidade B.
-      switchMap(() =>
-        this.loadRequests$.pipe(
-          startWith<CommunityDiscoveryLoadRequest>({
-            cursor: null,
-            append: false,
-            tagId: config.initialTagId,
-          }),
-          switchMap((request) =>
-            this.resolveLoadEvents$(request, config).pipe(
-              startWith<CommunityDiscoveryLoadEvent>({ type: 'loading', request }),
-              catchError((error: unknown) =>
-                this.recoverLoadError$(error, request, config)
-              )
-            )
-          ),
-          scan(reduceState, INITIAL_STATE)
-        )
-      ),
-      shareReplay({ bufferSize: 1, refCount: true })
-    );
+    return defer(() => {
+      let previousUser: import('firebase/auth').User | null | undefined;
+      return this.session.authUser$.pipe(
+        distinctUntilChanged(),
+        // O objeto User distingue duas sessões consecutivas com o mesmo UID.
+        // A troca cancela a consulta e descarta o estado acumulado por scan.
+        switchMap((user) => {
+          const replacedSameUid = !!user && !!previousUser && previousUser !== user && previousUser.uid === user.uid;
+          previousUser = user;
+          if (replacedSameUid) this.discoveryCache.invalidateCurrentViewer();
+          let bypassNextCache = replacedSameUid;
+          return
+          this.loadRequests$.pipe(
+            startWith<CommunityDiscoveryLoadRequest>({
+              cursor: null,
+              append: false,
+              tagId: config.initialTagId,
+            }),
+            switchMap((request) => {
+              const bypassCache = bypassNextCache;
+              bypassNextCache = false;
+              return this.resolveLoadEvents$(request, config, bypassCache).pipe(
+                startWith<CommunityDiscoveryLoadEvent>({ type: 'loading', request }),
+                catchError((error: unknown) =>
+                  this.recoverLoadError$(error, request, config)
+                )
+              );
+            }),
+            scan(reduceState, INITIAL_STATE)
+          );
+        })
+      );
+    }).pipe(shareReplay({ bufferSize: 1, refCount: true }));
   }
 
   loadMore(cursor: string | null, tagId: string | null): void {
@@ -171,11 +180,12 @@ export class CommunityDiscoveryDataFacade {
 
   private resolveLoadEvents$(
     request: CommunityDiscoveryLoadRequest,
-    config: CommunityDiscoveryDataConfig
+    config: CommunityDiscoveryDataConfig,
+    bypassCache = false
   ): Observable<CommunityDiscoveryLoadEvent> {
     const context = this.cacheContext(request.tagId, config);
 
-    if (request.append) {
+    if (request.append || bypassCache) {
       return this.fetchPageEvent$(request, context, config);
     }
 
