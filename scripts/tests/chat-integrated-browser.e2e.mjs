@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -314,7 +314,9 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
       try{
         const url=new URL(row.url);
         if(!['http://127.0.0.1:18080','http://127.0.0.1:15001'].includes(url.origin))return;
-        nativeFetchCalls.push({name,document:documentNumber,url:url.href,sequence:row.sequence,wallMs:row.wallMs});
+        nativeFetchCalls.push({name,document:documentNumber,url:url.href,sequence:row.sequence,wallMs:row.wallMs,
+          lifecycle:['active','pagehidden'].includes(row.lifecycle)?row.lifecycle:'unknown',
+          visibility:['visible','hidden'].includes(row.visibility)?row.visibility:'unknown'});
       }catch{/* diagnostic only */}
     });
     await page.addInitScript(installNativeFetchObservation);
@@ -2294,6 +2296,15 @@ try {
     },{});
     writeFileSync(resolve(out,'browser-fetch-navigation-evidence.json'),JSON.stringify({diagnosticOnly:true,strictPageerrorGate:true,counts,rows},null,2));
     console.log('Browser Fetch navigation evidence '+JSON.stringify({diagnosticOnly:true,total:rows.length,counts}));
+    const lifecycleRows=summarizeFetchInvocationLifecycle(fetchEvidence);
+    const lifecycleCounts=lifecycleRows.reduce((out,row)=>{
+      const key=row.lifecycle+':'+row.visibility;
+      out[key]=(out[key]??0)+1;
+      return out;
+    },{});
+    writeFileSync(resolve(out,'browser-fetch-document-lifecycle.json'),JSON.stringify({
+      diagnosticOnly:true,strictPageerrorGate:true,counts:lifecycleCounts,rows:lifecycleRows},null,2));
+    console.log('Browser Fetch document lifecycle '+JSON.stringify({diagnosticOnly:true,total:lifecycleRows.length,counts:lifecycleCounts}));
   }
   console.log('Browser native XHR evidence '+JSON.stringify({diagnosticOnly:true,observedEvents:nativeXhrEvents.length,
     signatures,errors:xhrEvidence.length,exactCandidates:xhrEvidence.filter(row=>row.candidateCount===1).length,

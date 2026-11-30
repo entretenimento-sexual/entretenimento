@@ -297,11 +297,20 @@ export function installNativeFetchObservation(){
   const originalFetch=globalThis.fetch;
   if(typeof originalFetch!=='function'){diagnostic('unavailable');return;}
   let sequence=0;
+  // Observe page lifecycle without unload listeners or altering Fetch.
+  let lifecycle='unknown';
+  if(typeof globalThis.addEventListener==='function'&&typeof document!=='undefined'){
+    lifecycle='active';
+    globalThis.addEventListener('pagehide',()=>{lifecycle='pagehidden';},true);
+    globalThis.addEventListener('pageshow',()=>{lifecycle='active';},true);
+  }
   const report=url=>{
     try{
       const binding=globalThis.__chatCertificationReportFetch;
       if(typeof binding!=='function')return;
-      void binding({url:url.href,sequence:++sequence,wallMs:Date.now()}).catch(()=>diagnostic('binding-rejected'));
+      const visibility=typeof document!=='undefined'&&['visible','hidden'].includes(document.visibilityState)
+        ?document.visibilityState:'unknown';
+      void binding({url:url.href,sequence:++sequence,wallMs:Date.now(),lifecycle,visibility}).catch(()=>diagnostic('binding-rejected'));
     }catch{diagnostic('binding-threw');}
   };
   try{
@@ -349,7 +358,9 @@ export function summarizeNativeFetchEvidence(errors,calls){
     return {id:error.id,name:error.name,document:error.document,phase:error.phase,
       endpoint:error.endpoint??null,signature:error.signature??null,
       candidateCount:matches.length,uniqueInvocationCandidate:unique,
-      candidates:matches.map(call=>({sequence:call.sequence,deltaMs:error.wallMs-call.wallMs}))};
+      candidates:matches.map(call=>({sequence:call.sequence,deltaMs:error.wallMs-call.wallMs,
+        lifecycle:['active','pagehidden'].includes(call.lifecycle)?call.lifecycle:'unknown',
+        visibility:['visible','hidden'].includes(call.visibility)?call.visibility:'unknown'}))};
   });
 }
 
@@ -383,5 +394,16 @@ export function summarizeWebKitFetchNavigationEvidence(errors, fetchEvidence, na
       transport:matches.length===0?'none':matches.length!==1?'ambiguous':
         matches[0].status===null&&matches[0].terminal==='failed'&&matches[0].failureCategory==='Load request cancelled'
           ?'observed-cancellation':'other-terminal'};
+  });
+}
+
+// Diagnostic only: visibility hidden is not exit; pagehide is not cancellation.
+export function summarizeFetchInvocationLifecycle(rows){
+  return rows.map(row=>{
+    const candidate=row.uniqueInvocationCandidate===true&&row.candidateCount===1&&row.candidates?.length===1
+      ?row.candidates[0]:null;
+    const lifecycle=['active','pagehidden'].includes(candidate?.lifecycle)?candidate.lifecycle:'unknown';
+    const visibility=['visible','hidden'].includes(candidate?.visibility)?candidate.visibility:'unknown';
+    return {id:row.id,lifecycle,visibility};
   });
 }

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence } from './chat-integrated-browser-metrics.mjs';
+import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -398,4 +398,39 @@ test('Fetch navigation evidence stays diagnostic and distinguishes completed, mi
   assert.equal(summarize([transition],{...request,status:200}).transport,'other-terminal');
   assert.equal(JSON.stringify(summarize([transition])).includes('secret'),false);
   assert.equal(JSON.stringify(summarize([transition])).includes(endpoint),false);
+});
+
+
+test('Fetch observes pagehide and pageshow without blocking native calls or treating hidden as exit',()=>{
+  const events=new Map(),rows=[];
+  const promise=Promise.resolve('native');
+  const doc={visibilityState:'visible'};
+  const context={fetch:()=>promise,URL,location:{href:'http://127.0.0.1:4200/'},document:doc,
+    addEventListener:(name,handler)=>events.set(name,handler),
+    __chatCertificationReportFetch:row=>{rows.push(row);return Promise.resolve();},console:{debug:()=>{}}};
+  runInNewContext(`(${installNativeFetchObservation.toString()})()`,context);
+  const url='http://127.0.0.1:18080/test';
+  assert.equal(context.fetch(url),promise);
+  doc.visibilityState='hidden';
+  assert.equal(context.fetch(url),promise);
+  events.get('pagehide')({persisted:true});
+  assert.equal(context.fetch(url),promise);
+  events.get('pageshow')({persisted:true});
+  doc.visibilityState='visible';
+  assert.equal(context.fetch(url),promise);
+  assert.deepEqual(rows.map(row=>[row.lifecycle,row.visibility]),[
+    ['active','visible'],['active','hidden'],['pagehidden','hidden'],['active','visible']]);
+  assert.deepEqual([...events.keys()],['pagehide','pageshow']);
+});
+
+test('Fetch lifecycle evidence requires unique attribution and exposes no URL or arbitrary state',()=>{
+  const endpoint='http://127.0.0.1:18080/test';
+  const error={id:1,name:'tab',document:2,url:endpoint+'?secret=private',endpoint,wallMs:1500};
+  const call={name:'tab',document:2,url:error.url,sequence:1,wallMs:1450,lifecycle:'pagehidden',visibility:'hidden'};
+  const summary=(errors,calls)=>summarizeFetchInvocationLifecycle(summarizeNativeFetchEvidence(errors,calls));
+  assert.deepEqual(summary([error],[call]),[{id:1,lifecycle:'pagehidden',visibility:'hidden'}]);
+  assert.deepEqual(summary([error],[call,{...call,sequence:2}]),[{id:1,lifecycle:'unknown',visibility:'unknown'}]);
+  assert.deepEqual(summary([error],[{...call,lifecycle:'private',visibility:'private'}]),[{id:1,lifecycle:'unknown',visibility:'unknown'}]);
+  assert.deepEqual(summary([error],[{...call,document:3}]),[{id:1,lifecycle:'unknown',visibility:'unknown'}]);
+  assert.ok(!JSON.stringify(summary([error],[call])).includes('private'));
 });
