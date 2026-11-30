@@ -4,7 +4,7 @@
 // o estado real da sessão (AuthSession) e o estado do Store.
 import { Injectable } from '@angular/core';
 import type { User } from 'firebase/auth';
-import { createEffect } from '@ngrx/effects';
+import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { of, combineLatest, concat, timer } from 'rxjs';
 import {
   catchError,
@@ -17,6 +17,7 @@ import {
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
 import { CacheService } from 'src/app/core/services/general/cache/cache.service';
 import { authSessionChanged } from 'src/app/store/actions/actions.user/auth.actions';
@@ -33,7 +34,9 @@ export class AuthSessionSyncEffects {
     private readonly authSession: AuthSessionService,
     private readonly globalErrorHandler: GlobalErrorHandlerService,
     private readonly privacyDebug: PrivacyDebugLoggerService,
-    private readonly cache: CacheService
+    private readonly cache: CacheService,
+    private readonly lifecycle: NotificationSessionLifecycleService,
+    private readonly actions$: Actions
   ) {}
 
   /**
@@ -83,10 +86,16 @@ export class AuthSessionSyncEffects {
    * - Isso evita emitir "uid:null" cedo demais no bootstrap
    */
   syncAuthSession$ = createEffect(() =>
-    combineLatest([this.authSession.ready$, this.authSession.authUser$]).pipe(
-      filter(([ready]) => ready === true),
-
-      map(([, user]) => ({
+    combineLatest([
+      this.authSession.ready$,
+      this.authSession.authUser$,
+      this.lifecycle.observeOperationalUser$(),
+    ]).pipe(
+      // A autoridade operacional pode revogar o User técnico sem signOut.
+      // Não admitir o novo User enquanto os dois observáveis não convergirem.
+      filter(([ready, technical, operational]) => ready === true &&
+        (operational === null || technical === operational)),
+      map(([, , user]) => ({
         user,
         uid: user?.uid ?? null,
         emailVerified: user?.emailVerified === true,
@@ -142,40 +151,16 @@ export class AuthSessionSyncEffects {
    * de um fluxo manual de login/logout dentro do store.
    */
   ensureCurrentUserListener$ = createEffect(() =>
-    combineLatest([this.authSession.ready$, this.authSession.authUser$]).pipe(
-      filter(([ready]) => ready === true),
-
-      map(([, user]) => user),
-      distinctUntilChanged(),
-      switchMap(user => {
-        const uid = user?.uid ?? null;
-        this.dbg('ensureCurrentUserListener
-
-      catchError((err, source) => {
-        const error =
-          err instanceof Error
-            ? err
-            : new Error('ensureCurrentUserListener$ falhou');
-
-        (error as any).silent = true;
-        (error as any).original = err;
-        (error as any).context =
-          'AuthSessionSyncEffects.ensureCurrentUserListener$';
-
-        try { this.globalErrorHandler.handleError(error); } catch { /* Telemetria best-effort. */ }
-
-        return concat(
-          of(stopObserveUserChanges()),
-          timer(1_000).pipe(switchMap(() => source))
-        );
-      })
-    )
-  );
-}
-, { uid });
-        return uid ? of(observeUserChanges({ uid })) : of(stopObserveUserChanges());
+    this.actions$.pipe(
+      ofType(authSessionChanged),
+      // O meta-reducer já processou a action. Não reidratar antes do reset.
+      distinctUntilChanged((previous, current) =>
+        previous.uid === current.uid && current.sessionReplaced !== true
+      ),
+      map(({ uid }) => {
+        this.dbg('ensureCurrentUserListener$', { uid });
+        return uid ? observeUserChanges({ uid }) : stopObserveUserChanges();
       }),
-
       catchError((err, source) => {
         const error =
           err instanceof Error

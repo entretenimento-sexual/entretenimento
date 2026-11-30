@@ -69,14 +69,22 @@ export class NotificationSessionLifecycleService {
     return this.generation$.pipe(distinctUntilChanged(), skip(1), filter(() => !this.destroyed), map(() => void 0));
   }
 
-  /** Aguardar baseline pronta; nunca expor UID técnico de sessão bloqueada. */
-  observeOperationalUid$(): Observable<string | null> {
+  /** Identidade runtime; não serializar nem usar como credencial ou log. */
+  observeOperationalUser$(): Observable<User | null> {
     return this.generation$.pipe(
       filter(() => this.ready && !this.destroyed),
       map(() => {
         const user = this.operationalUser;
-        return user && this.isCurrentUser(user) ? user.uid : null;
+        return user && this.isCurrentUser(user) ? user : null;
       }),
+      distinctUntilChanged()
+    );
+  }
+
+  /** Aguardar baseline pronta; nunca expor UID técnico de sessão bloqueada. */
+  observeOperationalUid$(): Observable<string | null> {
+    return this.observeOperationalUser$().pipe(
+      map(user => user?.uid ?? null),
       distinctUntilChanged()
     );
   }

@@ -158,6 +158,25 @@ describe('NotificationSessionLifecycleService', () => {
     transition.unsubscribe();
   });
 
+  it('publica identidade operacional nula durante bloqueio e rearma o mesmo objeto somente após liberação', () => {
+    const user = { uid: 'a' };
+    const t = setup(user);
+    const values: unknown[] = [];
+    const sub = t.lifecycle.observeOperationalUser$().subscribe(value => values.push(value));
+    expect(values).toEqual([]);
+    t.ready$.next(true);
+    const origin = t.lifecycle.captureSessionOrigin();
+    t.invalidation$.next({ uid: 'a' });
+    t.reason$.next('auth-invalid');
+    expect(t.authUser$.value).toBe(user);
+    expect(values).toEqual([user, null]);
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+    t.reason$.next(null);
+    expect(values).toEqual([user, null, user]);
+    expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+    sub.unsubscribe();
+  });
+
   it('encerra a observação na destruição do injetor', () => {
     const t = setup({ uid: 'a' });
     t.ready$.next(true);
