@@ -1,9 +1,11 @@
 import { BehaviorSubject, Subject, firstValueFrom, of, throwError, combineLatest, map, type Observable } from 'rxjs';
+import { filter, take } from 'rxjs/operators';
 import { describe, expect, it, vi } from 'vitest';
 
 import { DirectThreadFacade } from './direct-thread.facade';
 import { DirectChatFacade } from './direct-chat.facade';
 import { DirectChatAvailabilityService } from '../services/direct-chat-availability.service';
+import { DirectChatOperationalPairScope } from '../services/direct-chat-operational-pair-scope';
 
 
 function keyedAccess(
@@ -30,10 +32,26 @@ describe('DirectChatFacade → DirectThreadFacade access lifecycle', () => {
     const availability$ = new BehaviorSubject(false);
     const canRunChatRealtime$ = new BehaviorSubject(false);
     const observeAccess = vi.fn((_owner: string, _peer: string) => availability$.asObservable());
+    // Each authenticated session gets a new operational generation, including
+    // a later login with the same UID. Keep the real eligibility entry point.
+    const operationalScope$ = new BehaviorSubject<DirectChatOperationalPairScope | null>(null);
+    const identitySub = uid$.subscribe(owner => {
+      if (!owner) {
+        operationalScope$.next(null);
+        return;
+      }
+      const scope: DirectChatOperationalPairScope = new DirectChatOperationalPairScope(
+        owner,
+        (): boolean => operationalScope$.value === scope,
+        operationalScope$.pipe(filter(current => current !== scope), take(1))
+      );
+      operationalScope$.next(scope);
+    });
     const availabilityService = Object.assign(
       Object.create(DirectChatAvailabilityService.prototype) as DirectChatAvailabilityService,
       {
         accessControl: { authUid$: uid$.asObservable(), canRunChatRealtime$ },
+        operationalScope$,
         observe$: observeAccess,
       }
     );
@@ -146,6 +164,8 @@ describe('DirectChatFacade → DirectThreadFacade access lifecycle', () => {
     stateSub.unsubscribe();
     canSendSub.unsubscribe();
     listSub.unsubscribe();
+    identitySub.unsubscribe();
+    operationalScope$.complete();
   });
 });
 
