@@ -15,6 +15,7 @@ import {
   BehaviorSubject,
   Observable,
   combineLatest,
+  defer,
   forkJoin,
   of,
 } from 'rxjs';
@@ -27,6 +28,7 @@ import {
   shareReplay,
   switchMap,
   take,
+  takeUntil,
 } from 'rxjs/operators';
 
 import {
@@ -41,6 +43,7 @@ import { AccessControlService } from 'src/app/core/services/autentication/auth/a
 import { UserDiscoveryQueryService } from 'src/app/core/services/data-handling/queries/user-discovery.query.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { PublicMediaOwnerPageQueryService } from 'src/app/core/services/media/public-media-owner-page-query.service';
 import {
   CompatibleProfileCandidatePool,
@@ -122,18 +125,22 @@ export class ExplorePersonalMediaService {
   private readonly discoveryQuery = inject(UserDiscoveryQueryService);
   private readonly errorNotification = inject(ErrorNotificationService);
   private readonly applicationError = inject(ApplicationErrorService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
 
   private readonly mediaStateSubject =
     new BehaviorSubject<ExplorePersonalMediaState>(this.emptyState());
 
-  private readonly viewerUid$ = combineLatest([
+  private readonly viewerScope$ = combineLatest([
+    this.lifecycle.observeOperationalUser$(),
     this.accessControl.authUid$,
     this.accessControl.canRunApp$,
   ]).pipe(
-    map(([uid, canRunApp]) =>
-      canRunApp ? String(uid ?? '').trim() : ''
-    ),
+    map(([user, uid, canRunApp]) => canRunApp && user?.uid === uid ? user : null),
     distinctUntilChanged(),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+  private readonly viewerUid$ = this.viewerScope$.pipe(
+    map(user => String(user?.uid ?? '').trim()),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
@@ -177,11 +184,16 @@ export class ExplorePersonalMediaService {
     );
 
   readonly context$: Observable<ExplorePersonalMediaContext> = combineLatest([
+    this.viewerScope$,
     this.friendPool$,
     this.compatibleCandidates.pool$,
     this.mediaStateSubject,
   ]).pipe(
-    map(([friendPool, compatiblePool, state]) => ({
+    map(([viewer, friendPool, compatiblePool, state]) => !viewer || state.viewerUid !== viewer.uid || friendPool.viewerUid !== viewer.uid ? {
+      friendUids: [], compatibleOwnerUids: [], personalPhotos: [], personalVideos: [],
+      hasMorePersonalMedia: false, loadingInitialPersonalMedia: false,
+      loadingMorePersonalMedia: false, personalMediaLoadFailed: false,
+    } : ({
       friendUids: [...friendPool.ownerUids],
       compatibleOwnerUids: [...compatiblePool.ownerUids],
       personalPhotos: state.personalPhotos,
@@ -326,38 +338,27 @@ export class ExplorePersonalMediaService {
   }
 
   loadMore$(): Observable<boolean> {
-    const snapshot = this.mediaStateSubject.value;
+    const origin = this.lifecycle.captureSessionOrigin();
+    if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return of(false);
 
-    if (
-      !snapshot.viewerUid ||
-      snapshot.loadingInitial ||
-      snapshot.loadingMore
-    ) {
-      return of(false);
-    }
-
-    this.mediaStateSubject.next({
-      ...snapshot,
-      loadingMore: true,
-      loadFailed: false,
+    return defer(() => {
+      const snapshot = this.mediaStateSubject.value;
+      if (!this.lifecycle.isCurrentOrigin(origin) || !snapshot.viewerUid ||
+          snapshot.loadingInitial || snapshot.loadingMore) return of(false);
+      this.mediaStateSubject.next({ ...snapshot, loadingMore: true, loadFailed: false });
+      return defer(() => this.loadNextAvailable$(snapshot.viewerUid, 0)).pipe(
+        take(1),
+        takeUntil(this.lifecycle.observeOriginRevocation$(origin)),
+        takeUntil(this.viewerScope$.pipe(filter(user => !user || user.uid !== snapshot.viewerUid))),
+        finalize(() => {
+          const current = this.mediaStateSubject.value;
+          if (this.lifecycle.isCurrentOrigin(origin) &&
+              current.viewerUid === snapshot.viewerUid && current.loadingMore) {
+            this.mediaStateSubject.next({ ...current, loadingMore: false });
+          }
+        })
+      );
     });
-
-    return this.loadNextAvailable$(snapshot.viewerUid, 0).pipe(
-      take(1),
-      finalize(() => {
-        const current = this.mediaStateSubject.value;
-
-        if (
-          current.viewerUid === snapshot.viewerUid &&
-          current.loadingMore
-        ) {
-          this.mediaStateSubject.next({
-            ...current,
-            loadingMore: false,
-          });
-        }
-      })
-    );
   }
 
   private loadNextAvailable$(

@@ -1,6 +1,8 @@
 import { TestBed } from '@angular/core/testing';
 import { MockStore, provideMockStore } from '@ngrx/store/testing';
-import { firstValueFrom, of } from 'rxjs';
+import { BehaviorSubject, Subject, firstValueFrom, of } from 'rxjs';
+import type { User } from 'firebase/auth';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IPublicPhotoItem } from 'src/app/core/interfaces/media/i-public-photo-item';
@@ -144,9 +146,21 @@ describe('ExplorePersonalMediaService', () => {
 
   let store: MockStore;
   let service: ExplorePersonalMediaService;
+  let users$: BehaviorSubject<User | null>;
+  let replaceSession: () => void;
 
   beforeEach(() => {
     vi.clearAllMocks();
+    users$ = new BehaviorSubject<User | null>({ uid: viewerUid } as User);
+    let origin = {};
+    const revoked$ = new Subject<void>();
+    replaceSession = () => { origin = {}; users$.next({ uid: viewerUid } as User); revoked$.next(); };
+    const lifecycle = {
+      observeOperationalUser$: () => users$,
+      captureSessionOrigin: () => origin,
+      isCurrentOrigin: (candidate: unknown) => candidate === origin,
+      observeOriginRevocation$: (candidate: unknown) => candidate === origin ? revoked$ : of(void 0),
+    };
 
     TestBed.configureTestingModule({
       providers: [
@@ -172,6 +186,7 @@ describe('ExplorePersonalMediaService', () => {
             canRunApp$: of(true),
           },
         },
+        { provide: NotificationSessionLifecycleService, useValue: lifecycle },
         {
           provide: CompatibleProfileCandidatesService,
           useValue: compatibleCandidatesMock,
@@ -198,6 +213,25 @@ describe('ExplorePersonalMediaService', () => {
     store = TestBed.inject(MockStore);
     vi.spyOn(store, 'dispatch');
     service = TestBed.inject(ExplorePersonalMediaService);
+  });
+
+  it('não executa paginação preparada antes da troca operacional do mesmo UID', async () => {
+    const request$ = service.loadMore$();
+    replaceSession();
+    const calls = ownerPageQueryMock.loadPhotoPage$.mock.calls.length;
+    expect(await firstValueFrom(request$)).toBe(false);
+    expect(ownerPageQueryMock.loadPhotoPage$).toHaveBeenCalledTimes(calls);
+    expect((await firstValueFrom(service.context$)).loadingMorePersonalMedia).toBe(false);
+  });
+
+  it('limpa mídia e autores quando a identidade operacional é revogada', async () => {
+    expect((await firstValueFrom(service.context$)).personalPhotos.length).toBeGreaterThan(0);
+    users$.next(null);
+    const context = await firstValueFrom(service.context$);
+    expect(context.personalPhotos).toEqual([]);
+    expect(context.friendUids).toEqual([]);
+    expect(context.compatibleOwnerUids).toEqual([]);
+    expect(context.hasMorePersonalMedia).toBe(false);
   });
 
   it('solicita a primeira página de amigos pelo NgRx', () => {
