@@ -9,7 +9,7 @@
 // - escrita de leitura passa por Cloud Functions;
 // - cliente segue sem updateDoc direto em /notifications;
 // - aguarda bootstrap do Auth antes de iniciar watchers de Firestore;
-// - usa AuthSessionService.readyAuthUser$ como fonte única do usuário autenticado;
+// - usa a identidade operacional canônica, não o UID técnico de autenticação;
 // - falhas opcionais de permissão na leitura retornam lista vazia sem poluir login;
 // - falhas reais da leitura principal expõem estado recuperável para a Central;
 // - retry manual substitui o listener atual, sem abrir listener paralelo;
@@ -58,7 +58,7 @@ import {
   IAppNotificationListVm,
   ICommunityNotificationSummary,
 } from 'src/app/core/interfaces/app-notification.interface';
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { buildCommunityNotificationSummaries } from 'src/app/core/services/notifications/community-notification-summary.policy';
@@ -120,7 +120,10 @@ const LEGACY_MARK_ALL_BATCH_SIZE = 50;
 export class AppNotificationService {
   private readonly firestore = inject(Firestore);
   private readonly functions = inject(Functions);
-  private readonly session = inject(AuthSessionService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
+  private readonly operationalUser$ = this.lifecycle.observeOperationalUser$().pipe(
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
   private readonly firestoreContext = inject(FirestoreContextService);
   private readonly applicationError = inject(ApplicationErrorService);
   private readonly currentUserRefreshSubject = new BehaviorSubject(0);
@@ -145,11 +148,11 @@ export class AppNotificationService {
 
   readonly currentUserNotifications$: Observable<IAppNotification[]> =
     combineLatest([
-      this.session.readyAuthUser$.pipe(map(user => String(user?.uid ?? '').trim()), distinctUntilChanged()),
+      this.operationalUser$,
       this.currentUserRefreshSubject,
     ]).pipe(
-      switchMap(([uid]) => {
-
+      switchMap(([user]) => {
+        const uid = String(user?.uid ?? '').trim();
         if (!uid) {
           this.currentUserReadStateSubject.next('ready');
           return of([]);
@@ -184,18 +187,16 @@ export class AppNotificationService {
     );
 
   // Single shared exact read path, independent of the recent 20-item window.
-  readonly currentUserUnreadCount$: Observable<number> = this.session.readyAuthUser$.pipe(
-    map(user => String(user?.uid ?? '').trim()),
-    distinctUntilChanged(),
-    switchMap(uid => uid
+  readonly currentUserUnreadCount$: Observable<number> = this.operationalUser$.pipe(
+    switchMap(user => user?.uid
       ? recoverDirectChatListener$(
-          () => this.countUnreadForUser$(uid),
-          error => { this.reportReadError(error, 'countUnreadForUser', { uid }); return 0; },
+          () => this.countUnreadForUser$(user.uid),
+          error => { this.reportReadError(error, 'countUnreadForUser', { uid: user.uid }); return 0; },
            undefined, undefined, { isConfirmed: count => count > 0 }
         ).pipe(
           startWith(0),
           catchError(error => {
-            this.reportReadError(error, 'countUnreadForUser', { uid });
+            this.reportReadError(error, 'countUnreadForUser', { uid: user.uid });
             return of(0);
           })
         )
@@ -245,11 +246,16 @@ export class AppNotificationService {
       return of([]);
     }
 
-    return this.watchForUserQuery$(safeUid, max).pipe(
-      catchError((error) => {
-        this.reportReadError(error, 'watchForUser', { uid: safeUid });
-        return of([]);
-      })
+    return this.operationalUser$.pipe(
+      switchMap(user => user?.uid === safeUid
+        ? this.watchForUserQuery$(safeUid, max).pipe(
+            startWith([] as IAppNotification[]),
+            catchError(error => {
+              this.reportReadError(error, 'watchForUser', { uid: safeUid });
+              return of([]);
+            })
+          )
+        : of([]))
     );
   }
 
