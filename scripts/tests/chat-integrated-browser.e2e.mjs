@@ -1647,14 +1647,21 @@ try {
   // response bodies, environment variables, credentials or request headers.
   const startupStarted = performance.now();
   let startupTail = '', spawnErrorCode = null, attempts = 0, lastHttpStatus = null, lastProbeError = null;
+  let compilationFailed = false;
+  const diagnosticCodes = new Set();
   const captureStartup = chunk => {
-    startupTail = (startupTail + String(chunk)).slice(-16_384);
+    const raw = startupTail + String(chunk);
+    const clean = raw.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
+    compilationFailed ||= /application bundle generation failed|compilation failed/i.test(clean);
+    for (const code of clean.match(/\b(?:TS|NG)\d{4}\b/g) ?? []) diagnosticCodes.add(code);
+    startupTail = raw.slice(-16_384);
   };
   server.stdout.on('data', captureStartup);
   server.stderr.on('data', captureStartup);
   server.once('error', error => { spawnErrorCode = String(error.code ?? 'UNKNOWN'); });
   try {
     await until('Angular HTTP',async()=>{
+      if(compilationFailed) throw new Error('Angular compilation failed before browser launch');
       if(spawnErrorCode) throw new Error('Angular spawn failed: '+spawnErrorCode);
       if(server.exitCode!==null || server.signalCode!==null) {
         throw new Error('Angular exited: '+String(server.exitCode ?? server.signalCode));
@@ -1672,14 +1679,13 @@ try {
       }
     },Boolean,180_000);
   } catch(error) {
-    const cleanTail = startupTail.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
-    const diagnosticCodes = [...new Set(cleanTail.match(/\b(?:TS|NG)\d{4}\b/g) ?? [])];
+
     const diagnostic = {
       status:'ANGULAR_STARTUP_FAILED', elapsedMs:elapsed(startupStarted), attempts,
       lastHttpStatus, lastProbeError, spawnErrorCode,
       exitCode:server.exitCode, signal:server.signalCode,
-      diagnosticCodes,
-      compilationFailed:/application bundle generation failed|compilation failed|\[ERROR\]/i.test(cleanTail),
+      diagnosticCodes:[...diagnosticCodes].sort(),
+      compilationFailed,
       logArtifact:'angular.log',
     };
     writeFileSync(resolve(out,'angular-startup-result.json'),JSON.stringify(diagnostic,null,2));
