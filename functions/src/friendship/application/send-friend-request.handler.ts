@@ -15,7 +15,7 @@
 // - respeita bloqueios bilaterais;
 // - notificação social respeita preferências do destinatário.
 // -----------------------------------------------------------------------------
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import {
@@ -25,6 +25,7 @@ import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import { isBilateralBlockActive } from './bilateral-block-access.policy';
+import { digest, validateCommandId } from './friendship-command-receipt';
 
 interface SendFriendRequestPayload {
   targetUid?: unknown;
@@ -38,23 +39,6 @@ interface SendFriendRequestResponse {
 
 interface SendFriendRequestCommandResponse extends SendFriendRequestResponse {
   incarnationId: string;
-}
-
-const COMMAND_WINDOW_MS = 24 * 60 * 60 * 1000;
-const COMMAND_CLOCK_SKEW_MS = 60 * 1000;
-
-function validateCommandId(commandId: string): void {
-  const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
-  const now = Date.now();
-  const issuedAt = match ? Number(match[1]) : NaN;
-  if (!Number.isSafeInteger(issuedAt) || issuedAt > now + COMMAND_CLOCK_SKEW_MS ||
-      issuedAt <= now - COMMAND_WINDOW_MS) {
-    throw new HttpsError('invalid-argument', 'Identificador de comando inválido ou expirado.');
-  }
-}
-
-function digest(value: unknown): string {
-  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
 }
 
 interface FriendshipUserDoc {

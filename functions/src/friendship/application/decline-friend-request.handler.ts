@@ -32,6 +32,11 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
+import {
+  prepareTerminalFriendRequestCommand,
+  type TerminalFriendRequestCommand,
+} from './friendship-command-receipt';
+import { assertPlatformAccountAccessData } from '../../account_lifecycle/interaction-access.policy';
 
 interface DeclineFriendRequestPayload {
   requestId?: unknown;
@@ -45,6 +50,7 @@ interface DeclineFriendRequestResponse {
 }
 
 interface FriendRequestDoc {
+  incarnationId?: unknown;
   requesterUid?: unknown;
   targetUid?: unknown;
   status?: unknown;
@@ -97,109 +103,124 @@ export const declineFriendRequest = onCall<DeclineFriendRequestPayload>(
       throw new HttpsError('invalid-argument', 'Solicitação inválida.');
     }
 
-    let result: DeclineFriendRequestResponse | null = null;
+    return executeDeclineFriendRequest(actorUid, requestId);
+  }
+);
 
-    await db.runTransaction(async (transaction) => {
-      const requestRef = db.collection('friendRequests').doc(requestId);
-      const requestSnapshot = await transaction.get(requestRef);
+/** Internal only until receipt retention, migration and client admission are certified. */
+export async function executeDeclineFriendRequest(
+  actorUid: string,
+  requestId: string,
+  command?: TerminalFriendRequestCommand
+): Promise<DeclineFriendRequestResponse & { incarnationId?: string }> {
+  return db.runTransaction(async (transaction) => {
+    const requestRef = db.collection('friendRequests').doc(requestId);
+    const requestSnapshot = await transaction.get(requestRef);
 
-      if (!requestSnapshot.exists) {
-        throw new HttpsError('not-found', 'Solicitação não encontrada.');
-      }
+    if (!requestSnapshot.exists) {
+      throw new HttpsError('not-found', 'Solicitação não encontrada.');
+    }
 
-      const requestDoc = requestSnapshot.data() as FriendRequestDoc;
+    const requestDoc = requestSnapshot.data() as FriendRequestDoc;
 
-      const requesterUid = normalizeText(requestDoc.requesterUid);
-      const targetUid = normalizeText(requestDoc.targetUid);
-      const status = normalizeText(requestDoc.status);
+    const requesterUid = normalizeText(requestDoc.requesterUid);
+    const targetUid = normalizeText(requestDoc.targetUid);
+    const status = normalizeText(requestDoc.status);
 
-      if (!requesterUid || !targetUid) {
-        throw new HttpsError(
-          'data-loss',
-          'Solicitação possui dados inconsistentes.'
-        );
-      }
-
-      /**
-       * Só recusamos solicitação ainda pendente.
-       *
-       * Isso evita corrida entre aceitar, cancelar e recusar.
-       */
-      if (status !== 'pending') {
-        throw new HttpsError(
-          'failed-precondition',
-          'Esta solicitação não está pendente.'
-        );
-      }
-
-      /**
-       * Somente o destinatário pode recusar.
-       *
-       * Quem enviou deve usar cancelFriendRequest.
-       */
-      if (actorUid !== targetUid) {
-        throw new HttpsError(
-          'permission-denied',
-          'Somente o destinatário pode recusar esta solicitação.'
-        );
-      }
-
-      // Keep cancellation/decline available even if the counterpart has
-      // been purged; read before writing and never recreate a missing user.
-      const [requesterSnapshot, targetSnapshot] = await Promise.all([
-        transaction.get(db.collection('users').doc(requesterUid)),
-        transaction.get(db.collection('users').doc(targetUid)),
-      ]);
-      const now = FieldValue.serverTimestamp();
-      stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
-
-      /**
-       * Preservamos o documento como declined.
-       *
-       * As telas atuais consultam status == "pending",
-       * então a solicitação recusada desaparece da interface normal,
-       * mas continua disponível para auditoria e moderação futura.
-       */
-      transaction.update(requestRef, {
-        status: 'declined',
-        respondedAt: now,
-        updatedAt: now,
-      });
-
-      /**
-       * Auditoria técnica separada.
-       *
-       * No futuro, esse histórico pode apoiar:
-       * - detecção de spam de solicitações;
-       * - suporte ao usuário;
-       * - moderação;
-       * - métricas internas de segurança.
-       */
-      transaction.set(db.collection('friendship_audit').doc(), {
-        action: 'decline-friend-request',
-        requesterUid,
-        targetUid,
-        declinedBy: actorUid,
-        requestId,
-        createdAt: now,
-        source: 'callable',
-      });
-
-      result = {
-        requestId,
-        requesterUid,
-        targetUid,
-        status: 'declined',
-      };
-    });
-
-    if (!result) {
+    if (!requesterUid || !targetUid) {
       throw new HttpsError(
-        'internal',
-        'Não foi possível recusar a solicitação.'
+        'data-loss',
+        'Solicitação possui dados inconsistentes.'
       );
     }
 
-    return result;
-  }
-);
+    /**
+     * Só recusamos solicitação ainda pendente.
+     *
+     * Isso evita corrida entre aceitar, cancelar e recusar.
+     */
+    if (!command && status !== 'pending') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Esta solicitação não está pendente.'
+      );
+    }
+
+    /**
+     * Somente o destinatário pode recusar.
+     *
+     * Quem enviou deve usar cancelFriendRequest.
+     */
+    if (actorUid !== targetUid) {
+      throw new HttpsError(
+        'permission-denied',
+        'Somente o destinatário pode recusar esta solicitação.'
+      );
+    }
+
+    // Keep cancellation/decline available even if the counterpart has
+    // been purged; read before writing and never recreate a missing user.
+    const [requesterSnapshot, targetSnapshot] = await Promise.all([
+      transaction.get(db.collection('users').doc(requesterUid)),
+      transaction.get(db.collection('users').doc(targetUid)),
+    ]);
+    if (command) {
+      assertPlatformAccountAccessData(targetSnapshot.data());
+    }
+    const terminal = command ? await prepareTerminalFriendRequestCommand(
+      transaction, actorUid, requestId, command, 'decline-friend-request',
+      'declined', requestDoc.incarnationId, status
+    ) : null;
+    if (terminal?.replay && command) {
+      return {
+        requestId, requesterUid, targetUid, status: 'declined' as const,
+        incarnationId: command.incarnationId,
+      };
+    }
+
+    const now = FieldValue.serverTimestamp();
+    stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
+
+    /**
+     * Preservamos o documento como declined.
+     *
+     * As telas atuais consultam status == "pending",
+     * então a solicitação recusada desaparece da interface normal,
+     * mas continua disponível para auditoria e moderação futura.
+     */
+    transaction.update(requestRef, {
+      status: 'declined',
+      respondedAt: now,
+      updatedAt: now,
+    });
+
+    /**
+     * Auditoria técnica separada.
+     *
+     * No futuro, esse histórico pode apoiar:
+     * - detecção de spam de solicitações;
+     * - suporte ao usuário;
+     * - moderação;
+     * - métricas internas de segurança.
+     */
+    transaction.set(db.collection('friendship_audit').doc(), {
+      action: 'decline-friend-request',
+      requesterUid,
+      targetUid,
+      declinedBy: actorUid,
+      requestId,
+      ...(typeof requestDoc.incarnationId === 'string' ? { incarnationId: requestDoc.incarnationId } : {}),
+      createdAt: now,
+      source: 'callable',
+    });
+
+    terminal?.record();
+    return {
+      requestId,
+      requesterUid,
+      targetUid,
+      status: 'declined' as const,
+      ...(command ? { incarnationId: command.incarnationId } : {}),
+    };
+  });
+}

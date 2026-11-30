@@ -1,0 +1,69 @@
+import { createHash } from 'node:crypto';
+import type { Transaction } from 'firebase-admin/firestore';
+import { HttpsError } from 'firebase-functions/v2/https';
+import { db, FieldValue } from '../../firebaseApp';
+
+const COMMAND_WINDOW_MS = 24 * 60 * 60 * 1000;
+const COMMAND_CLOCK_SKEW_MS = 60 * 1000;
+
+export function validateCommandId(commandId: string): void {
+  const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
+  const now = Date.now();
+  const issuedAt = match ? Number(match[1]) : NaN;
+  if (!Number.isSafeInteger(issuedAt) || issuedAt > now + COMMAND_CLOCK_SKEW_MS ||
+      issuedAt <= now - COMMAND_WINDOW_MS) {
+    throw new HttpsError('invalid-argument', 'Identificador de comando inválido ou expirado.');
+  }
+}
+
+export function digest(value: unknown): string {
+  return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+export interface TerminalFriendRequestCommand {
+  commandId: string;
+  incarnationId: string;
+}
+
+type TerminalStatus = 'accepted' | 'declined' | 'canceled';
+
+export async function prepareTerminalFriendRequestCommand(
+  transaction: Transaction,
+  actorUid: string,
+  requestId: string,
+  command: TerminalFriendRequestCommand,
+  operation: string,
+  outcome: TerminalStatus,
+  currentIncarnation: unknown,
+  currentStatus: string
+) {
+  validateCommandId(command.commandId);
+  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(command.incarnationId)) {
+    throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
+  }
+  const receiptRef = db.collection('friendship_command_receipts').doc(digest([actorUid, command.commandId]));
+  const binding = digest([operation, requestId, command.incarnationId]);
+  const receipt = await transaction.get(receiptRef);
+  if (receipt.exists) {
+    if (receipt.get('binding') !== binding || receipt.get('requestId') !== requestId ||
+        receipt.get('incarnationId') !== command.incarnationId || receipt.get('status') !== outcome) {
+      throw new HttpsError('failed-precondition', 'Comando incompatível.');
+    }
+    return { replay: true, record: () => undefined };
+  }
+  if (currentIncarnation !== command.incarnationId || currentStatus !== 'pending') {
+    throw new HttpsError('failed-precondition', 'Esta instância da solicitação não está pendente.');
+  }
+  return {
+    replay: false,
+    record: () => {
+      transaction.create(receiptRef, {
+        binding,
+        requestId,
+        incarnationId: command.incarnationId,
+        status: outcome,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    },
+  };
+}

@@ -1,0 +1,127 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { after, test } from 'node:test';
+import { db } from '../../firebaseApp';
+import {
+  TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
+} from '../../compliance/platform-legal.constants';
+import { executeSendFriendRequest } from './send-friend-request.handler';
+import { executeAcceptFriendRequest } from './accept-friend-request.handler';
+import { executeDeclineFriendRequest } from './decline-friend-request.handler';
+import { executeCancelFriendRequest } from './cancel-friend-request.handler';
+
+const host = process.env.FIRESTORE_EMULATOR_HOST;
+assert.equal(process.env.GCLOUD_PROJECT, 'demo-entretenimento-public-media-access');
+assert.match(String(host ?? ''), /^127\.0\.0\.1:\d{2,5}$/);
+assert.equal(host, process.env.MEDIA_ACCESS_EXPECTED_EMULATOR_HOST);
+assert.notEqual(host, '127.0.0.1:8080');
+assert.equal(process.env.GOOGLE_APPLICATION_CREDENTIALS, '');
+after(async () => { await db.terminate(); });
+
+const command = (incarnationId: string) => ({ commandId: `${Date.now()}:${randomUUID()}`, incarnationId });
+async function fixture() {
+  const suffix = randomUUID();
+  const a = 'terminal-a-' + suffix;
+  const b = 'terminal-b-' + suffix;
+  const account = (uid: string) => ({
+    uid, accountStatus: 'active', profileCompleted: true, loginAllowed: true,
+    acceptedTerms: {
+      accepted: true, acknowledgedPrivacyNotice: true,
+      version: TERMS_ACCEPTANCE_VERSION, termsDocumentVersion: TERMS_DOCUMENT_VERSION,
+      privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+    },
+  });
+  await Promise.all([db.doc('users/' + a).set(account(a)), db.doc('users/' + b).set(account(b))]);
+  const { requestId, incarnationId } = await executeSendFriendRequest(a, b, null);
+  const req = db.doc('friendRequests/' + requestId);
+  const audit = () => db.collection('friendship_audit').where('requestId', '==', requestId).get();
+  const edges = async () => Promise.all([
+    db.doc(`users/${a}/friends/${b}`).get(), db.doc(`users/${b}/friends/${a}`).get(),
+  ]);
+  const revisions = async () => [
+    (await db.doc('users/' + a).get()).get('pendingFriendRequestsOutboundRevision'),
+    (await db.doc('users/' + b).get()).get('pendingFriendRequestsInboundRevision'),
+  ];
+  return { a, b, requestId, incarnationId, req, audit, edges, revisions };
+}
+
+for (const status of ['accepted', 'declined', 'canceled'] as const) {
+  test(status + ' concurrent and repeated command commits exactly once', async () => {
+    const f = await fixture();
+    const cmd = command(f.incarnationId);
+    const execute = status === 'accepted' ? executeAcceptFriendRequest :
+      status === 'declined' ? executeDeclineFriendRequest : executeCancelFriendRequest;
+    const actor = status === 'canceled' ? f.a : f.b;
+    const [first, second] = await Promise.all([
+      execute(actor, f.requestId, cmd), execute(actor, f.requestId, cmd),
+    ]);
+    assert.deepEqual(first, second);
+    const before = await f.req.get();
+    assert.deepEqual(await execute(actor, f.requestId, cmd), first);
+    assert.equal(first.incarnationId, f.incarnationId);
+    assert.equal((await f.req.get()).get('status'), status);
+    assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
+    assert.equal((await f.audit()).size, 2);
+    assert.deepEqual(await f.revisions(), [2, 2]);
+    assert.deepEqual((await f.edges()).map(x => x.exists), [status === 'accepted', status === 'accepted']);
+  });
+}
+
+test('competing terminal operations commit one outcome and one audit', async () => {
+  const f = await fixture();
+  const outcomes = await Promise.allSettled([
+    executeAcceptFriendRequest(f.b, f.requestId, command(f.incarnationId)),
+    executeDeclineFriendRequest(f.b, f.requestId, command(f.incarnationId)),
+    executeCancelFriendRequest(f.a, f.requestId, command(f.incarnationId)),
+  ]);
+  assert.equal(outcomes.filter(x => x.status === 'fulfilled').length, 1);
+  assert.equal((await f.audit()).size, 2);
+  assert.deepEqual(await f.revisions(), [2, 2]);
+  const accepted = (await f.req.get()).get('status') === 'accepted';
+  assert.deepEqual((await f.edges()).map(x => x.exists), [accepted, accepted]);
+});
+
+test('old acknowledged and unacknowledged commands cannot modify a replacement cycle', async () => {
+  const f = await fixture();
+  const old = command(f.incarnationId);
+  const historic = await executeDeclineFriendRequest(f.b, f.requestId, old);
+  const next = await executeSendFriendRequest(f.a, f.b, null);
+  assert.deepEqual(await executeDeclineFriendRequest(f.b, f.requestId, old), historic);
+  await assert.rejects(
+    executeAcceptFriendRequest(f.b, f.requestId, command(f.incarnationId)),
+    { code: 'failed-precondition' }
+  );
+  await assert.rejects(
+    executeAcceptFriendRequest(f.b, f.requestId, { ...old, incarnationId: next.incarnationId }),
+    { code: 'failed-precondition' }
+  );
+  assert.equal((await f.req.get()).get('status'), 'pending');
+  assert.equal((await f.req.get()).get('incarnationId'), next.incarnationId);
+  assert.equal((await f.audit()).size, 3);
+});
+
+test('wrong participant and revoked actor cannot replay; no counterpart recreation', async () => {
+  const f = await fixture();
+  const cmd = command(f.incarnationId);
+  await assert.rejects(executeDeclineFriendRequest(f.a, f.requestId, cmd), { code: 'permission-denied' });
+  await db.doc('users/' + f.a).delete();
+  const first = await executeDeclineFriendRequest(f.b, f.requestId, cmd);
+  assert.deepEqual(await executeDeclineFriendRequest(f.b, f.requestId, cmd), first);
+  assert.equal((await db.doc('users/' + f.a).get()).exists, false);
+  await db.doc('users/' + f.b).update({ interactionBlocked: true });
+  await assert.rejects(executeDeclineFriendRequest(f.b, f.requestId, cmd), { code: 'failed-precondition' });
+  assert.equal((await f.audit()).size, 2);
+});
+
+test('legacy requests remain usable only through existing compatibility path', async () => {
+  const f = await fixture();
+  await f.req.update({ incarnationId: null });
+  await assert.rejects(
+    executeCancelFriendRequest(f.a, f.requestId, command(f.incarnationId)),
+    { code: 'failed-precondition' }
+  );
+  const result = await executeCancelFriendRequest(f.a, f.requestId);
+  assert.equal(result.status, 'canceled');
+  assert.equal(result.incarnationId, undefined);
+  assert.equal((await f.audit()).size, 2);
+});

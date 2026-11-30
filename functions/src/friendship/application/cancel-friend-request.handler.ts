@@ -31,6 +31,11 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
+import {
+  prepareTerminalFriendRequestCommand,
+  type TerminalFriendRequestCommand,
+} from './friendship-command-receipt';
+import { assertPlatformAccountAccessData } from '../../account_lifecycle/interaction-access.policy';
 
 interface CancelFriendRequestPayload {
   requestId?: unknown;
@@ -44,6 +49,7 @@ interface CancelFriendRequestResponse {
 }
 
 interface FriendRequestDoc {
+  incarnationId?: unknown;
   requesterUid?: unknown;
   targetUid?: unknown;
   status?: unknown;
@@ -101,115 +107,130 @@ export const cancelFriendRequest = onCall<CancelFriendRequestPayload>(
       throw new HttpsError('invalid-argument', 'Solicitação inválida.');
     }
 
-    let result: CancelFriendRequestResponse | null = null;
+    return executeCancelFriendRequest(actorUid, requestId);
+  }
+);
 
-    await db.runTransaction(async (transaction) => {
-      const requestRef = db.collection('friendRequests').doc(requestId);
-      const requestSnapshot = await transaction.get(requestRef);
+/** Internal only until receipt retention, migration and client admission are certified. */
+export async function executeCancelFriendRequest(
+  actorUid: string,
+  requestId: string,
+  command?: TerminalFriendRequestCommand
+): Promise<CancelFriendRequestResponse & { incarnationId?: string }> {
+  return db.runTransaction(async (transaction) => {
+    const requestRef = db.collection('friendRequests').doc(requestId);
+    const requestSnapshot = await transaction.get(requestRef);
 
-      if (!requestSnapshot.exists) {
-        throw new HttpsError('not-found', 'Solicitação não encontrada.');
-      }
+    if (!requestSnapshot.exists) {
+      throw new HttpsError('not-found', 'Solicitação não encontrada.');
+    }
 
-      const requestDoc = requestSnapshot.data() as FriendRequestDoc;
+    const requestDoc = requestSnapshot.data() as FriendRequestDoc;
 
-      const requesterUid = normalizeText(requestDoc.requesterUid);
-      const targetUid = normalizeText(requestDoc.targetUid);
-      const status = normalizeText(requestDoc.status);
+    const requesterUid = normalizeText(requestDoc.requesterUid);
+    const targetUid = normalizeText(requestDoc.targetUid);
+    const status = normalizeText(requestDoc.status);
 
-      if (!requesterUid || !targetUid) {
-        throw new HttpsError(
-          'data-loss',
-          'Solicitação possui dados inconsistentes.'
-        );
-      }
-
-      /**
-       * Não cancelamos solicitação já aceita, recusada ou cancelada.
-       *
-       * Isso evita corrida de estado:
-       * - usuário A cancela;
-       * - usuário B aceita ao mesmo tempo;
-       * - transação garante que só um estado final válido prevaleça.
-       */
-      if (status !== 'pending') {
-        throw new HttpsError(
-          'failed-precondition',
-          'Esta solicitação não está pendente.'
-        );
-      }
-
-      /**
-       * Somente quem enviou pode cancelar.
-       *
-       * O destinatário deve usar declineFriendRequest,
-       * que cria outro evento semântico: recusa.
-       */
-      if (actorUid !== requesterUid) {
-        throw new HttpsError(
-          'permission-denied',
-          'Somente quem enviou pode cancelar esta solicitação.'
-        );
-      }
-
-      // Keep cancellation/decline available even if the counterpart has
-      // been purged; read before writing and never recreate a missing user.
-      const [requesterSnapshot, targetSnapshot] = await Promise.all([
-        transaction.get(db.collection('users').doc(requesterUid)),
-        transaction.get(db.collection('users').doc(targetUid)),
-      ]);
-      const now = FieldValue.serverTimestamp();
-      stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
-
-      /**
-       * Preservamos o documento como canceled, em vez de deletar.
-       *
-       * Motivo:
-       * - facilita auditoria;
-       * - evita sumiço total de eventos sociais;
-       * - permite no futuro limitar spam do tipo envia/cancela/envia/cancela.
-       *
-       * As telas atuais consultam status == "pending",
-       * então solicitações canceled deixam de aparecer normalmente.
-       */
-      transaction.update(requestRef, {
-        status: 'canceled',
-        canceledAt: now,
-        respondedAt: now,
-        updatedAt: now,
-      });
-
-      /**
-       * Auditoria técnica separada.
-       *
-       * Não é para exibir ao usuário comum.
-       * Serve para rastrear comportamento abusivo, suporte e debug.
-       */
-      transaction.set(db.collection('friendship_audit').doc(), {
-        action: 'cancel-friend-request',
-        requesterUid,
-        targetUid,
-        canceledBy: actorUid,
-        requestId,
-        createdAt: now,
-        source: 'callable',
-      });
-
-      result = {
-        requestId,
-        requesterUid,
-        targetUid,
-        status: 'canceled',
-      };
-    });
-
-    if (!result) {
+    if (!requesterUid || !targetUid) {
       throw new HttpsError(
-        'internal',
-        'Não foi possível cancelar a solicitação.'
+        'data-loss',
+        'Solicitação possui dados inconsistentes.'
       );
     }
 
-    return result;
-  }
-);
+    /**
+     * Não cancelamos solicitação já aceita, recusada ou cancelada.
+     *
+     * Isso evita corrida de estado:
+     * - usuário A cancela;
+     * - usuário B aceita ao mesmo tempo;
+     * - transação garante que só um estado final válido prevaleça.
+     */
+    if (!command && status !== 'pending') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Esta solicitação não está pendente.'
+      );
+    }
+
+    /**
+     * Somente quem enviou pode cancelar.
+     *
+     * O destinatário deve usar declineFriendRequest,
+     * que cria outro evento semântico: recusa.
+     */
+    if (actorUid !== requesterUid) {
+      throw new HttpsError(
+        'permission-denied',
+        'Somente quem enviou pode cancelar esta solicitação.'
+      );
+    }
+
+    // Keep cancellation/decline available even if the counterpart has
+    // been purged; read before writing and never recreate a missing user.
+    const [requesterSnapshot, targetSnapshot] = await Promise.all([
+      transaction.get(db.collection('users').doc(requesterUid)),
+      transaction.get(db.collection('users').doc(targetUid)),
+    ]);
+    if (command) {
+      assertPlatformAccountAccessData(requesterSnapshot.data());
+    }
+    const terminal = command ? await prepareTerminalFriendRequestCommand(
+      transaction, actorUid, requestId, command, 'cancel-friend-request',
+      'canceled', requestDoc.incarnationId, status
+    ) : null;
+    if (terminal?.replay && command) {
+      return {
+        requestId, requesterUid, targetUid, status: 'canceled' as const,
+        incarnationId: command.incarnationId,
+      };
+    }
+
+    const now = FieldValue.serverTimestamp();
+    stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
+
+    /**
+     * Preservamos o documento como canceled, em vez de deletar.
+     *
+     * Motivo:
+     * - facilita auditoria;
+     * - evita sumiço total de eventos sociais;
+     * - permite no futuro limitar spam do tipo envia/cancela/envia/cancela.
+     *
+     * As telas atuais consultam status == "pending",
+     * então solicitações canceled deixam de aparecer normalmente.
+     */
+    transaction.update(requestRef, {
+      status: 'canceled',
+      canceledAt: now,
+      respondedAt: now,
+      updatedAt: now,
+    });
+
+    /**
+     * Auditoria técnica separada.
+     *
+     * Não é para exibir ao usuário comum.
+     * Serve para rastrear comportamento abusivo, suporte e debug.
+     */
+    transaction.set(db.collection('friendship_audit').doc(), {
+      action: 'cancel-friend-request',
+      requesterUid,
+      targetUid,
+      canceledBy: actorUid,
+      requestId,
+      ...(typeof requestDoc.incarnationId === 'string' ? { incarnationId: requestDoc.incarnationId } : {}),
+      createdAt: now,
+      source: 'callable',
+    });
+
+    terminal?.record();
+    return {
+      requestId,
+      requesterUid,
+      targetUid,
+      status: 'canceled' as const,
+      ...(command ? { incarnationId: command.incarnationId } : {}),
+    };
+  });
+}

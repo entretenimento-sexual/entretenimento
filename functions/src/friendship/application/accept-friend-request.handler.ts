@@ -21,6 +21,10 @@ import {
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
+import {
+  prepareTerminalFriendRequestCommand,
+  type TerminalFriendRequestCommand,
+} from './friendship-command-receipt';
 import { stageFriendshipMembershipInvalidation } from './friendship-membership-invalidation';
 
 interface AcceptFriendRequestPayload {
@@ -35,6 +39,7 @@ interface AcceptFriendRequestResponse {
 }
 
 interface FriendRequestDoc {
+  incarnationId?: unknown;
   requesterUid?: unknown;
   targetUid?: unknown;
   status?: unknown;
@@ -144,187 +149,199 @@ export const acceptFriendRequest = onCall<AcceptFriendRequestPayload>(
       throw new HttpsError('invalid-argument', 'Solicitação inválida.');
     }
 
-    let result: AcceptFriendRequestResponse | null = null;
+    return executeAcceptFriendRequest(actorUid, requestId);
+  }
+);
 
-    await db.runTransaction(async (transaction) => {
-      const requestRef = db.collection('friendRequests').doc(requestId);
-      const requestSnapshot = await transaction.get(requestRef);
+/** Internal only until receipt retention, migration and client admission are certified. */
+export async function executeAcceptFriendRequest(
+  actorUid: string,
+  requestId: string,
+  command?: TerminalFriendRequestCommand
+): Promise<AcceptFriendRequestResponse & { incarnationId?: string }> {
+  return db.runTransaction(async (transaction) => {
+    const requestRef = db.collection('friendRequests').doc(requestId);
+    const requestSnapshot = await transaction.get(requestRef);
 
-      if (!requestSnapshot.exists) {
-        throw new HttpsError('not-found', 'Solicitação não encontrada.');
-      }
+    if (!requestSnapshot.exists) {
+      throw new HttpsError('not-found', 'Solicitação não encontrada.');
+    }
 
-      const requestDoc = requestSnapshot.data() as FriendRequestDoc;
+    const requestDoc = requestSnapshot.data() as FriendRequestDoc;
 
-      const requesterUid = normalizeText(requestDoc.requesterUid);
-      const targetUid = normalizeText(requestDoc.targetUid);
-      const status = normalizeText(requestDoc.status);
+    const requesterUid = normalizeText(requestDoc.requesterUid);
+    const targetUid = normalizeText(requestDoc.targetUid);
+    const status = normalizeText(requestDoc.status);
 
-      if (!requesterUid || !targetUid) {
-        throw new HttpsError(
-          'data-loss',
-          'Solicitação possui dados inconsistentes.'
-        );
-      }
-
-      if (status !== 'pending') {
-        throw new HttpsError(
-          'failed-precondition',
-          'Esta solicitação não está pendente.'
-        );
-      }
-
-      if (actorUid !== targetUid) {
-        throw new HttpsError(
-          'permission-denied',
-          'Somente o destinatário pode aceitar esta solicitação.'
-        );
-      }
-
-      if (requesterUid === targetUid) {
-        throw new HttpsError(
-          'data-loss',
-          'Solicitação inválida entre usuários iguais.'
-        );
-      }
-
-      const requesterRef = db.collection('users').doc(requesterUid);
-      const targetRef = db.collection('users').doc(targetUid);
-
-      const requesterFriendRef = requesterRef.collection('friends').doc(targetUid);
-      const targetFriendRef = targetRef.collection('friends').doc(requesterUid);
-
-      const requesterBlockRef = requesterRef.collection('blocks').doc(targetUid);
-      const targetBlockRef = targetRef.collection('blocks').doc(requesterUid);
-      const requesterPreferencesRef = db.collection('preferences').doc(requesterUid);
-      const notificationRef = db
-        .collection('notifications')
-        .doc(buildAcceptedNotificationId(requestId));
-
-      const [
-        requesterSnapshot,
-        targetSnapshot,
-        requesterFriendSnapshot,
-        targetFriendSnapshot,
-        requesterBlockSnapshot,
-        targetBlockSnapshot,
-        requesterPreferencesSnapshot,
-      ] = await Promise.all([
-        transaction.get(requesterRef),
-        transaction.get(targetRef),
-        transaction.get(requesterFriendRef),
-        transaction.get(targetFriendRef),
-        transaction.get(requesterBlockRef),
-        transaction.get(targetBlockRef),
-        transaction.get(requesterPreferencesRef),
-      ]);
-
-      const requester = requesterSnapshot.data() as FriendshipUserDoc | undefined;
-      const target = targetSnapshot.data() as FriendshipUserDoc | undefined;
-      const requesterPreferences = requesterPreferencesSnapshot.data() as PreferencesDoc | undefined;
-
-      assertUserCanUseFriendship(target, 'actor');
-      assertUserCanUseFriendship(requester, 'target');
-      assertPlatformAccountAccessData(target);
-      assertPlatformAccountAccessData(requester);
-
-      if (
-        isActiveBlock(requesterBlockSnapshot.data()) ||
-        isActiveBlock(targetBlockSnapshot.data())
-      ) {
-        throw new HttpsError(
-          'permission-denied',
-          'Não foi possível aceitar esta conexão.'
-        );
-      }
-
-      const now = FieldValue.serverTimestamp();
-      stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
-      stageFriendshipMembershipInvalidation(transaction, requesterSnapshot, targetSnapshot);
-      // Preservar o primeiro vínculo como fato privado e não editável pelo cliente.
-      if (!requester?.socialConnectionsEstablishedAt) {
-        transaction.update(requesterRef, { socialConnectionsEstablishedAt: now });
-      }
-      if (!target?.socialConnectionsEstablishedAt) {
-        transaction.update(targetRef, { socialConnectionsEstablishedAt: now });
-      }
-      const targetNickname = displayNickname(target);
-      const shouldNotifyRequester = allowsConnectionNotifications(requesterPreferences);
-
-      transaction.set(
-        requesterFriendRef,
-        {
-          friendUid: targetUid,
-          since: now,
-          lastInteractionAt: now,
-          source: 'accepted-request',
-          requestId,
-        },
-        { merge: true }
-      );
-
-      transaction.set(
-        targetFriendRef,
-        {
-          friendUid: requesterUid,
-          since: now,
-          lastInteractionAt: now,
-          source: 'accepted-request',
-          requestId,
-        },
-        { merge: true }
-      );
-
-      transaction.update(requestRef, {
-        status: 'accepted',
-        acceptedAt: now,
-        respondedAt: now,
-        updatedAt: now,
-      });
-
-      if (shouldNotifyRequester) {
-        transaction.set(notificationRef, {
-          userId: requesterUid,
-          type: 'social',
-          title: 'Conexão aceita',
-          body: `${targetNickname} aceitou sua solicitação de conexão.`,
-          route: `/perfil/${targetUid}`,
-          requestId,
-          actorUid: targetUid,
-          readAt: null,
-          createdAt: now,
-          updatedAt: now,
-        }, { merge: true });
-      }
-
-      transaction.set(db.collection('friendship_audit').doc(), {
-        action: 'accept-friend-request',
-        requesterUid,
-        targetUid,
-        acceptedBy: actorUid,
-        requestId,
-        notificationSuppressed: !shouldNotifyRequester,
-        createdAt: now,
-        source: 'callable',
-        alreadyHadRequesterEdge: requesterFriendSnapshot.exists,
-        alreadyHadTargetEdge: targetFriendSnapshot.exists,
-      });
-
-      result = {
-        requestId,
-        requesterUid,
-        targetUid,
-        status: 'accepted',
-      };
-    });
-
-    if (!result) {
+    if (!requesterUid || !targetUid) {
       throw new HttpsError(
-        'internal',
-        'Não foi possível aceitar a solicitação.'
+        'data-loss',
+        'Solicitação possui dados inconsistentes.'
       );
     }
 
-    return result;
-  }
-);
+    if (!command && status !== 'pending') {
+      throw new HttpsError(
+        'failed-precondition',
+        'Esta solicitação não está pendente.'
+      );
+    }
+
+    if (actorUid !== targetUid) {
+      throw new HttpsError(
+        'permission-denied',
+        'Somente o destinatário pode aceitar esta solicitação.'
+      );
+    }
+
+    if (requesterUid === targetUid) {
+      throw new HttpsError(
+        'data-loss',
+        'Solicitação inválida entre usuários iguais.'
+      );
+    }
+
+    const requesterRef = db.collection('users').doc(requesterUid);
+    const targetRef = db.collection('users').doc(targetUid);
+
+    const requesterFriendRef = requesterRef.collection('friends').doc(targetUid);
+    const targetFriendRef = targetRef.collection('friends').doc(requesterUid);
+
+    const requesterBlockRef = requesterRef.collection('blocks').doc(targetUid);
+    const targetBlockRef = targetRef.collection('blocks').doc(requesterUid);
+    const requesterPreferencesRef = db.collection('preferences').doc(requesterUid);
+    const notificationRef = db
+      .collection('notifications')
+      .doc(buildAcceptedNotificationId(requestId));
+
+    const [
+      requesterSnapshot,
+      targetSnapshot,
+      requesterFriendSnapshot,
+      targetFriendSnapshot,
+      requesterBlockSnapshot,
+      targetBlockSnapshot,
+      requesterPreferencesSnapshot,
+    ] = await Promise.all([
+      transaction.get(requesterRef),
+      transaction.get(targetRef),
+      transaction.get(requesterFriendRef),
+      transaction.get(targetFriendRef),
+      transaction.get(requesterBlockRef),
+      transaction.get(targetBlockRef),
+      transaction.get(requesterPreferencesRef),
+    ]);
+
+    const requester = requesterSnapshot.data() as FriendshipUserDoc | undefined;
+    const target = targetSnapshot.data() as FriendshipUserDoc | undefined;
+    const requesterPreferences = requesterPreferencesSnapshot.data() as PreferencesDoc | undefined;
+
+    assertUserCanUseFriendship(target, 'actor');
+    assertUserCanUseFriendship(requester, 'target');
+    assertPlatformAccountAccessData(target);
+    assertPlatformAccountAccessData(requester);
+
+    if (
+      isActiveBlock(requesterBlockSnapshot.data()) ||
+      isActiveBlock(targetBlockSnapshot.data())
+    ) {
+      throw new HttpsError(
+        'permission-denied',
+        'Não foi possível aceitar esta conexão.'
+      );
+    }
+
+    const terminal = command ? await prepareTerminalFriendRequestCommand(
+      transaction, actorUid, requestId, command, 'accept-friend-request',
+      'accepted', requestDoc.incarnationId, status
+    ) : null;
+    if (terminal?.replay && command) {
+      return {
+        requestId, requesterUid, targetUid, status: 'accepted' as const,
+        incarnationId: command.incarnationId,
+      };
+    }
+
+    const now = FieldValue.serverTimestamp();
+    stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
+    stageFriendshipMembershipInvalidation(transaction, requesterSnapshot, targetSnapshot);
+    // Preservar o primeiro vínculo como fato privado e não editável pelo cliente.
+    if (!requester?.socialConnectionsEstablishedAt) {
+      transaction.update(requesterRef, { socialConnectionsEstablishedAt: now });
+    }
+    if (!target?.socialConnectionsEstablishedAt) {
+      transaction.update(targetRef, { socialConnectionsEstablishedAt: now });
+    }
+    const targetNickname = displayNickname(target);
+    const shouldNotifyRequester = allowsConnectionNotifications(requesterPreferences);
+
+    transaction.set(
+      requesterFriendRef,
+      {
+        friendUid: targetUid,
+        since: now,
+        lastInteractionAt: now,
+        source: 'accepted-request',
+        requestId,
+      },
+      { merge: true }
+    );
+
+    transaction.set(
+      targetFriendRef,
+      {
+        friendUid: requesterUid,
+        since: now,
+        lastInteractionAt: now,
+        source: 'accepted-request',
+        requestId,
+      },
+      { merge: true }
+    );
+
+    transaction.update(requestRef, {
+      status: 'accepted',
+      acceptedAt: now,
+      respondedAt: now,
+      updatedAt: now,
+    });
+
+    if (shouldNotifyRequester) {
+      transaction.set(notificationRef, {
+        userId: requesterUid,
+        type: 'social',
+        title: 'Conexão aceita',
+        body: `${targetNickname} aceitou sua solicitação de conexão.`,
+        route: `/perfil/${targetUid}`,
+        requestId,
+        actorUid: targetUid,
+        readAt: null,
+        createdAt: now,
+        updatedAt: now,
+      }, { merge: true });
+    }
+
+    transaction.set(db.collection('friendship_audit').doc(), {
+      action: 'accept-friend-request',
+      requesterUid,
+      targetUid,
+      acceptedBy: actorUid,
+      requestId,
+      ...(typeof requestDoc.incarnationId === 'string' ? { incarnationId: requestDoc.incarnationId } : {}),
+      notificationSuppressed: !shouldNotifyRequester,
+      createdAt: now,
+      source: 'callable',
+      alreadyHadRequesterEdge: requesterFriendSnapshot.exists,
+      alreadyHadTargetEdge: targetFriendSnapshot.exists,
+    });
+
+    terminal?.record();
+    return {
+      requestId,
+      requesterUid,
+      targetUid,
+      status: 'accepted' as const,
+      ...(command ? { incarnationId: command.incarnationId } : {}),
+    };
+  });
+}
