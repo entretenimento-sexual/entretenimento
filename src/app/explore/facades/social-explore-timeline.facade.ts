@@ -4,13 +4,14 @@ import {
   distinctUntilChanged,
   map,
   shareReplay,
+  startWith,
   switchMap,
   take,
 } from 'rxjs/operators';
 
 import { IPublicPhotoItem } from 'src/app/core/interfaces/media/i-public-photo-item';
 import { IPublicProfileMediaItem } from 'src/app/core/interfaces/media/i-public-profile-media-item';
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
 import { CompatibleProfileCandidatesService } from 'src/app/dashboard/discovery/application/compatible-profile-candidates.service';
 import { ExploreFeedFacade } from './explore-feed.facade';
@@ -61,8 +62,11 @@ export class SocialExploreTimelineFacade {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  readonly authUid$: Observable<string> = this.authSession.readyUid$.pipe(
-    map((uid) => String(uid ?? '').trim()),
+  private readonly operationalUser$ = this.lifecycle.observeOperationalUser$().pipe(
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+  readonly authUid$: Observable<string> = this.operationalUser$.pipe(
+    map(user => String(user?.uid ?? '').trim()),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
@@ -100,14 +104,13 @@ export class SocialExploreTimelineFacade {
     );
 
   private readonly relatedStatuses$ = combineLatest([
-    this.authUid$,
+    this.operationalUser$,
     this.vm$,
     this.compatibleProfiles$,
   ]).pipe(
-    switchMap(([uid, vm, compatibleProfiles]) => {
-      if (!uid) {
-        return of([]);
-      }
+    map(([user, vm, compatibleProfiles]) => {
+      const uid = String(user?.uid ?? '').trim();
+      if (!uid) return { user: null, uid: '', owners: [] as string[] };
 
       const relatedOwnerUids = new Set<string>();
 
@@ -132,15 +135,17 @@ export class SocialExploreTimelineFacade {
         }
       }
 
-      if (!relatedOwnerUids.size) {
-        return of([]);
-      }
-
-      return this.statusService.watchActiveStatusesForUserRegion$(uid, {
-        limit: RELATED_STATUS_LIMIT,
-        ownerUids: [...relatedOwnerUids],
-      });
+      return { user, uid, owners: [...relatedOwnerUids] };
     }),
+    distinctUntilChanged((a, b) =>
+      a.user === b.user && a.uid === b.uid && a.owners.length === b.owners.length &&
+      a.owners.every(uid => b.owners.includes(uid))
+    ),
+    switchMap(({ uid, owners }) => uid && owners.length
+      ? this.statusService.watchActiveStatusesForUserRegion$(uid, {
+          limit: RELATED_STATUS_LIMIT, ownerUids: owners,
+        }).pipe(startWith([]))
+      : of([])),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
@@ -153,7 +158,7 @@ export class SocialExploreTimelineFacade {
       this.compatibleProfiles$,
     ]).pipe(
       map(([photos, statuses, vm, viewerUid, compatibleProfiles]) =>
-        buildExploreSocialFeed(
+        !viewerUid ? [] : buildExploreSocialFeed(
           photos,
           statuses,
           vm.friendUids,
@@ -207,7 +212,7 @@ export class SocialExploreTimelineFacade {
     private readonly exploreFeedFacade: ExploreFeedFacade,
     private readonly personalMedia: ExplorePersonalMediaService,
     private readonly compatibleCandidates: CompatibleProfileCandidatesService,
-    private readonly authSession: AuthSessionService,
+    private readonly lifecycle: NotificationSessionLifecycleService,
     private readonly statusService: UserIntentStatusService
   ) {}
 

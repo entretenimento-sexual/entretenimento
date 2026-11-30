@@ -96,3 +96,7 @@ Os comandos de leitura de notificações também compartilham a origem operacion
 ## B.4.3.88.3.5C — Observadores agregados
 
 Central de notificações, contagem não lida do Chat e resumo global de Comunidades observam a identidade operacional em vez de deduplicar por UID. Substituição da geração revoga observadores anteriores, limpa estados agregados e reinicia somente observações autorizadas. A supressão local de unread de Comunidades é descartada também em substituição de sessão do mesmo UID. O listener de convergência temporário rejeita cache/escritas pendentes e é cancelado pela origem; o resumo global não reutiliza snapshots de cache. Mantida a arquitetura de um documento global por usuário e consulta limitada de convergência. Certificação Angular e medições de recursos ainda pendentes.
+
+## B.4.3.88.3.5D — Fronteiras sociais residuais
+
+A relação de amizade no perfil passa a usar a identidade operacional e não publica amizade ou pendência a partir de leituras parciais. O feed pessoal de Explorar invalida sua janela na substituição operacional e vincula paginação à origem capturada antes da assinatura; a consulta regional de status deduplica pelo conjunto de autores e identidade operacional, não por alterações visuais. Nenhuma autorização de criação é derivada dessas projeções. A consistência temporal das projeções NgRx e as métricas integradas continuam sujeitas à certificação. Não alterar a política beta administrável nem a autoridade de backend.

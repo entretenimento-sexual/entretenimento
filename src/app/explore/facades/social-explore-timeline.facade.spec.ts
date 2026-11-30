@@ -1,4 +1,4 @@
-import { BehaviorSubject, firstValueFrom, of } from 'rxjs';
+import { BehaviorSubject, Subject, firstValueFrom, of } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { SocialExploreTimelineFacade } from './social-explore-timeline.facade';
@@ -41,6 +41,7 @@ describe('SocialExploreTimelineFacade', () => {
 
     const loadMore$ = vi.fn(() => of(true));
     const retryVideoHighlights = vi.fn();
+    const users$ = new BehaviorSubject<{ uid: string } | null>({ uid: 'viewer' });
     const watchActiveStatusesForUserRegion$ = vi.fn(() => of([]));
 
     const facade = new SocialExploreTimelineFacade(
@@ -56,7 +57,7 @@ describe('SocialExploreTimelineFacade', () => {
         profiles$: compatibleProfiles$.asObservable(),
       } as any,
       {
-        readyUid$: of('viewer'),
+        observeOperationalUser$: () => users$,
       } as any,
       {
         watchActiveStatusesForUserRegion$,
@@ -71,6 +72,7 @@ describe('SocialExploreTimelineFacade', () => {
       loadMore$,
       retryVideoHighlights,
       watchActiveStatusesForUserRegion$,
+      users$,
     };
   }
 
@@ -98,6 +100,27 @@ describe('SocialExploreTimelineFacade', () => {
         ],
       }
     );
+  });
+
+  it('não reabre consulta de status para mudanças visuais ou reordenação dos mesmos autores', () => {
+    const { facade, watchActiveStatusesForUserRegion$, exploreVm$, personalContext$, compatibleProfiles$, users$ } = setup({
+      friendUids: ['friend-1', 'friend-2'],
+    });
+    const first$ = new Subject<any[]>();
+    const replacement$ = new Subject<any[]>();
+    watchActiveStatusesForUserRegion$.mockReturnValueOnce(first$ as any).mockReturnValueOnce(replacement$ as any);
+    const subscription = facade.feedWindow$.subscribe();
+    expect(watchActiveStatusesForUserRegion$).toHaveBeenCalledTimes(1);
+    exploreVm$.next({ ...exploreVm$.value, totalItems: 1 });
+    personalContext$.next({ ...personalContext$.value, friendUids: ['friend-2', 'friend-1'] });
+    compatibleProfiles$.next([...compatibleProfiles$.value]);
+    expect(watchActiveStatusesForUserRegion$).toHaveBeenCalledTimes(1);
+    users$.next({ uid: 'viewer' });
+    expect(watchActiveStatusesForUserRegion$).toHaveBeenCalledTimes(2);
+    expect(first$.observed).toBe(false);
+    users$.next(null);
+    expect(replacement$.observed).toBe(false);
+    subscription.unsubscribe();
   });
 
   it('busca nova página quando a janela local acabou e o backend ainda tem mídia', async () => {
