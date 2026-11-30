@@ -19,13 +19,22 @@ import {
 import * as A from '../../../actions/actions.interactions/actions.friends';
 
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
-import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+
+const DEFINITIVE_COMMAND_REJECTIONS = new Set([
+  'unauthenticated', 'permission-denied', 'invalid-argument',
+  'not-found', 'already-exists', 'failed-precondition', 'resource-exhausted',
+  'out-of-range', 'unimplemented',
+]);
+
+const UNKNOWN_COMMAND_OUTCOME_MESSAGE =
+  'Não foi possível confirmar o resultado. Confira o estado atualizado da solicitação antes de agir novamente.';
 
 @Injectable()
 export class FriendsRequestsCrudEffects {
   private readonly actions$ = inject(Actions);
   private readonly svc = inject(FriendshipService);
-  private readonly notifier = inject(ErrorNotificationService);
+  private readonly applicationError = inject(ApplicationErrorService);
   private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly operationalUser$ = this.lifecycle.observeOperationalUser$();
 
@@ -34,6 +43,35 @@ export class FriendsRequestsCrudEffects {
       if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return EMPTY;
       return defer(work).pipe(takeUntil(this.lifecycle.observeOriginRevocation$(origin)));
     });
+  }
+
+  private commandFailure(
+    error: unknown,
+    origin: ErrorSessionOrigin | null,
+    operation: string,
+    fallbackMessage: string
+  ): string {
+    const rawCode = (error as { code?: unknown } | null)?.code;
+    const code = typeof rawCode === 'string' ? rawCode.replace(/^functions\//, '') : '';
+    const definitive = DEFINITIVE_COMMAND_REJECTIONS.has(code);
+    // A transport failure may follow a successful transaction. Never suggest
+    // an automatic repeat, or pass untrusted backend messages to the store.
+    const reported = definitive ? error : Object.assign(new Error('Friendship command outcome unknown'), {
+      reason: 'friendship-command-outcome-unknown',
+      original: error,
+    });
+    const descriptor = this.applicationError.report(reported, {
+      feature: 'friends',
+      operation,
+      fallbackMessage,
+      sessionOrigin: origin,
+      reasonMessages: {
+        'friendship-command-outcome-unknown': UNKNOWN_COMMAND_OUTCOME_MESSAGE,
+        'friendship-command-upgrade-required': 'Atualize a página antes de alterar solicitações.',
+      },
+      presentation: { surface: 'snackbar', severity: definitive ? 'error' : 'warning' },
+    });
+    return definitive ? descriptor.userMessage : UNKNOWN_COMMAND_OUTCOME_MESSAGE;
   }
 
   /**
@@ -82,11 +120,7 @@ export class FriendsRequestsCrudEffects {
         this.runInOrigin$(origin, () => this.svc.sendRequest(requesterUid, targetUid, message).pipe(
           map(() => A.sendFriendRequestSuccess()),
           catchError((err) => {
-            const msg = String(
-              err?.message ?? 'Falha ao enviar solicitação.'
-            );
-
-            this.notifier.showError(msg);
+            const msg = this.commandFailure(err, origin, 'sendFriendRequest', 'Não foi possível enviar a solicitação.');
 
             return of(A.sendFriendRequestFailure({ error: msg }));
           })
@@ -134,7 +168,7 @@ export class FriendsRequestsCrudEffects {
  * Este effect:
  * - bloqueia repetição por requestId;
  * - libera o lock em success ou failure;
- * - mostra erro via ErrorNotificationService.
+ * - apresenta erros pelo pipeline canônico ApplicationErrorService.
  */
   cancelOutbound$ = createEffect(() =>
     this.actions$.pipe(
@@ -154,11 +188,7 @@ export class FriendsRequestsCrudEffects {
           map(() => A.cancelFriendRequestSuccess({ requestId })),
 
           catchError((err) => {
-            const msg = String(
-              err?.message ?? 'Não foi possível cancelar a solicitação.'
-            );
-
-            this.notifier.showError(msg);
+            const msg = this.commandFailure(err, origin, 'cancelFriendRequest', 'Não foi possível cancelar a solicitação.');
 
             return of(
               A.cancelFriendRequestFailure({
@@ -222,7 +252,7 @@ export class FriendsRequestsCrudEffects {
           catchError((err) =>
             of(
               A.acceptFriendRequestFailure({
-                error: String(err?.message ?? err),
+                error: this.commandFailure(err, origin, 'acceptFriendRequest', 'Não foi possível aceitar a solicitação.'),
               })
             )
           )
@@ -246,7 +276,7 @@ export class FriendsRequestsCrudEffects {
           catchError((err) =>
             of(
               A.declineFriendRequestFailure({
-                error: String(err?.message ?? err),
+                error: this.commandFailure(err, origin, 'declineFriendRequest', 'Não foi possível recusar a solicitação.'),
               })
             )
           )

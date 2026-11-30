@@ -1,11 +1,11 @@
 import { TestBed } from '@angular/core/testing';
 import { Actions, getEffectsMetadata } from '@ngrx/effects';
 import { Action } from '@ngrx/store';
-import { BehaviorSubject, Subject, of, filter, take } from 'rxjs';
+import { BehaviorSubject, Subject, of, filter, take, throwError } from 'rxjs';
 import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { vi } from 'vitest';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
-import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import * as A from '../../../actions/actions.interactions/actions.friends';
 import { FriendsRequestsCrudEffects } from './requests-crud.effects';
 
@@ -20,7 +20,7 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
       FriendsRequestsCrudEffects,
       { provide: Actions, useValue: new Actions(actions) },
       { provide: FriendshipService, useValue: { acceptRequest: accept, listFriends } },
-      { provide: ErrorNotificationService, useValue: {} },
+      { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
       { provide: NotificationSessionLifecycleService, useValue: {
         observeOperationalUser$: () => operationalUser$, captureSessionOrigin: () => origin,
         isCurrentOrigin: (candidate: object) => candidate === origin,
@@ -45,12 +45,12 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
     const generation$ = new BehaviorSubject<object>({});
     const pending = new Subject<void>();
     const accept = vi.fn().mockReturnValueOnce(pending).mockReturnValue(of(undefined));
-    const notify = { showError: vi.fn() };
+    const notify = { report: vi.fn() };
     TestBed.configureTestingModule({ providers: [
       FriendsRequestsCrudEffects,
       { provide: Actions, useValue: new Actions(actions) },
       { provide: FriendshipService, useValue: { acceptRequest: accept } },
-      { provide: ErrorNotificationService, useValue: notify },
+      { provide: ApplicationErrorService, useValue: notify },
       { provide: NotificationSessionLifecycleService, useValue: {
         observeOperationalUser$: () => active$,
         captureSessionOrigin: () => active$.value ? generation$.value : null,
@@ -76,7 +76,90 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
     actions.next(request('new'));
     expect(accept).toHaveBeenCalledTimes(2);
     expect(output).toEqual([A.acceptFriendRequestSuccess({ requestId: 'new' })]);
-    expect(notify.showError).not.toHaveBeenCalled();
+    expect(notify.report).not.toHaveBeenCalled();
     sub.unsubscribe();
   });
+  it('normaliza falhas dos quatro comandos sem repetir mutações ou expor mensagens brutas', () => {
+    const actions = new Subject<Action>();
+    const origin = {};
+    const operationalUser$ = new BehaviorSubject({ uid: 'actor' });
+    const definitive = { code: 'functions/permission-denied', message: 'private diagnostic' };
+    const ambiguous = { code: 'functions/deadline-exceeded', message: 'private transport diagnostic' };
+    const safe = 'Sua conta não tem permissão para realizar esta ação.';
+    const unknown = 'Não foi possível confirmar o resultado. Confira o estado atualizado da solicitação antes de agir novamente.';
+    const send = vi.fn(() => throwError(() => definitive));
+    const accept = vi.fn(() => throwError(() => ambiguous));
+    const decline = vi.fn(() => throwError(() => definitive));
+    const cancel = vi.fn(() => throwError(() => ambiguous));
+    const report = vi.fn(() => ({ userMessage: safe }));
+    TestBed.configureTestingModule({ providers: [
+      FriendsRequestsCrudEffects,
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: FriendshipService, useValue: {
+        sendRequest: send, acceptRequest: accept, declineRequest: decline, cancelOutboundRequest: cancel,
+      } },
+      { provide: ApplicationErrorService, useValue: { report } },
+      { provide: NotificationSessionLifecycleService, useValue: {
+        observeOperationalUser$: () => operationalUser$, captureSessionOrigin: () => origin,
+        isCurrentOrigin: (candidate: object) => candidate === origin,
+        observeOriginRevocation$: () => new Subject<void>(),
+      } },
+    ] });
+    const effects = TestBed.inject(FriendsRequestsCrudEffects);
+    const output: Action[] = [];
+    const subscriptions = [
+      effects.sendFriendRequest$, effects.acceptRequest$, effects.declineRequest$, effects.cancelOutbound$,
+    ].map(stream => stream.subscribe(action => output.push(action)));
+    try {
+      actions.next(A.sendFriendRequest({ requesterUid: 'actor', targetUid: 'target' }));
+      actions.next(A.acceptFriendRequest({ requestId: 'a', requesterUid: 'sender', targetUid: 'actor' }));
+      actions.next(A.declineFriendRequest({ requestId: 'b' }));
+      actions.next(A.cancelFriendRequest({ requestId: 'c' }));
+      expect(output).toEqual([
+        A.sendFriendRequestFailure({ error: safe }),
+        A.acceptFriendRequestFailure({ error: unknown }),
+        A.declineFriendRequestFailure({ error: safe }),
+        A.cancelFriendRequestFailure({ requestId: 'c', error: unknown }),
+      ]);
+      for (const invoke of [send, accept, decline, cancel]) expect(invoke).toHaveBeenCalledTimes(1);
+      expect(report).toHaveBeenCalledTimes(4);
+      expect(report).toHaveBeenCalledWith(definitive, expect.objectContaining({ sessionOrigin: origin }));
+      expect(report).toHaveBeenCalledWith(expect.objectContaining({
+        reason: 'friendship-command-outcome-unknown',
+      }), expect.objectContaining({ sessionOrigin: origin, presentation: { surface: 'snackbar', severity: 'warning' } }));
+      expect(JSON.stringify(output)).not.toContain('private');
+    } finally { subscriptions.forEach(sub => sub.unsubscribe()); }
+  });
+  it('ignora erro tardio de comando após revogação da origem', () => {
+    const actions = new Subject<Action>();
+    const origin = {};
+    const pending = new Subject<void>();
+    const revoked = new Subject<void>();
+    const report = vi.fn();
+    let active = true;
+    TestBed.configureTestingModule({ providers: [
+      FriendsRequestsCrudEffects,
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: FriendshipService, useValue: { cancelOutboundRequest: () => pending } },
+      { provide: ApplicationErrorService, useValue: { report } },
+      { provide: NotificationSessionLifecycleService, useValue: {
+        observeOperationalUser$: () => new BehaviorSubject({ uid: 'actor' }),
+        captureSessionOrigin: () => origin,
+        isCurrentOrigin: () => active,
+        observeOriginRevocation$: () => revoked,
+      } },
+    ] });
+    const effects = TestBed.inject(FriendsRequestsCrudEffects);
+    const output: Action[] = [];
+    const sub = effects.cancelOutbound$.subscribe(action => output.push(action));
+    try {
+      actions.next(A.cancelFriendRequest({ requestId: 'request' }));
+      active = false;
+      revoked.next();
+      pending.error(new Error('late failure'));
+      expect(output).toEqual([]);
+      expect(report).not.toHaveBeenCalled();
+    } finally { sub.unsubscribe(); }
+  });
+
 });
