@@ -64,6 +64,8 @@
           Enviando mensagem...
         } @else if (!canSend()) {
           Conversa indisponível no momento.
+        } @else if (existingOnly()) {
+          Novas conversas suspensas. A mensagem só será enviada se já existir conversa autorizada.
         }
       </span>
 

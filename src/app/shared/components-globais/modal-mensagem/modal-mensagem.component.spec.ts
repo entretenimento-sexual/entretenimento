@@ -4,6 +4,7 @@ import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { BehaviorSubject, Subject, of } from 'rxjs';
+import { DirectChatInitiationPolicyService } from 'src/app/messaging/direct-chat/services/direct-chat-initiation-policy.service';
 import { DirectChatAvailabilityService } from 'src/app/messaging/direct-chat/services/direct-chat-availability.service';
 import { beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 
@@ -17,6 +18,7 @@ import { ErrorNotificationService } from '../../../core/services/error-handler/e
 describe('ModalMensagemComponent', () => {
   let component: ModalMensagemComponent;
   let available$: BehaviorSubject<boolean>;
+  let policy$: BehaviorSubject<import('src/app/messaging/direct-chat/models/direct-chat-initiation-policy.model').DirectChatInitiationPolicyProjection | null>;
   let fixture: ComponentFixture<ModalMensagemComponent>;
 
   let dialogRefMock: {
@@ -44,6 +46,7 @@ describe('ModalMensagemComponent', () => {
 
   beforeEach(async () => {
     available$ = new BehaviorSubject(true);
+    policy$ = new BehaviorSubject<import('src/app/messaging/direct-chat/models/direct-chat-initiation-policy.model').DirectChatInitiationPolicyProjection | null>(null);
     dialogRefMock = {
       close: vi.fn(),
       disableClose: false,
@@ -70,6 +73,7 @@ describe('ModalMensagemComponent', () => {
     await TestBed.configureTestingModule({
       declarations: [ModalMensagemComponent],
       providers: [
+        { provide: DirectChatInitiationPolicyService, useValue: { configuredPolicy$: policy$ } },
         { provide: MatDialogRef, useValue: dialogRefMock },
         { provide: DirectChatAvailabilityService, useValue: { observeForCurrentUser$: vi.fn(() => available$) } },
         {
@@ -109,6 +113,16 @@ describe('ModalMensagemComponent', () => {
     available$.next(true);
     expect(component.canSend()).toBe(true);
   });
+  it('mantém envio autorizado somente para histórico durante pausa confirmada', () => {
+    policy$.next({ revision: 2, mode: 'paused' });
+    expect(component.existingOnly()).toBe(true);
+    expect(component.canSend()).toBe(true);
+    component.mensagem = 'Olá';
+    component.enviarMensagem();
+    expect(directChatServiceMock.ensureDirectChatIdWithUser$).toHaveBeenCalledWith('u2', true);
+    expect(directThreadServiceMock.sendMessage$).toHaveBeenCalledWith('chat-1', 'Olá');
+  });
+
   it('vincula o diálogo ao proprietário e destinatário da abertura', () => {
     expect(TestBed.inject(DirectChatAvailabilityService).observeForCurrentUser$)
       .toHaveBeenCalledWith('u2', 'u1', true);

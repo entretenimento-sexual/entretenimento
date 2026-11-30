@@ -8,6 +8,8 @@ import { Router, RouterModule } from '@angular/router';
 import { Store } from '@ngrx/store';
 import { of } from 'rxjs';
 import { distinctUntilChanged, filter, map, switchMap, take, takeUntil } from 'rxjs/operators';
+import { DirectChatInitiationPolicyService } from 'src/app/messaging/direct-chat/services/direct-chat-initiation-policy.service';
+import { directChatOpenLabel } from 'src/app/messaging/direct-chat/models/direct-chat-initiation-policy.model';
 import { DirectChatAvailabilityService } from 'src/app/messaging/direct-chat/services/direct-chat-availability.service';
 
 import { PublicUserIdentityComponent } from 'src/app/core/components/public-user-identity/public-user-identity.component';
@@ -106,6 +108,7 @@ export class UserCardComponent {
   private readonly notifier = inject(ErrorNotificationService);
   private readonly router = inject(Router);
   private readonly chatAvailability = inject(DirectChatAvailabilityService);
+  private readonly initiationPolicy = inject(DirectChatInitiationPolicyService);
   private readonly destroyRef = inject(DestroyRef);
 
   private readonly currentUser = toSignal(
@@ -357,9 +360,14 @@ export class UserCardComponent {
     return { currentUid, targetUid, available: this.canMessageNow() };
   }));
 
+  private readonly initiationPolicySnapshot = toSignal(toObservable(this.canMessageNow).pipe(
+    switchMap(available => available ? this.initiationPolicy.configuredPolicy$ : of(null))
+  ), { initialValue: null });
+
   readonly messageAvailabilityLabel = computed(() => {
     switch (this.relationshipVm().state) {
-      case 'friends': return this.canMessageNow() ? 'Conversar' : 'Conversa indisponível no momento.';
+      case 'friends': return this.canMessageNow() ? directChatOpenLabel(this.initiationPolicySnapshot())
+        : 'Conversa indisponível no momento.';
       case 'incoming_pending': return 'Responda ao interesse antes de conversar.';
       case 'outgoing_pending': return 'Aguarde a resposta ao interesse.';
       case 'none': return 'Conecte-se para conversar.';

@@ -8,6 +8,7 @@ import { BehaviorSubject, Subject, of } from 'rxjs';
 import { Router } from '@angular/router';
 import { selectCurrentUser } from 'src/app/store/selectors/selectors.user/user.selectors';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends';
+import { DirectChatInitiationPolicyService } from 'src/app/messaging/direct-chat/services/direct-chat-initiation-policy.service';
 import { DirectChatAvailabilityService } from '../../messaging/direct-chat/services/direct-chat-availability.service';
 
 import { UserCardComponent } from './user-card.component';
@@ -44,6 +45,7 @@ describe('UserCardComponent', () => {
         UserCardComponent,
       ],
       providers: [
+        { provide: DirectChatInitiationPolicyService, useValue: { configuredPolicy$: of(null) } },
         ...provideStoreTestingMock(storeMock),
         { provide: DirectChatAvailabilityService, useValue: {
           observeForCurrentUser$: vi.fn(() => of(false)),

@@ -21,13 +21,16 @@ import {
   Inject,
   Output,
   signal,
+  computed,
   DestroyRef,
   inject,
 } from '@angular/core';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 
-import { EMPTY, throwError } from 'rxjs';
+import { EMPTY, of, throwError } from 'rxjs';
 import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
+import { DirectChatInitiationPolicyService } from 'src/app/messaging/direct-chat/services/direct-chat-initiation-policy.service';
+import { directChatExistingOnly } from 'src/app/messaging/direct-chat/models/direct-chat-initiation-policy.model';
 import { DirectChatAvailabilityService } from 'src/app/messaging/direct-chat/services/direct-chat-availability.service';
 import {
   catchError,
@@ -71,12 +74,17 @@ export class ModalMensagemComponent {
   readonly isSending = signal(false);
   private readonly destroyRef = inject(DestroyRef);
   private readonly chatAvailability = inject(DirectChatAvailabilityService);
+  private readonly initiationPolicy = inject(DirectChatInitiationPolicyService);
   private readonly openingData = inject<ModalMensagemData>(MAT_DIALOG_DATA);
   private readonly targetUid = String(this.openingData?.profile?.uid ?? '').trim();
   private readonly availability$ = this.chatAvailability.observeForCurrentUser$(
     this.targetUid, this.openingData?.expectedOwnerUid, true
   ).pipe(shareReplay({ bufferSize: 1, refCount: true }));
   readonly canSend = toSignal(this.availability$, { initialValue: false });
+  private readonly policySnapshot = toSignal(this.availability$.pipe(
+    switchMap(available => available ? this.initiationPolicy.configuredPolicy$ : of(null))
+  ), { initialValue: null });
+  readonly existingOnly = computed(() => directChatExistingOnly(this.policySnapshot()));
 
   mensagem = '';
 
@@ -113,9 +121,10 @@ export class ModalMensagemComponent {
     this.isSending.set(true);
     this.dialogRef.disableClose = true;
 
-    this.directChatService
-      .ensureDirectChatIdWithUser$(profileUid)
-      .pipe(
+    const chat$ = this.existingOnly()
+      ? this.directChatService.ensureDirectChatIdWithUser$(profileUid, true)
+      : this.directChatService.ensureDirectChatIdWithUser$(profileUid);
+    chat$.pipe(
         take(1),
 
       switchMap((chatId) => {
