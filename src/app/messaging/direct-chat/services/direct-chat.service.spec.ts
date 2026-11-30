@@ -43,9 +43,15 @@ function createHarness(options?: {
     canListenRealtime$: options?.canListen$ ?? of(true),
   };
 
+  let origin = {};
+  const revoked$ = new Subject<void>();
   const applicationError = {
     report: vi.fn(),
+    captureSessionOrigin: vi.fn(() => origin),
+    isCurrentSessionOrigin: vi.fn((candidate: unknown) => candidate === origin),
+    observeSessionOriginRevocation$: vi.fn((candidate: unknown) => candidate === origin ? revoked$ : of(void 0)),
   };
+  const replaceSession = () => { origin = {}; revoked$.next(); };
 
   const errorNotifier = {
     showError: vi.fn(),
@@ -72,6 +78,7 @@ function createHarness(options?: {
     chatService,
     applicationError,
     errorNotifier,
+    replaceSession,
   };
 }
 
@@ -236,6 +243,30 @@ describe('DirectChatService canonical errors', () => {
     subscription.unsubscribe();
   });
 
+  it('não despacha uma intenção fria após substituição operacional do mesmo UID', async () => {
+    const { service, callable, replaceSession } = createHarness();
+    const request$ = service.ensureDirectChatIdWithUser$('peer-b');
+    replaceSession();
+    expect(await firstValueFrom(request$)).toBeNull();
+    expect(callable).not.toHaveBeenCalled();
+  });
+
+  it('cancela a resolução antiga mesmo sem alteração do UID ou do gate', async () => {
+    const { service, callable, replaceSession, applicationError } = createHarness();
+    let resolve!: (response: unknown) => void;
+    callable.mockReturnValue(new Promise(r => { resolve = r; }));
+    const next = vi.fn();
+    const complete = vi.fn();
+    service.ensureDirectChatIdWithUser$('peer-b', true).subscribe({ next, complete });
+    expect(callable).toHaveBeenCalledWith({ otherUserUid: 'peer-b', existingOnly: true });
+    replaceSession();
+    resolve({ data: { chatId: 'stale' } });
+    await Promise.resolve();
+    expect(complete).toHaveBeenCalledTimes(1);
+    expect(next).not.toHaveBeenCalled();
+    expect(applicationError.report).not.toHaveBeenCalled();
+  });
+
   it('mantém resposta válida quando sessão e autorização continuam ativas', async () => {
     const { service, callable, applicationError } = createHarness();
     callable.mockResolvedValue({ data: { chatId: 'chat-valid' } });
@@ -280,6 +311,7 @@ describe('DirectChatService canonical errors', () => {
           'Vocês precisam estar conectados para iniciar uma conversa.',
       },
       presentation: { surface: 'snackbar', severity: 'error' },
+      sessionOrigin: expect.any(Object),
       metadata: {
         scope: 'DirectChatService',
         context: 'DirectChatService.ensureDirectChatIdWithUser$',

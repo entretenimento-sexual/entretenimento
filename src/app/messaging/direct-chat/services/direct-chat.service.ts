@@ -40,6 +40,7 @@ import { ChatService } from '@core/services/batepapo/chat-service/chat.service';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
+import type { ErrorSessionOrigin } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { ErrorNotificationService } from '@core/services/error-handler/error-notification.service';
 
 interface EnsureDirectChatPayload {
@@ -162,6 +163,8 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
   ensureDirectChatIdWithUser$(otherUserUid: string, existingOnly = false): Observable<string | null> {
     const safeOtherUid = (otherUserUid ?? '').trim();
     if (!safeOtherUid) return of(null);
+    // A cold intention belongs to the session that prepared it, not the subscriber.
+    const origin = this.applicationError.captureSessionOrigin();
 
     const access$ = combineLatest([
       this.authSession.uid$,
@@ -180,7 +183,7 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
 
         // O gate canônico não autoriza iniciar novas operações de chat.
         // Não produzir mensagem de erro para estado transitório/revogado.
-        if (!canListen) return of(null);
+        if (!canListen || !origin || !this.applicationError.isCurrentSessionOrigin(origin)) return of(null);
 
         if (safeCurrentUid === safeOtherUid) {
           this.notifyUser('Não é possível abrir um chat com o próprio perfil.');
@@ -190,12 +193,14 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
         // Inscreve o cancelamento também na autorização, e não apenas no UID.
         // A promise HTTPS pode continuar no backend; seu resultado/erro tardio
         // não deve tocar a UI da nova sessão.
-        return defer(() =>
-          from(this.ensureDirectChatCallable({
+        return defer(() => {
+          if (!this.applicationError.isCurrentSessionOrigin(origin)) return of(null);
+          return from(this.ensureDirectChatCallable({
             otherUserUid: safeOtherUid, ...(existingOnly ? { existingOnly: true as const } : {}),
-          }))
-        ).pipe(
+          }));
+        }).pipe(
           map((result) => {
+            if (!result || !this.applicationError.isCurrentSessionOrigin(origin)) return null;
             const chatId = String(result.data?.chatId ?? '').trim();
             if (!chatId) {
               throw new Error('Resposta inválida ao abrir conversa direta.');
@@ -203,9 +208,10 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
             return chatId;
           }),
           catchError((error) => {
-            this.reportOpenChatError(error);
+            if (this.applicationError.isCurrentSessionOrigin(origin)) this.reportOpenChatError(error, origin);
             return of(null);
           }),
+          takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
           takeUntil(access$.pipe(
             filter(([activeUid, allowed]) =>
               String(activeUid ?? '').trim() !== safeCurrentUid || !allowed
@@ -214,7 +220,118 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
         );
       }),
       catchError((error) => {
-        this.reportSilent(error, 'DirectChatService.ensureDirectChatIdWithUser$');
+        if (origin && this.applicationError.isCurrentSessionOrigin(origin)) {
+          this.reportSilent(error, 'DirectChatService.ensureDirectChatIdWithUser
+        return of(null);
+      })
+    );
+  }
+
+  refreshParticipantDetailsIfNeeded(chatId: string): void {
+    const safeChatId = (chatId ?? '').trim();
+    if (!safeChatId) return;
+
+    try {
+      this.chatService.refreshParticipantDetailsIfNeeded(safeChatId);
+    } catch (error) {
+      this.reportSilent(
+        error,
+        'DirectChatService.refreshParticipantDetailsIfNeeded'
+      );
+    }
+  }
+
+  private getOpenChatUserMessage(error: unknown): string {
+    const code = String(
+      (error as { code?: unknown } | null)?.code ?? ''
+    ).toLowerCase();
+
+    const message = String(
+      (error as { message?: unknown } | null)?.message ?? ''
+    ).toLowerCase();
+
+    if (code.includes('resource-exhausted')) {
+      return 'Muitas tentativas de abrir conversas. Tente novamente mais tarde.';
+    }
+
+    if (code.includes('unauthenticated')) {
+      return 'Entre novamente para iniciar uma conversa.';
+    }
+
+    if (code.includes('failed-precondition')) {
+      if (message.includes('conexão precisa estar aceita')) {
+        return 'Vocês precisam estar conectados para iniciar uma conversa.';
+      }
+
+      if (message.includes('verifique seu e-mail')) {
+        return 'Verifique seu e-mail antes de iniciar conversas.';
+      }
+
+      return 'Não foi possível iniciar a conversa nas condições atuais.';
+    }
+
+    if (code.includes('permission-denied')) {
+      return 'Esta conversa não está disponível.';
+    }
+
+    return 'Não foi possível abrir a conversa agora.';
+  }
+
+  private reportOpenChatError(error: unknown, origin: ErrorSessionOrigin): void {
+    const userMessage = this.getOpenChatUserMessage(error);
+
+    try {
+      this.applicationError.report(error, {
+        feature: 'direct-chat',
+        operation: 'DirectChatService.ensureDirectChatIdWithUser$',
+        fallbackMessage: userMessage,
+        codeMessages: {
+          unauthenticated: userMessage,
+          'failed-precondition': userMessage,
+          'permission-denied': userMessage,
+          'resource-exhausted': userMessage,
+        },
+        presentation: { surface: 'snackbar', severity: 'error' },
+        sessionOrigin: origin,
+        metadata: {
+          scope: 'DirectChatService',
+          context: 'DirectChatService.ensureDirectChatIdWithUser$',
+        },
+      });
+    } catch {
+      // Se a camada canônica falhar antes de apresentar a UX, mantém feedback.
+      if (this.applicationError.isCurrentSessionOrigin(origin)) this.notifyUser(userMessage);
+    }
+  }
+
+  private reportSilent(error: unknown, context: string): void {
+    try {
+      this.applicationError.report(error, {
+        feature: 'direct-chat',
+        operation: context,
+        fallbackMessage:
+          'Não foi possível concluir uma operação interna do chat direto.',
+        presentation: { surface: 'none', severity: 'error' },
+        metadata: {
+          scope: 'DirectChatService',
+          context,
+        },
+      });
+    } catch {
+      // Diagnóstico secundário nunca interrompe os fallbacks do serviço.
+    }
+  }
+
+  protected notifyUser(message: string): void {
+    try {
+      this.errorNotifier.showError(message);
+    } catch {
+      // noop
+    }
+  }
+}
+);
+        }
         return of(null);
       })
     );
