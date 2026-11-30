@@ -23,10 +23,64 @@ const payload=bundle.outputFiles[0].text;
 const html='<!doctype html><html lang="en"><meta charset="utf-8"><title>Firebase probe</title><script type="module" src="/client.js"></script></html>';
 const blank='<!doctype html><html lang="en"><meta charset="utf-8"><title>Replacement</title></html>';
 let proxyRequests=0, deniedControlHits=0;
+const callablePath='/demo-firebase-webchannel-probe/us-central1/probeControlledRead';
+const callableLedger=[];
+const callableHeld=new Map();
+const callableKinds=new Set(['held-success','held-error','blocked','independent','fresh']);
+const releaseCallable=kind=>{
+  const release=callableHeld.get(kind);
+  if(!release)return false;
+  callableHeld.delete(kind);
+  release();
+  return true;
+};
+async function waitCallableIngress(kind,offset){
+  const deadline=performance.now()+10000;
+  while(!callableLedger.slice(offset).some(row=>row.kind===kind)){
+    if(performance.now()>=deadline)throw Error('Callable ingress timeout');
+    await new Promise(resolve=>setTimeout(resolve,25));
+  }
+}
 const firestoreChannel=path=>/^\/google\.firestore\.v1\.Firestore\/(Listen|Write)\/channel$/.test(path);
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   const path=new URL(req.url,'http://127.0.0.1').pathname;
+  if(path===callablePath){
+    // Minimal callable protocol, not a production Function or authorization test.
+    // Only bounded synthetic aliases and status are retained. Never log tokens or bodies.
+    if(req.method!=='POST'||!req.headers.authorization?.startsWith('Bearer ')){
+      res.writeHead(403,{'Content-Type':'application/json'});
+      return res.end(JSON.stringify({error:{status:'PERMISSION_DENIED',message:'fixture denied'}}));
+    }
+    let body='',tooLarge=false;
+    req.on('data',chunk=>{
+      if(tooLarge)return;
+      body+=chunk;
+      if(body.length>1024){tooLarge=true;body='';}
+    });
+    req.on('end',()=>{
+      let kind;
+      try{kind=tooLarge?null:JSON.parse(body).data.kind;}catch{/* invalid fixture */}
+      body='';
+      if(!callableKinds.has(kind)||callableHeld.has(kind)){
+        res.writeHead(400,{'Content-Type':'application/json'});
+        return res.end(JSON.stringify({error:{status:'INVALID_ARGUMENT',message:'fixture input'}}));
+      }
+      const row={kind,status:null,finished:false};
+      callableLedger.push(row);
+      res.on('finish',()=>{row.finished=true;});
+      const respond=()=>{
+        row.status=kind==='held-error'?500:200;
+        if(res.destroyed||res.writableEnded)return;
+        res.writeHead(row.status,{'Content-Type':'application/json'});
+        res.end(JSON.stringify(kind==='held-error'?
+          {error:{status:'INTERNAL',message:'fixture failure'}}:{data:{kind}}));
+      };
+      if(kind==='held-success'||kind==='held-error')callableHeld.set(kind,respond);
+      else respond();
+    });
+    return;
+  }
   if(path==='/__probe-denied'){
     deniedControlHits++;
     res.writeHead(403);return res.end();
@@ -84,7 +138,7 @@ try {
   const controlledOnly=process.env.CONTROLLED_DOCUMENT_PROBE==='1';
   const cases=controlledOnly?['default','forced'].flatMap(polling=>
     ['cross-origin','same-origin'].flatMap(topology=>
-      ['controlled-prepare','controlled-restore','controlled-two-tabs'].map(action=>({polling,action,topology,routing:'deny-only'})))):
+      ['controlled-prepare','controlled-restore','controlled-two-tabs','controlled-callable'].map(action=>({polling,action,topology,routing:'deny-only'})))):
     ['default','forced'].flatMap(polling=>[
     ...actions.map(action=>({polling,action,topology:'cross-origin',routing:'intercept-all'})),
     ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin',routing:'intercept-all'})),
@@ -125,6 +179,8 @@ try {
     });
     const page=await context.newPage();
     const twoTabs=action==='controlled-two-tabs';
+    const callableCase=action==='controlled-callable';
+    const callableStart=callableLedger.length;
     const fixture=twoTabs?randomUUID():null;
     let peer=null;
     const handles=new Map();
@@ -183,14 +239,54 @@ try {
       }
       const write=page.waitForRequest(r=>endpoint(r.url())==='Write'&&r.method()==='POST',{timeout:15_000});
       await Promise.all([write,page.evaluate(()=>{globalThis.startProbeWrite();})]);
-      if(action==='controlled-prepare'||action==='controlled-restore'||twoTabs){
+      if(callableCase){
+        await page.evaluate(()=>{
+          globalThis.startControlledCallable('held-success');
+          globalThis.startControlledCallable('held-error');
+        });
+        await Promise.all([waitCallableIngress('held-success',callableStart),waitCallableIngress('held-error',callableStart)]);
+        assert.equal(callableHeld.size,2);
+      }
+      if(action==='controlled-prepare'||action==='controlled-restore'||twoTabs||callableCase){
         const firstPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
         assert.deepEqual(firstPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
         result.controlledDrainAdmission=[firstPreparation];
         await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
         assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
         assert.equal(await page.evaluate(()=>globalThis.probeState.controlledAdmission),false);
-        if(twoTabs){
+        if(callableCase){
+          // No new managed call is admitted while Firestore is suspended.
+          await page.evaluate(()=>globalThis.startControlledCallable('blocked'));
+          assert.equal(await page.evaluate(()=>globalThis.probeState.callable.denied),1);
+          // The actual Functions SDK remains independently able to reach the server.
+          assert.equal(await page.evaluate(()=>globalThis.probeIndependentCallable()),'independent');
+          await page.evaluate(()=>globalThis.revokeControlledCallables());
+          assert.deepEqual((await page.evaluate(()=>globalThis.probeState.callable.completed)).sort(),['blocked','held-error','held-success']);
+          assert.equal(callableHeld.size,2,'Revocation is not physical abort');
+          assert.equal(releaseCallable('held-success'),true);
+          assert.equal(releaseCallable('held-error'),true);
+          await page.waitForFunction(()=>globalThis.probeState.callable.settled.length===3,null,{timeout:15000});
+          const revoked=await page.evaluate(()=>globalThis.probeState.callable);
+          assert.deepEqual(revoked.delivered,[]);
+          assert.deepEqual(revoked.errors,[]);
+          assert.equal(revoked.settled.find(row=>row.kind==='held-error')?.outcome,'rejected');
+          assert.equal(revoked.settled.find(row=>row.kind==='held-success')?.outcome,'fulfilled');
+          assert.equal(await page.evaluate(()=>globalThis.restoreControlledProbe()),true);
+          await page.evaluate(()=>globalThis.startControlledCallable('fresh'));
+          await page.waitForFunction(()=>globalThis.probeState.callable.delivered.includes('fresh'),null,{timeout:15000});
+          const fresh=await page.evaluate(()=>globalThis.probeState.callable);
+          assert.deepEqual(fresh.delivered,['fresh']);
+          assert.deepEqual(fresh.errors,[]);
+          assert.deepEqual(fresh.started.sort(),['fresh','held-error','held-success','independent']);
+          const serverRows=callableLedger.slice(callableStart);
+          assert.deepEqual(serverRows.map(row=>row.kind).sort(),['fresh','held-error','held-success','independent']);
+          assert.ok(serverRows.every(row=>row.finished&&row.status===(row.kind==='held-error'?500:200)));
+          const secondPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
+          assert.deepEqual(secondPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
+          result.controlledDrainAdmission.push(secondPreparation);
+          assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
+          result.callableEvidence={client:fresh,server:serverRows.map(row=>({...row}))};
+        }else if(twoTabs){
           // The independently authenticated tab must continue to receive
           // updates and commit writes while the first document is suspended.
           await peer.waitForFunction(()=>globalThis.probeState.serverValue===1,null,{timeout:15_000});
@@ -286,7 +382,7 @@ try {
         assert.equal(result.beforeNavigation.networkPaused,true);
         assert.equal(result.beforeNavigation.controlledAdmission,false);
         assert.equal(result.beforeNavigation.writeAck,true);
-        assert.equal(result.beforeNavigation.controlledRejectedWrites,(action==='controlled-restore'||twoTabs)?4:2);
+        assert.equal(result.beforeNavigation.controlledRejectedWrites,(action==='controlled-restore'||twoTabs||callableCase)?4:2);
         assert.equal(result.beforeNavigation.controlledAcceptedWrites,action==='controlled-restore'?1:0);
         assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
         assert.equal(result.beforeNavigation.controlledStates.at(-1),'prepared');
@@ -317,6 +413,7 @@ try {
       // Only a bounded error class; no potentially credential-bearing message.
       result.errorKind=error?.name??'Error';
     }finally{
+      for(const kind of [...callableHeld.keys()])releaseCallable(kind);
       await context.close();
       result.proxyRequests=proxyRequests-proxyStart;
       if(deniedControlHits!==deniedStart||result.deniedControlBlocked!==1||
@@ -349,10 +446,12 @@ try {
       peerWriteWhileSuspended:result.peerWriteWhileSuspended??null,
       originalListenerRecovered:result.originalListenerRecovered??null,
       peerWriteAfterReplacement:result.peerWriteAfterReplacement??null,
+      callableEvidence:result.callableEvidence??null,
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,controlledOnly?12:32);
+  assert.equal(out.cases.length,controlledOnly?16:32);
+  if(controlledOnly)assert.ok(out.cases.filter(c=>c.action==='controlled-callable').every(c=>c.callableEvidence),'Callable controls failed');
   if(controlledOnly)assert.ok(out.cases.filter(c=>c.action==='controlled-two-tabs').every(c=>
     c.peerWriteWhileSuspended&&c.originalListenerRecovered&&c.peerWriteAfterReplacement),'Two-tab controls failed');
   if(controlledOnly)assert.ok(out.cases.every(c=>c.controlled===true),'Controlled consumer was not exercised');
