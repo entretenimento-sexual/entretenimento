@@ -63,3 +63,14 @@ transação. Clientes antigos mantêm o payload e a autorização de criação a
 pausa ou ausência de histórico usa o catálogo central. Deep links com chatId e o compositor
 existente não são submetidos à pausa. Ainda é necessário certificar todos os consumidores
 legados e as superfícies de mídia, e validar a projeção sob revogação e concorrência.
+
+## B.4.3.88.3.4O — Escopo de listeners por geração
+
+A projeção privada bilateral usa uma registry de listeners por par e geração operacional.
+O primeiro consumidor abre o listener; os demais compartilham o snapshot confirmado em voo.
+A última saída encerra o listener, sem cache de autorização persistente. Revogar a origem
+encerra os observadores e emite indisponibilidade. Nova sessão de mesmo UID recebe outra
+registry e outro coordenador de reconciliação, sem herdar cooldown ou operações em voo.
+O modal vincula sua abertura à geração, enquanto superfícies persistentes podem revalidar.
+Não altera envio, histórico, Rules nem o gate de criação. A certificação deve medir
+o número de listeners, os eventos de revogação, zero 429 e a matriz de navegadores.

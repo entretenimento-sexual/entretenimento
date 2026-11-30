@@ -22,7 +22,11 @@ export class DirectChatAvailabilityService {
   private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private activeScope: DirectChatOperationalPairScope | null = null;
   private readonly operationalScope$ = this.lifecycle.observeOperationalUser$().pipe(
-    map(user => user ? this.scopeForOwner(user.uid) : null),
+    map(user => {
+      if (user) return this.scopeForOwner(user.uid);
+      this.activeScope = null;
+      return null;
+    }),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );

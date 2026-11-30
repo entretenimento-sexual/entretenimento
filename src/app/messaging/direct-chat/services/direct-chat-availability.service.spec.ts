@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
-import { BehaviorSubject } from 'rxjs';
+import { BehaviorSubject, NEVER } from 'rxjs';
+import { DirectChatOperationalPairScope } from './direct-chat-operational-pair-scope';
 import { DirectChatAvailabilityService } from './direct-chat-availability.service';
 import { DirectChatReconciliationCoordinator } from './direct-chat-reconciliation-coordinator';
 
@@ -36,15 +37,32 @@ describe('DirectChatReconciliationCoordinator', () => {
 });
 
 
+function fixtureFor(
+  authUid$: BehaviorSubject<string | null>,
+  canRunChatRealtime$: BehaviorSubject<boolean>,
+  projection$: BehaviorSubject<boolean>
+) {
+  const operationalScope$ = new BehaviorSubject<DirectChatOperationalPairScope | null>(null);
+  const replace = (owner: string | null) => {
+    if (!owner) { operationalScope$.next(null); return; }
+    const scope = new DirectChatOperationalPairScope(owner,
+      () => operationalScope$.value === scope, NEVER);
+    operationalScope$.next(scope);
+  };
+  const identity = authUid$.subscribe(replace);
+  const observe$ = vi.fn(() => projection$);
+  const service = Object.assign(Object.create(DirectChatAvailabilityService.prototype), {
+    accessControl: { authUid$, canRunChatRealtime$ }, operationalScope$, observe$,
+  }) as DirectChatAvailabilityService;
+  return { service, observe$, replace, identity };
+}
+
 describe('DirectChatAvailabilityService session-bound entry points', () => {
   it('requires current owner, gate and confirmed pair; revokes and restores without polling', () => {
     const authUid$ = new BehaviorSubject<string | null>('owner');
     const canRunChatRealtime$ = new BehaviorSubject(false);
     const projection$ = new BehaviorSubject(true);
-    const observe$ = vi.fn(() => projection$);
-    const service = {
-      accessControl: { authUid$, canRunChatRealtime$ }, observe$,
-    } as unknown as DirectChatAvailabilityService;
+    const { service, observe$, identity } = fixtureFor(authUid$, canRunChatRealtime$, projection$);
     const values: boolean[] = [];
     const sub = DirectChatAvailabilityService.prototype.observeForCurrentUser$
       .call(service, 'peer', 'owner').subscribe(value => values.push(value));
@@ -68,6 +86,7 @@ describe('DirectChatAvailabilityService session-bound entry points', () => {
     expect(values.at(-1)).toBe(false);
     expect(projection$.observers.length).toBe(0);
     sub.unsubscribe();
+    identity.unsubscribe();
   });
 });
 
@@ -75,10 +94,7 @@ it('an entry point without explicit owner stays revoked after logout and new log
   const authUid$ = new BehaviorSubject<string | null>('owner');
   const canRunChatRealtime$ = new BehaviorSubject(true);
   const projection$ = new BehaviorSubject(true);
-  const observe$ = vi.fn(() => projection$);
-  const service = Object.assign(Object.create(DirectChatAvailabilityService.prototype), {
-    accessControl: { authUid$, canRunChatRealtime$ }, observe$,
-  }) as DirectChatAvailabilityService;
+  const { service, observe$, identity } = fixtureFor(authUid$, canRunChatRealtime$, projection$);
   const values: boolean[] = [];
   const sub = service.observeForCurrentUser$('peer').subscribe(value => values.push(value));
   expect(values.at(-1)).toBe(true);
@@ -90,16 +106,14 @@ it('an entry point without explicit owner stays revoked after logout and new log
   expect(observe$).toHaveBeenCalledTimes(1);
   expect(projection$.observers.length).toBe(0);
   sub.unsubscribe();
+  identity.unsubscribe();
 });
 
 it('binds an explicit dialog owner to one session, including same-UID relogin', () => {
   const authUid$ = new BehaviorSubject<string | null>('owner');
   const canRunChatRealtime$ = new BehaviorSubject(true);
   const projection$ = new BehaviorSubject(true);
-  const observe$ = vi.fn(() => projection$);
-  const service = Object.assign(Object.create(DirectChatAvailabilityService.prototype), {
-    accessControl: { authUid$, canRunChatRealtime$ }, observe$,
-  }) as DirectChatAvailabilityService;
+  const { service, observe$, identity } = fixtureFor(authUid$, canRunChatRealtime$, projection$);
   const values: boolean[] = [];
   const ownerValues: boolean[] = [];
   const mismatched: boolean[] = [];
@@ -122,4 +136,27 @@ it('binds an explicit dialog owner to one session, including same-UID relogin', 
   expect(observe$).toHaveBeenCalledTimes(2);
   expect(sub.closed).toBe(true);
   expect(ownerSub.closed).toBe(true);
+  identity.unsubscribe();
+});
+
+it('revokes a dialog on same-UID operational replacement even without a UID emission', () => {
+  const authUid$ = new BehaviorSubject<string | null>('owner');
+  const gate$ = new BehaviorSubject(true);
+  const projection$ = new BehaviorSubject(true);
+  const { service, replace, observe$, identity } = fixtureFor(authUid$, gate$, projection$);
+  const dialogValues: boolean[] = [];
+  const persistentValues: boolean[] = [];
+  const dialog = service.observeForCurrentUser$('peer', 'owner', true)
+    .subscribe(value => dialogValues.push(value));
+  const persistent = service.observeForCurrentUser$('peer', 'owner')
+    .subscribe(value => persistentValues.push(value));
+  expect(dialogValues.at(-1)).toBe(true);
+  expect(persistentValues.at(-1)).toBe(true);
+  replace('owner');
+  expect(dialog.closed).toBe(true);
+  expect(dialogValues.at(-1)).toBe(false);
+  expect(persistentValues.at(-1)).toBe(true);
+  expect(observe$).toHaveBeenCalledTimes(3);
+  persistent.unsubscribe();
+  identity.unsubscribe();
 });
