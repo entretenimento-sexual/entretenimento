@@ -167,18 +167,26 @@ try {
       const write=page.waitForRequest(r=>endpoint(r.url())==='Write'&&r.method()==='POST',{timeout:15_000});
       await Promise.all([write,page.evaluate(()=>{globalThis.startProbeWrite();})]);
       if(action==='controlled-prepare'||action==='controlled-restore'){
-        assert.equal(await page.evaluate(()=>globalThis.prepareControlledProbe()),'prepared');
+        const firstPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
+        assert.deepEqual(firstPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
+        result.controlledDrainAdmission=[firstPreparation];
         await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
         assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
         assert.equal(await page.evaluate(()=>globalThis.probeState.controlledAdmission),false);
         if(action==='controlled-restore'){
           assert.equal(await page.evaluate(()=>globalThis.restoreControlledProbe()),true);
+          // A server-only read before the next accepted write detects a
+          // denied write that was inadvertently queued for replay.
+          result.controlledServerValueAfterResume=await page.evaluate(()=>globalThis.readControlledServerValue());
+          assert.equal(result.controlledServerValueAfterResume,1);
           assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(2)),true);
           await page.waitForFunction(()=>globalThis.probeState.serverValue===2,null,{timeout:15_000});
           result.controlledRestored=await page.evaluate(()=>({...globalThis.probeState}));
           assert.equal(result.controlledRestored.controlledAcceptedWrites,1);
           assert.equal(result.controlledRestored.controlledAdmission,true);
-          assert.equal(await page.evaluate(()=>globalThis.prepareControlledProbe()),'prepared');
+          const secondPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
+          assert.deepEqual(secondPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
+          result.controlledDrainAdmission.push(secondPreparation);
           assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
         }
         result.controlled=true;
@@ -243,7 +251,7 @@ try {
         assert.equal(result.beforeNavigation.networkPaused,true);
         assert.equal(result.beforeNavigation.controlledAdmission,false);
         assert.equal(result.beforeNavigation.writeAck,true);
-        assert.equal(result.beforeNavigation.controlledRejectedWrites,action==='controlled-restore'?2:1);
+        assert.equal(result.beforeNavigation.controlledRejectedWrites,action==='controlled-restore'?4:2);
         assert.equal(result.beforeNavigation.controlledAcceptedWrites,action==='controlled-restore'?1:0);
         assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
         assert.equal(result.beforeNavigation.controlledStates.at(-1),'prepared');
@@ -289,6 +297,8 @@ try {
       controlledRejectedWrites:result.beforeNavigation?.controlledRejectedWrites??null,
       controlledAcceptedWrites:result.beforeNavigation?.controlledAcceptedWrites??null,
       controlledStates:result.beforeNavigation?.controlledStates??[],
+      controlledDrainAdmission:result.controlledDrainAdmission??[],
+      controlledServerValueAfterResume:result.controlledServerValueAfterResume??null,
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }

@@ -45,8 +45,19 @@ globalThis.controlledProbeWrite=async value=>{
   await setDoc(target,{value});
   return true;
 };
-globalThis.prepareControlledProbe=()=>firstValueFrom(transition.prepare$(()=>auth.currentUser!==null));
+globalThis.prepareControlledProbe=async()=>{
+  const user=auth.currentUser;
+  const preparing=firstValueFrom(transition.prepare$(()=>user!==null&&auth.currentUser===user));
+  // Same JavaScript turn: the real SDK drain has started but no Promise
+  // continuation can run before this admission check.
+  const stateAtAttempt=transition.stateSnapshot;
+  const admissionAtAttempt=admissionOpen;
+  const denied=globalThis.controlledProbeWrite(98);
+  const result=await preparing;
+  return {result,stateAtAttempt,admissionAtAttempt,accepted:await denied};
+};
 globalThis.restoreControlledProbe=()=>firstValueFrom(transition.resume$());
+globalThis.readControlledServerValue=async()=>(await getDocFromServer(target)).data()?.value??null;
 
 async function setup(){
   const {user}=await signInAnonymously(auth);
