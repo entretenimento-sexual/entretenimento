@@ -221,7 +221,8 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
       }),
       catchError((error) => {
         if (origin && this.applicationError.isCurrentSessionOrigin(origin)) {
-          this.reportSilent(error, 'DirectChatService.ensureDirectChatIdWithUser
+          this.reportSilent(error, 'DirectChatService.ensureDirectChatIdWithUser$');
+        }
         return of(null);
       })
     );
@@ -301,115 +302,6 @@ private readonly myDirectChatScope$ = defer(() => combineLatest([
     } catch {
       // Se a camada canônica falhar antes de apresentar a UX, mantém feedback.
       if (this.applicationError.isCurrentSessionOrigin(origin)) this.notifyUser(userMessage);
-    }
-  }
-
-  private reportSilent(error: unknown, context: string): void {
-    try {
-      this.applicationError.report(error, {
-        feature: 'direct-chat',
-        operation: context,
-        fallbackMessage:
-          'Não foi possível concluir uma operação interna do chat direto.',
-        presentation: { surface: 'none', severity: 'error' },
-        metadata: {
-          scope: 'DirectChatService',
-          context,
-        },
-      });
-    } catch {
-      // Diagnóstico secundário nunca interrompe os fallbacks do serviço.
-    }
-  }
-
-  protected notifyUser(message: string): void {
-    try {
-      this.errorNotifier.showError(message);
-    } catch {
-      // noop
-    }
-  }
-}
-);
-        }
-        return of(null);
-      })
-    );
-  }
-
-  refreshParticipantDetailsIfNeeded(chatId: string): void {
-    const safeChatId = (chatId ?? '').trim();
-    if (!safeChatId) return;
-
-    try {
-      this.chatService.refreshParticipantDetailsIfNeeded(safeChatId);
-    } catch (error) {
-      this.reportSilent(
-        error,
-        'DirectChatService.refreshParticipantDetailsIfNeeded'
-      );
-    }
-  }
-
-  private getOpenChatUserMessage(error: unknown): string {
-    const code = String(
-      (error as { code?: unknown } | null)?.code ?? ''
-    ).toLowerCase();
-
-    const message = String(
-      (error as { message?: unknown } | null)?.message ?? ''
-    ).toLowerCase();
-
-    if (code.includes('resource-exhausted')) {
-      return 'Muitas tentativas de abrir conversas. Tente novamente mais tarde.';
-    }
-
-    if (code.includes('unauthenticated')) {
-      return 'Entre novamente para iniciar uma conversa.';
-    }
-
-    if (code.includes('failed-precondition')) {
-      if (message.includes('conexão precisa estar aceita')) {
-        return 'Vocês precisam estar conectados para iniciar uma conversa.';
-      }
-
-      if (message.includes('verifique seu e-mail')) {
-        return 'Verifique seu e-mail antes de iniciar conversas.';
-      }
-
-      return 'Não foi possível iniciar a conversa nas condições atuais.';
-    }
-
-    if (code.includes('permission-denied')) {
-      return 'Esta conversa não está disponível.';
-    }
-
-    return 'Não foi possível abrir a conversa agora.';
-  }
-
-  private reportOpenChatError(error: unknown): void {
-    const userMessage = this.getOpenChatUserMessage(error);
-
-    try {
-      this.applicationError.report(error, {
-        feature: 'direct-chat',
-        operation: 'DirectChatService.ensureDirectChatIdWithUser$',
-        fallbackMessage: userMessage,
-        codeMessages: {
-          unauthenticated: userMessage,
-          'failed-precondition': userMessage,
-          'permission-denied': userMessage,
-          'resource-exhausted': userMessage,
-        },
-        presentation: { surface: 'snackbar', severity: 'error' },
-        metadata: {
-          scope: 'DirectChatService',
-          context: 'DirectChatService.ensureDirectChatIdWithUser$',
-        },
-      });
-    } catch {
-      // Se a camada canônica falhar antes de apresentar a UX, mantém feedback.
-      this.notifyUser(userMessage);
     }
   }
 

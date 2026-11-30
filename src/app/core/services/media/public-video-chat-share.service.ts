@@ -145,16 +145,7 @@ export class PublicVideoChatShareService {
     origin: ErrorSessionOrigin
   ): void {
     this.globalErrorHandler.report(error, {
-      operation: 'sendToChat
-      fallbackMessage: this.resolveUserMessage(error),
-      metadata: {
-        scope: 'PublicVideoChatShareService',
-        ...context,
-      },
-    });
-  }
-}
-,
+      operation: 'sendToChat$',
       sessionOrigin: origin,
       fallbackMessage: this.resolveUserMessage(error),
       metadata: {
