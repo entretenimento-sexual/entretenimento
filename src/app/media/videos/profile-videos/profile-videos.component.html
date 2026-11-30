@@ -127,7 +127,7 @@
                   <app-video-simple-editor-controls
                     [draftContext]="editorDraftContext"
                     [previewUrl]="previewUrl"
-                    [disabled]="isUploadActive()"
+                    [disabled]="isUploadActive() || !!(preparedVideo$ | async)"
                     (scopedPosterChange)="onEditorPosterChange($event)"
                     (scopedStateChange)="onEditorStateChange($event)"
                   >
