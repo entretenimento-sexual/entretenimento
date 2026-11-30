@@ -369,7 +369,7 @@ jobs:
         continue-on-error: true
         shell: bash
         run: |
-          set -o pipefail
+          set -eo pipefail
           npm run test:friendship:bilateral:e2e 2>&1 | tee logs/bilateral-block-two-sessions.log
           node scripts/quality/run-public-media-access-emulator.mjs 2>&1 | tee logs/friendship-transaction-emulator.log
 

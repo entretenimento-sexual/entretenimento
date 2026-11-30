@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
 import { db } from '../../firebaseApp';
-import { TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION } from '../../compliance/platform-legal.constants';
+import {
+  TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
+} from '../../compliance/platform-legal.constants';
 import { executeSendFriendRequest } from './send-friend-request.handler';
 
 const host = process.env.FIRESTORE_EMULATOR_HOST;
@@ -82,7 +84,10 @@ test('same intent identifier with changed normalized payload is rejected without
 
 test('expired identifiers and revoked access cannot replay or create mutations', async () => {
   const f = await fixture();
-  await assert.rejects(executeSendFriendRequest(f.a, f.b, null, command(Date.now() - 25 * 60 * 60 * 1000)), { code: 'invalid-argument' });
+  await assert.rejects(
+    executeSendFriendRequest(f.a, f.b, null, command(Date.now() - 25 * 60 * 60 * 1000)),
+    { code: 'invalid-argument' }
+  );
   assert.equal((await f.req.get()).exists, false);
   const id = command();
   await executeSendFriendRequest(f.a, f.b, null, id);

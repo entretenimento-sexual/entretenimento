@@ -210,169 +210,169 @@ export async function executeSendFriendRequest(
   rawMessage: string | null,
   commandId?: string
 ): Promise<SendFriendRequestCommandResponse> {
-    const message = normalizeMessage(rawMessage);
-    if (!/^[A-Za-z0-9_-]{1,128}$/.test(requesterUid) ||
+  const message = normalizeMessage(rawMessage);
+  if (!/^[A-Za-z0-9_-]{1,128}$/.test(requesterUid) ||
         !/^[A-Za-z0-9_-]{1,128}$/.test(targetUid) || requesterUid === targetUid) {
-      throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
-    }
+    throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
+  }
+  if (commandId !== undefined) validateCommandId(commandId);
+  const requestId = buildRequestId(requesterUid, targetUid);
+  const incarnationId = randomUUID();
+  const receiptRef = commandId === undefined ? null :
+    db.collection('friendship_command_receipts').doc(digest([requesterUid, commandId]));
+  const binding = digest(['send-friend-request', targetUid, message]);
+
+  return db.runTransaction(async (transaction): Promise<SendFriendRequestCommandResponse> => {
     if (commandId !== undefined) validateCommandId(commandId);
-    const requestId = buildRequestId(requesterUid, targetUid);
-    const incarnationId = randomUUID();
-    const receiptRef = commandId === undefined ? null :
-      db.collection('friendship_command_receipts').doc(digest([requesterUid, commandId]));
-    const binding = digest(['send-friend-request', targetUid, message]);
+    const receipt = receiptRef ? await transaction.get(receiptRef) : null;
+    const requesterRef = db.collection('users').doc(requesterUid);
+    const targetRef = db.collection('users').doc(targetUid);
 
-    return db.runTransaction(async (transaction): Promise<SendFriendRequestCommandResponse> => {
-      if (commandId !== undefined) validateCommandId(commandId);
-      const receipt = receiptRef ? await transaction.get(receiptRef) : null;
-      const requesterRef = db.collection('users').doc(requesterUid);
-      const targetRef = db.collection('users').doc(targetUid);
+    const requesterFriendRef = requesterRef.collection('friends').doc(targetUid);
+    const targetFriendRef = targetRef.collection('friends').doc(requesterUid);
 
-      const requesterFriendRef = requesterRef.collection('friends').doc(targetUid);
-      const targetFriendRef = targetRef.collection('friends').doc(requesterUid);
+    const requesterBlockRef = requesterRef.collection('blocks').doc(targetUid);
+    const targetBlockRef = targetRef.collection('blocks').doc(requesterUid);
 
-      const requesterBlockRef = requesterRef.collection('blocks').doc(targetUid);
-      const targetBlockRef = targetRef.collection('blocks').doc(requesterUid);
+    const requestRef = db.collection('friendRequests').doc(requestId);
+    const reverseRequestRef = db
+      .collection('friendRequests')
+      .doc(buildRequestId(targetUid, requesterUid));
+    const targetPreferencesRef = db.collection('preferences').doc(targetUid);
+    const notificationRef = db
+      .collection('notifications')
+      .doc(buildFriendRequestNotificationId(requestId));
 
-      const requestRef = db.collection('friendRequests').doc(requestId);
-      const reverseRequestRef = db
-        .collection('friendRequests')
-        .doc(buildRequestId(targetUid, requesterUid));
-      const targetPreferencesRef = db.collection('preferences').doc(targetUid);
-      const notificationRef = db
-        .collection('notifications')
-        .doc(buildFriendRequestNotificationId(requestId));
+    const [
+      requesterSnapshot,
+      targetSnapshot,
+      requesterFriendSnapshot,
+      targetFriendSnapshot,
+      requesterBlockSnapshot,
+      targetBlockSnapshot,
+      requestSnapshot,
+      reverseRequestSnapshot,
+      targetPreferencesSnapshot,
+    ] = await Promise.all([
+      transaction.get(requesterRef),
+      transaction.get(targetRef),
+      transaction.get(requesterFriendRef),
+      transaction.get(targetFriendRef),
+      transaction.get(requesterBlockRef),
+      transaction.get(targetBlockRef),
+      transaction.get(requestRef),
+      transaction.get(reverseRequestRef),
+      transaction.get(targetPreferencesRef),
+    ]);
 
-      const [
-        requesterSnapshot,
-        targetSnapshot,
-        requesterFriendSnapshot,
-        targetFriendSnapshot,
-        requesterBlockSnapshot,
-        targetBlockSnapshot,
-        requestSnapshot,
-        reverseRequestSnapshot,
-        targetPreferencesSnapshot,
-      ] = await Promise.all([
-        transaction.get(requesterRef),
-        transaction.get(targetRef),
-        transaction.get(requesterFriendRef),
-        transaction.get(targetFriendRef),
-        transaction.get(requesterBlockRef),
-        transaction.get(targetBlockRef),
-        transaction.get(requestRef),
-        transaction.get(reverseRequestRef),
-        transaction.get(targetPreferencesRef),
-      ]);
+    const requester = requesterSnapshot.data() as FriendshipUserDoc | undefined;
+    const target = targetSnapshot.data() as FriendshipUserDoc | undefined;
+    const targetPreferences = targetPreferencesSnapshot.data() as PreferencesDoc | undefined;
 
-      const requester = requesterSnapshot.data() as FriendshipUserDoc | undefined;
-      const target = targetSnapshot.data() as FriendshipUserDoc | undefined;
-      const targetPreferences = targetPreferencesSnapshot.data() as PreferencesDoc | undefined;
+    assertUserCanUseFriendship(requester, 'actor');
+    assertUserCanUseFriendship(target, 'target');
+    assertPlatformAccountAccessData(requester);
+    assertPlatformAccountAccessData(target);
 
-      assertUserCanUseFriendship(requester, 'actor');
-      assertUserCanUseFriendship(target, 'target');
-      assertPlatformAccountAccessData(requester);
-      assertPlatformAccountAccessData(target);
+    if (
+      isBilateralBlockActive({
+        actorBlock: requesterBlockSnapshot.data(),
+        targetBlock: targetBlockSnapshot.data(),
+      })
+    ) {
+      throw new HttpsError(
+        'permission-denied',
+        'Não foi possível enviar esta conexão.'
+      );
+    }
 
-      if (
-        isBilateralBlockActive({
-          actorBlock: requesterBlockSnapshot.data(),
-          targetBlock: targetBlockSnapshot.data(),
-        })
-      ) {
-        throw new HttpsError(
-          'permission-denied',
-          'Não foi possível enviar esta conexão.'
-        );
-      }
-
-      // Authorization is checked even on replay. A receipt is historical,
-      // never proof of current friendship or permission.
-      if (receipt?.exists) {
-        if (receipt.get('binding') !== binding ||
+    // Authorization is checked even on replay. A receipt is historical,
+    // never proof of current friendship or permission.
+    if (receipt?.exists) {
+      if (receipt.get('binding') !== binding ||
             receipt.get('requestId') !== requestId ||
             receipt.get('status') !== 'pending' ||
             typeof receipt.get('incarnationId') !== 'string') {
-          throw new HttpsError('failed-precondition', 'Comando incompatível.');
-        }
-        return { requestId, status: 'pending', incarnationId: receipt.get('incarnationId') as string };
+        throw new HttpsError('failed-precondition', 'Comando incompatível.');
       }
+      return { requestId, status: 'pending', incarnationId: receipt.get('incarnationId') as string };
+    }
 
-      if (requesterFriendSnapshot.exists || targetFriendSnapshot.exists) {
-        throw new HttpsError('already-exists', 'Vocês já estão conectados.');
-      }
+    if (requesterFriendSnapshot.exists || targetFriendSnapshot.exists) {
+      throw new HttpsError('already-exists', 'Vocês já estão conectados.');
+    }
 
-      const existingRequest = requestSnapshot.data() as
+    const existingRequest = requestSnapshot.data() as
         | FriendRequestDoc
         | undefined;
 
-      if (requestSnapshot.exists && existingRequest?.status === 'pending') {
-        throw new HttpsError(
-          'already-exists',
-          'Já existe uma solicitação pendente para este perfil.'
-        );
-      }
+    if (requestSnapshot.exists && existingRequest?.status === 'pending') {
+      throw new HttpsError(
+        'already-exists',
+        'Já existe uma solicitação pendente para este perfil.'
+      );
+    }
 
-      const reverseRequest = reverseRequestSnapshot.data() as
+    const reverseRequest = reverseRequestSnapshot.data() as
         | FriendRequestDoc
         | undefined;
 
-      if (
-        reverseRequestSnapshot.exists &&
+    if (
+      reverseRequestSnapshot.exists &&
         reverseRequest?.status === 'pending'
-      ) {
-        throw new HttpsError(
-          'failed-precondition',
-          'Este perfil já enviou uma solicitação para você. Revise suas solicitações recebidas.'
-        );
-      }
+    ) {
+      throw new HttpsError(
+        'failed-precondition',
+        'Este perfil já enviou uma solicitação para você. Revise suas solicitações recebidas.'
+      );
+    }
 
-      const now = FieldValue.serverTimestamp();
-      stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
-      const requesterNickname = displayNickname(requester);
+    const now = FieldValue.serverTimestamp();
+    stagePendingFriendRequestInvalidation(transaction, requesterSnapshot, targetSnapshot);
+    const requesterNickname = displayNickname(requester);
 
-      transaction.set(requestRef, {
-        requesterUid,
-        targetUid,
-        message,
-        incarnationId,
-        status: 'pending',
+    transaction.set(requestRef, {
+      requesterUid,
+      targetUid,
+      message,
+      incarnationId,
+      status: 'pending',
+      createdAt: now,
+      updatedAt: now,
+      policyVersion: 1,
+      source: 'callable',
+    });
+
+    if (allowsConnectionNotifications(targetPreferences)) {
+      transaction.set(notificationRef, {
+        userId: targetUid,
+        type: 'social',
+        title: 'Nova solicitação de conexão',
+        body: `${requesterNickname} quer se conectar com você.`,
+        route: '/friends/requests',
+        requestId,
+        actorUid: requesterUid,
+        readAt: null,
         createdAt: now,
         updatedAt: now,
-        policyVersion: 1,
-        source: 'callable',
-      });
+      }, { merge: true });
+    }
 
-      if (allowsConnectionNotifications(targetPreferences)) {
-        transaction.set(notificationRef, {
-          userId: targetUid,
-          type: 'social',
-          title: 'Nova solicitação de conexão',
-          body: `${requesterNickname} quer se conectar com você.`,
-          route: '/friends/requests',
-          requestId,
-          actorUid: requesterUid,
-          readAt: null,
-          createdAt: now,
-          updatedAt: now,
-        }, { merge: true });
-      }
-
-      transaction.set(db.collection('friendship_audit').doc(), {
-        action: 'send-friend-request',
-        requesterUid,
-        targetUid,
-        requestId,
-        incarnationId,
-        notificationSuppressed: !allowsConnectionNotifications(targetPreferences),
-        createdAt: now,
-        source: 'callable',
-      });
-      if (receiptRef) {
-        transaction.create(receiptRef, {
-          binding, requestId, incarnationId, status: 'pending', createdAt: now,
-        });
-      }
-      return { requestId, status: 'pending', incarnationId };
+    transaction.set(db.collection('friendship_audit').doc(), {
+      action: 'send-friend-request',
+      requesterUid,
+      targetUid,
+      requestId,
+      incarnationId,
+      notificationSuppressed: !allowsConnectionNotifications(targetPreferences),
+      createdAt: now,
+      source: 'callable',
     });
+    if (receiptRef) {
+      transaction.create(receiptRef, {
+        binding, requestId, incarnationId, status: 'pending', createdAt: now,
+      });
+    }
+    return { requestId, status: 'pending', incarnationId };
+  });
 }
