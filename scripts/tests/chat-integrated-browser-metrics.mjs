@@ -352,3 +352,36 @@ export function summarizeNativeFetchEvidence(errors,calls){
       candidates:matches.map(call=>({sequence:call.sequence,deltaMs:error.wallMs-call.wallMs}))};
   });
 }
+
+ 
+// Diagnostic only: join independent runner evidence without treating temporal
+// proximity or Fetch invocation as proof of cancellation or server non-ingress.
+export function summarizeWebKitFetchNavigationEvidence(errors, fetchEvidence, navigations, requests) {
+  const endpointKind = endpoint => {
+    if (endpoint === 'http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel') return 'firestore-listen';
+    if (endpoint === 'http://127.0.0.1:18080/google.firestore.v1.Firestore/Write/channel') return 'firestore-write';
+    if (typeof endpoint === 'string' && /^http:\/\/127\.0\.0\.1:15001\/[^/?#]+\/us-central1\/[A-Za-z0-9_]+$/.test(endpoint)) return 'functions';
+    return 'other';
+  };
+  return errors.map(error => {
+    const knownDocument=Number.isInteger(error.document)&&error.document>=1&&Number.isFinite(error.atMs);
+    const transitions=knownDocument?navigations.filter(n=>n.name===error.name&&n.from===error.document&&
+      Number.isFinite(n.startMs)&&n.startMs<=error.atMs&&error.atMs-n.startMs<=500):[];
+    const complete=transitions.filter(n=>n.ambiguous===false&&n.to===n.from+1&&
+      Number.isFinite(n.commitMs)&&error.atMs<=n.commitMs);
+    const fetchRows=fetchEvidence.filter(row=>row.id===error.id);
+    const fetchMatch=fetchRows.length!==1?'unknown':
+      fetchRows[0].uniqueInvocationCandidate===true?'unique':
+      fetchRows[0].candidateCount>0?'ambiguous':'none';
+    const matches=knownDocument&&typeof error.url==='string'&&error.url.length>0?requests.filter(row=>
+      row.name===error.name&&row.document===error.document&&row.url===error.url&&
+      Number.isFinite(row.startMs)&&row.startMs<=error.atMs&&Number.isFinite(row.endMs)&&
+      Math.abs(row.endMs-error.atMs)<=500):[];
+    return {id:error.id,endpointKind:endpointKind(error.endpoint),fetchMatch,
+      navigation:!knownDocument?'unknown-document':transitions.length===0?'no-recent-outgoing-transition':
+        transitions.length===1&&complete.length===1?'bounded-replacement':'ambiguous-or-incomplete',
+      transport:matches.length===0?'none':matches.length!==1?'ambiguous':
+        matches[0].status===null&&matches[0].terminal==='failed'&&matches[0].failureCategory==='Load request cancelled'
+          ?'observed-cancellation':'other-terminal'};
+  });
+}

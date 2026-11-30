@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -2234,6 +2234,16 @@ try {
     observedInvocations:nativeFetchCalls.length,errors:fetchEvidence.length,
     exactCandidates:fetchEvidence.filter(row=>row.candidateCount>0).length,
     uniqueCandidates:fetchEvidence.filter(row=>row.uniqueInvocationCandidate).length}));
+  if(browserEngine==='webkit'){
+    const rows=summarizeWebKitFetchNavigationEvidence(provenanceErrors,fetchEvidence,provenanceNavigations,[...browserNetworkRequests.values()]);
+    const counts=rows.reduce((out,row)=>{
+      const key=[row.endpointKind,row.fetchMatch,row.navigation,row.transport].join(':');
+      out[key]=(out[key]??0)+1;
+      return out;
+    },{});
+    writeFileSync(resolve(out,'browser-fetch-navigation-evidence.json'),JSON.stringify({diagnosticOnly:true,strictPageerrorGate:true,counts,rows},null,2));
+    console.log('Browser Fetch navigation evidence '+JSON.stringify({diagnosticOnly:true,total:rows.length,counts}));
+  }
   console.log('Browser native XHR evidence '+JSON.stringify({diagnosticOnly:true,observedEvents:nativeXhrEvents.length,
     signatures,errors:xhrEvidence.length,exactCandidates:xhrEvidence.filter(row=>row.candidateCount===1).length,
     xhrErrorsCorroborated:xhrEvidence.filter(row=>row.xhrErrorCorroborated).length,

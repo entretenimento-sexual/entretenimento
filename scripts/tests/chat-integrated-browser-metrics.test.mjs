@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence } from './chat-integrated-browser-metrics.mjs';
+import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -380,4 +380,22 @@ test('Fetch evidence requires one exact prior invocation in the same document an
   assert.equal(summarizeNativeFetchEvidence([error],[call,{...call,sequence:2}])[0].uniqueInvocationCandidate,false);
   assert.equal(summarizeNativeFetchEvidence([error,{...error,id:2}],[call])[0].uniqueInvocationCandidate,false);
   assert.equal(summarizeNativeFetchEvidence([{...error,url:null}],[call])[0].candidateCount,0);
+});
+
+test('Fetch navigation evidence stays diagnostic and distinguishes completed, missing and ambiguous transitions',()=>{
+  const endpoint='http://127.0.0.1:18080/google.firestore.v1.Firestore/Listen/channel';
+  const error={id:1,name:'a',document:2,atMs:200,url:endpoint+'?secret=hidden',endpoint};
+  const fetch=[{id:1,candidateCount:1,uniqueInvocationCandidate:true}];
+  const transition={name:'a',from:2,to:3,startMs:100,commitMs:250,ambiguous:false};
+  const request={name:'a',document:2,url:error.url,startMs:90,endMs:201,status:null,terminal:'failed',failureCategory:'Load request cancelled'};
+  const summarize=(nav,req=request)=>summarizeWebKitFetchNavigationEvidence([error],fetch,nav,[req])[0];
+  assert.deepEqual(summarize([transition]),{id:1,endpointKind:'firestore-listen',fetchMatch:'unique',navigation:'bounded-replacement',transport:'observed-cancellation'});
+  assert.equal(summarize([]).navigation,'no-recent-outgoing-transition');
+  assert.equal(summarize([{...transition,to:null,commitMs:null}]).navigation,'ambiguous-or-incomplete');
+  assert.equal(summarize([transition,transition]).navigation,'ambiguous-or-incomplete');
+  assert.equal(summarize([{...transition,from:1}]).navigation,'no-recent-outgoing-transition');
+  assert.equal(summarize([transition],{...request,document:3}).transport,'none');
+  assert.equal(summarize([transition],{...request,status:200}).transport,'other-terminal');
+  assert.equal(JSON.stringify(summarize([transition])).includes('secret'),false);
+  assert.equal(JSON.stringify(summarize([transition])).includes(endpoint),false);
 });
