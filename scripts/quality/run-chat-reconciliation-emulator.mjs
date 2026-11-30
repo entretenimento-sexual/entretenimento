@@ -53,6 +53,7 @@ try {
     'functions/lib/account_lifecycle/account-shared-message-anonymization.discovery.emulator.test.js',
     'functions/lib/chat/direct-chat/application/reconcile-direct-chat-access.handler.test.js',
     'functions/lib/chat/direct-chat/application/ensure-direct-chat.handler.test.js',
+    'functions/lib/chat/direct-chat/application/admin-direct-chat-initiation-settings.emulator.test.js',
     'functions/lib/chat/direct-chat/application/send-direct-message.handler.test.js',
     'functions/lib/chat/direct-chat/application/delete-direct-message.handler.test.js',
     // Reconciliador e auditoria unread precisam rodar com emulador real.

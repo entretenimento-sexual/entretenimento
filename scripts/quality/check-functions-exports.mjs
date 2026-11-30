@@ -354,6 +354,8 @@ const expectedDeploymentExports = [
 ];
 
 const requiredExports = [
+  'getAdminDirectChatInitiationSettings',
+  'updateAdminDirectChatInitiationSettings',
   'syncAccountLifecycleSubscriptionProjection',
   'reconcileAccountLifecycleBilling',
   'reconcileModerationSuspensions',
