@@ -36,6 +36,13 @@ export function friendshipReceiptRetentionFields(commandId: string, requesterUid
   };
 }
 
+const INCARNATION_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+export function normalizeFriendRequestIncarnation(value: unknown): string | null {
+  return typeof value === 'string' && INCARNATION_ID_PATTERN.test(value)
+    ? value : null;
+}
+
 export interface TerminalFriendRequestCommand {
   commandId: string;
   incarnationId: string;
@@ -56,7 +63,7 @@ export async function prepareTerminalFriendRequestCommand(
   targetUid: string
 ) {
   validateCommandId(command.commandId);
-  if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(command.incarnationId)) {
+  if (normalizeFriendRequestIncarnation(command.incarnationId) === null) {
     throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
   }
   const receiptRef = db.collection('friendship_command_receipts').doc(digest([actorUid, command.commandId]));

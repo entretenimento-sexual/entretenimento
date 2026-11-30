@@ -15,6 +15,7 @@ import {
 } from '../../account_lifecycle/interaction-access.policy';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { db } from '../../firebaseApp';
+import { normalizeFriendRequestIncarnation } from './friendship-command-receipt';
 import {
   REQUIRE_CALLABLE_APP_CHECK,
   assertCallableAppCheck,
@@ -33,6 +34,7 @@ interface PendingFriendRequestsRequest {
 
 interface PendingFriendRequestItem {
   id: string;
+  incarnationId?: string;
   requesterUid: string;
   targetUid: string;
   message: string | null;
@@ -260,8 +262,10 @@ export const getPendingFriendRequests =
           continue;
         }
 
+        const incarnationId = normalizeFriendRequestIncarnation(candidate.data['incarnationId']);
         items.push({
           id: candidate.document.id,
+          ...(incarnationId === null ? {} : { incarnationId }),
           requesterUid: candidate.requesterUid,
           targetUid: candidate.targetUid,
           message: normalizeMessage(candidate.data['message']),

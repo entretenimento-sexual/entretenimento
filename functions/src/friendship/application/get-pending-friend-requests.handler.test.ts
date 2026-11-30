@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { normalizeFriendRequestIncarnation } from './friendship-command-receipt';
 
 import {
   friendRequestCounterpartUid,
@@ -92,6 +93,17 @@ describe('pending friend requests admission compatibility', () => {
       assert.throws(() => assertPendingReadAdmissionVersion(2, minimum), {
         code: 'internal',
       });
+    }
+  });
+});
+
+
+describe('immutable request incarnation projection', () => {
+  it('preserves an exact canonical UUID without deriving identity from other fields', () => {
+    const id = '6f35e159-8d5f-4a6f-a68e-c29e93de41ad';
+    assert.equal(normalizeFriendRequestIncarnation(id), id);
+    for (const invalid of [undefined, null, '', 123, 'requester_target', ' ' + id, id.toUpperCase()]) {
+      assert.equal(normalizeFriendRequestIncarnation(invalid), null);
     }
   });
 });

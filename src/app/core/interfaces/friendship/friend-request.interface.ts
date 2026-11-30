@@ -4,6 +4,8 @@ export type FriendRequestStatus =
 
 export interface FriendRequest {
   id?: string;
+  /** Server-generated identity of this request cycle; absent for legacy requests. */
+  incarnationId?: string;
   requesterUid: string;
   targetUid: string;
   message?: string;
