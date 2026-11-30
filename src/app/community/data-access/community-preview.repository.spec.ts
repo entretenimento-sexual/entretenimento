@@ -1,6 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { Functions } from '@angular/fire/functions';
-import { BehaviorSubject, firstValueFrom } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, NEVER } from 'rxjs';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { CommunityPreviewRepository } from './community-preview.repository';
@@ -19,6 +20,11 @@ describe('CommunityPreviewRepository discovery concurrency', () => {
     TestBed.configureTestingModule({ providers: [
       { provide: Functions, useValue: {} },
       { provide: AuthSessionService, useValue: session },
+      { provide: NotificationSessionLifecycleService, useValue: {
+        captureSessionOrigin: () => ({}),
+        isCurrentOrigin: () => !session.isTerminatingSnapshot,
+        observeOriginRevocation$: () => NEVER,
+      } },
     ] });
     const repo = TestBed.inject(CommunityPreviewRepository);
     const page = { items: [], nextCursor: null, generatedAt: 123 };

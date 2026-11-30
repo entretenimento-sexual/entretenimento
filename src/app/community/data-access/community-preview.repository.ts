@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
+import { NotificationSessionLifecycleService } from '@core/services/error-handler/notification-session-lifecycle.service';
 import { Observable, defer, from, map, of } from 'rxjs';
 
 import { normalizeCommunityDiscoveryPageSize } from './community-discovery.contract';
@@ -24,7 +25,8 @@ import { sanitizeCommunityPublicDiscoveryPage } from './community-public-visibil
 export class CommunityPreviewRepository {
   private readonly functions = inject(Functions);
   private readonly session = inject(AuthSessionService);
-  private readonly inFlight = new SessionReadInFlight<unknown>(this.session);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
+  private readonly inFlight = new SessionReadInFlight<unknown>(this.session, this.lifecycle);
 
   private readonly getDiscoveryPageCallable = httpsCallable<
     CommunityDiscoveryPageRequest,

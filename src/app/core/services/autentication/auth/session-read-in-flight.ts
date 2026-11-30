@@ -1,6 +1,10 @@
 import type { User } from 'firebase/auth';
 import { EMPTY, NEVER, Observable, ReplaySubject, catchError, defer, filter, finalize, merge, of, share, takeUntil, tap, throwError } from 'rxjs';
 import type { AuthSessionService } from './auth-session.service';
+import type { ErrorSessionOrigin, NotificationSessionLifecycleService } from '../../error-handler/notification-session-lifecycle.service';
+
+type OperationalScope = Pick<NotificationSessionLifecycleService,
+  'captureSessionOrigin' | 'isCurrentOrigin' | 'observeOriginRevocation$'>;
 
 type SessionScope = Pick<AuthSessionService,
   'uid$' | 'currentAuthUser' | 'terminationVersionSnapshot' | 'isTerminatingSnapshot'> &
@@ -9,6 +13,7 @@ type SessionScope = Pick<AuthSessionService,
 interface PendingRead<T> {
   readonly user: User;
   readonly version: number;
+  readonly origin: ErrorSessionOrigin | null;
   readonly stream$: Observable<T>;
 }
 
@@ -21,7 +26,10 @@ interface PendingRead<T> {
 export class SessionReadInFlight<T> {
   private readonly pending = new Map<string, PendingRead<T>>();
 
-  constructor(private readonly session: SessionScope) {}
+  constructor(
+    private readonly session: SessionScope,
+    private readonly lifecycle?: OperationalScope
+  ) {}
 
   read$(requestKey: string, load: (markStarted: () => void) => Observable<T>, expectedUid?: string,
     cancelBeforeStart = false): Observable<T> {
@@ -39,11 +47,19 @@ export class SessionReadInFlight<T> {
         }));
       }
 
+      const origin = this.lifecycle?.captureSessionOrigin() ?? null;
+      if (this.lifecycle && !this.lifecycle.isCurrentOrigin(origin)) {
+        return throwError(() => Object.assign(new Error('Sessão operacional indisponível para leitura.'), {
+          code: 'functions/unauthenticated',
+        }));
+      }
       const key = JSON.stringify([user.uid, requestKey]);
       const isCurrent = () => this.session.currentAuthUser === user &&
-        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot;
+        this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot &&
+        (!this.lifecycle || this.lifecycle.isCurrentOrigin(origin));
       const existing = this.pending.get(key);
-      if (existing && existing.user === user && existing.version === version) {
+      if (existing && existing.user === user && existing.version === version &&
+        (!this.lifecycle || this.lifecycle.isCurrentOrigin(existing.origin))) {
         return existing.stream$;
       }
 
@@ -54,12 +70,15 @@ export class SessionReadInFlight<T> {
       const uidRevoked$ = this.session.uid$.pipe(filter(uid => uid !== user.uid || !isCurrent()));
       // UID streams may suppress same-UID emissions. Release retained reads
       // when the operational authentication authority reports a replacement.
-      const revoked$ = this.session.authUser$ ? merge(uidRevoked$,
+      const technicalRevoked$ = this.session.authUser$ ? merge(uidRevoked$,
         this.session.authUser$.pipe(filter(active => active !== user || !isCurrent()))) : uidRevoked$;
+      const revoked$ = this.lifecycle && origin
+        ? merge(technicalRevoked$, this.lifecycle.observeOriginRevocation$(origin))
+        : technicalRevoked$;
       // Queued admission is cancellable until the actual transport begins.
       // Other callers retain the original in-flight semantics by default.
       let started = !cancelBeforeStart;
-      const stream$ = defer(() => load(() => { started = true; })).pipe(
+      const stream$ = defer(() => isCurrent() ? load(() => { started = true; }) : EMPTY).pipe(
         takeUntil(revoked$),
         filter(() => isCurrent()),
         // A same-UID SDK replacement may not emit on uid$. Never deliver its stale error.
@@ -70,7 +89,7 @@ export class SessionReadInFlight<T> {
         share({ connector: () => new ReplaySubject<T>(1), resetOnError: true,
           resetOnComplete: false, resetOnRefCountZero: () => started ? NEVER : of(void 0) })
       );
-      entry = { user, version, stream$ };
+      entry = { user, version, origin, stream$ };
       this.pending.set(key, entry);
       return stream$;
     });

@@ -1,5 +1,6 @@
 import type { User } from 'firebase/auth';
-import { BehaviorSubject, defer, firstValueFrom, from, Observable, of } from 'rxjs';
+import { BehaviorSubject, defer, filter, firstValueFrom, from, map, Observable, of, take } from 'rxjs';
+import type { ErrorSessionOrigin } from '../../error-handler/notification-session-lifecycle.service';
 import { describe, expect, it, vi } from 'vitest';
 import { SessionReadInFlight } from './session-read-in-flight';
 
@@ -133,5 +134,66 @@ describe('SessionReadInFlight', () => {
     const error = new Error('permission-denied');
     await expect(firstValueFrom(reads.read$('page', () => defer(() => { throw error; })))).rejects.toBe(error);
     await expect(firstValueFrom(reads.read$('page', () => of('new')))).resolves.toBe('new');
+  });
+  it('revoga leitura retida e impede compartilhamento após restauração do mesmo User técnico', async () => {
+    const { session } = setup();
+    const generation$ = new BehaviorSubject(0);
+    let active = true;
+    const tokens = new WeakMap<ErrorSessionOrigin, number>();
+    const isCurrentOrigin = (origin: ErrorSessionOrigin | null) =>
+      active && !!origin && tokens.get(origin) === generation$.value;
+    const lifecycle = {
+      captureSessionOrigin: () => {
+        if (!active) return null;
+        const origin = {} as ErrorSessionOrigin;
+        tokens.set(origin, generation$.value);
+        return origin;
+      },
+      isCurrentOrigin,
+      observeOriginRevocation$: (origin: ErrorSessionOrigin) =>
+        generation$.pipe(filter(() => !isCurrentOrigin(origin)), take(1), map(() => void 0)),
+    };
+    const reads = new SessionReadInFlight<string>(session, lifecycle);
+    let finish!: (value: string) => void;
+    const load = vi.fn(() => from(new Promise<string>(resolve => { finish = resolve; })));
+    const old = reads.read$('page', load).subscribe();
+    old.unsubscribe();
+    const seen: string[] = [];
+    const pending = reads.read$('page', load).subscribe(value => seen.push(value));
+    expect(load).toHaveBeenCalledTimes(1);
+    const previousFinish = finish;
+    const technical = session.currentAuthUser;
+    active = false;
+    generation$.next(1);
+    expect(pending.closed).toBe(true);
+    await expect(firstValueFrom(reads.read$('page', load))).rejects.toMatchObject({code:'functions/unauthenticated'});
+    expect(load).toHaveBeenCalledTimes(1);
+    active = true;
+    generation$.next(2);
+    expect(session.currentAuthUser).toBe(technical);
+    const next = firstValueFrom(reads.read$('page', load));
+    expect(load).toHaveBeenCalledTimes(2);
+    previousFinish('obsolete');
+    finish('fresh');
+    expect(await next).toBe('fresh');
+    expect(seen).toEqual([]);
+    expect(generation$.observers).toHaveLength(0);
+  });
+
+  it('cancela admissão enfileirada por revogação operacional sem alterar o UID', () => {
+    const { session } = setup();
+    const active$ = new BehaviorSubject(true);
+    const token = {} as ErrorSessionOrigin;
+    const reads = new SessionReadInFlight<string>(session, {
+      captureSessionOrigin: () => active$.value ? token : null,
+      isCurrentOrigin: origin => active$.value && origin === token,
+      observeOriginRevocation$: () => active$.pipe(filter(active => !active), take(1), map(() => void 0)),
+    });
+    const cleanup = vi.fn();
+    const queued = reads.read$('queued', () => new Observable<string>(() => cleanup), 'a', true).subscribe();
+    active$.next(false);
+    expect(queued.closed).toBe(true);
+    expect(cleanup).toHaveBeenCalledOnce();
+    expect(active$.observers).toHaveLength(0);
   });
 });
