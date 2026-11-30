@@ -26,10 +26,13 @@ interface TransitionAttempt { cancelled: boolean; }
  */
 export class ControlledDocumentTransportTransition {
   private readonly state = new BehaviorSubject<ControlledDocumentTransportState>('idle');
-  readonly state$ = this.state.asObservable();
+  // Read the latest snapshot, not an outer emission superseded by a reentrant observer.
+  readonly state$ = this.state.pipe(map(() => this.state.value), distinctUntilChanged());
   readonly canAdmit$ = this.state$.pipe(map(state => state === 'idle'), distinctUntilChanged());
 
   private active: TransitionAttempt | null = null;
+
+  get stateSnapshot(): ControlledDocumentTransportState { return this.state.value; }
 
   constructor(
     private readonly port: ControlledDocumentTransportPort,
