@@ -25,7 +25,9 @@ import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import { isBilateralBlockActive } from './bilateral-block-access.policy';
-import { digest, validateCommandId } from './friendship-command-receipt';
+import {
+  digest, validateCommandId, friendshipReceiptRetentionFields,
+} from './friendship-command-receipt';
 
 interface SendFriendRequestPayload {
   targetUid?: unknown;
@@ -352,9 +354,10 @@ export async function executeSendFriendRequest(
       createdAt: now,
       source: 'callable',
     });
-    if (receiptRef) {
+    if (receiptRef && commandId !== undefined) {
       transaction.create(receiptRef, {
         binding, requestId, incarnationId, status: 'pending', createdAt: now,
+        ...friendshipReceiptRetentionFields(commandId, requesterUid, targetUid),
       });
     }
     return { requestId, status: 'pending', incarnationId };

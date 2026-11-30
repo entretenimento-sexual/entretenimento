@@ -6,6 +6,8 @@ import {
   TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
 } from '../../compliance/platform-legal.constants';
 import { executeSendFriendRequest } from './send-friend-request.handler';
+import { friendshipReceiptParticipantKey } from './friendship-command-receipt';
+import { FirestoreAccountDataDeletionAdapter } from '../../account_lifecycle/account-data-deletion.firestore';
 import { executeAcceptFriendRequest } from './accept-friend-request.handler';
 import { executeDeclineFriendRequest } from './decline-friend-request.handler';
 import { executeCancelFriendRequest } from './cancel-friend-request.handler';
@@ -124,4 +126,32 @@ test('legacy requests remain usable only through existing compatibility path', a
   assert.equal(result.status, 'canceled');
   assert.equal(result.incarnationId, undefined);
   assert.equal((await f.audit()).size, 2);
+});
+
+test('receipt TTL extends beyond replay deadline and purge drains both participant directions', async () => {
+  const f = await fixture();
+  const unrelated = await fixture();
+  const now = Date.now();
+  const cmd = { commandId: `${now}:${randomUUID()}`, incarnationId: f.incarnationId };
+  await executeDeclineFriendRequest(f.b, f.requestId, cmd);
+  await executeCancelFriendRequest(unrelated.a, unrelated.requestId, command(unrelated.incarnationId));
+  const receipts = db.collection('friendship_command_receipts');
+  const owned = receipts.where('targetKey', '==', friendshipReceiptParticipantKey(f.b));
+  const receipt = (await owned.get()).docs[0]!;
+  assert.ok(receipt.get('expiresAt').toMillis() > now + 24 * 60 * 60 * 1000);
+  assert.equal(receipt.get('requesterKey'), friendshipReceiptParticipantKey(f.a));
+  const adapter = new FirestoreAccountDataDeletionAdapter();
+  // A one-document page must drain the request before the receipt.
+  assert.equal(await adapter.deleteFriendRequestsPage(f.b, 'target', 1), 1);
+  assert.equal((await f.req.get()).exists, false);
+  assert.equal((await owned.get()).size, 1);
+  assert.equal(await adapter.deleteFriendRequestsPage(f.b, 'target', 1), 1);
+  assert.equal(await adapter.deleteFriendRequestsPage(f.b, 'target', 1), 0);
+  assert.equal((await owned.get()).size, 0);
+  await assert.rejects(executeDeclineFriendRequest(f.b, f.requestId, cmd), { code: 'not-found' });
+  const key = friendshipReceiptParticipantKey(unrelated.a);
+  assert.equal((await receipts.where('requesterKey', '==', key).get()).size, 1);
+  assert.equal(await adapter.deleteFriendRequestsPage(unrelated.a, 'requester', 10), 2);
+  assert.equal((await receipts.where('requesterKey', '==', key).get()).size, 0);
+  assert.equal(await adapter.deleteFriendRequestsPage(unrelated.a, 'requester', 10), 0);
 });

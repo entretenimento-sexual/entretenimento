@@ -22,6 +22,11 @@
     // ✅ ARQUIVO MODULAR: NÃO pode ter `rules_version` nem `service cloud.firestore`
     // uso de helpers globais
     // =========================================================================
+    // Receipts are historical outcomes, never client-side authority.
+    match /friendship_command_receipts/{receiptId} {
+      allow read, write: if false;
+    }
+
     match /friendRequests/{reqId} {
       allow get: if currentUserCanUseAdultSocialPlatform() &&
         (resource.data.requesterUid == uid() ||

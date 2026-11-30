@@ -1,10 +1,11 @@
 import { createHash } from 'node:crypto';
 import type { Transaction } from 'firebase-admin/firestore';
 import { HttpsError } from 'firebase-functions/v2/https';
-import { db, FieldValue } from '../../firebaseApp';
+import { db, FieldValue, Timestamp } from '../../firebaseApp';
 
 const COMMAND_WINDOW_MS = 24 * 60 * 60 * 1000;
 const COMMAND_CLOCK_SKEW_MS = 60 * 1000;
+const RECEIPT_CLEANUP_GRACE_MS = 60 * 60 * 1000;
 
 export function validateCommandId(commandId: string): void {
   const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
@@ -18,6 +19,21 @@ export function validateCommandId(commandId: string): void {
 
 export function digest(value: unknown): string {
   return createHash('sha256').update(JSON.stringify(value)).digest('hex');
+}
+
+// Pseudonymous indexed keys for the existing account purge domain.
+export function friendshipReceiptParticipantKey(uid: string): string {
+  return digest(['friendship-receipt-participant', uid]);
+}
+
+export function friendshipReceiptRetentionFields(commandId: string, requesterUid: string, targetUid: string) {
+  validateCommandId(commandId);
+  const issuedAt = Number(commandId.slice(0, 13));
+  return {
+    requesterKey: friendshipReceiptParticipantKey(requesterUid),
+    targetKey: friendshipReceiptParticipantKey(targetUid),
+    expiresAt: Timestamp.fromMillis(issuedAt + COMMAND_WINDOW_MS + RECEIPT_CLEANUP_GRACE_MS),
+  };
 }
 
 export interface TerminalFriendRequestCommand {
@@ -35,7 +51,9 @@ export async function prepareTerminalFriendRequestCommand(
   operation: string,
   outcome: TerminalStatus,
   currentIncarnation: unknown,
-  currentStatus: string
+  currentStatus: string,
+  requesterUid: string,
+  targetUid: string
 ) {
   validateCommandId(command.commandId);
   if (!/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(command.incarnationId)) {
@@ -63,6 +81,7 @@ export async function prepareTerminalFriendRequestCommand(
         incarnationId: command.incarnationId,
         status: outcome,
         createdAt: FieldValue.serverTimestamp(),
+        ...friendshipReceiptRetentionFields(command.commandId, requesterUid, targetUid),
       });
     },
   };

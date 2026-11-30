@@ -1839,6 +1839,12 @@
   ],
   "fieldOverrides": [
     {
+      "collectionGroup": "friendship_command_receipts",
+      "fieldPath": "expiresAt",
+      "ttl": true,
+      "indexes": []
+    },
+    {
       "collectionGroup": "direct_chat_page_cursors",
       "fieldPath": "expiresAt",
       "ttl": true,

@@ -177,7 +177,7 @@ export async function executeCancelFriendRequest(
     }
     const terminal = command ? await prepareTerminalFriendRequestCommand(
       transaction, actorUid, requestId, command, 'cancel-friend-request',
-      'canceled', requestDoc.incarnationId, status
+      'canceled', requestDoc.incarnationId, status, requesterUid, targetUid
     ) : null;
     if (terminal?.replay && command) {
       return {

@@ -169,7 +169,7 @@ export async function executeDeclineFriendRequest(
     }
     const terminal = command ? await prepareTerminalFriendRequestCommand(
       transaction, actorUid, requestId, command, 'decline-friend-request',
-      'declined', requestDoc.incarnationId, status
+      'declined', requestDoc.incarnationId, status, requesterUid, targetUid
     ) : null;
     if (terminal?.replay && command) {
       return {

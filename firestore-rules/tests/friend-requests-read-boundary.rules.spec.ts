@@ -10,6 +10,7 @@ import {
 import {
   collection,
   doc,
+  deleteDoc,
   getDoc,
   getDocs,
   query,
@@ -114,6 +115,30 @@ describe('Firestore Rules / friend request read boundary', () => {
     await assertFails(getDoc(doc(other, 'users', VIEWER_UID)));
     await assertFails(setDoc(ref, { pendingFriendRequestsInboundRevision: 99 }, { merge: true }));
     await assertFails(setDoc(ref, { pendingFriendRequestsOutboundRevision: 99 }, { merge: true }));
+  });
+
+  it('nega leitura e escrita de comprovantes inclusive aos participantes e administradores', async () => {
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), 'friendship_command_receipts', 'receipt-1'), {
+        status: 'pending',
+        requestId: 'request-1',
+      });
+    });
+    const contexts = [
+      testEnv.authenticatedContext(VIEWER_UID),
+      testEnv.authenticatedContext(TARGET_UID),
+      testEnv.authenticatedContext('receipt-admin', { admin: true }),
+      testEnv.unauthenticatedContext(),
+    ];
+    for (const context of contexts) {
+      const db = context.firestore();
+      const ref = doc(db, 'friendship_command_receipts', 'receipt-1');
+      await assertFails(getDoc(ref));
+      await assertFails(getDocs(collection(db, 'friendship_command_receipts')));
+      await assertFails(setDoc(ref, { status: 'accepted' }, { merge: true }));
+      await assertFails(setDoc(doc(db, 'friendship_command_receipts', 'new'), { status: 'pending' }));
+      await assertFails(deleteDoc(ref));
+    }
   });
 
   it('permite get participante e bloqueia qualquer listagem client-side', async () => {

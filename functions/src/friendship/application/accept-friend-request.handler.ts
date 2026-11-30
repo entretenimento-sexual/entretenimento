@@ -253,7 +253,7 @@ export async function executeAcceptFriendRequest(
 
     const terminal = command ? await prepareTerminalFriendRequestCommand(
       transaction, actorUid, requestId, command, 'accept-friend-request',
-      'accepted', requestDoc.incarnationId, status
+      'accepted', requestDoc.incarnationId, status, requesterUid, targetUid
     ) : null;
     if (terminal?.replay && command) {
       return {

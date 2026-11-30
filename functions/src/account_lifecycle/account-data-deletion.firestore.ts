@@ -9,6 +9,7 @@ import { createHash } from 'node:crypto';
 
 import { resolveCommunityMemberCountDelta } from '../community/community-member-count.policy';
 import { db, FieldValue } from '../firebaseApp';
+import { friendshipReceiptParticipantKey } from '../friendship/application/friendship-command-receipt';
 import {
   purgeLegacyDiscoveryRecoveryOnAccountDeletion,
 } from './account-legacy-recovery-purge.policy';
@@ -197,7 +198,17 @@ export class FirestoreAccountDataDeletionAdapter implements AccountDataDeletionA
       .get();
 
     await this.deleteDocumentRefs(snapshot.docs.map((doc) => doc.ref));
-    return snapshot.size;
+    // Drain canonical requests first. A concurrent terminal command reads the
+    // request inside its transaction and cannot recreate it after deletion.
+    // A new send also checks the lifecycle of both participants.
+    if (snapshot.size === limit) return snapshot.size;
+    const receiptField = direction === 'requester' ? 'requesterKey' : 'targetKey';
+    const receipts = await db.collection('friendship_command_receipts')
+      .where(receiptField, '==', friendshipReceiptParticipantKey(uid))
+      .limit(limit - snapshot.size)
+      .get();
+    await this.deleteDocumentRefs(receipts.docs.map((doc) => doc.ref));
+    return snapshot.size + receipts.size;
   }
 
   async unlinkCommunityMembershipsPage(
