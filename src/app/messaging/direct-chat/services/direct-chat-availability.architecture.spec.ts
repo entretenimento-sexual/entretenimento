@@ -16,7 +16,7 @@ describe('DirectChatAvailability reconciliation boundary', () => {
   it('exige snapshot versionado e booleano antes de liberar abertura', () => {
     expect(source).toContain("projection?.version === 1 && typeof projection.available === 'boolean'");
     expect(source).toContain('return of(projection.available)');
-    expect(source).toContain('return this.reconcile$(owner, peer)');
+    expect(source).toContain('return this.reconcile$(owner, peer, scope)');
   });
 
   it('coalesce solicitações por par e limita novas tentativas', () => {
@@ -31,5 +31,7 @@ describe('DirectChatAvailability reconciliation boundary', () => {
     expect(source).toContain('switchMap(() => of(false))');
     expect(source).toContain('catchError(() => of(false))');
     expect(source).not.toContain('of(true)');
+    expect(source).toContain('scope.watch$(peer,');
+    expect(source).toContain('this.lifecycle.observeOriginRevocation$(origin)');
   });
 });
