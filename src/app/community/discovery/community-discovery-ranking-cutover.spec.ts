@@ -71,7 +71,7 @@ describe('CommunityDiscoveryPageComponent / ranking cutover', () => {
         },
         {
           provide: NotificationSessionLifecycleService,
-          useValue: { observeOperationalUser$: () => of({ uid: 'test-viewer' }) },
+          useValue: { observeOperationalUser$: () => of({ uid: 'test-viewer' }), captureSessionOrigin: () => ({}), isCurrentOrigin: () => true },
         },
         {
           provide: AuthSessionService,
@@ -173,7 +173,8 @@ describe('CommunityDiscoveryPageComponent / ranking cutover', () => {
     expect(rememberPage).toHaveBeenLastCalledWith(
       expect.anything(),
       refreshedPage,
-      false
+      false,
+      expect.anything()
     );
     expect(showError).not.toHaveBeenCalled();
     expect(handleError).toHaveBeenCalledOnce();

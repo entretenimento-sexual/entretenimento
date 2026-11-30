@@ -24,7 +24,7 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     TestBed.configureTestingModule({
       providers: [
         CommunityDiscoveryDataFacade,
-        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => user$.asObservable() } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => user$.asObservable(), captureSessionOrigin: () => user$.value, isCurrentOrigin: (origin: unknown) => origin === user$.value } },
         { provide: CommunityPreviewRepository, useValue: { getDiscoveryPage$ } },
         {
           provide: CommunityDiscoveryCacheService,
@@ -64,6 +64,7 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
   it('limpa cards, impede reload e descarta erros durante bloqueio operacional', () => {
     const user = { uid: 'viewer-a' } as User;
     const operational$ = new BehaviorSubject<User | null>(user);
+    let generation = {};
     const pending = new Subject<CommunityDiscoveryPage>();
     const restored = new Subject<CommunityDiscoveryPage>();
     const getDiscoveryPage$ = vi.fn().mockReturnValueOnce(pending).mockReturnValueOnce(restored);
@@ -71,7 +72,7 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     const report = vi.fn();
     TestBed.configureTestingModule({ providers: [
       CommunityDiscoveryDataFacade,
-      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => operational$ } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => operational$, captureSessionOrigin: () => operational$.value ? generation : null, isCurrentOrigin: (origin: unknown) => !!operational$.value && origin === generation } },
       { provide: CommunityPreviewRepository, useValue: { getDiscoveryPage$ } },
       { provide: CommunityDiscoveryCacheService, useValue: {
         readSnapshot$: vi.fn(() => of(null)), rememberPage, invalidateCurrentViewer: vi.fn(),
@@ -85,6 +86,7 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     pending.next({ items: [{ communityId: 'old' } as never], nextCursor: 'cursor', generatedAt: 1 });
     expect(states.at(-1)?.status).toBe('ready');
     operational$.next(null);
+    generation = {};
     expect(states.at(-1)).toMatchObject({ status: 'empty', items: [] });
     facade.reload(null);
     facade.loadMore('cursor', null);
@@ -96,6 +98,8 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     restored.next({ items: [{ communityId: 'new' } as never], nextCursor: null, generatedAt: 2 });
     expect(states.at(-1)?.items).toEqual([{ communityId: 'new' }]);
     expect(rememberPage).toHaveBeenCalledTimes(2);
+    expect(rememberPage.mock.calls[0][3]).not.toBe(rememberPage.mock.calls[1][3]);
+    expect(rememberPage.mock.calls[1][3]).toBe(generation);
     sub.unsubscribe();
   });
 });

@@ -107,7 +107,7 @@ describe('CommunityDiscoveryPageComponent / apresentação contextual', () => {
         },
         {
           provide: NotificationSessionLifecycleService,
-          useValue: { observeOperationalUser$: () => of({ uid: 'viewer-1' }) },
+          useValue: { observeOperationalUser$: () => of({ uid: 'viewer-1' }), captureSessionOrigin: () => ({}), isCurrentOrigin: () => true },
         },
         {
           provide: AuthSessionService,
@@ -196,7 +196,8 @@ describe('CommunityDiscoveryPageComponent / apresentação contextual', () => {
     expect(rememberPage).toHaveBeenCalledWith(
       expect.anything(),
       organicPage,
-      false
+      false,
+      expect.anything()
     );
     expect(organicPage.items.map((item) => item.communityId)).toEqual([
       'community-organic',

@@ -2,7 +2,7 @@ import { TestBed } from '@angular/core/testing';
 import { Actions, getEffectsMetadata } from '@ngrx/effects';
 import { Action } from '@ngrx/store';
 import { BehaviorSubject, Subject, of, filter, take } from 'rxjs';
-import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { vi } from 'vitest';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';

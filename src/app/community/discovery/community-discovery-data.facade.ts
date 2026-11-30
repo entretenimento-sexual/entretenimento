@@ -8,6 +8,8 @@ import {
   catchError,
   concat,
   distinctUntilChanged,
+  EMPTY,
+  filter,
   map,
   of,
   scan,
@@ -18,7 +20,7 @@ import {
 } from 'rxjs';
 
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
-import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   CommunityDiscoveryPage,
   CommunityPreviewCard,
@@ -147,7 +149,9 @@ export class CommunityDiscoveryDataFacade {
           previousUser = user;
           // A ausência de sessão operacional nunca admite uma callable privada.
           if (!user) return of<CommunityDiscoveryState>({ ...INITIAL_STATE, status: 'empty' });
-          if (replacedSameUid) this.discoveryCache.invalidateCurrentViewer();
+          const origin = this.lifecycle.captureSessionOrigin();
+          if (!origin || !this.lifecycle.isCurrentOrigin(origin)) return of<CommunityDiscoveryState>({ ...INITIAL_STATE, status: 'empty' });
+          if (replacedSameUid) this.discoveryCache.invalidateCurrentViewer({}, origin);
           // Não ler a projeção anterior enquanto o reset global é reconciliado.
           let bypassNextCache = hadPrevious;
           return this.loadRequests$.pipe(
@@ -159,10 +163,12 @@ export class CommunityDiscoveryDataFacade {
             switchMap((request) => {
               const bypassCache = bypassNextCache;
               bypassNextCache = false;
-              return this.resolveLoadEvents$(request, config, bypassCache).pipe(
+              return defer(() => this.lifecycle.isCurrentOrigin(origin)
+                ? this.resolveLoadEvents$(request, config, origin, bypassCache)
+                : EMPTY).pipe(
                 startWith<CommunityDiscoveryLoadEvent>({ type: 'loading', request }),
                 catchError((error: unknown) =>
-                  this.recoverLoadError$(error, request, config)
+                  this.recoverLoadError$(error, request, config, origin)
                 )
               );
             }),
@@ -185,18 +191,20 @@ export class CommunityDiscoveryDataFacade {
   private resolveLoadEvents$(
     request: CommunityDiscoveryLoadRequest,
     config: CommunityDiscoveryDataConfig,
+    origin: ErrorSessionOrigin,
     bypassCache = false
   ): Observable<CommunityDiscoveryLoadEvent> {
     const context = this.cacheContext(request.tagId, config);
 
     if (request.append || bypassCache) {
-      return this.fetchPageEvent$(request, context, config);
+      return this.fetchPageEvent$(request, context, config, origin);
     }
 
-    return this.discoveryCache.readSnapshot$(context).pipe(
+    return this.discoveryCache.readSnapshot$(context, origin).pipe(
+      filter(() => this.lifecycle.isCurrentOrigin(origin)),
       switchMap((snapshot) => {
         if (!snapshot) {
-          return this.fetchPageEvent$(request, context, config);
+          return this.fetchPageEvent$(request, context, config, origin);
         }
 
         const cachedEvent: CommunityDiscoveryLoadEvent = {
@@ -217,7 +225,7 @@ export class CommunityDiscoveryDataFacade {
 
         return concat(
           cached$,
-          this.fetchPageEvent$(request, context, config)
+          this.fetchPageEvent$(request, context, config, origin)
         );
       })
     );
@@ -226,8 +234,10 @@ export class CommunityDiscoveryDataFacade {
   private fetchPageEvent$(
     request: CommunityDiscoveryLoadRequest,
     context: CommunityDiscoveryCacheContext,
-    config: CommunityDiscoveryDataConfig
+    config: CommunityDiscoveryDataConfig,
+    origin: ErrorSessionOrigin
   ): Observable<CommunityDiscoveryLoadEvent> {
+    if (!this.lifecycle.isCurrentOrigin(origin)) return EMPTY;
     const page$ = config.discoveryMode === 'mine'
       ? this.repository.getMyCommunitiesPage$({
           limit: DEFAULT_COMMUNITY_DISCOVERY_PAGE_SIZE,
@@ -242,8 +252,9 @@ export class CommunityDiscoveryDataFacade {
         });
 
     return page$.pipe(
+      filter(() => this.lifecycle.isCurrentOrigin(origin)),
       tap((page) => {
-        this.discoveryCache.rememberPage(context, page, request.append);
+        this.discoveryCache.rememberPage(context, page, request.append, origin);
         this.pageLoadedSubject.next({ request, page });
       }),
       map(
@@ -259,8 +270,10 @@ export class CommunityDiscoveryDataFacade {
   private recoverLoadError$(
     error: unknown,
     request: CommunityDiscoveryLoadRequest,
-    config: CommunityDiscoveryDataConfig
+    config: CommunityDiscoveryDataConfig,
+    origin: ErrorSessionOrigin
   ): Observable<CommunityDiscoveryLoadEvent> {
+    if (!this.lifecycle.isCurrentOrigin(origin)) return EMPTY;
     const options = {
       feature: 'community',
       operation: 'loadDiscoveryPage',
@@ -288,9 +301,11 @@ export class CommunityDiscoveryDataFacade {
       return this.fetchPageEvent$(
         resetRequest,
         this.cacheContext(resetRequest.tagId, config),
-        config
+        config,
+        origin
       ).pipe(
         catchError((refreshError: unknown) => {
+          if (!this.lifecycle.isCurrentOrigin(origin)) return EMPTY;
           this.reportError(refreshError, resetRequest.tagId, config);
           return of<CommunityDiscoveryLoadEvent>({ type: 'error', request });
         })

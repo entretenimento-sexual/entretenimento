@@ -81,7 +81,7 @@ describe('CommunityDiscoveryPageComponent / Locais', () => {
         },
         {
           provide: NotificationSessionLifecycleService,
-          useValue: { observeOperationalUser$: () => of({ uid: 'test-viewer' }) },
+          useValue: { observeOperationalUser$: () => of({ uid: 'test-viewer' }), captureSessionOrigin: () => ({}), isCurrentOrigin: () => true },
         },
         {
           provide: AuthSessionService,
