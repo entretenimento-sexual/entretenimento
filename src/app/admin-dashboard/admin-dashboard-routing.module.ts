@@ -28,6 +28,11 @@ const routes: Routes = [
       { path: 'denuncias', component: ModerationReportsComponent },
       { path: 'videos', component: VideoModerationComponent },
       {
+        path: 'politica-conversas',
+        loadComponent: () => import('./direct-chat-settings/direct-chat-settings.component')
+          .then(module => module.DirectChatSettingsComponent),
+      },
+      {
         path: 'identidades',
         loadComponent: () =>
           import('./identity-change-reviews/identity-change-reviews.component')

@@ -46,5 +46,13 @@ export function stageDirectChatInitiationChange(
     createdAt: updatedAt,
   });
   transaction.set(db.doc(POLICY_PATH), { ...next, updatedAt });
-  return projectDirectChatInitiationSettings(next);
+  const projection = projectDirectChatInitiationSettings(next);
+  // Advisory, sanitized projection. Never consulted for backend authorization.
+  transaction.set(db.doc('platform_chat_policy_projection/direct_chat_initiation'), {
+    schemaVersion: 1,
+    revision: next.revision,
+    mode: next.mode,
+    updatedAt,
+  });
+  return projection;
 }

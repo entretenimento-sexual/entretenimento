@@ -40,3 +40,9 @@ match /platform_chat_settings/{settingId} {
 match /platform_chat_initiation_audit/{revisionId} {
   allow read, write: if false;
 }
+
+// Projeção sanitizada: somente leitura autenticada do documento conhecido.
+match /platform_chat_policy_projection/direct_chat_initiation {
+  allow get: if signedIn();
+  allow list, create, update, delete: if false;
+}

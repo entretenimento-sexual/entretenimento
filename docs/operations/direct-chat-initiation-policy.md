@@ -28,3 +28,22 @@ permissivo; não altera resolução de históricos, consentimento bilateral ou e
 O painel administrativo, projeção reativa para CTAs, testes integrados de Rules e emulador,
 certificação e implantação permanecem etapas independentes. Não ativar o candidato antes de
 certificar a inicialização, a revogação administrativa e a concorrência entre criação e pausa.
+
+## B.4.3.88.3.4N.2A — Painel e projeção reativa (candidato)
+
+Rota administrativa `politica-conversas`: leitura e alteração por callables, justificativa,
+revisão esperada, confirmação de privilégios e sessão operacional. Reverter significa
+registrar nova revisão. A interface informa separadamente o modo configurado e efetivo.
+
+A transação administrativa publica também `platform_chat_policy_projection/direct_chat_initiation`,
+projeção sanitizada de modo configurado e revisão, sem dados de operador ou justificativa.
+Somente get autenticado; nenhuma escrita/listagem via cliente. O Observable compartilhado
+encerra o listener na revogação e não aceita cache ou escrita pendente. Ausência da projeção
+significa estado desconhecido, não permissão. O modo de ambiente continua exclusivo do
+backend: a projeção não é prova de disponibilidade efetiva nem de consentimento.
+
+A rota do painel e os contratos de projeção estão implementados neste incremento. A ligação
+dos CTAs de Perfis, Explorar, Amizades e Chat fica para N.2B: os controles atuais combinam
+criação e abertura de históricos, portanto não se pode aplicar a pausa indiscriminadamente
+à disponibilidade bilateral ou ao envio. Antes do deploy, certificar a projeção, sessão,
+Rules, concorrência, painel e consumidores; nenhuma ativação foi feita.
