@@ -238,7 +238,7 @@ export class FriendsRequestsCrudEffects {
     this.actions$.pipe(
       ofType(A.declineFriendRequest),
       withLatestFrom(this.operationalUser$),
-      filter(([action, user]) => !!user),
+      filter(([, user]) => !!user),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
       concatMap(({ action: { requestId }, origin }) =>
         this.runInOrigin$(origin, () => this.svc.declineRequest(requestId).pipe(

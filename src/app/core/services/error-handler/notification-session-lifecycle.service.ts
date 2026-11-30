@@ -81,6 +81,11 @@ export class NotificationSessionLifecycleService {
     );
   }
 
+  getOperationalUidSnapshot(): string | null {
+    const user = this.operationalUser;
+    return user && this.isCurrentUser(user) ? user.uid : null;
+  }
+
   /** Aguardar baseline pronta; nunca expor UID técnico de sessão bloqueada. */
   observeOperationalUid$(): Observable<string | null> {
     return this.observeOperationalUser$().pipe(

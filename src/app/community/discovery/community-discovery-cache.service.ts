@@ -1,9 +1,8 @@
-import { DestroyRef, Injectable, inject } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { Injectable, inject } from '@angular/core';
 import { Store } from '@ngrx/store';
-import { Observable, map, of, switchMap, take } from 'rxjs';
+import { Observable, defer, map, of, take } from 'rxjs';
 
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import * as CommunityDiscoveryCacheActions from 'src/app/store/actions/actions.discovery/community-discovery-cache.actions';
 import { selectCommunityDiscoveryCacheSlice } from 'src/app/store/selectors/selectors.discovery/community-discovery-cache.selectors';
 import type { AppState } from 'src/app/store/states/app.state';
@@ -37,30 +36,17 @@ export interface CommunityDiscoveryCacheInvalidationScope {
 @Injectable({ providedIn: 'root' })
 export class CommunityDiscoveryCacheService {
   private readonly store = inject(Store<AppState>);
-  private readonly session = inject(AuthSessionService);
-  private readonly destroyRef = inject(DestroyRef);
-  private activeViewerUid: string | null = null;
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
 
-  constructor() {
-    /**
-     * readyUid$ serve somente para chavear leituras/mutações do cache pelo
-     * viewer atual. Purga e troca de escopo entre sessões pertencem
-     * exclusivamente ao meta-reducer de authSessionChanged.
-     */
-    this.session.readyUid$
-      .pipe(takeUntilDestroyed(this.destroyRef))
-      .subscribe((uid) => {
-        this.activeViewerUid =
-          normalizeCommunityDiscoveryViewerUid(uid) || null;
-      });
-  }
+  // O snapshot do Store só é utilizável se a origem ainda for operacional.
+  // A purga global continua exclusiva do meta-reducer authSessionChanged.
 
   readSnapshot$(
-    context: CommunityDiscoveryCacheContext
+    context: CommunityDiscoveryCacheContext,
+    origin: ErrorSessionOrigin | null = this.lifecycle.captureSessionOrigin()
   ): Observable<CommunityDiscoveryCacheSnapshot | null> {
-    return this.session.readyUid$.pipe(
-      take(1),
-      switchMap((uid) => {
+    return defer(() => {
+        const uid = this.resolveCurrentViewerUid(origin);
         const query = buildCommunityDiscoveryCacheQuery(uid, context);
         if (!query) return of(null);
 
@@ -68,7 +54,7 @@ export class CommunityDiscoveryCacheService {
         return this.store.select(selectCommunityDiscoveryCacheSlice(queryKey)).pipe(
           take(1),
           map((slice): CommunityDiscoveryCacheSnapshot | null => {
-            if (!slice) return null;
+            if (!slice || !this.lifecycle.isCurrentOrigin(origin)) return null;
 
             const age = Date.now() - slice.lastLoadedAt;
             return {
@@ -84,16 +70,16 @@ export class CommunityDiscoveryCacheService {
             };
           })
         );
-      })
-    );
+    });
   }
 
   rememberPage(
     context: CommunityDiscoveryCacheContext,
     page: CommunityDiscoveryPage,
-    append: boolean
+    append: boolean,
+    origin: ErrorSessionOrigin | null = this.lifecycle.captureSessionOrigin()
   ): void {
-    const viewerUid = this.resolveCurrentViewerUid();
+    const viewerUid = this.resolveCurrentViewerUid(origin);
     const query = buildCommunityDiscoveryCacheQuery(viewerUid, context);
     if (!query) return;
 
@@ -107,8 +93,11 @@ export class CommunityDiscoveryCacheService {
     );
   }
 
-  removeCurrentViewerMineCommunity(communityIdValue: string): void {
-    const viewerUid = this.resolveCurrentViewerUid();
+  removeCurrentViewerMineCommunity(
+    communityIdValue: string,
+    origin: ErrorSessionOrigin | null = this.lifecycle.captureSessionOrigin()
+  ): void {
+    const viewerUid = this.resolveCurrentViewerUid(origin);
     const communityId = communityIdValue.trim();
     if (!viewerUid || !communityId) return;
 
@@ -121,9 +110,10 @@ export class CommunityDiscoveryCacheService {
   }
 
   invalidateCurrentViewer(
-    scope: CommunityDiscoveryCacheInvalidationScope = {}
+    scope: CommunityDiscoveryCacheInvalidationScope = {},
+    origin: ErrorSessionOrigin | null = this.lifecycle.captureSessionOrigin()
   ): void {
-    const viewerUid = this.resolveCurrentViewerUid();
+    const viewerUid = this.resolveCurrentViewerUid(origin);
     if (!viewerUid) return;
 
     const communityId = scope.communityId?.trim() || undefined;
@@ -136,7 +126,8 @@ export class CommunityDiscoveryCacheService {
     );
   }
 
-  private resolveCurrentViewerUid(): string | null {
-    return this.activeViewerUid;
+  private resolveCurrentViewerUid(origin: ErrorSessionOrigin | null): string | null {
+    if (!this.lifecycle.isCurrentOrigin(origin)) return null;
+    return normalizeCommunityDiscoveryViewerUid(this.lifecycle.getOperationalUidSnapshot()) || null;
   }
 }
