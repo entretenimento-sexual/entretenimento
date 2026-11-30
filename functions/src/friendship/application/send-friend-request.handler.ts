@@ -23,13 +23,14 @@ import {
 } from '../../account_lifecycle/interaction-access.policy';
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
+import { admitFriendshipCommand, type FriendshipCommandMetadata } from './friendship-command-admission';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import { isBilateralBlockActive } from './bilateral-block-access.policy';
 import {
   digest, validateCommandId, friendshipReceiptRetentionFields, consumeFriendshipCommandMutationQuota,
 } from './friendship-command-receipt';
 
-interface SendFriendRequestPayload {
+interface SendFriendRequestPayload extends FriendshipCommandMetadata {
   targetUid?: unknown;
   message?: unknown;
 }
@@ -155,8 +156,6 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
   },
   async (request): Promise<SendFriendRequestResponse> => {
     const requesterUid = normalizeUid(request.auth?.uid);
-    const targetUid = normalizeUid(request.data?.targetUid);
-    const message = normalizeMessage(request.data?.message);
 
     if (!requesterUid) {
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
@@ -169,6 +168,10 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
       );
     }
 
+    const admission = await admitFriendshipCommand(requesterUid, request.data, 'send', request.app);
+    const targetUid = normalizeUid(request.data?.targetUid);
+    const message = normalizeMessage(request.data?.message);
+
     if (!targetUid) {
       throw new HttpsError('invalid-argument', 'Perfil de destino inválido.');
     }
@@ -180,15 +183,18 @@ export const sendFriendRequest = onCall<SendFriendRequestPayload>(
       );
     }
 
-    const outcome = await executeSendFriendRequest(requesterUid, targetUid, message);
+    const outcome = await executeSendFriendRequest(
+      requesterUid, targetUid, message, admission.version === 2 ? admission.commandId : undefined
+    );
+    if (admission.version === 2) return outcome;
     return { requestId: outcome.requestId, status: outcome.status };
   }
 );
 
 /**
  * Internal transaction entry point. The optional command contract is not yet
- * exposed by the callable: migration, rate limits, purge and terminal command
- * incarnation checks must be certified before activation.
+ * enabled by default: explicit admission cutover and migration certification
+ * are required before activation.
  */
 export async function executeSendFriendRequest(
   requesterUid: string,

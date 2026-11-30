@@ -6,6 +6,7 @@ import {
   TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
 } from '../../compliance/platform-legal.constants';
 import { executeSendFriendRequest } from './send-friend-request.handler';
+import { admitFriendshipCommand, FRIENDSHIP_COMMAND_DRAIN_MS } from './friendship-command-admission';
 import { friendshipReceiptParticipantKey } from './friendship-command-receipt';
 import { FirestoreAccountDataDeletionAdapter } from '../../account_lifecycle/account-data-deletion.firestore';
 import { executeAcceptFriendRequest } from './accept-friend-request.handler';
@@ -192,4 +193,28 @@ test('fresh send and cancel share atomic quota while historical replay stays rea
     { code: 'resource-exhausted' }
   );
   assert.equal((await f.req.get()).get('status'), 'declined');
+});
+
+test('versioned ingress charges invalid attempts and replays independently from mutations', async () => {
+  const f = await fixture();
+  const hash = createHash('sha256').update('friendship-command-attempt:' + f.a).digest('hex');
+  const quota = db.doc('backend_rate_limits/backend-rate-limit__' + hash);
+  const now = Date.now();
+  const drained = String(now - FRIENDSHIP_COMMAND_DRAIN_MS);
+  await quota.set({
+    burstWindowStartedAt: now, burstCount: 28,
+    sustainedWindowStartedAt: now, sustainedCount: 28,
+  });
+  const cmd = { commandVersion: 2, requestId: f.requestId, ...command(f.incarnationId) };
+  await assert.rejects(admitFriendshipCommand(f.a, {}, 'cancel', {}, 'v2', drained),
+    { code: 'failed-precondition' });
+  assert.equal((await quota.get()).get('burstCount'), 29);
+  assert.equal((await admitFriendshipCommand(f.a, cmd, 'cancel', {}, 'v2', drained)).version, 2);
+  assert.equal((await quota.get()).get('burstCount'), 30);
+  await assert.rejects(admitFriendshipCommand(f.a, cmd, 'cancel', {}, 'v2', drained),
+    { code: 'resource-exhausted' });
+  assert.equal((await f.req.get()).get('status'), 'pending');
+  assert.equal((await f.audit()).size, 1);
+  const hashMutation = createHash('sha256').update('friendship-command-mutation:' + f.a).digest('hex');
+  assert.equal((await db.doc('backend_rate_limits/backend-rate-limit__' + hashMutation).get()).exists, false);
 });

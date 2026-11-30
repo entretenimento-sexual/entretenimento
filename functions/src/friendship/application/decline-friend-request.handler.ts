@@ -31,6 +31,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
+import { admitFriendshipCommand, type FriendshipCommandMetadata } from './friendship-command-admission';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import {
   prepareTerminalFriendRequestCommand,
@@ -38,7 +39,7 @@ import {
 } from './friendship-command-receipt';
 import { assertPlatformAccountAccessData } from '../../account_lifecycle/interaction-access.policy';
 
-interface DeclineFriendRequestPayload {
+interface DeclineFriendRequestPayload extends FriendshipCommandMetadata {
   requestId?: unknown;
 }
 
@@ -81,7 +82,6 @@ export const declineFriendRequest = onCall<DeclineFriendRequestPayload>(
      * Nunca aceitar targetUid vindo do cliente para decidir permissão.
      */
     const actorUid = normalizeText(request.auth?.uid);
-    const requestId = normalizeText(request.data?.requestId);
 
     if (!actorUid) {
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
@@ -99,15 +99,26 @@ export const declineFriendRequest = onCall<DeclineFriendRequestPayload>(
       );
     }
 
+    const admission = await admitFriendshipCommand(actorUid, request.data, 'decline', request.app);
+    const requestId = normalizeText(request.data?.requestId);
+
     if (!requestId) {
       throw new HttpsError('invalid-argument', 'Solicitação inválida.');
     }
 
+    if (admission.version === 2) {
+      if (admission.incarnationId === null) {
+        throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
+      }
+      return executeDeclineFriendRequest(actorUid, requestId, {
+        commandId: admission.commandId, incarnationId: admission.incarnationId,
+      });
+    }
     return executeDeclineFriendRequest(actorUid, requestId);
   }
 );
 
-/** Internal only until receipt retention, migration and client admission are certified. */
+/** Versioned command path remains disabled until explicit certified cutover. */
 export async function executeDeclineFriendRequest(
   actorUid: string,
   requestId: string,

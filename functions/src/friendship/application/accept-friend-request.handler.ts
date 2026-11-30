@@ -20,6 +20,7 @@ import {
 } from '../../account_lifecycle/interaction-access.policy';
 import { db, FieldValue } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
+import { admitFriendshipCommand, type FriendshipCommandMetadata } from './friendship-command-admission';
 import { stagePendingFriendRequestInvalidation } from './pending-friend-request-invalidation';
 import {
   prepareTerminalFriendRequestCommand,
@@ -27,7 +28,7 @@ import {
 } from './friendship-command-receipt';
 import { stageFriendshipMembershipInvalidation } from './friendship-membership-invalidation';
 
-interface AcceptFriendRequestPayload {
+interface AcceptFriendRequestPayload extends FriendshipCommandMetadata {
   requestId?: unknown;
 }
 
@@ -132,7 +133,6 @@ export const acceptFriendRequest = onCall<AcceptFriendRequestPayload>(
   },
   async (request): Promise<AcceptFriendRequestResponse> => {
     const actorUid = normalizeText(request.auth?.uid);
-    const requestId = normalizeText(request.data?.requestId);
 
     if (!actorUid) {
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
@@ -145,15 +145,26 @@ export const acceptFriendRequest = onCall<AcceptFriendRequestPayload>(
       );
     }
 
+    const admission = await admitFriendshipCommand(actorUid, request.data, 'accept', request.app);
+    const requestId = normalizeText(request.data?.requestId);
+
     if (!requestId) {
       throw new HttpsError('invalid-argument', 'Solicitação inválida.');
     }
 
+    if (admission.version === 2) {
+      if (admission.incarnationId === null) {
+        throw new HttpsError('invalid-argument', 'Identidade da solicitação inválida.');
+      }
+      return executeAcceptFriendRequest(actorUid, requestId, {
+        commandId: admission.commandId, incarnationId: admission.incarnationId,
+      });
+    }
     return executeAcceptFriendRequest(actorUid, requestId);
   }
 );
 
-/** Internal only until receipt retention, migration and client admission are certified. */
+/** Versioned command path remains disabled until explicit certified cutover. */
 export async function executeAcceptFriendRequest(
   actorUid: string,
   requestId: string,
