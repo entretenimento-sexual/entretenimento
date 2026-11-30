@@ -1,4 +1,5 @@
 import { Component } from '@angular/core';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { NavigationEnd, Router } from '@angular/router';
 import { Observable, of } from 'rxjs';
 import {
@@ -59,7 +60,14 @@ export class AppComponent {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  constructor(private readonly router: Router) {}
+  constructor(
+    private readonly router: Router,
+    lifecycle: NotificationSessionLifecycleService
+  ) {
+    // Start the real in-memory boundary using the deterministic visual AuthSession.
+    // No AuthOrchestrator, external calls or Firebase listener is introduced.
+    lifecycle.start();
+  }
 
   private shouldHideFooter(url: string): boolean {
     const clean = this.normalizeUrl(url);

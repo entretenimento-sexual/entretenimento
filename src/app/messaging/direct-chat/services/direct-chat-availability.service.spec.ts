@@ -45,8 +45,8 @@ function fixtureFor(
   const operationalScope$ = new BehaviorSubject<DirectChatOperationalPairScope | null>(null);
   const replace = (owner: string | null) => {
     if (!owner) { operationalScope$.next(null); return; }
-    const scope = new DirectChatOperationalPairScope(owner,
-      () => operationalScope$.value === scope, NEVER);
+    const scope: DirectChatOperationalPairScope = new DirectChatOperationalPairScope(owner,
+      (): boolean => operationalScope$.value === scope, NEVER);
     operationalScope$.next(scope);
   };
   const identity = authUid$.subscribe(replace);

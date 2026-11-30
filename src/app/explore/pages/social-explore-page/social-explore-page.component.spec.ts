@@ -6,6 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IUserIntentStatusCardVm } from 'src/app/core/interfaces/discovery/user-intent-status.interface';
 import { IPublicVideoItem } from 'src/app/core/interfaces/media/i-public-video-item';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { CurrentUserStoreService } from 'src/app/core/services/autentication/auth/current-user-store.service';
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
@@ -239,6 +240,7 @@ describe('SocialExplorePageComponent', () => {
           provide: AuthSessionService,
           useValue: { readyUid$: of('u1') },
         },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => of({ uid: 'u1' }) } },
         {
           provide: UserIntentStatusService,
           useValue: {

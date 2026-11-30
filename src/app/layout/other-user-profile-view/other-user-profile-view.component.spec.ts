@@ -16,6 +16,7 @@ import { CommunityProfilePublicCommunitiesRepository } from '../../community/dat
 import { ProfileOfficialCommunitiesComponent } from '../../community/profile-official-communities/profile-official-communities.component';
 import { OtherUserProfileViewComponent } from './other-user-profile-view.component';
 import { AccessControlService } from '../../core/services/autentication/auth/access-control.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { AuthSessionService } from '../../core/services/autentication/auth/auth-session.service';
 import { CurrentUserStoreService } from '../../core/services/autentication/auth/current-user-store.service';
 import { FirestoreUserQueryService } from '../../core/services/data-handling/firestore-user-query.service';
@@ -173,6 +174,10 @@ describe('OtherUserProfileViewComponent', () => {
             authUser$: of({ uid: viewerUid }),
             ready$: of(true),
           },
+        },
+        {
+          provide: NotificationSessionLifecycleService,
+          useValue: { observeOperationalUser$: () => of({ uid: viewerUid }) },
         },
         {
           provide: AccessControlService,
