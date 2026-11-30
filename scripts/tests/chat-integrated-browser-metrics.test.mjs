@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { runInNewContext } from 'node:vm';
-import { installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle } from './chat-integrated-browser-metrics.mjs';
+import { summarizeExplicitNavigationOutcome, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle } from './chat-integrated-browser-metrics.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
@@ -433,4 +433,28 @@ test('Fetch lifecycle evidence requires unique attribution and exposes no URL or
   assert.deepEqual(summary([error],[{...call,lifecycle:'private',visibility:'private'}]),[{id:1,lifecycle:'unknown',visibility:'unknown'}]);
   assert.deepEqual(summary([error],[{...call,document:3}]),[{id:1,lifecycle:'unknown',visibility:'unknown'}]);
   assert.ok(!JSON.stringify(summary([error],[call])).includes('private'));
+});
+
+test('explicit navigation rejection retains HTTP and frame evidence independently',()=>{
+  const row={outcome:'rejected',failure:'webkit-internal',requests:[{target:true,status:200,terminal:'finished'},
+    {target:false,status:302,terminal:'finished'}],targetFrameEvents:1,domContentLoadedEvents:0,loadEvents:0,
+    beforeDocument:3,afterDocument:3};
+  assert.deepEqual(summarizeExplicitNavigationOutcome(row),{outcome:'rejected',failure:'webkit-internal',
+    targetRequests:1,targetResponses:1,targetHttpFailures:0,targetFinished:1,targetFailed:0,otherDocumentRequests:1,
+    targetFrameObserved:true,domContentLoadedObserved:false,loadObserved:false,documentAdvanced:false});
+});
+test('explicit navigation evidence does not infer request completion or serialize private input',()=>{
+  const row={outcome:'rejected',failure:'https://private.example',requests:[],targetFrameEvents:0,
+    domContentLoadedEvents:0,loadEvents:0,beforeDocument:1,afterDocument:1,url:'secret'};
+  const summary=summarizeExplicitNavigationOutcome(row);
+  assert.equal(summary.failure,'other');
+  assert.equal(summary.targetRequests,0);
+  assert.equal(summary.documentAdvanced,false);
+  assert.equal(JSON.stringify(summary).includes('secret'),false);
+  assert.equal(JSON.stringify(summary).includes('private'),false);
+  const loaded=summarizeExplicitNavigationOutcome({...row,outcome:'resolved',requests:[{target:true,status:200,terminal:'finished'}],
+    targetFrameEvents:1,domContentLoadedEvents:1,loadEvents:1,afterDocument:2});
+  assert.equal(loaded.documentAdvanced,true);
+  assert.equal(loaded.loadObserved,true);
+  assert.equal(loaded.targetFinished,1);
 });

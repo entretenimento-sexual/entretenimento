@@ -12,7 +12,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation, installNativeFetchObservation, summarizeNativeFetchEvidence, summarizeWebKitFetchNavigationEvidence, summarizeFetchInvocationLifecycle, summarizeExplicitNavigationOutcome } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -83,6 +83,10 @@ const admissionCancellationSamples = {};
 const offlineContexts = new WeakSet();
 // Track the mounted document per page; navigation counts vary by engine.
 const mountedDocumentNumbers = new WeakMap();
+const explicitChatNavigations=[];
+const activeChatNavigation=new WeakMap();
+const explicitNavigationRequests=new WeakMap();
+const lastLoginRouteExitMs=new WeakMap();
 const isComplementary = row => !originalContexts.has(row.context) && row.context!==spaContext && row.context!==resilienceContext && row.context!==adaptiveContext && !concurrencyContexts.has(row.context);
 const accountingTasks = new Set();
 let currentPhase = 'initial';
@@ -207,16 +211,26 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   let documentNumber=0;
   let replacement=null;
   page.on('framenavigated', frame => {
-    if(frame===page.mainFrame()) pendingOrigins.push({context:name,event:'navigation',route:routeCategory(),phase:currentPhase,atMs:performance.now()});
+    if(frame===page.mainFrame()){
+      pendingOrigins.push({context:name,event:'navigation',route:routeCategory(),phase:currentPhase,atMs:performance.now()});
+      const active=activeChatNavigation.get(page);
+      if(active&&frame.url()===active.target) active.row.targetFrameEvents++;
+    }
   });
   page.on('domcontentloaded',()=>{
     documentNumber++;
+    const active=activeChatNavigation.get(page);
+    if(active) active.row.domContentLoadedEvents++;
     if(replacement){
       replacement.to=documentNumber;
       replacement.commitMs=performance.now();
       replacement=null;
     }
     mountedDocumentNumbers.set(page,documentNumber);
+  });
+  page.on('load',()=>{
+    const active=activeChatNavigation.get(page);
+    if(active) active.row.loadEvents++;
   });
   page.setDefaultTimeout(60_000);
   page.on('request',request=>{
@@ -226,6 +240,12 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
         phase:currentPhase,startMs:performance.now(),status:null,endMs:null,terminal:null});
     }
     if(request.isNavigationRequest() && request.resourceType()==='document' && request.frame()===page.mainFrame()) {
+      const active=activeChatNavigation.get(page);
+      if(active){
+        const row={target:url.href===active.target,status:null,terminal:null};
+        active.row.requests.push(row);
+        explicitNavigationRequests.set(request,row);
+      }
       // This is a document request, not merely an Angular URL change.
       const first=url.pathname.split('/')[1];
       const route=['login','perfil','friends','chat','notificacoes','dashboard'].includes(first)?first:'other';
@@ -249,11 +269,15 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     pendingRequestHandles.set(request,attempt);
   });
   page.on('response', response => {
+    const nav=explicitNavigationRequests.get(response.request());
+    if(nav) nav.status=response.status();
     const evidence=browserNetworkRequests.get(response.request());
     if(evidence) evidence.status=response.status();
     recordCallable(name,response);
   });
   page.on('requestfinished', request => {
+    const nav=explicitNavigationRequests.get(request);
+    if(nav) nav.terminal='finished';
     const evidence=browserNetworkRequests.get(request);
     if(evidence) {evidence.endMs=performance.now();evidence.terminal='finished';}
     const row=requestStarts.get(request);
@@ -269,6 +293,8 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     void task.finally(()=>accountingTasks.delete(task));
   });
   page.on('requestfailed', request => {
+    const nav=explicitNavigationRequests.get(request);
+    if(nav) nav.terminal='failed';
     recordCallableTransportFailure(name,request);
     const evidence=browserNetworkRequests.get(request);
     if(evidence) {evidence.endMs=performance.now();evidence.terminal='failed';evidence.failureCategory=browserTransportFailureCategory(request.failure()?.errorText);}
@@ -428,6 +454,7 @@ async function loginFromCurrentPage(page,user) {
   await page.locator('#password').fill(password);
   await page.getByRole('button',{name:'Entrar',exact:true}).click();
   await page.waitForURL(url => url.pathname !== '/login', {timeout:60_000});
+  lastLoginRouteExitMs.set(page,performance.now());
 }
 async function logout(page) {
   const menu = page.locator('.account-menu__summary');
@@ -463,7 +490,27 @@ async function ready(page) {
   await until('composer writable', () => composer(page).getAttribute('aria-readonly'), value=>value==='false');
 }
 async function openChat(page, chatId) {
-  await page.goto(BASE+'/chat?openChatId='+encodeURIComponent(chatId));
+  const target=BASE+'/chat?openChatId='+encodeURIComponent(chatId);
+  const start=performance.now();
+  const loginExit=lastLoginRouteExitMs.get(page);
+  const row={phase:currentPhase,beforeDocument:mountedDocumentNumbers.get(page)??null,afterDocument:null,
+    msSinceLoginRouteExit:Number.isFinite(loginExit)?Math.round(start-loginExit):null,
+    requests:[],targetFrameEvents:0,domContentLoadedEvents:0,loadEvents:0,outcome:'pending',failure:null};
+  explicitChatNavigations.push(row);
+  activeChatNavigation.set(page,{target,row});
+  try{
+    await page.goto(target);
+    row.outcome='resolved';
+  }catch(error){
+    row.outcome='rejected';
+    row.failure=String(error?.message??'').includes('WebKit encountered an internal error')?'webkit-internal':
+      error?.name==='TimeoutError'?'timeout':'other';
+    throw error;
+  }finally{
+    row.afterDocument=mountedDocumentNumbers.get(page)??null;
+    row.durationMs=Math.round(performance.now()-start);
+    activeChatNavigation.delete(page);
+  }
   await ready(page);
 }
 async function screenshot(page,name) {
@@ -2245,6 +2292,10 @@ try {
   writeFileSync(resolve(out,'spa-lifecycle-samples.json'),JSON.stringify(spaSamples,null,2));
   writeFileSync(resolve(out,'friendship-reactive-samples.json'),JSON.stringify(friendshipSamples,null,2));
   writeFileSync(resolve(out,'browser-diagnostics.json'),JSON.stringify(browserErrors,null,2));
+  const explicitNavigationEvidence=explicitChatNavigations.map(row=>({phase:row.phase,
+    msSinceLoginRouteExit:row.msSinceLoginRouteExit,durationMs:row.durationMs,...summarizeExplicitNavigationOutcome(row)}));
+  writeFileSync(resolve(out,'explicit-chat-navigation-evidence.json'),JSON.stringify({diagnosticOnly:true,rows:explicitNavigationEvidence},null,2));
+  console.log('Explicit chat navigation evidence '+JSON.stringify(explicitNavigationEvidence));
   const networkEvidence=correlateBrowserNetworkErrors(browserNetworkErrors,browserNetworkFailures);
   const networkLifecycle=summarizeBrowserNetworkLifecycle(browserNetworkErrors,[...browserNetworkRequests.values()]);
   const navigationProximity=summarizeBrowserNavigationProximity(browserNetworkErrors,pendingOrigins,[...browserNetworkRequests.values()]);

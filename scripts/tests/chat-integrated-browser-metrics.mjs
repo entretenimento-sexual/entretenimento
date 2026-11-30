@@ -407,3 +407,26 @@ export function summarizeFetchInvocationLifecycle(rows){
     return {id:row.id,lifecycle,visibility};
   });
 }
+
+// Runner observations only: a main-frame event is not proof of document load,
+// and a missing request event is not proof that no network request was made.
+export function summarizeExplicitNavigationOutcome(attempt){
+  const requests=Array.isArray(attempt.requests)?attempt.requests:[];
+  const target=requests.filter(row=>row.target===true);
+  return {
+    outcome:['resolved','rejected','pending'].includes(attempt.outcome)?attempt.outcome:'unknown',
+    failure:attempt.failure==='webkit-internal'?'webkit-internal':attempt.failure==='timeout'?'timeout':
+      attempt.outcome==='rejected'?'other':null,
+    targetRequests:target.length,
+    targetResponses:target.filter(row=>Number.isInteger(row.status)).length,
+    targetHttpFailures:target.filter(row=>Number.isInteger(row.status)&&row.status>=400).length,
+    targetFinished:target.filter(row=>row.terminal==='finished').length,
+    targetFailed:target.filter(row=>row.terminal==='failed').length,
+    otherDocumentRequests:requests.length-target.length,
+    targetFrameObserved:attempt.targetFrameEvents>0,
+    domContentLoadedObserved:attempt.domContentLoadedEvents>0,
+    loadObserved:attempt.loadEvents>0,
+    documentAdvanced:Number.isInteger(attempt.beforeDocument)&&Number.isInteger(attempt.afterDocument)&&
+      attempt.afterDocument>attempt.beforeDocument,
+  };
+}
