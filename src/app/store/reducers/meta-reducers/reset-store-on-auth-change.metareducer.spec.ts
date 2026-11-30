@@ -111,4 +111,9 @@ describe('resetStoreOnAuthChangeMetaReducer', () => {
       state[STORE_FEATURE.interactionsFriends]
     );
   });
+  it('reinicializa os slices quando uma nova sessão mantém o mesmo UID', () => {
+    const next = reducer(buildState('user-a'),
+      authSessionChanged({ uid: 'user-a', emailVerified: true, sessionReplaced: true }));
+    expectUserScopedSlicesReset(next, 'user-a');
+  });
 });

@@ -3,6 +3,7 @@
 // Ferramentas de debug podem ser úteis aqui, pois lidam com a sincronização entre
 // o estado real da sessão (AuthSession) e o estado do Store.
 import { Injectable } from '@angular/core';
+import type { User } from 'firebase/auth';
 import { createEffect } from '@ngrx/effects';
 import { of, combineLatest, concat, timer } from 'rxjs';
 import {
@@ -12,7 +13,6 @@ import {
   filter,
   map,
   take,
-  tap,
 } from 'rxjs/operators';
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
@@ -27,7 +27,7 @@ import {
 
 @Injectable()
 export class AuthSessionSyncEffects {
-  private previousOperationalUid: string | null | undefined;
+  private previousOperationalUser: User | null | undefined;
 
   constructor(
     private readonly authSession: AuthSessionService,
@@ -45,9 +45,9 @@ export class AuthSessionSyncEffects {
    * não atrasamos a publicação de authSessionChanged nem abrimos um watcher
    * de sessão independente.
    */
-  private purgeAuxiliarySessionCache(uid: string | null): void {
-    if (this.previousOperationalUid === uid) return;
-    this.previousOperationalUid = uid;
+  private purgeAuxiliarySessionCache(user: User | null): void {
+    if (this.previousOperationalUser === user) return;
+    this.previousOperationalUser = user;
 
     this.cache.clearSensitiveSessionCache$().pipe(take(1)).subscribe({
       error: (error: unknown) => {
@@ -87,20 +87,23 @@ export class AuthSessionSyncEffects {
       filter(([ready]) => ready === true),
 
       map(([, user]) => ({
+        user,
         uid: user?.uid ?? null,
         emailVerified: user?.emailVerified === true,
       })),
 
       distinctUntilChanged(
-        (a, b) => a.uid === b.uid && a.emailVerified === b.emailVerified
+        (a, b) => a.user === b.user && a.uid === b.uid && a.emailVerified === b.emailVerified
       ),
 
-      tap(({ uid }) => this.purgeAuxiliarySessionCache(uid)),
-      tap((session) => this.dbg('authSessionChanged()', session)),
-
-      map(({ uid, emailVerified }) =>
-        authSessionChanged({ uid, emailVerified })
-      ),
+      map(({ user, uid, emailVerified }) => {
+        const previous = this.previousOperationalUser;
+        const replaced = !!user && !!previous && previous !== user && previous.uid === uid;
+        this.purgeAuxiliarySessionCache(user);
+        const action = authSessionChanged({ uid, emailVerified, ...(replaced ? { sessionReplaced: true as const } : {}) });
+        this.dbg('authSessionChanged()', { uid, emailVerified, sessionReplaced: replaced });
+        return action;
+      }),
 
       catchError((err, source) => {
         const error =
@@ -142,14 +145,36 @@ export class AuthSessionSyncEffects {
     combineLatest([this.authSession.ready$, this.authSession.authUser$]).pipe(
       filter(([ready]) => ready === true),
 
-      map(([, user]) => user?.uid ?? null),
+      map(([, user]) => user),
       distinctUntilChanged(),
+      switchMap(user => {
+        const uid = user?.uid ?? null;
+        this.dbg('ensureCurrentUserListener
 
-      tap((uid) => this.dbg('ensureCurrentUserListener$', { uid })),
+      catchError((err, source) => {
+        const error =
+          err instanceof Error
+            ? err
+            : new Error('ensureCurrentUserListener$ falhou');
 
-      map((uid) =>
-        uid ? observeUserChanges({ uid }) : stopObserveUserChanges()
-      ),
+        (error as any).silent = true;
+        (error as any).original = err;
+        (error as any).context =
+          'AuthSessionSyncEffects.ensureCurrentUserListener$';
+
+        try { this.globalErrorHandler.handleError(error); } catch { /* Telemetria best-effort. */ }
+
+        return concat(
+          of(stopObserveUserChanges()),
+          timer(1_000).pipe(switchMap(() => source))
+        );
+      })
+    )
+  );
+}
+, { uid });
+        return uid ? of(observeUserChanges({ uid })) : of(stopObserveUserChanges());
+      }),
 
       catchError((err, source) => {
         const error =

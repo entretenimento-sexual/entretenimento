@@ -6,6 +6,7 @@ import { catchError, distinctUntilChanged, filter, map, mergeMap, switchMap, tak
 
 import * as A from '../../../actions/actions.interactions/actions.friends';
 import * as RT from '../../../actions/actions.interactions/friends/friends-realtime.actions';
+import { authSessionChanged } from '../../../actions/actions.user/auth.actions';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
@@ -90,6 +91,17 @@ private dbg(msg: string, extra?: unknown): void {
           RT.startOutboundRequestsListener({ uid: gate.uid }),
         );
       })
+    )
+  );
+
+  // Os listeners de amigos e pedidos já se religam por User; apenas bloqueados
+  // necessita de uma leitura pontual após o reset canônico do Store.
+  reloadBlockedOnSessionReplacement$ = createEffect(() =>
+    this.actions$.pipe(
+      ofType(authSessionChanged),
+      withLatestFrom(this.gate$),
+      filter(([action, gate]) => action.sessionReplaced === true && !!action.uid && gate.canRun && gate.uid === action.uid),
+      map(([action]) => A.loadBlockedUsers({ uid: action.uid! }))
     )
   );
 

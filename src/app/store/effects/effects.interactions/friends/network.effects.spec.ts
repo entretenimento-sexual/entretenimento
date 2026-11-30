@@ -14,9 +14,10 @@ import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy
 import * as A from '../../../actions/actions.interactions/actions.friends';
 import { FriendsNetworkEffects } from './network.effects';
 import * as RT from '../../../actions/actions.interactions/friends/friends-realtime.actions';
+import { authSessionChanged } from '../../../actions/actions.user/auth.actions';
 
 describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
-  let actions: Subject<ReturnType<typeof A.loadFriends> | ReturnType<typeof A.loadBlockedUsers> | ReturnType<typeof A.blockUser> | ReturnType<typeof A.unblockUser> | ReturnType<typeof A.endFriendship>>;
+  let actions: Subject<ReturnType<typeof A.loadFriends> | ReturnType<typeof A.loadBlockedUsers> | ReturnType<typeof A.blockUser> | ReturnType<typeof A.unblockUser> | ReturnType<typeof A.endFriendship> | ReturnType<typeof authSessionChanged>>;
   let uid: BehaviorSubject<string | null>;
   let pendingFriends: Subject<unknown[]>;
   let pendingBlocked: Subject<unknown[]>;
@@ -199,4 +200,13 @@ describe('FriendsNetworkEffects / isolamento entre UIDs', () => {
     subscriptions.forEach(subscription => subscription.unsubscribe());
   });
 
+  it('recarrega somente bloqueados na substituição canônica do mesmo UID', () => {
+    const output: unknown[] = [];
+    const sub = effects.reloadBlockedOnSessionReplacement$.subscribe(action => output.push(action));
+    actions.next(authSessionChanged({ uid: 'user-a', emailVerified: false }));
+    expect(output).toEqual([]);
+    actions.next(authSessionChanged({ uid: 'user-a', emailVerified: true, sessionReplaced: true }));
+    expect(output).toEqual([A.loadBlockedUsers({ uid: 'user-a' })]);
+    sub.unsubscribe();
+  });
 });

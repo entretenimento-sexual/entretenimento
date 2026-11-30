@@ -78,6 +78,6 @@ export const authFailure = createAction(
 
 export const authSessionChanged = createAction(
   '[AuthSession] Changed',
-  props<{ uid: string | null; emailVerified: boolean }>()
+  props<{ uid: string | null; emailVerified: boolean; sessionReplaced?: true }>()
 );
 

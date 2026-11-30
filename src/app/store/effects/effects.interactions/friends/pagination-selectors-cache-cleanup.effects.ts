@@ -40,8 +40,8 @@ export class FriendsPaginationSelectorsCacheCleanupEffects {
     () =>
       this.actions$.pipe(
         ofType(Auth.authSessionChanged),
+        distinctUntilChanged((a, b) => a.uid === b.uid && b.sessionReplaced !== true),
         map(({ uid }) => uid ?? null),
-        distinctUntilChanged(),
         tap((uid) => {
           clearFriendsPaginationSelectorsCache();
           this.dbg(

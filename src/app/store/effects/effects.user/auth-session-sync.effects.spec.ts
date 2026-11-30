@@ -36,11 +36,13 @@ describe('AuthSessionSyncEffects - limpeza canônica do cache auxiliar', () => {
     expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(1);
     expect(actions.at(-1)).toEqual(authSessionChanged({ uid: null, emailVerified: false }));
 
-    session.authUser$.next({ uid: 'user-a', emailVerified: true });
+    const user = { uid: 'user-a', emailVerified: true };
+    session.authUser$.next(user);
     expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(2);
 
-    // A verificação de e-mail pode mudar sem transição de identidade.
-    session.authUser$.next({ uid: 'user-a', emailVerified: false });
+    // A verificação de e-mail pode mudar no mesmo objeto User.
+    user.emailVerified = false;
+    session.authUser$.next(user);
     expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(2);
 
     session.authUser$.next({ uid: 'user-b', emailVerified: true });
@@ -92,6 +94,21 @@ describe('AuthSessionSyncEffects - limpeza canônica do cache auxiliar', () => {
     );
     expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(3);
     subscription.unsubscribe();
+  });
+
+  it('purga e publica substituição de sessão mesmo com UID e verificação iguais', () => {
+    const { effects, session, cache } = harness();
+    const actions: unknown[] = [];
+    const sub = effects.syncAuthSession$.subscribe(action => actions.push(action));
+    session.ready$.next(true);
+    const original = { uid: 'user-a', emailVerified: true };
+    session.authUser$.next(original);
+    session.authUser$.next(original);
+    expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(2);
+    session.authUser$.next({ ...original });
+    expect(cache.clearSensitiveSessionCache$).toHaveBeenCalledTimes(3);
+    expect(actions.at(-1)).toEqual(authSessionChanged({ uid: 'user-a', emailVerified: true, sessionReplaced: true }));
+    sub.unsubscribe();
   });
 
 });

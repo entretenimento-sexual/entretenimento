@@ -83,10 +83,9 @@ export class CommunityDiscoverySessionBehaviorService {
      * AuthSessionService mascara `uid$` imediatamente quando o logout entra em
      * terminating, portanto o reset também acontece antes da navegação final.
      */
-    const viewerChanges$ = this.session.uid$.pipe(
-      map(normalizeViewerUid),
+    const viewerChanges$ = this.session.authUser$.pipe(
       distinctUntilChanged(),
-      tap((uid) => this.handleViewerUid(uid)),
+      tap(user => this.handleViewerUid(normalizeViewerUid(user?.uid))),
       // A session transition cancels any pending route timer. Never restart
       // dwell tracking for the previous account's route without navigation.
       map(() => '')
@@ -118,6 +117,7 @@ export class CommunityDiscoverySessionBehaviorService {
   }
 
   recordMeaningfulOpen(communityId: string, now = Date.now()): void {
+    if (!this.activeViewerUid) return;
     const id = normalizeCommunityId(communityId);
     if (!id) return;
 
@@ -141,6 +141,7 @@ export class CommunityDiscoverySessionBehaviorService {
   }
 
   setMembershipActive(communityId: string, memberActive: boolean): void {
+    if (!this.activeViewerUid) return;
     const id = normalizeCommunityId(communityId);
     if (!id) return;
 
@@ -152,6 +153,7 @@ export class CommunityDiscoverySessionBehaviorService {
   }
 
   hideCommunity(communityId: string): void {
+    if (!this.activeViewerUid) return;
     const id = normalizeCommunityId(communityId);
     if (!id) return;
 
@@ -165,6 +167,7 @@ export class CommunityDiscoverySessionBehaviorService {
   }
 
   restoreCommunity(communityId: string): void {
+    if (!this.activeViewerUid) return;
     const id = normalizeCommunityId(communityId);
     if (!id) return;
 
@@ -197,8 +200,6 @@ export class CommunityDiscoverySessionBehaviorService {
       this.activeViewerUid = uid;
       return;
     }
-
-    if (this.activeViewerUid === uid) return;
 
     this.activeViewerUid = uid;
     this.stateSubject.next(INITIAL_STATE);

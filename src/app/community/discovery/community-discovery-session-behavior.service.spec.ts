@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { NavigationEnd, Router } from '@angular/router';
-import { BehaviorSubject, firstValueFrom, Subject, take } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, Subject, take, map } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
@@ -14,6 +14,8 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
 
   function harness(initialUid: string | null = 'user-a') {
     const uidSubject = new BehaviorSubject<string | null>(initialUid);
+    const authUser$ = new BehaviorSubject(initialUid ? { uid: initialUid } : null);
+    uidSubject.pipe(map(uid => uid ? { uid } : null)).subscribe(authUser$);
     const events = new Subject<NavigationEnd>();
     let navigationId = 0;
 
@@ -23,7 +25,7 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
         {
           provide: AuthSessionService,
           useValue: {
-            uid$: uidSubject.asObservable(),
+            uid$: uidSubject.asObservable(), authUser$: authUser$.asObservable(),
           },
         },
       ],
@@ -32,6 +34,7 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
     return {
       behavior: TestBed.inject(CommunityDiscoverySessionBehaviorService),
       uidSubject,
+      replaceSession: () => authUser$.next(uidSubject.value ? { uid: uidSubject.value } : null),
       navigate: (id: string) => {
         const url = `/dashboard/comunidades/${id}`;
         events.next(new NavigationEnd(++navigationId, url, url));
@@ -140,5 +143,19 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
     const state = await firstValueFrom(behavior.state$.pipe(take(1)));
     expect(state.hiddenCommunityIds).toEqual([]);
     expect(state.signals).toEqual({});
+  });
+  it('limpa sinais e cancela o temporizador na substituição direta do mesmo UID', async () => {
+    vi.useFakeTimers();
+    const { behavior, replaceSession, navigate } = harness();
+    behavior.hideCommunity('old');
+    behavior.setMembershipActive('old', true);
+    navigate('community-a');
+    await vi.advanceTimersByTimeAsync(1000);
+    replaceSession();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await firstValueFrom(behavior.state$)).toEqual({ signals: {}, hiddenCommunityIds: [] });
+    navigate('community-a');
+    await vi.advanceTimersByTimeAsync(4000);
+    expect((await firstValueFrom(behavior.state$)).signals['community-a']?.meaningfulOpenCount).toBe(1);
   });
 });

@@ -30,8 +30,8 @@ import { initialUserPreferencesState } from '../../states/states.user/user-prefe
  *
  * Motivo:
  * - `logoutSuccess` era uma action paralela sem garantia de Firebase signOut;
- * - resetar exclusivamente por mudança do UID canônico cobre logout, hard signout,
- *   expiração e troca de conta sem criar uma segunda verdade.
+ * - resetar por mudança do UID ou substituição explícita da sessão canônica
+ *   cobre também duas sessões sucessivas da mesma conta.
  *
  * discoveryFeeds e communityDiscoveryCache são user-scoped porque podem
  * refletir preferências, localização, bloqueios, membership e elegibilidade
@@ -80,7 +80,8 @@ export const resetStoreOnAuthChangeMetaReducer: MetaReducer<AppState> =
           (state as any)?.[STORE_FEATURE.auth]?.userId ?? null;
         const currentUid = (action as any)?.uid ?? null;
 
-        if (previousUid !== currentUid) {
+        const sessionReplaced = (action as ReturnType<typeof authSessionChanged>).sessionReplaced === true;
+        if (previousUid !== currentUid || sessionReplaced) {
           return resetUserScopedSlices(nextState, currentUid);
         }
       }
