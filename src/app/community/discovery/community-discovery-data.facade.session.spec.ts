@@ -3,7 +3,7 @@ import { BehaviorSubject, Subject, of } from 'rxjs';
 import type { User } from 'firebase/auth';
 import { describe, expect, it, vi } from 'vitest';
 
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { CommunityPreviewRepository } from '../data-access/community-preview.repository';
 import type { CommunityDiscoveryPage } from '../data-access/community-preview.model';
@@ -24,7 +24,7 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     TestBed.configureTestingModule({
       providers: [
         CommunityDiscoveryDataFacade,
-        { provide: AuthSessionService, useValue: { authUser$: user$.asObservable() } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => user$.asObservable() } },
         { provide: CommunityPreviewRepository, useValue: { getDiscoveryPage$ } },
         {
           provide: CommunityDiscoveryCacheService,
@@ -59,6 +59,43 @@ describe('CommunityDiscoveryDataFacade - troca de conta', () => {
     pageB$.complete();
     expect(rememberPage).toHaveBeenCalledTimes(1);
     expect(states.at(-1)?.items.map((item) => (item as { communityId: string }).communityId)).toEqual(['new-b']);
+    sub.unsubscribe();
+  });
+  it('limpa cards, impede reload e descarta erros durante bloqueio operacional', () => {
+    const user = { uid: 'viewer-a' } as User;
+    const operational$ = new BehaviorSubject<User | null>(user);
+    const pending = new Subject<CommunityDiscoveryPage>();
+    const restored = new Subject<CommunityDiscoveryPage>();
+    const getDiscoveryPage$ = vi.fn().mockReturnValueOnce(pending).mockReturnValueOnce(restored);
+    const rememberPage = vi.fn();
+    const report = vi.fn();
+    TestBed.configureTestingModule({ providers: [
+      CommunityDiscoveryDataFacade,
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => operational$ } },
+      { provide: CommunityPreviewRepository, useValue: { getDiscoveryPage$ } },
+      { provide: CommunityDiscoveryCacheService, useValue: {
+        readSnapshot$: vi.fn(() => of(null)), rememberPage, invalidateCurrentViewer: vi.fn(),
+      } },
+      { provide: ApplicationErrorService, useValue: { normalize: vi.fn(), report } },
+    ] });
+    const facade = TestBed.inject(CommunityDiscoveryDataFacade);
+    const states: Array<{ status: string; items: readonly unknown[] }> = [];
+    const sub = facade.connect({ sourceType: 'venue', discoveryMode: 'explore', canFilterByTags: false, title: 'Locais', initialTagId: null })
+      .subscribe(state => states.push(state));
+    pending.next({ items: [{ communityId: 'old' } as never], nextCursor: 'cursor', generatedAt: 1 });
+    expect(states.at(-1)?.status).toBe('ready');
+    operational$.next(null);
+    expect(states.at(-1)).toMatchObject({ status: 'empty', items: [] });
+    facade.reload(null);
+    facade.loadMore('cursor', null);
+    pending.error(new Error('old session'));
+    expect(getDiscoveryPage$).toHaveBeenCalledTimes(1);
+    expect(report).not.toHaveBeenCalled();
+    operational$.next(user);
+    expect(getDiscoveryPage$).toHaveBeenCalledTimes(2);
+    restored.next({ items: [{ communityId: 'new' } as never], nextCursor: null, generatedAt: 2 });
+    expect(states.at(-1)?.items).toEqual([{ communityId: 'new' }]);
+    expect(rememberPage).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
   });
 });

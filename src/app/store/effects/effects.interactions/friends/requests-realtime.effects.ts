@@ -7,7 +7,7 @@ import * as A from '../../../actions/actions.interactions/actions.friends';
 import * as RT from '../../../actions/actions.interactions/friends/friends-realtime.actions';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 import { authSessionChanged } from 'src/app/store/actions/actions.user/auth.actions';
 
@@ -35,7 +35,7 @@ export class FriendsRequestsRealtimeEffects {
   private actions$ = inject(Actions);
   private svc = inject(FriendshipService);
   private access = inject(AccessControlService);
-  private session = inject(AuthSessionService);
+  private lifecycle = inject(NotificationSessionLifecycleService);
   private applicationError = inject(ApplicationErrorService);
 
   listenFriends$ = createEffect(() =>
@@ -45,7 +45,7 @@ export class FriendsRequestsRealtimeEffects {
     filter(([{ uid }, currentUid]) => uid === currentUid),
     switchMap(([{ uid }]) => {
       let observed = false;
-      return this.session.authUser$.pipe(
+      return this.lifecycle.observeOperationalUser$().pipe(
         distinctUntilChanged(),
         switchMap(user => {
           if (user?.uid !== uid) return EMPTY;
@@ -87,7 +87,7 @@ export class FriendsRequestsRealtimeEffects {
       filter(([{ uid }, currentUid]) => uid === currentUid),
       switchMap(([{ uid }]) => {
         let observed = false;
-        return this.session.authUser$.pipe(
+        return this.lifecycle.observeOperationalUser$().pipe(
           distinctUntilChanged(),
           switchMap(user => {
             if (user?.uid !== uid) return EMPTY;
@@ -118,7 +118,7 @@ export class FriendsRequestsRealtimeEffects {
       filter(([{ uid }, currentUid]) => uid === currentUid),
       switchMap(([{ uid }]) => {
         let observed = false;
-        return this.session.authUser$.pipe(
+        return this.lifecycle.observeOperationalUser$().pipe(
           distinctUntilChanged(),
           switchMap(user => {
             if (user?.uid !== uid) return EMPTY;

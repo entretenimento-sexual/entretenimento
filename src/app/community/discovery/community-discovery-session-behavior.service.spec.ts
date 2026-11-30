@@ -3,7 +3,7 @@ import { NavigationEnd, Router } from '@angular/router';
 import { BehaviorSubject, firstValueFrom, Subject, take, map } from 'rxjs';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { CommunityDiscoverySessionBehaviorService } from './community-discovery-session-behavior.service';
 
 describe('CommunityDiscoverySessionBehaviorService', () => {
@@ -23,9 +23,9 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
       providers: [
         { provide: Router, useValue: { url: '/', events } },
         {
-          provide: AuthSessionService,
+          provide: NotificationSessionLifecycleService,
           useValue: {
-            uid$: uidSubject.asObservable(), authUser$: authUser$.asObservable(),
+            observeOperationalUser$: () => authUser$.asObservable(),
           },
         },
       ],
@@ -35,6 +35,7 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
       behavior: TestBed.inject(CommunityDiscoverySessionBehaviorService),
       uidSubject,
       replaceSession: () => authUser$.next(uidSubject.value ? { uid: uidSubject.value } : null),
+      revoke: () => authUser$.next(null),
       navigate: (id: string) => {
         const url = `/dashboard/comunidades/${id}`;
         events.next(new NavigationEnd(++navigationId, url, url));
@@ -157,5 +158,23 @@ describe('CommunityDiscoverySessionBehaviorService', () => {
     navigate('community-a');
     await vi.advanceTimersByTimeAsync(4000);
     expect((await firstValueFrom(behavior.state$)).signals['community-a']?.meaningfulOpenCount).toBe(1);
+  });
+  it('não contabiliza navegação nem mutações locais durante revogação operacional', async () => {
+    vi.useFakeTimers();
+    const { behavior, revoke, replaceSession, navigate, uidSubject } = harness();
+    behavior.hideCommunity('old');
+    navigate('community-a');
+    await vi.advanceTimersByTimeAsync(1000);
+    revoke();
+    expect(uidSubject.value).toBe('user-a');
+    behavior.hideCommunity('blocked');
+    behavior.recordMeaningfulOpen('blocked');
+    behavior.setMembershipActive('blocked', true);
+    navigate('blocked');
+    await vi.advanceTimersByTimeAsync(5000);
+    expect(await firstValueFrom(behavior.state$)).toEqual({ signals: {}, hiddenCommunityIds: [] });
+    replaceSession();
+    await vi.advanceTimersByTimeAsync(5000);
+    expect((await firstValueFrom(behavior.state$)).signals).toEqual({});
   });
 });

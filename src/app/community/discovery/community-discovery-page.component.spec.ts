@@ -5,6 +5,7 @@ import { filter, firstValueFrom, of, take } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
 import { ProfilePreferencesService } from 'src/app/preferences/services/profile-preferences.service';
@@ -77,6 +78,10 @@ describe('CommunityDiscoveryPageComponent / Locais', () => {
             },
             queryParamMap: of(convertToParamMap({})),
           },
+        },
+        {
+          provide: NotificationSessionLifecycleService,
+          useValue: { observeOperationalUser$: () => of({ uid: 'test-viewer' }) },
         },
         {
           provide: AuthSessionService,

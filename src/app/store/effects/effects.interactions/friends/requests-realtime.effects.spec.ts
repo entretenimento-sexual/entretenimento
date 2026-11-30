@@ -4,7 +4,7 @@ import { BehaviorSubject, defer, Observable, of, Subject, throwError } from 'rxj
 import { vi } from 'vitest';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
-import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 import * as A from '../../../actions/actions.interactions/actions.friends';
 import * as RT from '../../../actions/actions.interactions/friends/friends-realtime.actions';
@@ -28,7 +28,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
         FriendsRequestsRealtimeEffects,
         { provide: Actions, useValue: new Actions(actions) },
         { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
-        { provide: AuthSessionService, useValue: { authUser$: of({ uid: 'user-a' }) } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => of({ uid: 'user-a' }) } },
         { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
         { provide: FriendshipService, useValue: { watchFriends } },
       ],
@@ -57,7 +57,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
       FriendsRequestsRealtimeEffects,
       { provide: Actions, useValue: new Actions(actions) },
       { provide: AccessControlService, useValue: { authUid$: uid } },
-      { provide: AuthSessionService, useValue: { authUser$: auth } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => auth } },
       { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
       { provide: FriendshipService, useValue: { watchFriends: watcher } },
     ] });
@@ -91,7 +91,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
       FriendsRequestsRealtimeEffects,
       { provide: Actions, useValue: new Actions(actions) },
       { provide: AccessControlService, useValue: { authUid$: uid } },
-      { provide: AuthSessionService, useValue: { authUser$: of({ uid: 'user-a' }) } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => of({ uid: 'user-a' }) } },
       { provide: ApplicationErrorService, useValue: { report } },
       { provide: FriendshipService, useValue: { watchFriends: watcher } },
     ] });
@@ -128,7 +128,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
         FriendsRequestsRealtimeEffects,
         { provide: Actions, useValue: new Actions(actions) },
         { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
-        { provide: AuthSessionService, useValue: { authUser$: of({ uid: 'user-a' }) } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => of({ uid: 'user-a' }) } },
         { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
         { provide: FriendshipService, useValue: {
           watchInboundRequests: watcher,
@@ -160,7 +160,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
       FriendsRequestsRealtimeEffects,
       { provide: Actions, useValue: new Actions(actions) },
       { provide: AccessControlService, useValue: { authUid$: uid } },
-      { provide: AuthSessionService, useValue: { authUser$: auth } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => auth } },
       { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
       { provide: FriendshipService, useValue: { watchInboundRequests: watcher, watchOutboundRequests: watcher } },
     ] });
@@ -199,7 +199,7 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
         FriendsRequestsRealtimeEffects,
         { provide: Actions, useValue: new Actions(actions) },
         { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
-        { provide: AuthSessionService, useValue: { authUser$: of({ uid: 'user-a' }) } },
+        { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => of({ uid: 'user-a' }) } },
         { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
         { provide: FriendshipService, useValue: { watchInboundRequests: watcher, watchOutboundRequests: watcher } },
       ],
@@ -234,6 +234,33 @@ describe('FriendsRequestsRealtimeEffects / isolamento de sessão', () => {
       vi.useRealTimers();
     }
   });
+  it('cancela retry durante revogação operacional sem mudar UID técnico', async () => {
+    vi.useFakeTimers();
+    const actions = new Subject<ReturnType<typeof RT.startFriendsListener>>();
+    const uid = new BehaviorSubject<string | null>('user-a');
+    const user = { uid: 'user-a' };
+    const operational = new BehaviorSubject<typeof user | null>(user);
+    const watcher = vi.fn(() => throwError(() => new Error('offline')));
+    TestBed.configureTestingModule({ providers: [
+      FriendsRequestsRealtimeEffects,
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: AccessControlService, useValue: { authUid$: uid } },
+      { provide: NotificationSessionLifecycleService, useValue: { observeOperationalUser$: () => operational } },
+      { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
+      { provide: FriendshipService, useValue: { watchFriends: watcher } },
+    ] });
+    const sub = TestBed.inject(FriendsRequestsRealtimeEffects).listenFriends$.subscribe();
+    try {
+      actions.next(RT.startFriendsListener({ uid: user.uid }));
+      expect(watcher).toHaveBeenCalledTimes(1);
+      operational.next(null);
+      expect(uid.value).toBe(user.uid);
+      await vi.advanceTimersByTimeAsync(120_000);
+      expect(watcher).toHaveBeenCalledTimes(1);
+      operational.next(user);
+      expect(watcher).toHaveBeenCalledTimes(2);
+    } finally { sub.unsubscribe(); vi.useRealTimers(); }
+  });
 });
 
 describe('FriendsRequestsRealtimeEffects / recuperação orientada pela quota', () => {
@@ -267,7 +294,7 @@ describe('FriendsRequestsRealtimeEffects / recuperação orientada pela quota', 
       FriendsRequestsRealtimeEffects,
       {provide:Actions,useValue:new Actions(actions)},
       {provide:AccessControlService,useValue:{authUid$:uid}},
-      {provide:AuthSessionService,useValue:{authUser$:auth}},
+      {provide:NotificationSessionLifecycleService,useValue:{observeOperationalUser$:()=>auth}},
       {provide:ApplicationErrorService,useValue:{report:vi.fn()}},
       {provide:FriendshipService,useValue:{watchInboundRequests:watcher,watchOutboundRequests:watcher}},
     ]});

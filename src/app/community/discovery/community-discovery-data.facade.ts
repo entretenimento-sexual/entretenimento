@@ -18,7 +18,7 @@ import {
 } from 'rxjs';
 
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   CommunityDiscoveryPage,
   CommunityPreviewCard,
@@ -128,7 +128,7 @@ export class CommunityDiscoveryDataFacade {
   private readonly repository = inject(CommunityPreviewRepository);
   private readonly discoveryCache = inject(CommunityDiscoveryCacheService);
   private readonly applicationError = inject(ApplicationErrorService);
-  private readonly session = inject(AuthSessionService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly loadRequests$ = new Subject<CommunityDiscoveryLoadRequest>();
   private readonly pageLoadedSubject = new Subject<CommunityDiscoveryPageLoaded>();
 
@@ -137,15 +137,19 @@ export class CommunityDiscoveryDataFacade {
   connect(config: CommunityDiscoveryDataConfig): Observable<CommunityDiscoveryState> {
     return defer(() => {
       let previousUser: User | null | undefined;
-      return this.session.authUser$.pipe(
+      return this.lifecycle.observeOperationalUser$().pipe(
         distinctUntilChanged(),
-        // O objeto User distingue duas sessões consecutivas com o mesmo UID.
+        // A identidade operacional também emite null durante revogação técnica.
         // A troca cancela a consulta e descarta o estado acumulado por scan.
         switchMap((user) => {
+          const hadPrevious = previousUser !== undefined;
           const replacedSameUid = !!user && !!previousUser && previousUser !== user && previousUser.uid === user.uid;
           previousUser = user;
+          // A ausência de sessão operacional nunca admite uma callable privada.
+          if (!user) return of<CommunityDiscoveryState>({ ...INITIAL_STATE, status: 'empty' });
           if (replacedSameUid) this.discoveryCache.invalidateCurrentViewer();
-          let bypassNextCache = replacedSameUid;
+          // Não ler a projeção anterior enquanto o reset global é reconciliado.
+          let bypassNextCache = hadPrevious;
           return this.loadRequests$.pipe(
             startWith<CommunityDiscoveryLoadRequest>({
               cursor: null,

@@ -16,7 +16,7 @@ import {
   timer,
 } from 'rxjs';
 
-import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { NotificationSessionLifecycleService } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 
 export interface CommunityDiscoverySessionSignal {
   readonly meaningfulOpenCount: number;
@@ -66,7 +66,7 @@ function communityIdFromUrl(rawUrl: unknown): string {
 @Injectable({ providedIn: 'root' })
 export class CommunityDiscoverySessionBehaviorService {
   private readonly router = inject(Router, { optional: true });
-  private readonly session = inject(AuthSessionService);
+  private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly stateSubject =
     new BehaviorSubject<CommunityDiscoverySessionBehaviorState>(INITIAL_STATE);
@@ -80,10 +80,10 @@ export class CommunityDiscoverySessionBehaviorService {
      * Este estado é exclusivamente comportamental e válido apenas dentro da
      * sessão atual. Ele nunca pode atravessar logout ou troca de conta.
      *
-     * AuthSessionService mascara `uid$` imediatamente quando o logout entra em
-     * terminating, portanto o reset também acontece antes da navegação final.
+     * A identidade operacional é revogada também sem signOut do Firebase;
+     * o reset acontece antes de eventual restauração da sessão.
      */
-    const viewerChanges$ = this.session.authUser$.pipe(
+    const viewerChanges$ = this.lifecycle.observeOperationalUser$().pipe(
       distinctUntilChanged(),
       tap(user => this.handleViewerUid(normalizeViewerUid(user?.uid))),
       // A session transition cancels any pending route timer. Never restart
