@@ -1,7 +1,7 @@
 import { initializeApp } from 'firebase/app';
 import { firstValueFrom } from 'rxjs';
 import { ControlledDocumentTransportTransition } from '../../src/test/controlled-document-transport/controlled-document-transport-transition.ts';
-import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously } from 'firebase/auth';
+import { initializeAuth, inMemoryPersistence, connectAuthEmulator, signInAnonymously, createUserWithEmailAndPassword, signInWithEmailAndPassword } from 'firebase/auth';
 import { initializeFirestore, connectFirestoreEmulator, doc, setDoc, getDocFromServer,
   onSnapshot, waitForPendingWrites, terminate, disableNetwork, enableNetwork } from 'firebase/firestore';
 
@@ -60,9 +60,16 @@ globalThis.restoreControlledProbe=()=>firstValueFrom(transition.resume$());
 globalThis.readControlledServerValue=async()=>(await getDocFromServer(target)).data()?.value??null;
 
 async function setup(){
-  const {user}=await signInAnonymously(auth);
-  target=doc(db,'probe',user.uid);
-  await setDoc(target,{value:0});
+  const params=new URL(location.href).searchParams;
+  const fixture=params.get('sharedFixture');
+  const peer=params.get('peer')==='1';
+  if(fixture!==null&&!/^[a-f0-9-]{36}$/.test(fixture))throw Error('Invalid fixture');
+  // Disposable emulator-only account; each document has independent in-memory Auth.
+  const credentials=fixture===null?await signInAnonymously(auth):
+    peer?await signInWithEmailAndPassword(auth,fixture+'@example.test','probe-only-password'):
+      await createUserWithEmailAndPassword(auth,fixture+'@example.test','probe-only-password');
+  target=doc(db,'probe',credentials.user.uid);
+  if(!peer)await setDoc(target,{value:0});
   const initial=await getDocFromServer(target);
   if(initial.data()?.value!==0) throw Error('Positive control failed');
   try {await getDocFromServer(doc(db,'probe','another-owner'));}

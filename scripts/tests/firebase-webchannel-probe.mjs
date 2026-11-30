@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -84,7 +84,7 @@ try {
   const controlledOnly=process.env.CONTROLLED_DOCUMENT_PROBE==='1';
   const cases=controlledOnly?['default','forced'].flatMap(polling=>
     ['cross-origin','same-origin'].flatMap(topology=>
-      ['controlled-prepare','controlled-restore'].map(action=>({polling,action,topology,routing:'deny-only'})))):
+      ['controlled-prepare','controlled-restore','controlled-two-tabs'].map(action=>({polling,action,topology,routing:'deny-only'})))):
     ['default','forced'].flatMap(polling=>[
     ...actions.map(action=>({polling,action,topology:'cross-origin',routing:'intercept-all'})),
     ...['graceful','abrupt'].map(action=>({polling,action,topology:'same-origin',routing:'intercept-all'})),
@@ -124,24 +124,28 @@ try {
       return route.continue();
     });
     const page=await context.newPage();
+    const twoTabs=action==='controlled-two-tabs';
+    const fixture=twoTabs?randomUUID():null;
+    let peer=null;
     const handles=new Map();
     const time=()=>Math.round(performance.now());
     try{
-      await page.exposeBinding('probeRuntimeError',(_,kind)=>{
+      await context.exposeBinding('probeRuntimeError',(_,kind)=>{
         if(['error','unhandledrejection'].includes(kind))result.nativeErrors.push({kind,atMs:time()});
       });
-      await page.addInitScript(()=>{
+      await context.addInitScript(()=>{
         const report=kind=>{void globalThis.probeRuntimeError(kind).catch(()=>{});};
         addEventListener('error',e=>{if(e instanceof ErrorEvent)report('error');},true);
         addEventListener('unhandledrejection',()=>report('unhandledrejection'));
       });
-      page.on('pageerror',error=>{
+      const observePageError=error=>{
         // Never serialize raw URLs, tokens, request bodies or user identifiers.
         const m=String(error.message);
         result.pageErrors.push({atMs:time(),channel:m.includes('/Listen/channel')?'Listen':
           m.includes('/Write/channel')?'Write':'other',
           accessControl:/due to access control checks/i.test(m)});
-      });
+      };
+      page.on('pageerror',observePageError);
       page.on('request',r=>{const channel=endpoint(r.url());if(channel){
         const row={channel,method:r.method(),startMs:time(),status:null,terminal:null};
         handles.set(r,row);result.network.push(row);
@@ -151,7 +155,9 @@ try {
       page.on('requestfailed',r=>{const row=handles.get(r);if(row){
         row.terminal='failed';row.endMs=time();row.failure=failure(r.failure()?.errorText);
       }});
-      await page.goto(origin+'/?polling='+polling+'&topology='+topology);
+      const fixtureUrl=origin+'/?polling='+polling+'&topology='+topology+
+        (twoTabs?'&sharedFixture='+fixture:'');
+      await page.goto(fixtureUrl);
       await page.waitForFunction(()=>globalThis.probeState?.ready&&globalThis.probeState.serverSnapshot,
         null,{timeout:30_000});
       result.controls=await page.evaluate(()=>({...globalThis.probeState}));
@@ -164,16 +170,45 @@ try {
       assert.equal(result.deniedControlBlocked,1);
       assert.equal(deniedControlHits,deniedStart);
       assert.ok(result.network.some(row=>row.channel==='Listen'),'Listen transport not observed');
+      if(twoTabs){
+        peer=await context.newPage();
+        peer.on('pageerror',observePageError);
+        await peer.goto(fixtureUrl+'&peer=1');
+        await peer.waitForFunction(()=>globalThis.probeState?.ready&&globalThis.probeState.serverSnapshot,
+          null,{timeout:30_000});
+        const peerState=await peer.evaluate(()=>({...globalThis.probeState}));
+        assert.equal(peerState.denied,true);
+        assert.deepEqual(peerState.sdkErrors,[]);
+        assert.equal(peerState.serverValue,0);
+      }
       const write=page.waitForRequest(r=>endpoint(r.url())==='Write'&&r.method()==='POST',{timeout:15_000});
       await Promise.all([write,page.evaluate(()=>{globalThis.startProbeWrite();})]);
-      if(action==='controlled-prepare'||action==='controlled-restore'){
+      if(action==='controlled-prepare'||action==='controlled-restore'||twoTabs){
         const firstPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
         assert.deepEqual(firstPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
         result.controlledDrainAdmission=[firstPreparation];
         await page.waitForFunction(()=>globalThis.probeState.writeAck,null,{timeout:15_000});
         assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
         assert.equal(await page.evaluate(()=>globalThis.probeState.controlledAdmission),false);
-        if(action==='controlled-restore'){
+        if(twoTabs){
+          // The independently authenticated tab must continue to receive
+          // updates and commit writes while the first document is suspended.
+          await peer.waitForFunction(()=>globalThis.probeState.serverValue===1,null,{timeout:15_000});
+          assert.equal(await peer.evaluate(()=>globalThis.controlledProbeWrite(3)),true);
+          await peer.waitForFunction(()=>globalThis.probeState.serverValue===3,null,{timeout:15_000});
+          assert.equal(await peer.evaluate(()=>globalThis.readControlledServerValue()),3);
+          assert.equal(await peer.evaluate(()=>globalThis.probeState.controlledAdmission),true);
+          assert.equal(await page.evaluate(()=>globalThis.probeState.controlledAdmission),false);
+          assert.equal(await page.evaluate(()=>globalThis.restoreControlledProbe()),true);
+          await page.waitForFunction(()=>globalThis.probeState.serverValue===3,null,{timeout:15_000});
+          assert.equal(await page.evaluate(()=>globalThis.readControlledServerValue()),3);
+          const secondPreparation=await page.evaluate(()=>globalThis.prepareControlledProbe());
+          assert.deepEqual(secondPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
+          result.controlledDrainAdmission.push(secondPreparation);
+          assert.equal(await page.evaluate(()=>globalThis.controlledProbeWrite(99)),false);
+          result.peerWriteWhileSuspended=true;
+          result.originalListenerRecovered=true;
+        }else if(action==='controlled-restore'){
           assert.equal(await page.evaluate(()=>globalThis.restoreControlledProbe()),true);
           // A server-only read before the next accepted write detects a
           // denied write that was inadvertently queued for replay.
@@ -251,7 +286,7 @@ try {
         assert.equal(result.beforeNavigation.networkPaused,true);
         assert.equal(result.beforeNavigation.controlledAdmission,false);
         assert.equal(result.beforeNavigation.writeAck,true);
-        assert.equal(result.beforeNavigation.controlledRejectedWrites,action==='controlled-restore'?4:2);
+        assert.equal(result.beforeNavigation.controlledRejectedWrites,(action==='controlled-restore'||twoTabs)?4:2);
         assert.equal(result.beforeNavigation.controlledAcceptedWrites,action==='controlled-restore'?1:0);
         assert.deepEqual(result.beforeNavigation.sdkErrors,[]);
         assert.equal(result.beforeNavigation.controlledStates.at(-1),'prepared');
@@ -261,6 +296,18 @@ try {
       await page.goto(origin+'/next');
       assert.equal(new URL(page.url()).pathname,'/next');
       await page.waitForTimeout(600);
+      if(twoTabs){
+        assert.equal(await peer.evaluate(()=>globalThis.controlledProbeWrite(4)),true);
+        await peer.waitForFunction(()=>globalThis.probeState.serverValue===4,null,{timeout:15_000});
+        assert.equal(await peer.evaluate(()=>globalThis.readControlledServerValue()),4);
+        result.peerWriteAfterReplacement=true;
+        const peerPreparation=await peer.evaluate(()=>globalThis.prepareControlledProbe());
+        assert.deepEqual(peerPreparation,{result:'prepared',stateAtAttempt:'draining',admissionAtAttempt:false,accepted:false});
+        assert.deepEqual(await peer.evaluate(()=>globalThis.probeState.sdkErrors),[]);
+        // Dispose the peer through its own controlled preparation, not an abrupt close.
+        await peer.goto(origin+'/next');
+        await peer.waitForTimeout(600);
+      }
       if(action==='drain-pagehide'){
         result.pagehideState=await page.evaluate(()=>sessionStorage.getItem('fixture-pagehide-state'));
         assert.ok(['started','completed'].includes(result.pagehideState),'Pagehide suspension was not invoked or rejected');
@@ -299,10 +346,15 @@ try {
       controlledStates:result.beforeNavigation?.controlledStates??[],
       controlledDrainAdmission:result.controlledDrainAdmission??[],
       controlledServerValueAfterResume:result.controlledServerValueAfterResume??null,
+      peerWriteWhileSuspended:result.peerWriteWhileSuspended??null,
+      originalListenerRecovered:result.originalListenerRecovered??null,
+      peerWriteAfterReplacement:result.peerWriteAfterReplacement??null,
       blockedRequests:result.blockedRequests,pageErrors:result.pageErrors.length,nativeErrors:result.nativeErrors.length
     }));
   }
-  assert.equal(out.cases.length,controlledOnly?8:32);
+  assert.equal(out.cases.length,controlledOnly?12:32);
+  if(controlledOnly)assert.ok(out.cases.filter(c=>c.action==='controlled-two-tabs').every(c=>
+    c.peerWriteWhileSuspended&&c.originalListenerRecovered&&c.peerWriteAfterReplacement),'Two-tab controls failed');
   if(controlledOnly)assert.ok(out.cases.every(c=>c.controlled===true),'Controlled consumer was not exercised');
   assert.ok(out.cases.every(c=>!c.failed&&c.blockedExternal===0),'Probe controls failed');
   assert.ok(out.cases.every(c=>c.pageErrors.length===0&&c.nativeErrors.length===0),
