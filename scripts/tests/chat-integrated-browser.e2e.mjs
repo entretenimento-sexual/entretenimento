@@ -1643,10 +1643,55 @@ try {
   server = spawn(process.execPath,['node_modules/@angular/cli/bin/ng.js','serve','--configuration=dev-emu-chat-certification','--host=127.0.0.1','--port=4200'],{stdio:['ignore','pipe','pipe']});
   server.stdout.pipe(log,{end:false});
   server.stderr.pipe(log,{end:false});
-  await until('Angular HTTP',async()=>{
-    if(server.exitCode!==null) throw new Error('Angular exited: '+server.exitCode);
-    try {return (await fetch(BASE+'/login')).ok;} catch {return false;}
-  },Boolean,180_000);
+  // Keep startup failure separate from browser/runtime evidence. Never log
+  // response bodies, environment variables, credentials or request headers.
+  const startupStarted = performance.now();
+  let startupTail = '', spawnErrorCode = null, attempts = 0, lastHttpStatus = null, lastProbeError = null;
+  const captureStartup = chunk => {
+    startupTail = (startupTail + String(chunk)).slice(-16_384);
+  };
+  server.stdout.on('data', captureStartup);
+  server.stderr.on('data', captureStartup);
+  server.once('error', error => { spawnErrorCode = String(error.code ?? 'UNKNOWN'); });
+  try {
+    await until('Angular HTTP',async()=>{
+      if(spawnErrorCode) throw new Error('Angular spawn failed: '+spawnErrorCode);
+      if(server.exitCode!==null || server.signalCode!==null) {
+        throw new Error('Angular exited: '+String(server.exitCode ?? server.signalCode));
+      }
+      attempts++;
+      try {
+        const response = await fetch(BASE+'/login', {signal: AbortSignal.timeout(3000)});
+        lastHttpStatus = response.status;
+        lastProbeError = null;
+        await response.body?.cancel();
+        return response.ok;
+      } catch(error) {
+        lastProbeError = String(error.cause?.code ?? error.name ?? 'UNKNOWN');
+        return false;
+      }
+    },Boolean,180_000);
+  } catch(error) {
+    const cleanTail = startupTail.replace(/\u001b\[[0-9;?]*[A-Za-z]/g, '');
+    const diagnosticCodes = [...new Set(cleanTail.match(/\b(?:TS|NG)\d{4}\b/g) ?? [])];
+    const diagnostic = {
+      status:'ANGULAR_STARTUP_FAILED', elapsedMs:elapsed(startupStarted), attempts,
+      lastHttpStatus, lastProbeError, spawnErrorCode,
+      exitCode:server.exitCode, signal:server.signalCode,
+      diagnosticCodes,
+      compilationFailed:/application bundle generation failed|compilation failed|\[ERROR\]/i.test(cleanTail),
+      logArtifact:'angular.log',
+    };
+    writeFileSync(resolve(out,'angular-startup-result.json'),JSON.stringify(diagnostic,null,2));
+    console.error('Angular startup evidence '+JSON.stringify(diagnostic));
+    throw error;
+  } finally {
+    server.stdout.off('data', captureStartup);
+    server.stderr.off('data', captureStartup);
+  }
+  writeFileSync(resolve(out,'angular-startup-result.json'),JSON.stringify({
+    status:'ANGULAR_READY', elapsedMs:elapsed(startupStarted), attempts, lastHttpStatus,
+  },null,2));
   browser = await browserType.launch({headless:true,...(browserChannel?{channel:browserChannel}:{})});
   writeFileSync(resolve(out,'browser-version.json'),JSON.stringify({
     browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,
