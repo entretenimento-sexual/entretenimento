@@ -140,6 +140,35 @@ jobs:
           options.write_text(content.replace(marker, marker + "\nSET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS ON)"))
           PY
           git -C "$source" diff -- Source/cmake/OptionsWPE.cmake > "$out/wpe-orientation-configuration.diff"
+          # The pinned Playwright bootstrap adds screencast sources but WPE lacks
+          # the codec linkage supplied by its Windows build. Keep all features.
+          python3 - "$source" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          platform = root / "Source/WebKit/PlatformWPE.cmake"
+          content = platform.read_text()
+          marker = "list(APPEND WebKit_LIBRARIES\n    WPE::libwpe"
+          assert content.count(marker) == 1
+          assert "playwright_wpe_mkvmuxer" not in content
+          codecs = """# Playwright WPE screencast linkage
+          find_package(PkgConfig REQUIRED)
+          pkg_check_modules(PW_WPE_VPX REQUIRED IMPORTED_TARGET vpx)
+          set(PW_WPE_WEBM_DIR "${THIRDPARTY_DIR}/libwebrtc/Source/third_party/libwebm")
+          add_library(playwright_wpe_mkvmuxer STATIC
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvmuxer.cc"
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvmuxerutil.cc"
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvwriter.cc"
+          )
+          set_target_properties(playwright_wpe_mkvmuxer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+          target_include_directories(playwright_wpe_mkvmuxer PRIVATE "${PW_WPE_WEBM_DIR}")
+          if (NOT TARGET yuv)
+              add_subdirectory("${THIRDPARTY_DIR}/libwebrtc/Source/third_party/libyuv" "${CMAKE_BINARY_DIR}/playwright-wpe-libyuv" EXCLUDE_FROM_ALL)
+          endif ()
+          list(APPEND WebKit_LIBRARIES playwright_wpe_mkvmuxer yuv PkgConfig::PW_WPE_VPX)
+          """
+          platform.write_text(content.replace(marker, codecs + "\n" + marker))
+          PY
+          git -C "$source" diff -- Source/WebKit/PlatformWPE.cmake > "$out/wpe-codec-linkage.diff"
           # Capture resource pressure independently of the SDK wrapper.
           snapshot() {
             date -u +%FT%TZ
