@@ -74,34 +74,80 @@ jobs:
           name: webkit-p3-hosted-preflight
           path: artifacts/webkit-hosted-preflight/
           if-no-files-found: error
-  hosted-sdk-probe:
+  hosted-sdk-build:
     needs: hosted-preflight
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 360
     steps:
-      - name: Provision disposable WPE development prerequisites
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare pinned source and official WPE SDK
         shell: bash
         run: |
           set -euo pipefail
-          mkdir -p artifacts/webkit-hosted-sdk
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          mkdir -p "$out"
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libwpe-1.0-dev libwpebackend-fdo-1.0-dev libglib2.0-dev libsoup-3.0-dev libgstreamer1.0-dev 2>&1 | tee artifacts/webkit-hosted-sdk/install.log
-          {
-            for pkg in wpe-1.0 wpebackend-fdo-1.0 glib-2.0 libsoup-3.0 gstreamer-1.0; do
-              pkg-config --modversion "$pkg"
-            done
-            dpkg-query -W libwpe-1.0-dev libwpebackend-fdo-1.0-dev libglib2.0-dev libsoup-3.0-dev libgstreamer1.0-dev
-            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
-            echo "available_kib=$available_kib"
-            test "$available_kib" -ge 62914560
-            echo stage=initial_sdk_probe_passed
-          } | tee artifacts/webkit-hosted-sdk/versions.txt
-      - name: Upload SDK probe evidence
+          sudo apt-get install -y --no-install-recommends flatpak bubblewrap python3-requests
+          source="$RUNNER_TEMP/webkit-source"
+          git init "$source"
+          git -C "$source" remote add origin https://github.com/WebKit/WebKit.git
+          git -C "$source" fetch --depth=1 origin db897909f7c31d9b38793374c66427b6a4cb3dd3
+          git -C "$source" checkout --detach FETCH_HEAD
+          test "$(git -C "$source" rev-parse HEAD)" = db897909f7c31d9b38793374c66427b6a4cb3dd3
+          (
+            cd "$source"
+            Tools/Scripts/update-webkitwpe-libs --wpe --release
+          ) 2>&1 | tee "$out/sdk.log"
+          flatpak --user list --columns=application,branch,version,commit > "$out/sdk-versions.txt"
+          available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          echo "available_kib=$available_kib" | tee "$out/storage.txt"
+          test "$available_kib" -ge 62914560
+      - name: Apply pinned patches and compile WPE candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          bootstrap="$RUNNER_TEMP/bootstrap.diff"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$bootstrap" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/patches/bootstrap.diff
+          test "$(git hash-object "$bootstrap")" = f713c6fa093a1f45956c84844d50635376923b75
+          patch="$GITHUB_WORKSPACE/scripts/patches/webkit/document-replacement-cancellation.patch"
+          git -C "$source" apply --check "$bootstrap"
+          git -C "$source" apply "$bootstrap"
+          git -C "$source" apply --check "$patch"
+          git -C "$source" apply "$patch"
+          git -C "$source" apply --reverse --check "$patch"
+          (
+            cd "$source"
+            Tools/Scripts/build-webkit --wpe --release --cmakeargs="-DENABLE_MINIBROWSER=ON"
+          ) 2>&1 | tee "$out/build.log"
+          product="$source/WebKitBuild/WPE/Release"
+          test -x "$product/bin/MiniBrowser"
+          sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
+          echo stage=compiled >> "$out/build-manifest.txt"
+      - name: Install pinned test driver and run strict acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+          npm install --prefix "$RUNNER_TEMP/webkit-test-driver" --no-audit --no-fund --ignore-scripts playwright@1.56.1
+          export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/webkit-test-driver/node_modules/playwright/index.mjs"
+          export WK_CHECKOUT_PATH="$RUNNER_TEMP/webkit-source"
+          export WEBKIT_P3_EXECUTABLE="$RUNNER_TEMP/pw_run.sh"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$WEBKIT_P3_EXECUTABLE" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/pw_run.sh
+          test "$(git hash-object "$WEBKIT_P3_EXECUTABLE")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
+          chmod 0700 "$WEBKIT_P3_EXECUTABLE"
+          node scripts/tests/webkit-cancellation-fix-acceptance.mjs
+      - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: webkit-p3-hosted-sdk
-          path: artifacts/webkit-hosted-sdk/
+          name: webkit-p3-hosted-build
+          path: |
+            artifacts/webkit-hosted-build/
+            artifacts/webkit-cancellation-fix-acceptance/
           if-no-files-found: warn
   experimental-build:
     needs: source-check
