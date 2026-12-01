@@ -70,14 +70,20 @@ export class FriendRequestsComponent {
   async acceptRequest(req: {
     id: string;
     requesterUid: string;
+    targetUid?: string;
+    incarnationId?: string;
   }): Promise<void> {
-    const uid = await this.currentUid();
+    const { id, requesterUid, targetUid, incarnationId } = req;
+    // Do not wait for a future authenticated account to act on an old row.
+    const uid = await firstValueFrom(this.uid$.pipe(take(1)));
+    if (!uid || (targetUid && uid !== targetUid)) return;
 
     this.store.dispatch(
       A.acceptFriendRequest({
-        requestId: req.id,
-        requesterUid: req.requesterUid,
+        requestId: id,
+        requesterUid,
         targetUid: uid,
+        ...(incarnationId ? { incarnationId } : {}),
       })
     );
   }
@@ -90,15 +96,17 @@ export class FriendRequestsComponent {
     return Boolean(safeRequestId && (ids ?? []).includes(safeRequestId));
   }
 
-  declineRequest(req: { id: string }): void {
-    this.store.dispatch(A.declineFriendRequest({ requestId: req.id }));
+  declineRequest(req: { id: string; incarnationId?: string }): void {
+    this.store.dispatch(A.declineFriendRequest({
+      requestId: req.id, ...(req.incarnationId ? { incarnationId: req.incarnationId } : {}),
+    }));
   }
 
-  cancelRequest(req: { id: string }): void {
+  cancelRequest(req: { id: string; incarnationId?: string }): void {
     const requestId = String(req?.id ?? '').trim();
     if (!requestId) return;
 
-    this.store.dispatch(A.cancelFriendRequest({ requestId }));
+    this.store.dispatch(A.cancelFriendRequest({ requestId, ...(req.incarnationId ? { incarnationId: req.incarnationId } : {}) }));
   }
 
   async blockUser(req: {

@@ -52,12 +52,12 @@ export const loadOutboundRequestsFailure = createAction(
 // Cancelar enviada (outbound)
 export const cancelFriendRequest = createAction(
   '[Friendship] Cancel Outbound Request',
-  props<{ requestId: string }>()
+  props<{ requestId: string; incarnationId?: string }>()
 );
 
 export const cancelFriendRequestSuccess = createAction(
   '[Friendship] Cancel Outbound Request Success',
-  props<{ requestId: string }>()
+  props<{ requestId: string; incarnationId?: string }>()
 );
 
 export const cancelFriendRequestFailure = createAction(
@@ -68,12 +68,12 @@ export const cancelFriendRequestFailure = createAction(
 // Aceitar / Recusar (inbound)
 export const acceptFriendRequest = createAction(
   '[Friendship] Accept Request',
-  props<{ requestId: string; requesterUid: string; targetUid: string }>()
+  props<{ requestId: string; incarnationId?: string; requesterUid: string; targetUid: string }>()
 );
 
 export const acceptFriendRequestSuccess = createAction(
   '[Friendship] Accept Request Success',
-  props<{ requestId: string }>()
+  props<{ requestId: string; incarnationId?: string }>()
 );
 
 export const acceptFriendRequestFailure = createAction(
@@ -83,12 +83,12 @@ export const acceptFriendRequestFailure = createAction(
 
 export const declineFriendRequest = createAction(
   '[Friendship] Decline Request',
-  props<{ requestId: string }>()
+  props<{ requestId: string; incarnationId?: string }>()
 );
 
 export const declineFriendRequestSuccess = createAction(
   '[Friendship] Decline Request Success',
-  props<{ requestId: string }>()
+  props<{ requestId: string; incarnationId?: string }>()
 );
 
 export const declineFriendRequestFailure = createAction(

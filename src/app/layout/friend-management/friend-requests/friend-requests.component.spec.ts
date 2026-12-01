@@ -99,4 +99,23 @@ describe('FriendRequestsComponent', () => {
       A.blockUser({ ownerUid: 'owner-1', targetUid: 'target-1' })
     );
   });
+  it('propaga a instância observada nos três comandos terminais', async () => {
+    const dispatch = vi.spyOn(store, 'dispatch');
+    const incarnationId = '01234567-0000-4000-8000-000000000001';
+    const req = { id: 'request', requesterUid: 'sender', targetUid: 'owner-1', incarnationId };
+    await fixture.componentInstance.acceptRequest(req);
+    fixture.componentInstance.declineRequest(req);
+    fixture.componentInstance.cancelRequest(req);
+    expect(dispatch).toHaveBeenCalledWith(A.acceptFriendRequest({
+      requestId: req.id, requesterUid: req.requesterUid, targetUid: req.targetUid, incarnationId,
+    }));
+    expect(dispatch).toHaveBeenCalledWith(A.declineFriendRequest({ requestId: req.id, incarnationId }));
+    expect(dispatch).toHaveBeenCalledWith(A.cancelFriendRequest({ requestId: req.id, incarnationId }));
+  });
+  it('não aceita uma solicitação destinada a outra conta', async () => {
+    const dispatch = vi.spyOn(store, 'dispatch');
+    await fixture.componentInstance.acceptRequest({ id: 'request', requesterUid: 'sender', targetUid: 'other' });
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
 });

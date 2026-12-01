@@ -69,3 +69,7 @@ All four existing NgRx command effects now use ApplicationErrorService, which de
 ### C.7C — certification recovery
 
 Quality Gate 46533165517 on 405ed02d failed only in angular_tests: TS2349 and TS7006 at requests-crud.effects.spec.ts:112, caused by a union of differently typed Observable.subscribe overloads. Safe Angular build succeeded. Explicitly type the test stream collection as Observable<Action>[] before subscription; keep every assertion and runtime behavior unchanged. Three admission unit tests and the isolated ingress test passed; isolated Firestore suite 29/29. Native WebKit remains a separate blocker. Rerun certification; no test suppression, activation or deployment.
+
+### C.7C.1 — request instance fence in local state
+
+Carry the rendered request incarnation through existing terminal action and success action contracts. A success removes only a matching request ID and incarnation; an unversioned acknowledgement must not remove a versioned row. Preserve canonical listeners and no additional queries. Accept captures the row before resolving the current UID, and refuses mismatched or missing current account rather than waiting for a future login. Keep callable payloads legacy: the local fence is not backend fencing or V2 transport. Legacy same-ID cycles without an incarnation remain indistinguishable. Nine targeted reducer/component/effect cases prepared; CI pending. No activation or deployment.

@@ -163,4 +163,41 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
     } finally { sub.unsubscribe(); }
   });
 
+  it('preserva a instância original nas confirmações dos comandos terminais', () => {
+    const actions = new Subject<Action>();
+    const origin = {};
+    const incarnationId = '01234567-0000-4000-8000-000000000001';
+    const pending = new Subject<void>();
+    TestBed.configureTestingModule({ providers: [
+      FriendsRequestsCrudEffects,
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: FriendshipService, useValue: {
+        acceptRequest: () => pending, declineRequest: () => of(undefined), cancelOutboundRequest: () => of(undefined),
+      } },
+      { provide: ApplicationErrorService, useValue: { report: vi.fn() } },
+      { provide: NotificationSessionLifecycleService, useValue: {
+        observeOperationalUser$: () => new BehaviorSubject({ uid: 'actor' }),
+        captureSessionOrigin: () => origin,
+        isCurrentOrigin: (candidate: object) => candidate === origin,
+        observeOriginRevocation$: () => new Subject<void>(),
+      } },
+    ] });
+    const effects = TestBed.inject(FriendsRequestsCrudEffects);
+    const output: Action[] = [];
+    const streams: Observable<Action>[] = [effects.acceptRequest$, effects.declineRequest$, effects.cancelOutbound$];
+    const subscriptions = streams.map(stream => stream.subscribe(action => output.push(action)));
+    try {
+      actions.next(A.acceptFriendRequest({ requestId: 'a', requesterUid: 'sender', targetUid: 'actor', incarnationId }));
+      actions.next(A.declineFriendRequest({ requestId: 'b', incarnationId }));
+      actions.next(A.cancelFriendRequest({ requestId: 'c', incarnationId }));
+      pending.next();
+      pending.complete();
+      expect(output).toEqual([
+        A.declineFriendRequestSuccess({ requestId: 'b', incarnationId }),
+        A.cancelFriendRequestSuccess({ requestId: 'c', incarnationId }),
+        A.acceptFriendRequestSuccess({ requestId: 'a', incarnationId }),
+      ]);
+    } finally { subscriptions.forEach(sub => sub.unsubscribe()); }
+  });
+
 });

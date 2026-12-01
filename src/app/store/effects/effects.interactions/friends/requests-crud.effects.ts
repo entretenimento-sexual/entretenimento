@@ -181,11 +181,11 @@ export class FriendsRequestsCrudEffects {
        * Se o mesmo requestId for disparado várias vezes,
        * apenas a primeira action passa.
        */
-      mergeMap(({ action: { requestId }, origin }) =>
+      mergeMap(({ action: { requestId, incarnationId }, origin }) =>
         this.runInOrigin$(origin, () => {
           if (!this.tryLockCancelRequest(requestId)) return EMPTY;
           return defer(() => this.svc.cancelOutboundRequest(requestId)).pipe(
-          map(() => A.cancelFriendRequestSuccess({ requestId })),
+          map(() => A.cancelFriendRequestSuccess({ requestId, ...(incarnationId ? { incarnationId } : {}) })),
 
           catchError((err) => {
             const msg = this.commandFailure(err, origin, 'cancelFriendRequest', 'Não foi possível cancelar a solicitação.');
@@ -246,9 +246,9 @@ export class FriendsRequestsCrudEffects {
       withLatestFrom(this.operationalUser$),
       filter(([action, user]) => !!user && action.targetUid === user.uid),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
-      concatMap(({ action: { requestId, requesterUid, targetUid }, origin }) =>
+      concatMap(({ action: { requestId, requesterUid, targetUid, incarnationId }, origin }) =>
         this.runInOrigin$(origin, () => this.svc.acceptRequest(requestId, requesterUid, targetUid).pipe(
-          map(() => A.acceptFriendRequestSuccess({ requestId })),
+          map(() => A.acceptFriendRequestSuccess({ requestId, ...(incarnationId ? { incarnationId } : {}) })),
           catchError((err) =>
             of(
               A.acceptFriendRequestFailure({
@@ -270,9 +270,9 @@ export class FriendsRequestsCrudEffects {
       withLatestFrom(this.operationalUser$),
       filter(([, user]) => !!user),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
-      concatMap(({ action: { requestId }, origin }) =>
+      concatMap(({ action: { requestId, incarnationId }, origin }) =>
         this.runInOrigin$(origin, () => this.svc.declineRequest(requestId).pipe(
-          map(() => A.declineFriendRequestSuccess({ requestId })),
+          map(() => A.declineFriendRequestSuccess({ requestId, ...(incarnationId ? { incarnationId } : {}) })),
           catchError((err) =>
             of(
               A.declineFriendRequestFailure({

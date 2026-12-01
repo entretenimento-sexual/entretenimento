@@ -98,6 +98,16 @@ function removeId(list: string[], id: string): string[] {
   return list.filter((item) => item !== safeId);
 }
 
+// An unversioned success cannot remove a versioned request. The canonical
+// listener, not a historical local acknowledgement, resolves that case.
+function isSettledRequest(
+  request: { id?: string; incarnationId?: string },
+  requestId: string,
+  incarnationId?: string
+): boolean {
+  return request.id === requestId && request.incarnationId === incarnationId;
+}
+
 /* ============================================================================
  * Reducer
  * ============================================================================ */
@@ -243,7 +253,7 @@ export const friendsReducer = createReducer(
    * Aceitar / recusar solicitação recebida
    * ========================================================================== */
 
-  on(A.acceptFriendRequestSuccess, (state, { requestId }): FriendsState => ({
+  on(A.acceptFriendRequestSuccess, (state, { requestId, incarnationId }): FriendsState => ({
     ...state,
 
     /**
@@ -252,7 +262,7 @@ export const friendsReducer = createReducer(
      * Depois o effect faz sincronização curta e o listener realtime confirma
      * o estado canônico.
      */
-    requests: state.requests.filter((request) => request.id !== requestId),
+    requests: state.requests.filter(request => !isSettledRequest(request, requestId, incarnationId)),
   })),
 
   on(A.acceptFriendRequestFailure, (state, { error }): FriendsState => ({
@@ -260,13 +270,13 @@ export const friendsReducer = createReducer(
     error,
   })),
 
-  on(A.declineFriendRequestSuccess, (state, { requestId }): FriendsState => ({
+  on(A.declineFriendRequestSuccess, (state, { requestId, incarnationId }): FriendsState => ({
     ...state,
 
     /**
      * Recusa também remove localmente da aba RECEBIDAS.
      */
-    requests: state.requests.filter((request) => request.id !== requestId),
+    requests: state.requests.filter(request => !isSettledRequest(request, requestId, incarnationId)),
   })),
 
   on(A.declineFriendRequestFailure, (state, { error }): FriendsState => ({
@@ -294,7 +304,7 @@ export const friendsReducer = createReducer(
     ),
   })),
 
-  on(A.cancelFriendRequestSuccess, (state, { requestId }): FriendsState => ({
+  on(A.cancelFriendRequestSuccess, (state, { requestId, incarnationId }): FriendsState => ({
     ...state,
     cancelingOutboundRequestIds: removeId(
       state.cancelingOutboundRequestIds,
@@ -306,7 +316,7 @@ export const friendsReducer = createReducer(
      * A sincronização curta pós-mutação e o realtime confirmam em seguida.
      */
     outboundRequests: state.outboundRequests.filter(
-      (request) => request.id !== requestId
+      request => !isSettledRequest(request, requestId, incarnationId)
     ),
   })),
 
