@@ -7,7 +7,6 @@ import { vi } from 'vitest';
 
 import { ConfirmationDialogComponent } from 'src/app/shared/components-globais/confirmation-dialog/confirmation-dialog.component';
 import * as A from 'src/app/store/actions/actions.interactions/actions.friends';
-import { selectFriendsState } from 'src/app/store/selectors/selectors.interactions/friends/feature';
 import { initialState } from 'src/app/store/states/states.interactions/friends.state';
 import { selectCurrentUserUid } from 'src/app/store/selectors/selectors.user/user.selectors';
 import { selectRequestsLoading } from 'src/app/store/selectors/selectors.interactions/friends/inbound.selectors';
@@ -39,6 +38,7 @@ describe('FriendRequestsComponent', () => {
       imports: [FriendRequestsComponent],
       providers: [
         provideMockStore({
+          initialState: { interactions_friends: initialState },
           selectors: [
             { selector: selectCurrentUserUid, value: 'owner-1' },
             { selector: selectInboundRequestsRichVM, value: [] },
@@ -121,8 +121,7 @@ describe('FriendRequestsComponent', () => {
   });
 
   it('apresenta verificação acessível e despacha consulta explícita, não mutação', () => {
-    store.overrideSelector(selectFriendsState, { ...initialState, commandVerificationIds: ['request'] });
-    store.refreshState();
+    store.setState({ interactions_friends: { ...initialState, commandVerificationIds: ['request'] } });
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
     expect(el.querySelector('[role="status"]')?.textContent).toContain('resultado ainda não confirmado');
