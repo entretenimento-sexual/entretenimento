@@ -7,7 +7,8 @@ import { vi } from 'vitest';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import * as A from '../../../actions/actions.interactions/actions.friends';
-import { FriendsRequestsCrudEffects } from './requests-crud.effects';
+import { FriendsRequestsCrudEffects, FRIENDSHIP_COMMAND_V2 } from './requests-crud.effects';
+import type { FriendshipCommandReceipt } from 'src/app/core/services/interactions/friendship/friendship-command-contract';
 
 describe('FriendsRequestsCrudEffects / aceite reativo', () => {
   it('aceita sem effect redundante de recarga de amigos ou solicitações', () => {
@@ -200,4 +201,96 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
     } finally { subscriptions.forEach(sub => sub.unsubscribe()); }
   });
 
+});
+
+describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
+  const incarnationId = '01234567-0000-4000-8000-000000000001';
+  const origin = {};
+  function setup(enabled: boolean) {
+    const actions = new Subject<Action>();
+    const revoked = new Subject<void>();
+    const pending = new Subject<FriendshipCommandReceipt>();
+    const accept = vi.fn(() => pending);
+    const decline = vi.fn(() => of({ requestId: 'request', incarnationId, status: 'declined' as const }));
+    const cancel = vi.fn(() => of({ requestId: 'request', incarnationId, status: 'canceled' as const }));
+    const send = vi.fn(() => of({ requestId: 'actor_peer', incarnationId, status: 'pending' as const }));
+    const report = vi.fn(() => ({ userMessage: 'Ação indisponível.' }));
+    let active = true;
+    TestBed.configureTestingModule({ providers: [
+      FriendsRequestsCrudEffects, { provide: FRIENDSHIP_COMMAND_V2, useValue: enabled },
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: FriendshipService, useValue: {
+        acceptRequest: accept, declineRequest: decline, cancelOutboundRequest: cancel, sendRequest: send,
+      } },
+      { provide: ApplicationErrorService, useValue: { report } },
+      { provide: NotificationSessionLifecycleService, useValue: {
+        observeOperationalUser$: () => new BehaviorSubject({ uid: 'actor' }),
+        captureSessionOrigin: () => origin,
+        isCurrentOrigin: () => active,
+        observeOriginRevocation$: () => revoked,
+      } },
+    ] });
+    const effects = TestBed.inject(FriendsRequestsCrudEffects);
+    const output: Action[] = [];
+    const streams: Observable<Action>[] = [
+      effects.versionedCommands$, effects.acceptRequest$, effects.declineRequest$,
+      effects.cancelOutbound$, effects.sendFriendRequest$,
+    ];
+    const subscriptions = streams.map(stream => stream.subscribe(action => output.push(action)));
+    return { actions, pending, accept, decline, cancel, send, report, output,
+      revoke: () => { active = false; revoked.next(); },
+      close: () => subscriptions.forEach(sub => sub.unsubscribe()) };
+  }
+  const acceptAction = () => A.acceptFriendRequest({
+    requestId: 'request', requesterUid: 'peer', targetUid: 'actor', incarnationId,
+  });
+  it('mantém payload legado quando V2 está desativada', () => {
+    const f = setup(false);
+    try {
+      f.actions.next(acceptAction());
+      expect(f.accept).toHaveBeenCalledExactlyOnceWith('request', 'peer', 'actor');
+    } finally { f.close(); }
+  });
+  it('admite uma intenção terminal e bloqueia duplicatas e comandos concorrentes', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(acceptAction());
+      f.actions.next(acceptAction());
+      f.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(f.accept).toHaveBeenCalledExactlyOnceWith('request', 'peer', 'actor',
+        expect.objectContaining({ commandVersion: 2, commandId: expect.stringMatching(/^\d{13}:/), incarnationId }));
+      expect(f.decline).not.toHaveBeenCalled();
+      f.pending.next({ requestId: 'request', incarnationId, status: 'accepted' });
+      f.pending.complete();
+      expect(f.output).toEqual([A.acceptFriendRequestSuccess({ requestId: 'request', incarnationId })]);
+    } finally { f.close(); }
+  });
+  it('recusa instância legada no modo V2 sem chamar backend', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(A.declineFriendRequest({ requestId: 'request' }));
+      expect(f.decline).not.toHaveBeenCalled();
+      expect(f.output).toEqual([A.declineFriendRequestFailure({ error: 'Ação indisponível.' })]);
+    } finally { f.close(); }
+  });
+  it('não reaproveita confirmação tardia de origem revogada', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(acceptAction());
+      f.revoke();
+      f.pending.next({ requestId: 'request', incarnationId, status: 'accepted' });
+      f.pending.complete();
+      expect(f.output).toEqual([]);
+      expect(f.report).not.toHaveBeenCalled();
+    } finally { f.close(); }
+  });
+  it('gera uma intenção de envio e não despacha pelo effect legado em paralelo', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(A.sendFriendRequest({ requesterUid: 'actor', targetUid: 'peer' }));
+      expect(f.send).toHaveBeenCalledExactlyOnceWith('actor', 'peer', undefined,
+        expect.objectContaining({ commandVersion: 2, commandId: expect.stringMatching(/^\d{13}:/) }));
+      expect(f.output).toEqual([A.sendFriendRequestSuccess()]);
+    } finally { f.close(); }
+  });
 });

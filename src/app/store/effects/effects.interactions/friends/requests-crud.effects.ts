@@ -1,5 +1,6 @@
 // src/app/store/effects/effects.interactions/friends/requests-crud.effects.ts
-import { Injectable, inject } from '@angular/core';
+import { Injectable, InjectionToken, inject } from '@angular/core';
+import type { Action } from '@ngrx/store';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { EMPTY, defer, of, type Observable } from 'rxjs';
 import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
@@ -20,6 +21,28 @@ import * as A from '../../../actions/actions.interactions/actions.friends';
 
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+import {
+  createFriendshipCommand,
+  createTerminalFriendshipCommand,
+  type FriendshipCommandReceipt,
+} from 'src/app/core/services/interactions/friendship/friendship-command-contract';
+
+// Test-only opt-in until deployment governance and reconciliation are certified.
+// No runtime environment or document flag may enable this path.
+export const FRIENDSHIP_COMMAND_V2 = new InjectionToken<boolean>('FRIENDSHIP_COMMAND_V2', {
+  providedIn: 'root', factory: () => false,
+});
+
+type VersionedRequestAction =
+  | ReturnType<typeof A.sendFriendRequest>
+  | ReturnType<typeof A.acceptFriendRequest>
+  | ReturnType<typeof A.declineFriendRequest>
+  | ReturnType<typeof A.cancelFriendRequest>;
+
+interface VersionedReservation {
+  origin: ErrorSessionOrigin;
+  operation: VersionedRequestAction['type'];
+}
 
 const DEFINITIVE_COMMAND_REJECTIONS = new Set([
   'unauthenticated', 'permission-denied', 'invalid-argument',
@@ -37,6 +60,8 @@ export class FriendsRequestsCrudEffects {
   private readonly applicationError = inject(ApplicationErrorService);
   private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly operationalUser$ = this.lifecycle.observeOperationalUser$();
+  private readonly commandV2 = inject(FRIENDSHIP_COMMAND_V2);
+  private readonly versionedReservations = new Map<string, VersionedReservation>();
 
   private runInOrigin$<T>(origin: ErrorSessionOrigin | null, work: () => Observable<T>): Observable<T> {
     return defer(() => {
@@ -113,6 +138,7 @@ export class FriendsRequestsCrudEffects {
   sendFriendRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.sendFriendRequest),
+      filter(() => !this.commandV2),
       withLatestFrom(this.operationalUser$),
       filter(([action, user]) => !!user && action.requesterUid === user.uid),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
@@ -173,6 +199,7 @@ export class FriendsRequestsCrudEffects {
   cancelOutbound$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.cancelFriendRequest),
+      filter(() => !this.commandV2),
       withLatestFrom(this.operationalUser$),
       filter(([, user]) => !!user),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
@@ -243,6 +270,7 @@ export class FriendsRequestsCrudEffects {
   acceptRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.acceptFriendRequest),
+      filter(() => !this.commandV2),
       withLatestFrom(this.operationalUser$),
       filter(([action, user]) => !!user && action.targetUid === user.uid),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
@@ -267,6 +295,7 @@ export class FriendsRequestsCrudEffects {
   declineRequest$ = createEffect(() =>
     this.actions$.pipe(
       ofType(A.declineFriendRequest),
+      filter(() => !this.commandV2),
       withLatestFrom(this.operationalUser$),
       filter(([, user]) => !!user),
       map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
@@ -282,6 +311,91 @@ export class FriendsRequestsCrudEffects {
           )
         ))
       )
+    )
+  );
+
+  private versionedFailure(action: VersionedRequestAction, error: unknown, origin: ErrorSessionOrigin): Action {
+    const message = this.commandFailure(error, origin, action.type, 'Não foi possível alterar a solicitação.');
+    switch (action.type) {
+      case A.sendFriendRequest.type: return A.sendFriendRequestFailure({ error: message });
+      case A.acceptFriendRequest.type: return A.acceptFriendRequestFailure({ error: message });
+      case A.declineFriendRequest.type: return A.declineFriendRequestFailure({ error: message });
+      case A.cancelFriendRequest.type: return A.cancelFriendRequestFailure({ requestId: action.requestId, error: message });
+    }
+  }
+
+  private executeVersioned$(action: VersionedRequestAction): Observable<FriendshipCommandReceipt> {
+    return defer(() => {
+      if (action.type === A.sendFriendRequest.type) {
+        return this.svc.sendRequest(action.requesterUid, action.targetUid, action.message, createFriendshipCommand());
+      }
+      const command = createTerminalFriendshipCommand(action.incarnationId ?? '');
+      switch (action.type) {
+        case A.acceptFriendRequest.type:
+          return this.svc.acceptRequest(action.requestId, action.requesterUid, action.targetUid, command);
+        case A.declineFriendRequest.type:
+          return this.svc.declineRequest(action.requestId, command);
+        case A.cancelFriendRequest.type:
+          return this.svc.cancelOutboundRequest(action.requestId, command);
+      }
+    });
+  }
+
+  private versionedSuccess(action: VersionedRequestAction, receipt: FriendshipCommandReceipt): Action {
+    const identity = { requestId: receipt.requestId, incarnationId: receipt.incarnationId };
+    switch (action.type) {
+      case A.sendFriendRequest.type: return A.sendFriendRequestSuccess();
+      case A.acceptFriendRequest.type: return A.acceptFriendRequestSuccess(identity);
+      case A.declineFriendRequest.type: return A.declineFriendRequestSuccess(identity);
+      case A.cancelFriendRequest.type: return A.cancelFriendRequestSuccess(identity);
+    }
+  }
+
+  private reserveVersionedRequest$(action: VersionedRequestAction, origin: ErrorSessionOrigin): Observable<Action> {
+    return defer(() => {
+      const requestId = action.type === A.sendFriendRequest.type
+        ? action.requesterUid + '_' + action.targetUid
+        : action.requestId;
+      // Use disjoint namespaces even if a request ID resembles a send lock.
+      const keys = [JSON.stringify(['request', requestId])];
+      if (action.type === A.sendFriendRequest.type) keys.push(JSON.stringify(['send']));
+      const active = keys.map(key => this.versionedReservations.get(key))
+        .find(reservation => reservation && this.lifecycle.isCurrentOrigin(reservation.origin));
+      if (active) {
+        // A duplicate of the active operation shares its eventual settlement.
+        // Cancel/send maintain reducer loading flags even on conflicting actions.
+        if (active.operation !== action.type &&
+            (action.type === A.cancelFriendRequest.type || action.type === A.sendFriendRequest.type)) {
+          return of(this.versionedFailure(action,
+            { code: 'failed-precondition' }, origin));
+        }
+        return EMPTY;
+      }
+      const reservation: VersionedReservation = { origin, operation: action.type };
+      keys.forEach(key => this.versionedReservations.set(key, reservation));
+      return this.executeVersioned$(action).pipe(
+        map(receipt => this.versionedSuccess(action, receipt)),
+        catchError(error => of(this.versionedFailure(action, error, origin))),
+        finalize(() => keys.forEach(key => {
+          if (this.versionedReservations.get(key) === reservation) this.versionedReservations.delete(key);
+        }))
+      );
+    });
+  }
+
+  // One admission stream for all V2 commands; legacy effects remain untouched
+  // when the test-only token is false. No retry, replay, extra read or listener.
+  versionedCommands$ = createEffect(() =>
+    this.actions$.pipe(
+      ofType(A.sendFriendRequest, A.acceptFriendRequest, A.declineFriendRequest, A.cancelFriendRequest),
+      filter(() => this.commandV2),
+      withLatestFrom(this.operationalUser$),
+      filter(([action, user]) => !!user &&
+        (action.type !== A.sendFriendRequest.type || action.requesterUid === user.uid) &&
+        (action.type !== A.acceptFriendRequest.type || action.targetUid === user.uid)),
+      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
+      mergeMap(({ action, origin }) => this.runInOrigin$(origin, () =>
+        origin ? this.reserveVersionedRequest$(action, origin) : EMPTY))
     )
   );
 
