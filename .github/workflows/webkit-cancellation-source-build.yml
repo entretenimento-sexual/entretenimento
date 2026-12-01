@@ -125,6 +125,21 @@ jobs:
           git -C "$source" apply --check "$patch"
           git -C "$source" apply "$patch"
           git -C "$source" apply --reverse --check "$patch"
+          # Playwright's bootstrap expects orientation events on desktop.
+          # Expose the feature in WPE's generated configuration as well as PlatformEnable.h.
+          python3 - "$source" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          platform = root / "Source/WTF/wtf/PlatformEnable.h"
+          assert "#define ENABLE_ORIENTATION_EVENTS 1" in platform.read_text()
+          options = root / "Source/cmake/OptionsWPE.cmake"
+          content = options.read_text()
+          marker = "WEBKIT_OPTION_END()"
+          assert content.count(marker) == 1
+          assert "SET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS" not in content
+          options.write_text(content.replace(marker, marker + "\nSET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS ON)"))
+          PY
+          git -C "$source" diff -- Source/cmake/OptionsWPE.cmake > "$out/wpe-orientation-configuration.diff"
           (
             cd "$source"
             Tools/Scripts/build-webkit --wpe --release --cmakeargs="-DENABLE_MINIBROWSER=ON"
