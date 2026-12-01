@@ -127,7 +127,7 @@ export const loadTargetProfilesFailure = createAction(
 );
 
 export const verifyFriendshipCommand = createAction(
-  '[Friendship] Verify Command Receipt', props<{ requestId: string }>()
+  '[Friendship] Verify Command Receipt', props<{ requestId: string; review?: true }>()
 );
 export const friendshipCommandVerificationRequired = createAction(
   '[Friendship] Command Verification Required', props<{ requestId: string }>()
@@ -136,6 +136,6 @@ export const friendshipCommandVerificationStarted = createAction(
   '[Friendship] Command Verification Started', props<{ requestId: string }>()
 );
 export const friendshipCommandVerificationFinished = createAction(
-  '[Friendship] Command Verification Finished', props<{ requestId: string; confirmed: boolean }>()
+  '[Friendship] Command Verification Finished', props<{ requestId: string; confirmed: boolean; retired?: true }>()
 );
 export const resetFriendshipCommandVerification = createAction('[Friendship] Reset Command Verification');

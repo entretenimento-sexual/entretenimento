@@ -54,8 +54,8 @@ export class FriendRequestsComponent {
     map(state => ({ ids: state.commandVerificationIds ?? [], checking: state.checkingCommandVerificationIds ?? [] }))
   );
 
-  verifyCommand(requestId: string): void {
-    this.store.dispatch(A.verifyFriendshipCommand({ requestId }));
+  verifyCommand(requestId: string, review = false): void {
+    this.store.dispatch(A.verifyFriendshipCommand({ requestId, ...(review ? { review: true as const } : {}) }));
   }
 
   readonly inbound$ = this.store.select(selectInboundRequestsRichVM);

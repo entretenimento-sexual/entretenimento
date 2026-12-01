@@ -508,9 +508,9 @@ export const friendsReducer = createReducer(
   on(A.friendshipCommandVerificationStarted, (state, { requestId }): FriendsState => ({
     ...state, checkingCommandVerificationIds: addUniqueId(state.checkingCommandVerificationIds ?? [], requestId),
   })),
-  on(A.friendshipCommandVerificationFinished, (state, { requestId, confirmed }): FriendsState => ({
+  on(A.friendshipCommandVerificationFinished, (state, { requestId, confirmed, retired }): FriendsState => ({
     ...state,
-    commandVerificationIds: confirmed
+    commandVerificationIds: confirmed || retired === true
       ? removeId(state.commandVerificationIds ?? [], requestId) : state.commandVerificationIds ?? [],
     checkingCommandVerificationIds: removeId(state.checkingCommandVerificationIds ?? [], requestId),
   })),

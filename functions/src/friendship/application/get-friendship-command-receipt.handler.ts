@@ -7,7 +7,7 @@ import { consumeBackendRateLimitQuota } from '../../shared/security/backend-rate
 import { assertNoActiveBilateralBlockInTransaction } from './bilateral-block-access.policy';
 import { resolveFriendshipCommandMode } from './friendship-command-admission';
 import { digest, friendshipReceiptParticipantKey, normalizeFriendRequestIncarnation,
-  validateReceiptQueryCommandId } from './friendship-command-receipt';
+  validateReceiptQueryCommandId, isFriendshipCommandRetired } from './friendship-command-receipt';
 
 type ReceiptStatus = 'pending' | 'accepted' | 'declined' | 'canceled';
 interface ReceiptQuery {
@@ -15,6 +15,7 @@ interface ReceiptQuery {
   requestId?: unknown;
   status?: unknown;
   incarnationId?: unknown;
+  review?: unknown;
 }
 interface Receipt {
   requestId: string;
@@ -26,9 +27,7 @@ function validUid(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
-export async function readFriendshipCommandReceipt(
-  actorUid: string, query: ReceiptQuery
-): Promise<{ receipt: Receipt | null }> {
+function validateReceiptQuery(actorUid: string, query: ReceiptQuery) {
   if (!validUid(actorUid)) throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
   const { commandId, requestId, status, incarnationId } = query ?? {};
   if (typeof commandId !== 'string' || typeof requestId !== 'string' ||
@@ -37,6 +36,13 @@ export async function readFriendshipCommandReceipt(
       (status === 'pending' ? incarnationId !== undefined : !normalizeFriendRequestIncarnation(incarnationId))) {
     throw new HttpsError('invalid-argument', 'Consulta de comando inválida.');
   }
+  return { commandId, requestId, status, incarnationId };
+}
+
+export async function readFriendshipCommandReceipt(
+  actorUid: string, query: ReceiptQuery
+): Promise<{ receipt: Receipt | null }> {
+  const { commandId, requestId, status, incarnationId } = validateReceiptQuery(actorUid, query);
   validateReceiptQueryCommandId(commandId);
   return db.runTransaction(async transaction => {
     validateReceiptQueryCommandId(commandId);
@@ -70,6 +76,34 @@ export async function readFriendshipCommandReceipt(
   });
 }
 
+// A retirement is not a receipt, not a rollback assertion and not a mutation.
+// Before the hard horizon only a still-authorized canonical terminal fence
+// can prove that the original terminal command cannot change this instance.
+export async function reviewFriendshipCommandResolution(
+  actorUid: string, query: ReceiptQuery
+): Promise<{ retired: boolean }> {
+  const { commandId, requestId, status, incarnationId } = validateReceiptQuery(actorUid, query);
+  return db.runTransaction(async transaction => {
+    await assertInteractionAccessInTransaction(transaction, actorUid);
+    if (isFriendshipCommandRetired(commandId)) return { retired: true };
+    if (status === 'pending') return { retired: false };
+    const request = await transaction.get(db.collection('friendRequests').doc(requestId));
+    const requester = request.get('requesterUid');
+    const target = request.get('targetUid');
+    if (!request.exists || !validUid(requester) || !validUid(target) ||
+        (status === 'canceled' ? requester !== actorUid : target !== actorUid)) {
+      return { retired: false };
+    }
+    const counterpart = requester === actorUid ? target : requester;
+    await assertInteractionAccessInTransaction(transaction, counterpart);
+    await assertNoActiveBilateralBlockInTransaction(transaction, actorUid, counterpart);
+    const current = normalizeFriendRequestIncarnation(request.get('incarnationId'));
+    const currentStatus = request.get('status');
+    return { retired: current !== null && (current !== incarnationId ||
+      ['accepted', 'declined', 'canceled'].includes(currentStatus)) };
+  });
+}
+
 export const getFriendshipCommandReceipt = onCall<ReceiptQuery>(
   { region: FUNCTIONS_REGION, invoker: 'public' },
   async request => {
@@ -88,6 +122,10 @@ export const getFriendshipCommandReceipt = onCall<ReceiptQuery>(
       config: { burstWindowMs: 60_000, burstMax: 10, sustainedWindowMs: 600_000, sustainedMax: 60 },
       message: 'Muitas consultas de comprovante em pouco tempo.',
     });
+    if (request.data?.review === true) return reviewFriendshipCommandResolution(actor, request.data);
+    if (request.data?.review !== undefined) {
+      throw new HttpsError('invalid-argument', 'Consulta de comando inválida.');
+    }
     return readFriendshipCommandReceipt(actor, request.data);
   }
 );

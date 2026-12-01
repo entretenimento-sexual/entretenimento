@@ -388,12 +388,18 @@ export class FriendsRequestsCrudEffects {
       this.actions$.pipe(
         ofType(A.verifyFriendshipCommand),
         filter(event => event.requestId === requestId),
-        exhaustMap(() => concat(
+        exhaustMap(event => concat(
           of(A.friendshipCommandVerificationStarted({ requestId })),
-          defer(() => this.svc.verifyCommandReceipt(command, expected)).pipe(
-            map(receipt => {
-              if (receipt !== null) journal.remove(command.commandId);
-              return A.friendshipCommandVerificationFinished({ requestId, confirmed: receipt !== null });
+          defer(() => event.review === true
+            ? this.svc.reviewCommandResolution(command, expected).pipe(map(retired => ({ confirmed: false, retired })))
+            : this.svc.verifyCommandReceipt(command, expected).pipe(map(receipt => ({
+              confirmed: receipt !== null, retired: false,
+            })))).pipe(
+            map(({ confirmed, retired }) => {
+              if (confirmed || retired) journal.remove(command.commandId);
+              return A.friendshipCommandVerificationFinished({
+                requestId, confirmed, ...(retired ? { retired: true as const } : {}),
+              });
             }),
             catchError(error => {
               this.commandFailure(error, origin, 'verifyFriendshipCommand', 'Não foi possível verificar a solicitação.');
@@ -403,7 +409,7 @@ export class FriendsRequestsCrudEffects {
         )),
         // Historical receipt is never an optimistic mutation success.
         takeWhile(event => event.type !== A.friendshipCommandVerificationFinished.type ||
-          !event.confirmed, true)
+          (!event.confirmed && event.retired !== true), true)
       )
     );
   }

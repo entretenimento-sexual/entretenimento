@@ -12,13 +12,21 @@
 
   @if (verification?.ids?.length) {
     <section aria-label="Solicitações aguardando confirmação">
-      <p role="status">Há solicitações com resultado ainda não confirmado. Verifique o comprovante antes de agir novamente.</p>
+      <p role="status">Há solicitações com resultado ainda não confirmado. Verifique o comprovante antes de agir novamente.
+        Se ele não estiver disponível, revise a possibilidade de encerrar a verificação pelo estado atual.
+        Isso não confirma o resultado da alteração anterior.</p>
       @for (requestId of verification!.ids; track requestId; let i = $index) {
         <button type="button" class="app-action"
           [disabled]="verification!.checking.includes(requestId)"
           [attr.aria-busy]="verification!.checking.includes(requestId) ? 'true' : null"
           (click)="verifyCommand(requestId)">
           {{ verification!.checking.includes(requestId) ? 'Verificando' : 'Verificar solicitação' }} {{ i + 1 }}
+        </button>
+        <button type="button" class="app-action"
+          [disabled]="verification!.checking.includes(requestId)"
+          [attr.aria-busy]="verification!.checking.includes(requestId) ? 'true' : null"
+          (click)="verifyCommand(requestId, true)">
+          Revisar encerramento da verificação {{ i + 1 }}
         </button>
       }
     </section>

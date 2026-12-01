@@ -130,6 +130,10 @@ describe('FriendRequestsComponent', () => {
     expect(button).toBeTruthy();
     button.click();
     expect(dispatch).toHaveBeenCalledWith(A.verifyFriendshipCommand({ requestId: 'request' }));
+    const buttons = el.querySelectorAll<HTMLButtonElement>('section[aria-label="Solicitações aguardando confirmação"] button');
+    expect(buttons[1].textContent).toContain('Revisar encerramento');
+    buttons[1].click();
+    expect(dispatch).toHaveBeenCalledWith(A.verifyFriendshipCommand({ requestId: 'request', review: true }));
   });
 
 });

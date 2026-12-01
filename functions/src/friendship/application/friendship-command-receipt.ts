@@ -25,6 +25,19 @@ export function consumeFriendshipCommandMutationQuota(transaction: Transaction, 
   });
 }
 
+// Server-clock retirement is deliberately later than mutation admission.
+// The existing one-hour grace also exceeds Firestore's bounded transaction
+// lifetime. Never retire on the client clock or on receipt absence alone.
+export function isFriendshipCommandRetired(commandId: string): boolean {
+  const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
+  const issuedAt = match ? Number(match[1]) : NaN;
+  const now = Date.now();
+  if (!Number.isSafeInteger(issuedAt) || issuedAt > now + COMMAND_CLOCK_SKEW_MS) {
+    throw new HttpsError('invalid-argument', 'Identificador de comando inválido.');
+  }
+  return issuedAt <= now - COMMAND_WINDOW_MS - RECEIPT_CLEANUP_GRACE_MS;
+}
+
 function validateCommandIdWithinWindow(commandId: string, windowMs: number): void {
   const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
   const now = Date.now();

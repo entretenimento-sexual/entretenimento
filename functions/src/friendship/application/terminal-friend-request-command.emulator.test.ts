@@ -10,7 +10,9 @@ import { admitFriendshipCommand, FRIENDSHIP_COMMAND_DRAIN_MS } from './friendshi
 import { digest, friendshipReceiptParticipantKey } from './friendship-command-receipt';
 import { FirestoreAccountDataDeletionAdapter } from '../../account_lifecycle/account-data-deletion.firestore';
 import { executeAcceptFriendRequest } from './accept-friend-request.handler';
-import { readFriendshipCommandReceipt } from './get-friendship-command-receipt.handler';
+import {
+  readFriendshipCommandReceipt, reviewFriendshipCommandResolution,
+} from './get-friendship-command-receipt.handler';
 import { executeDeclineFriendRequest } from './decline-friend-request.handler';
 import { executeCancelFriendRequest } from './cancel-friend-request.handler';
 
@@ -289,5 +291,30 @@ test('receipt-only grace cannot reopen expired mutation admission or bypass phys
   }), { code: 'invalid-argument' });
   assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
   assert.equal((await f.audit()).size, audit);
+  assert.deepEqual(await f.revisions(), revisions);
+});
+
+test('retirement requires a canonical fence or server horizon, never receipt absence', async () => {
+  const f = await fixture();
+  const cmd = command(f.incarnationId);
+  const query = { ...cmd, requestId: f.requestId, status: 'declined' };
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  assert.deepEqual(await reviewFriendshipCommandResolution(f.b, query), { retired: false });
+  assert.deepEqual(await reviewFriendshipCommandResolution(f.a, query), { retired: false });
+  await executeCancelFriendRequest(f.a, f.requestId);
+  const before = await f.req.get();
+  const revisions = await f.revisions();
+  const audits = (await f.audit()).size;
+  assert.deepEqual(await reviewFriendshipCommandResolution(f.b, query), { retired: true });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  const sendQuery = { commandId: cmd.commandId, requestId: f.requestId, status: 'pending' };
+  assert.deepEqual(await reviewFriendshipCommandResolution(f.a, sendQuery), { retired: false });
+  const aged = { ...sendQuery, commandId: `${Date.now() - 26 * 60 * 60 * 1000}:${randomUUID()}` };
+  assert.deepEqual(await reviewFriendshipCommandResolution(f.a, aged), { retired: true });
+  await assert.rejects(executeSendFriendRequest(f.a, f.b, null, aged.commandId), { code: 'invalid-argument' });
+  await assert.rejects(reviewFriendshipCommandResolution(f.b, { ...query, commandId: 'bad' }),
+    { code: 'invalid-argument' });
+  assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
+  assert.equal((await f.audit()).size, audits);
   assert.deepEqual(await f.revisions(), revisions);
 });

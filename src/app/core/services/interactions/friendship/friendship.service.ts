@@ -165,6 +165,12 @@ export class FriendshipService {
     { receipt: FriendshipCommandReceipt | null }
   >(this.functions, 'getFriendshipCommandReceipt');
 
+  private readonly friendshipCommandReviewCallable = httpsCallable<
+    { commandId: string; requestId: string; status: FriendshipCommandReceipt['status'];
+      incarnationId?: string; review: true },
+    { retired: boolean }
+  >(this.functions, 'getFriendshipCommandReceipt');
+
   private readonly endFriendshipCallable = httpsCallable<
     EndFriendshipCallablePayload,
     EndFriendshipCallableResponse
@@ -365,6 +371,21 @@ export class FriendshipService {
     const query = { commandId: command.commandId, ...expected };
     return defer(() => from(this.friendshipCommandReceiptCallable(query))).pipe(
       map(({ data }) => data?.receipt === null ? null : validateFriendshipCommandReceipt(data?.receipt, expected))
+    );
+  }
+
+  reviewCommandResolution(
+    command: FriendshipSendCommand | FriendshipTerminalCommand,
+    expected: { requestId: string; status: FriendshipCommandReceipt['status']; incarnationId?: string }
+  ): Observable<boolean> {
+    const query = { commandId: command.commandId, ...expected, review: true as const };
+    return defer(() => from(this.friendshipCommandReviewCallable(query))).pipe(
+      map(({ data }) => {
+        if (typeof data?.retired !== 'boolean') {
+          throw Object.assign(new Error('Invalid friendship resolution'), { code: 'data-loss' });
+        }
+        return data.retired;
+      })
     );
   }
 

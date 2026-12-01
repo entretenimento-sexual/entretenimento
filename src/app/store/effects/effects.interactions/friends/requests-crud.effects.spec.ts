@@ -228,6 +228,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
     const send = vi.fn(() => of({ requestId: 'actor_peer', incarnationId, status: 'pending' as const }));
     const report = vi.fn(() => ({ userMessage: 'Ação indisponível.' }));
     const verify = vi.fn<(...args: unknown[]) => Observable<FriendshipCommandReceipt | null>>(() => of(null));
+    const review = vi.fn<(...args: unknown[]) => Observable<boolean>>(() => of(false));
     let active = true;
     const operationalUser$ = new BehaviorSubject<{ uid: string } | null>({ uid });
     TestBed.configureTestingModule({ providers: [
@@ -236,7 +237,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       { provide: Actions, useValue: new Actions(actions) },
       { provide: FriendshipService, useValue: {
         acceptRequest: accept, declineRequest: decline, cancelOutboundRequest: cancel, sendRequest: send,
-        verifyCommandReceipt: verify,
+        verifyCommandReceipt: verify, reviewCommandResolution: review,
       } },
       { provide: ApplicationErrorService, useValue: { report } },
       { provide: NotificationSessionLifecycleService, useValue: {
@@ -253,7 +254,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       effects.cancelOutbound$, effects.sendFriendRequest$,
     ];
     const subscriptions = streams.map(stream => stream.subscribe(action => output.push(action)));
-    return { actions, pending, accept, decline, cancel, send, report, verify, output, storage, operationalUser$,
+    return { actions, pending, accept, decline, cancel, send, report, verify, review, output, storage, operationalUser$,
       revoke: () => { active = false; revoked.next(); },
       close: () => subscriptions.forEach(sub => sub.unsubscribe()) };
   }
@@ -416,6 +417,29 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       expect(f.accept).not.toHaveBeenCalled();
       expect(f.verify).not.toHaveBeenCalled();
       expect(f.output.some(action => action.type === A.acceptFriendRequestFailure.type)).toBe(true);
+    } finally { f.close(); }
+  });
+
+  it('libera somente após revisão explícita autorizada, sem confirmar a mutação', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(acceptAction());
+      f.pending.error({ code: 'functions/deadline-exceeded' });
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request' }));
+      expect(f.review).not.toHaveBeenCalled();
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request', review: true }));
+      f.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(f.decline).not.toHaveBeenCalled();
+      expect(f.storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).not.toBeNull();
+      f.review.mockReturnValueOnce(of(true));
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request', review: true }));
+      expect(f.output).toContainEqual(A.friendshipCommandVerificationFinished({
+        requestId: 'request', confirmed: false, retired: true,
+      }));
+      expect(f.output).not.toContainEqual(A.acceptFriendRequestSuccess({ requestId: 'request', incarnationId }));
+      expect(f.accept).toHaveBeenCalledTimes(1);
+      expect(f.decline).not.toHaveBeenCalled();
+      expect(f.storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).toBeNull();
     } finally { f.close(); }
   });
 
