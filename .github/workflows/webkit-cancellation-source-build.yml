@@ -1,0 +1,54 @@
+name: WebKit Cancellation Source Build
+on:
+  push:
+    branches: [certification/webkit-xhr-observation-b438832d6]
+    paths:
+      - '.github/workflows/webkit-cancellation-source-build.yml'
+      - 'scripts/patches/webkit/**'
+      - 'scripts/tests/webkit-cancellation-fix-acceptance.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  source-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify pinned public sources and apply both patches
+        run: |
+          bash -n scripts/patches/webkit/prepare-cancellation-build.sh
+          bash scripts/patches/webkit/prepare-cancellation-build.sh check
+          node --check scripts/tests/webkit-cancellation-fix-acceptance.mjs
+      - name: Upload source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-source-check
+          path: artifacts/webkit-cancellation-source-build/
+          if-no-files-found: warn
+  experimental-build:
+    needs: source-check
+    # Never queue a costly build unless the repository owner enables a dedicated runner.
+    if: vars.WEBKIT_P3_BUILD_ENABLED == 'true'
+    runs-on: [self-hosted, linux, x64, webkit-p3]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile pinned WPE engine and run isolated acceptance
+        env:
+          WEBKIT_P3_BUILD_HOST_ACK: '1'
+        run: bash scripts/patches/webkit/prepare-cancellation-build.sh build
+      - name: Upload experimental build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-experimental-build
+          path: |
+            artifacts/webkit-cancellation-source-build/
+            artifacts/webkit-cancellation-fix-acceptance/
+          if-no-files-found: warn
