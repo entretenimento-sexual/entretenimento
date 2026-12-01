@@ -43,11 +43,11 @@
     "follow-redirects": "1.16.2",
     "qs": "6.16.1",
     "@grpc/grpc-js": "1.14.5",
-    "brace-expansion": "2.1.7",
+    "brace-expansion": "5.0.13",
     "@fastify/busboy": "3.2.2",
     "proxy-addr": "2.0.8",
     "body-parser": "2.4.0",
-    "glob": "14.0.2",
-    "minimatch": "11.0.1"
+    "glob": "14.0.6",
+    "minimatch": "11.0.9"
   }
 }
