@@ -100,7 +100,13 @@ jobs:
             cd "$source"
             Tools/Scripts/update-webkitwpe-libs --wpe --release
           ) 2>&1 | tee "$out/sdk.log"
-          flatpak --user list --columns=application,branch,version,commit > "$out/sdk-versions.txt"
+          flatpak --user list --columns=application,branch,version > "$out/sdk-versions.txt"
+          # The upstream SDK uses its own Flatpak installation under UserFlatpak.
+          # Record the SDK version from the upstream tool; list does not support a commit column.
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --version
+          ) | tee "$out/sdk-version.txt"
           available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
           echo "available_kib=$available_kib" | tee "$out/storage.txt"
           test "$available_kib" -ge 62914560
