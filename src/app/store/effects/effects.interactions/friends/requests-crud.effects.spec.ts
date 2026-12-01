@@ -7,7 +7,11 @@ import { vi } from 'vitest';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import * as A from '../../../actions/actions.interactions/actions.friends';
-import { FriendsRequestsCrudEffects, FRIENDSHIP_COMMAND_V2 } from './requests-crud.effects';
+import {
+  FriendsRequestsCrudEffects, FRIENDSHIP_COMMAND_V2, FRIENDSHIP_COMMAND_JOURNAL_STORAGE,
+} from './requests-crud.effects';
+import { FRIENDSHIP_VERIFICATION_KEY, type VerificationStorage } from
+  'src/app/core/services/interactions/friendship/friendship-command-verification-journal';
 import type { FriendshipCommandReceipt } from 'src/app/core/services/interactions/friendship/friendship-command-contract';
 
 describe('FriendsRequestsCrudEffects / aceite reativo', () => {
@@ -206,7 +210,15 @@ describe('FriendsRequestsCrudEffects / aceite reativo', () => {
 describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
   const incarnationId = '01234567-0000-4000-8000-000000000001';
   const origin = {};
-  function setup(enabled: boolean) {
+  function memoryStorage(): VerificationStorage {
+    const values = new Map<string, string>();
+    return {
+      getItem: key => values.get(key) ?? null,
+      setItem: (key, value) => { values.set(key, value); },
+      removeItem: key => { values.delete(key); },
+    };
+  }
+  function setup(enabled: boolean, storage = memoryStorage(), uid = 'actor') {
     const actions = new Subject<Action>();
     const revoked = new Subject<void>();
     const pending = new Subject<FriendshipCommandReceipt>();
@@ -217,8 +229,10 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
     const report = vi.fn(() => ({ userMessage: 'Ação indisponível.' }));
     const verify = vi.fn<(...args: unknown[]) => Observable<FriendshipCommandReceipt | null>>(() => of(null));
     let active = true;
+    const operationalUser$ = new BehaviorSubject<{ uid: string } | null>({ uid });
     TestBed.configureTestingModule({ providers: [
       FriendsRequestsCrudEffects, { provide: FRIENDSHIP_COMMAND_V2, useValue: enabled },
+      { provide: FRIENDSHIP_COMMAND_JOURNAL_STORAGE, useValue: () => storage },
       { provide: Actions, useValue: new Actions(actions) },
       { provide: FriendshipService, useValue: {
         acceptRequest: accept, declineRequest: decline, cancelOutboundRequest: cancel, sendRequest: send,
@@ -226,7 +240,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       } },
       { provide: ApplicationErrorService, useValue: { report } },
       { provide: NotificationSessionLifecycleService, useValue: {
-        observeOperationalUser$: () => new BehaviorSubject({ uid: 'actor' }),
+        observeOperationalUser$: () => operationalUser$,
         captureSessionOrigin: () => origin,
         isCurrentOrigin: () => active,
         observeOriginRevocation$: () => revoked,
@@ -239,7 +253,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       effects.cancelOutbound$, effects.sendFriendRequest$,
     ];
     const subscriptions = streams.map(stream => stream.subscribe(action => output.push(action)));
-    return { actions, pending, accept, decline, cancel, send, report, verify, output,
+    return { actions, pending, accept, decline, cancel, send, report, verify, output, storage, operationalUser$,
       revoke: () => { active = false; revoked.next(); },
       close: () => subscriptions.forEach(sub => sub.unsubscribe()) };
   }
@@ -338,6 +352,70 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       verification.next({ requestId: 'request', incarnationId, status: 'accepted' });
       verification.complete();
       expect(f.output).not.toContainEqual(A.friendshipCommandVerificationFinished({ requestId: 'request', confirmed: true }));
+    } finally { f.close(); }
+  });
+
+  it('restaura somente a verificação após reload antes do ACK, com a mesma identidade', () => {
+    const storage = memoryStorage();
+    const first = setup(true, storage);
+    first.actions.next(acceptAction());
+    const recorded = JSON.parse(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)!);
+    expect(recorded.entries).toHaveLength(1);
+    const original = recorded.entries[0].command;
+    first.close();
+    TestBed.resetTestingModule();
+    const restored = setup(true, storage);
+    try {
+      expect(restored.output).toContainEqual(A.friendshipCommandVerificationRequired({ requestId: 'request' }));
+      expect(restored.accept).not.toHaveBeenCalled();
+      expect(restored.verify).not.toHaveBeenCalled();
+      restored.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(restored.decline).not.toHaveBeenCalled();
+      restored.verify.mockReturnValueOnce(of({ requestId: 'request', incarnationId, status: 'accepted' }));
+      restored.actions.next(A.verifyFriendshipCommand({ requestId: 'request' }));
+      expect(restored.verify).toHaveBeenCalledExactlyOnceWith(original, {
+        requestId: 'request', incarnationId, status: 'accepted',
+      });
+      expect(restored.output).toContainEqual(A.friendshipCommandVerificationFinished({
+        requestId: 'request', confirmed: true,
+      }));
+      expect(restored.output).not.toContainEqual(A.acceptFriendRequestSuccess({ requestId: 'request', incarnationId }));
+      expect(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).toBeNull();
+    } finally { restored.close(); }
+  });
+
+  it('não restaura registros de outra conta e remove o journal na troca de sessão', () => {
+    const storage = memoryStorage();
+    const first = setup(true, storage);
+    first.actions.next(acceptAction());
+    first.close();
+    TestBed.resetTestingModule();
+    const other = setup(true, storage, 'other');
+    try {
+      expect(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).toBeNull();
+      expect(other.output).not.toContainEqual(A.friendshipCommandVerificationRequired({ requestId: 'request' }));
+      expect(other.verify).not.toHaveBeenCalled();
+      other.actions.next(A.sendFriendRequest({ requesterUid: 'other', targetUid: 'peer' }));
+      // Synchronous success must also remove the journal.
+      expect(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).toBeNull();
+      other.actions.next(A.acceptFriendRequest({
+        requestId: 'another', requesterUid: 'peer', targetUid: 'other', incarnationId,
+      }));
+      expect(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).not.toBeNull();
+      other.operationalUser$.next(null);
+      expect(storage.getItem(FRIENDSHIP_VERIFICATION_KEY)).toBeNull();
+    } finally { other.close(); }
+  });
+
+  it('não chama a mutação se não for possível registrar a identidade antes do transporte', () => {
+    const storage = memoryStorage();
+    storage.setItem = () => { throw new Error('storage unavailable'); };
+    const f = setup(true, storage);
+    try {
+      f.actions.next(acceptAction());
+      expect(f.accept).not.toHaveBeenCalled();
+      expect(f.verify).not.toHaveBeenCalled();
+      expect(f.output.some(action => action.type === A.acceptFriendRequestFailure.type)).toBe(true);
     } finally { f.close(); }
   });
 

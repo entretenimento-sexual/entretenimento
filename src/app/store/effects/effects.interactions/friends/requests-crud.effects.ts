@@ -2,7 +2,7 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import type { Action } from '@ngrx/store';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { EMPTY, concat, defer, of, type Observable } from 'rxjs';
+import { EMPTY, concat, defer, merge, of, type Observable } from 'rxjs';
 import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   catchError,
@@ -30,6 +30,16 @@ import {
   type FriendshipSendCommand,
   type FriendshipTerminalCommand,
 } from 'src/app/core/services/interactions/friendship/friendship-command-contract';
+
+import {
+  FriendshipCommandVerificationJournal,
+  type VerificationEntry,
+  type VerificationStorage,
+} from 'src/app/core/services/interactions/friendship/friendship-command-verification-journal';
+
+export const FRIENDSHIP_COMMAND_JOURNAL_STORAGE = new InjectionToken<() => VerificationStorage>(
+  'FRIENDSHIP_COMMAND_JOURNAL_STORAGE', { providedIn: 'root', factory: () => () => globalThis.sessionStorage }
+);
 
 // Test-only opt-in until deployment governance and reconciliation are certified.
 // No runtime environment or document flag may enable this path.
@@ -66,6 +76,7 @@ export class FriendsRequestsCrudEffects {
   private readonly lifecycle = inject(NotificationSessionLifecycleService);
   private readonly operationalUser$ = this.lifecycle.observeOperationalUser$();
   private readonly commandV2 = inject(FRIENDSHIP_COMMAND_V2);
+  private readonly journalStorage = inject(FRIENDSHIP_COMMAND_JOURNAL_STORAGE);
   private readonly versionedReservations = new Map<string, VersionedReservation>();
 
   private runInOrigin$<T>(origin: ErrorSessionOrigin | null, work: () => Observable<T>): Observable<T> {
@@ -350,13 +361,26 @@ export class FriendsRequestsCrudEffects {
     }
   }
 
-  private verifyUncertainCommand$(
-    action: VersionedRequestAction, requestId: string,
-    command: FriendshipSendCommand | FriendshipTerminalCommand, origin: ErrorSessionOrigin
-  ): Observable<Action> {
-    const status = action.type === A.sendFriendRequest.type ? 'pending' :
+  private commandStatus(action: VersionedRequestAction): FriendshipCommandReceipt['status'] {
+    return action.type === A.sendFriendRequest.type ? 'pending' :
       action.type === A.acceptFriendRequest.type ? 'accepted' :
         action.type === A.declineFriendRequest.type ? 'declined' : 'canceled';
+  }
+
+  private reservationKeys(requestId: string, send: boolean): string[] {
+    return [JSON.stringify(['request', requestId]), ...(send ? [JSON.stringify(['send'])] : [])];
+  }
+
+  private releaseReservation(keys: string[], reservation: VersionedReservation): void {
+    keys.forEach(key => {
+      if (this.versionedReservations.get(key) === reservation) this.versionedReservations.delete(key);
+    });
+  }
+
+  private verifyUncertainCommand$(
+    entry: VerificationEntry, origin: ErrorSessionOrigin, journal: FriendshipCommandVerificationJournal
+  ): Observable<Action> {
+    const { requestId, status, command } = entry;
     const expected = { requestId, status,
       ...('incarnationId' in command ? { incarnationId: command.incarnationId } : {}) } as const;
     return concat(
@@ -367,19 +391,37 @@ export class FriendsRequestsCrudEffects {
         exhaustMap(() => concat(
           of(A.friendshipCommandVerificationStarted({ requestId })),
           defer(() => this.svc.verifyCommandReceipt(command, expected)).pipe(
-            map(receipt => A.friendshipCommandVerificationFinished({ requestId, confirmed: receipt !== null })),
+            map(receipt => {
+              if (receipt !== null) journal.remove(command.commandId);
+              return A.friendshipCommandVerificationFinished({ requestId, confirmed: receipt !== null });
+            }),
             catchError(error => {
               this.commandFailure(error, origin, 'verifyFriendshipCommand', 'Não foi possível verificar a solicitação.');
               return of(A.friendshipCommandVerificationFinished({ requestId, confirmed: false }));
             })
           )
         )),
-        // A verified historical receipt releases the reservation, but never
-        // fabricates a current pending row or an optimistic success action.
+        // Historical receipt is never an optimistic mutation success.
         takeWhile(event => event.type !== A.friendshipCommandVerificationFinished.type ||
           !event.confirmed, true)
       )
     );
+  }
+
+  private restoreVerification$(
+    entry: VerificationEntry, origin: ErrorSessionOrigin, journal: FriendshipCommandVerificationJournal
+  ): Observable<Action> {
+    return defer(() => {
+      const operation = entry.status === 'pending' ? A.sendFriendRequest.type :
+        entry.status === 'accepted' ? A.acceptFriendRequest.type :
+          entry.status === 'declined' ? A.declineFriendRequest.type : A.cancelFriendRequest.type;
+      const keys = this.reservationKeys(entry.requestId, entry.status === 'pending');
+      const reservation: VersionedReservation = { origin, operation, uncertain: true };
+      keys.forEach(key => this.versionedReservations.set(key, reservation));
+      return this.verifyUncertainCommand$(entry, origin, journal).pipe(
+        finalize(() => this.releaseReservation(keys, reservation))
+      );
+    });
   }
 
   versionedVerificationReset$ = createEffect(() => this.operationalUser$.pipe(
@@ -398,14 +440,15 @@ export class FriendsRequestsCrudEffects {
     }
   }
 
-  private reserveVersionedRequest$(action: VersionedRequestAction, origin: ErrorSessionOrigin): Observable<Action> {
+  private reserveVersionedRequest$(
+    action: VersionedRequestAction, origin: ErrorSessionOrigin, journal: FriendshipCommandVerificationJournal
+  ): Observable<Action> {
     return defer(() => {
       const requestId = action.type === A.sendFriendRequest.type
         ? action.requesterUid + '_' + action.targetUid
         : action.requestId;
       // Use disjoint namespaces even if a request ID resembles a send lock.
-      const keys = [JSON.stringify(['request', requestId])];
-      if (action.type === A.sendFriendRequest.type) keys.push(JSON.stringify(['send']));
+      const keys = this.reservationKeys(requestId, action.type === A.sendFriendRequest.type);
       const active = keys.map(key => this.versionedReservations.get(key))
         .find(reservation => reservation && this.lifecycle.isCurrentOrigin(reservation.origin));
       if (active) {
@@ -420,43 +463,72 @@ export class FriendsRequestsCrudEffects {
       }
       const reservation: VersionedReservation = { origin, operation: action.type };
       keys.forEach(key => this.versionedReservations.set(key, reservation));
-      let command: FriendshipSendCommand | FriendshipTerminalCommand | undefined;
+      let entry: VerificationEntry | undefined;
+      let recorded = false;
       return defer(() => {
-        command = action.type === A.sendFriendRequest.type ? createFriendshipCommand() :
+        const command = action.type === A.sendFriendRequest.type ? createFriendshipCommand() :
           createTerminalFriendshipCommand(action.incarnationId ?? '');
+        entry = { requestId, status: this.commandStatus(action), command };
+        // Record before transport, including reload before an ACK or error.
+        journal.add(entry);
+        recorded = true;
         return this.executeVersioned$(action, command);
       }).pipe(
-        map(receipt => this.versionedSuccess(action, receipt)),
+        map(receipt => {
+          journal.remove(entry!.command.commandId);
+          return this.versionedSuccess(action, receipt);
+        }),
         catchError(error => {
-          const failure = this.versionedFailure(action, error, origin);
-          if (command && !this.isDefinitiveCommandRejection(error)) {
+          let failure = this.versionedFailure(action, error, origin);
+          if (entry && recorded) {
+            if (this.isDefinitiveCommandRejection(error)) {
+              try {
+                journal.remove(entry.command.commandId);
+                return of(failure);
+              } catch (storageError) {
+                failure = this.versionedFailure(action, storageError, origin);
+              }
+            }
             reservation.uncertain = true;
-            return concat(of(failure), this.verifyUncertainCommand$(action, requestId, command, origin));
+            return concat(of(failure), this.verifyUncertainCommand$(entry, origin, journal));
           }
           return of(failure);
         }),
-        finalize(() => keys.forEach(key => {
-          if (this.versionedReservations.get(key) === reservation) this.versionedReservations.delete(key);
-        }))
+        finalize(() => this.releaseReservation(keys, reservation))
       );
     });
   }
 
-  // One admission stream for all V2 commands; legacy effects remain untouched
-  // when the test-only token is false. No retry, replay, extra read or listener.
-  versionedCommands$ = createEffect(() =>
-    this.actions$.pipe(
-      ofType(A.sendFriendRequest, A.acceptFriendRequest, A.declineFriendRequest, A.cancelFriendRequest),
-      filter(() => this.commandV2),
-      withLatestFrom(this.operationalUser$),
-      filter(([action, user]) => !!user &&
-        (action.type !== A.sendFriendRequest.type || action.requesterUid === user.uid) &&
-        (action.type !== A.acceptFriendRequest.type || action.targetUid === user.uid)),
-      map(([action]) => ({ action, origin: this.lifecycle.captureSessionOrigin() })),
-      mergeMap(({ action, origin }) => this.runInOrigin$(origin, () =>
-        origin ? this.reserveVersionedRequest$(action, origin) : EMPTY))
-    )
-  );
+  // Restore only receipt verification, not the original action. The first
+  // operational baseline may recover a reload; every subsequent generation
+  // discards the prior account's journal. Legacy mode never touches storage.
+  versionedCommands$ = createEffect(() => this.operationalUser$.pipe(
+    filter(() => this.commandV2),
+    switchMap((user, generation) => {
+      const origin = this.lifecycle.captureSessionOrigin();
+      let journal: FriendshipCommandVerificationJournal | undefined;
+      try {
+        journal = new FriendshipCommandVerificationJournal(this.journalStorage(), user?.uid ?? '', generation > 0);
+      } catch (error) {
+        if (origin) this.commandFailure(error, origin, 'restoreFriendshipCommandVerification',
+          'Não foi possível recuperar a verificação da solicitação.');
+      }
+      if (!user || !origin) return EMPTY;
+      const restored = journal?.read() ?? [];
+      const sessionJournal = journal;
+      return this.runInOrigin$(origin, () => merge(
+        ...restored.map(entry => this.restoreVerification$(entry, origin, sessionJournal!)),
+        this.actions$.pipe(
+          ofType(A.sendFriendRequest, A.acceptFriendRequest, A.declineFriendRequest, A.cancelFriendRequest),
+          filter(action => (action.type !== A.sendFriendRequest.type || action.requesterUid === user.uid) &&
+            (action.type !== A.acceptFriendRequest.type || action.targetUid === user.uid)),
+          mergeMap(action => sessionJournal
+            ? this.reserveVersionedRequest$(action, origin, sessionJournal)
+            : of(this.versionedFailure(action, { code: 'failed-precondition' }, origin)))
+        )
+      ));
+    })
+  ));
 
   // O aceite cria as duas arestas no backend. O listener compartilhado
   // atualiza o estado principal e a primeira página; não iniciar getDocs
