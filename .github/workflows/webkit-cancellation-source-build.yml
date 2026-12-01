@@ -74,6 +74,35 @@ jobs:
           name: webkit-p3-hosted-preflight
           path: artifacts/webkit-hosted-preflight/
           if-no-files-found: error
+  hosted-sdk-probe:
+    needs: hosted-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Provision disposable WPE development prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/webkit-hosted-sdk
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libwpe-1.0-dev libwpebackend-fdo-1.0-dev libglib2.0-dev libsoup-3.0-dev libgstreamer1.0-dev 2>&1 | tee artifacts/webkit-hosted-sdk/install.log
+          {
+            for pkg in wpe-1.0 wpebackend-fdo-1.0 glib-2.0 libsoup-3.0 gstreamer-1.0; do
+              pkg-config --modversion "$pkg"
+            done
+            dpkg-query -W libwpe-1.0-dev libwpebackend-fdo-1.0-dev libglib2.0-dev libsoup-3.0-dev libgstreamer1.0-dev
+            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+            echo "available_kib=$available_kib"
+            test "$available_kib" -ge 62914560
+            echo stage=initial_sdk_probe_passed
+          } | tee artifacts/webkit-hosted-sdk/versions.txt
+      - name: Upload SDK probe evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-hosted-sdk
+          path: artifacts/webkit-hosted-sdk/
+          if-no-files-found: warn
   experimental-build:
     needs: source-check
     # Never queue a costly build unless the repository owner enables a dedicated runner.
