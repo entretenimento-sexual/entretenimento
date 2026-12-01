@@ -125,3 +125,17 @@ export const loadTargetProfilesFailure = createAction(
   '[Friends] Load Target Profiles Failure',
   props<{ error: string }>()
 );
+
+export const verifyFriendshipCommand = createAction(
+  '[Friendship] Verify Command Receipt', props<{ requestId: string }>()
+);
+export const friendshipCommandVerificationRequired = createAction(
+  '[Friendship] Command Verification Required', props<{ requestId: string }>()
+);
+export const friendshipCommandVerificationStarted = createAction(
+  '[Friendship] Command Verification Started', props<{ requestId: string }>()
+);
+export const friendshipCommandVerificationFinished = createAction(
+  '[Friendship] Command Verification Finished', props<{ requestId: string; confirmed: boolean }>()
+);
+export const resetFriendshipCommandVerification = createAction('[Friendship] Reset Command Verification');

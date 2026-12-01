@@ -13,7 +13,8 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Store } from '@ngrx/store';
-import { filter, firstValueFrom, take } from 'rxjs';
+import { filter, firstValueFrom, map, take } from 'rxjs';
+import { selectFriendsState } from 'src/app/store/selectors/selectors.interactions/friends/feature';
 
 import { SharedMaterialModule } from 'src/app/shared/shared-material.module';
 import { DateFormatPipe } from 'src/app/shared/pipes/date-format.pipe';
@@ -49,6 +50,13 @@ export class FriendRequestsComponent {
   private readonly dialog = inject(MatDialog);
 
   readonly uid$ = this.store.select(selectCurrentUserUid);
+  readonly commandVerification$ = this.store.select(selectFriendsState).pipe(
+    map(state => ({ ids: state.commandVerificationIds ?? [], checking: state.checkingCommandVerificationIds ?? [] }))
+  );
+
+  verifyCommand(requestId: string): void {
+    this.store.dispatch(A.verifyFriendshipCommand({ requestId }));
+  }
 
   readonly inbound$ = this.store.select(selectInboundRequestsRichVM);
   readonly outbound$ = this.store.select(selectOutboundRequestsRichVM);

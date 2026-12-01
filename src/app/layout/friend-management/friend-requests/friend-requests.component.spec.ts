@@ -7,6 +7,8 @@ import { vi } from 'vitest';
 
 import { ConfirmationDialogComponent } from 'src/app/shared/components-globais/confirmation-dialog/confirmation-dialog.component';
 import * as A from 'src/app/store/actions/actions.interactions/actions.friends';
+import { selectFriendsState } from 'src/app/store/selectors/selectors.interactions/friends/feature';
+import { initialState } from 'src/app/store/states/states.interactions/friends.state';
 import { selectCurrentUserUid } from 'src/app/store/selectors/selectors.user/user.selectors';
 import { selectRequestsLoading } from 'src/app/store/selectors/selectors.interactions/friends/inbound.selectors';
 import {
@@ -116,6 +118,19 @@ describe('FriendRequestsComponent', () => {
     const dispatch = vi.spyOn(store, 'dispatch');
     await fixture.componentInstance.acceptRequest({ id: 'request', requesterUid: 'sender', targetUid: 'other' });
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('apresenta verificação acessível e despacha consulta explícita, não mutação', () => {
+    store.overrideSelector(selectFriendsState, { ...initialState, commandVerificationIds: ['request'] });
+    store.refreshState();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('[role="status"]')?.textContent).toContain('resultado ainda não confirmado');
+    const dispatch = vi.spyOn(store, 'dispatch');
+    const button = el.querySelector('section[aria-label="Solicitações aguardando confirmação"] button') as HTMLButtonElement;
+    expect(button).toBeTruthy();
+    button.click();
+    expect(dispatch).toHaveBeenCalledWith(A.verifyFriendshipCommand({ requestId: 'request' }));
   });
 
 });

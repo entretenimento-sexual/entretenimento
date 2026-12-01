@@ -22,6 +22,8 @@ export interface FriendsState {
   loadingRequests: boolean;        // inbound
   loadingOutboundRequests: boolean;// outbound
   cancelingOutboundRequestIds: string[];
+  commandVerificationIds?: string[];
+  checkingCommandVerificationIds?: string[];
 
   error: string | null;
 
@@ -56,6 +58,8 @@ export const initialState: FriendsState = {
   loadingRequests: false,
   loadingOutboundRequests: false,
   cancelingOutboundRequestIds: [],
+  commandVerificationIds: [],
+  checkingCommandVerificationIds: [],
   error: null,
 
   sendingFriendRequest: false,

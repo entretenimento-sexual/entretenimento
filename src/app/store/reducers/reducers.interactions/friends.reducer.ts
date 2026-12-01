@@ -502,6 +502,22 @@ export const friendsReducer = createReducer(
    *   `authSessionChanged`; troca direta de conta também é coberta pelo
    *   meta-reducer global de reset user-scoped.
    */
+  on(A.friendshipCommandVerificationRequired, (state, { requestId }): FriendsState => ({
+    ...state, commandVerificationIds: addUniqueId(state.commandVerificationIds ?? [], requestId),
+  })),
+  on(A.friendshipCommandVerificationStarted, (state, { requestId }): FriendsState => ({
+    ...state, checkingCommandVerificationIds: addUniqueId(state.checkingCommandVerificationIds ?? [], requestId),
+  })),
+  on(A.friendshipCommandVerificationFinished, (state, { requestId, confirmed }): FriendsState => ({
+    ...state,
+    commandVerificationIds: confirmed
+      ? removeId(state.commandVerificationIds ?? [], requestId) : state.commandVerificationIds ?? [],
+    checkingCommandVerificationIds: removeId(state.checkingCommandVerificationIds ?? [], requestId),
+  })),
+  on(A.resetFriendshipCommandVerification, (state): FriendsState => ({
+    ...state, commandVerificationIds: [], checkingCommandVerificationIds: [],
+  })),
+
   on(authSessionChanged, (state, { uid }): FriendsState =>
     uid ? state : initialState
   )

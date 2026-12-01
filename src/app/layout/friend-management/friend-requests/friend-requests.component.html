@@ -2,12 +2,27 @@
 @let inboundCount = (inboundCount$ | async) ?? 0;
 @let outboundCount = (outboundCount$ | async) ?? 0;
 @let cancelingIds = (cancelingOutboundRequestIds$ | async) || [];
+@let verification = (commandVerification$ | async);
 
 <section
   class="friend-requests"
   aria-label="Solicitações de amizade"
 >
   <app-page-header title="Solicitações de amizade" />
+
+  @if (verification?.ids?.length) {
+    <section aria-label="Solicitações aguardando confirmação">
+      <p role="status">Há solicitações com resultado ainda não confirmado. Verifique o comprovante antes de agir novamente.</p>
+      @for (requestId of verification!.ids; track requestId; let i = $index) {
+        <button type="button" class="app-action"
+          [disabled]="verification!.checking.includes(requestId)"
+          [attr.aria-busy]="verification!.checking.includes(requestId) ? 'true' : null"
+          (click)="verifyCommand(requestId)">
+          {{ verification!.checking.includes(requestId) ? 'Verificando' : 'Verificar solicitação' }} {{ i + 1 }}
+        </button>
+      }
+    </section>
+  }
 
   <mat-tab-group class="friend-requests__tabs" aria-label="Solicitações de amizade">
     <mat-tab>
@@ -177,6 +192,7 @@
                         type="button"
                         class="request-action request-action--accept app-action"
                         (click)="acceptRequest(req)"
+                        [disabled]="verification?.ids?.includes(req.id) ?? false"
                         [attr.aria-label]="
                           'Aceitar solicitação de ' +
                           (req.nickname || 'usuário')
@@ -190,6 +206,7 @@
                         type="button"
                         class="request-action request-action--decline app-action app-action--ghost"
                         (click)="declineRequest(req)"
+                        [disabled]="verification?.ids?.includes(req.id) ?? false"
                         [attr.aria-label]="
                           'Recusar solicitação de ' +
                           (req.nickname || 'usuário')
@@ -389,7 +406,7 @@
                         type="button"
                         class="request-action request-action--cancel app-action app-action--ghost"
                         (click)="cancelRequest(req)"
-                        [disabled]="isCanceling"
+                        [disabled]="isCanceling || (verification?.ids?.includes(req.id) ?? false)"
                         [attr.aria-busy]="isCanceling ? 'true' : null"
                         [attr.aria-label]="
                           isCanceling

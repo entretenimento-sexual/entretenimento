@@ -156,6 +156,7 @@ const expectedDeploymentExports = [
   'getMyPlatformSubscriptionHistory',
   'getOfficialCommunitiesForTarget',
   'getPendingFriendRequests',
+  'getFriendshipCommandReceipt',
   'getPlatformPlanByKey',
   'getPlatformPlans',
   'getPrivateVideoAccessUrls',

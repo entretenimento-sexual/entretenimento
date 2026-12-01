@@ -10,6 +10,7 @@ import { admitFriendshipCommand, FRIENDSHIP_COMMAND_DRAIN_MS } from './friendshi
 import { friendshipReceiptParticipantKey } from './friendship-command-receipt';
 import { FirestoreAccountDataDeletionAdapter } from '../../account_lifecycle/account-data-deletion.firestore';
 import { executeAcceptFriendRequest } from './accept-friend-request.handler';
+import { readFriendshipCommandReceipt } from './get-friendship-command-receipt.handler';
 import { executeDeclineFriendRequest } from './decline-friend-request.handler';
 import { executeCancelFriendRequest } from './cancel-friend-request.handler';
 
@@ -217,4 +218,41 @@ test('versioned ingress charges invalid attempts and replays independently from 
   assert.equal((await f.audit()).size, 1);
   const hashMutation = createHash('sha256').update('friendship-command-mutation:' + f.a).digest('hex');
   assert.equal((await db.doc('backend_rate_limits/backend-rate-limit__' + hashMutation).get()).exists, false);
+});
+
+test('read-only receipt verifies historical settlement without modifying replacement cycle', async () => {
+  const f = await fixture();
+  const cmd = command(f.incarnationId);
+  const query = { ...cmd, requestId: f.requestId, status: 'declined' };
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  await executeDeclineFriendRequest(f.b, f.requestId, cmd);
+  const next = await executeSendFriendRequest(f.a, f.b, null);
+  const before = await f.req.get();
+  const audit = (await f.audit()).size;
+  const revisions = await f.revisions();
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), {
+    receipt: { requestId: f.requestId, incarnationId: f.incarnationId, status: 'declined' },
+  });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.a, query), { receipt: null });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, {
+    ...query, incarnationId: next.incarnationId,
+  }), { receipt: null });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, { ...query, status: 'accepted' }), { receipt: null });
+  assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
+  assert.equal((await f.audit()).size, audit);
+  assert.deepEqual(await f.revisions(), revisions);
+  await db.doc('users/' + f.b).update({ interactionBlocked: true });
+  await assert.rejects(readFriendshipCommandReceipt(f.b, query), { code: 'failed-precondition' });
+});
+
+test('receipt query returns own historical send identity only, not current pending status', async () => {
+  const f = await fixture();
+  await executeCancelFriendRequest(f.a, f.requestId);
+  const commandId = `${Date.now()}:${randomUUID()}`;
+  const sent = await executeSendFriendRequest(f.a, f.b, null, commandId);
+  await executeDeclineFriendRequest(f.b, f.requestId);
+  const query = { commandId, requestId: f.requestId, status: 'pending' };
+  assert.deepEqual(await readFriendshipCommandReceipt(f.a, query), { receipt: sent });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  assert.equal((await f.req.get()).get('status'), 'declined');
 });

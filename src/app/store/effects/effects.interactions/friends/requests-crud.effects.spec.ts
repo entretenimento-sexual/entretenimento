@@ -215,12 +215,14 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
     const cancel = vi.fn(() => of({ requestId: 'request', incarnationId, status: 'canceled' as const }));
     const send = vi.fn(() => of({ requestId: 'actor_peer', incarnationId, status: 'pending' as const }));
     const report = vi.fn(() => ({ userMessage: 'Ação indisponível.' }));
+    const verify = vi.fn<(...args: unknown[]) => Observable<FriendshipCommandReceipt | null>>(() => of(null));
     let active = true;
     TestBed.configureTestingModule({ providers: [
       FriendsRequestsCrudEffects, { provide: FRIENDSHIP_COMMAND_V2, useValue: enabled },
       { provide: Actions, useValue: new Actions(actions) },
       { provide: FriendshipService, useValue: {
         acceptRequest: accept, declineRequest: decline, cancelOutboundRequest: cancel, sendRequest: send,
+        verifyCommandReceipt: verify,
       } },
       { provide: ApplicationErrorService, useValue: { report } },
       { provide: NotificationSessionLifecycleService, useValue: {
@@ -237,7 +239,7 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       effects.cancelOutbound$, effects.sendFriendRequest$,
     ];
     const subscriptions = streams.map(stream => stream.subscribe(action => output.push(action)));
-    return { actions, pending, accept, decline, cancel, send, report, output,
+    return { actions, pending, accept, decline, cancel, send, report, verify, output,
       revoke: () => { active = false; revoked.next(); },
       close: () => subscriptions.forEach(sub => sub.unsubscribe()) };
   }
@@ -293,4 +295,50 @@ describe('FriendsRequestsCrudEffects / admissão V2 isolada', () => {
       expect(f.output).toEqual([A.sendFriendRequestSuccess()]);
     } finally { f.close(); }
   });
+  it('retém a intenção incerta até confirmação explícita do mesmo comprovante', () => {
+    const f = setup(true);
+    try {
+      f.actions.next(acceptAction());
+      const command = f.accept.mock.calls.length;
+      expect(command).toBe(1);
+      f.pending.error({ code: 'functions/deadline-exceeded' });
+      expect(f.output).toContainEqual(A.friendshipCommandVerificationRequired({ requestId: 'request' }));
+      expect(f.verify).not.toHaveBeenCalled();
+      f.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(f.decline).not.toHaveBeenCalled();
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'other' }));
+      expect(f.verify).not.toHaveBeenCalled();
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request' }));
+      expect(f.output).toContainEqual(A.friendshipCommandVerificationFinished({ requestId: 'request', confirmed: false }));
+      f.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(f.decline).not.toHaveBeenCalled();
+      f.verify.mockReturnValueOnce(of({ requestId: 'request', incarnationId, status: 'accepted' }));
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request' }));
+      expect(f.output).toContainEqual(A.friendshipCommandVerificationFinished({ requestId: 'request', confirmed: true }));
+      expect(f.output).not.toContainEqual(A.acceptFriendRequestSuccess({ requestId: 'request', incarnationId }));
+      expect(f.verify).toHaveBeenCalledTimes(2);
+      expect(f.verify).toHaveBeenNthCalledWith(1, expect.objectContaining({ incarnationId, commandVersion: 2 }),
+        { requestId: 'request', incarnationId, status: 'accepted' });
+      expect(f.verify.mock.calls[0]).toEqual(f.verify.mock.calls[1]);
+      expect(f.accept).toHaveBeenCalledTimes(1);
+      f.actions.next(A.declineFriendRequest({ requestId: 'request', incarnationId }));
+      expect(f.decline).toHaveBeenCalledTimes(1);
+    } finally { f.close(); }
+  });
+
+  it('descarta confirmação de verificação após revogação da origem', () => {
+    const f = setup(true);
+    const verification = new Subject<FriendshipCommandReceipt | null>();
+    try {
+      f.actions.next(acceptAction());
+      f.pending.error({ code: 'functions/deadline-exceeded' });
+      f.verify.mockReturnValueOnce(verification);
+      f.actions.next(A.verifyFriendshipCommand({ requestId: 'request' }));
+      f.revoke();
+      verification.next({ requestId: 'request', incarnationId, status: 'accepted' });
+      verification.complete();
+      expect(f.output).not.toContainEqual(A.friendshipCommandVerificationFinished({ requestId: 'request', confirmed: true }));
+    } finally { f.close(); }
+  });
+
 });

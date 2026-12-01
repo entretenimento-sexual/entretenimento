@@ -2,7 +2,7 @@
 import { Injectable, InjectionToken, inject } from '@angular/core';
 import type { Action } from '@ngrx/store';
 import { Actions, createEffect, ofType } from '@ngrx/effects';
-import { EMPTY, defer, of, type Observable } from 'rxjs';
+import { EMPTY, concat, defer, of, type Observable } from 'rxjs';
 import { NotificationSessionLifecycleService, type ErrorSessionOrigin } from 'src/app/core/services/error-handler/notification-session-lifecycle.service';
 import {
   catchError,
@@ -13,6 +13,8 @@ import {
   map,
   mergeMap,
   switchMap,
+  skip,
+  takeWhile,
   takeUntil,
   withLatestFrom,
 } from 'rxjs/operators';
@@ -25,6 +27,8 @@ import {
   createFriendshipCommand,
   createTerminalFriendshipCommand,
   type FriendshipCommandReceipt,
+  type FriendshipSendCommand,
+  type FriendshipTerminalCommand,
 } from 'src/app/core/services/interactions/friendship/friendship-command-contract';
 
 // Test-only opt-in until deployment governance and reconciliation are certified.
@@ -42,6 +46,7 @@ type VersionedRequestAction =
 interface VersionedReservation {
   origin: ErrorSessionOrigin;
   operation: VersionedRequestAction['type'];
+  uncertain?: boolean;
 }
 
 const DEFINITIVE_COMMAND_REJECTIONS = new Set([
@@ -70,15 +75,19 @@ export class FriendsRequestsCrudEffects {
     });
   }
 
+  private isDefinitiveCommandRejection(error: unknown): boolean {
+    const rawCode = (error as { code?: unknown } | null)?.code;
+    const code = typeof rawCode === 'string' ? rawCode.replace(/^functions\//, '') : '';
+    return DEFINITIVE_COMMAND_REJECTIONS.has(code);
+  }
+
   private commandFailure(
     error: unknown,
     origin: ErrorSessionOrigin | null,
     operation: string,
     fallbackMessage: string
   ): string {
-    const rawCode = (error as { code?: unknown } | null)?.code;
-    const code = typeof rawCode === 'string' ? rawCode.replace(/^functions\//, '') : '';
-    const definitive = DEFINITIVE_COMMAND_REJECTIONS.has(code);
+    const definitive = this.isDefinitiveCommandRejection(error);
     // A transport failure may follow a successful transaction. Never suggest
     // an automatic repeat, or pass untrusted backend messages to the store.
     const reported = definitive ? error : Object.assign(new Error('Friendship command outcome unknown'), {
@@ -324,22 +333,60 @@ export class FriendsRequestsCrudEffects {
     }
   }
 
-  private executeVersioned$(action: VersionedRequestAction): Observable<FriendshipCommandReceipt> {
-    return defer(() => {
-      if (action.type === A.sendFriendRequest.type) {
-        return this.svc.sendRequest(action.requesterUid, action.targetUid, action.message, createFriendshipCommand());
-      }
-      const command = createTerminalFriendshipCommand(action.incarnationId ?? '');
-      switch (action.type) {
-        case A.acceptFriendRequest.type:
-          return this.svc.acceptRequest(action.requestId, action.requesterUid, action.targetUid, command);
-        case A.declineFriendRequest.type:
-          return this.svc.declineRequest(action.requestId, command);
-        case A.cancelFriendRequest.type:
-          return this.svc.cancelOutboundRequest(action.requestId, command);
-      }
-    });
+  private executeVersioned$(
+    action: VersionedRequestAction, command: FriendshipSendCommand | FriendshipTerminalCommand
+  ): Observable<FriendshipCommandReceipt> {
+    if (action.type === A.sendFriendRequest.type) {
+      return this.svc.sendRequest(action.requesterUid, action.targetUid, action.message, command);
+    }
+    const terminal = command as FriendshipTerminalCommand;
+    switch (action.type) {
+      case A.acceptFriendRequest.type:
+        return this.svc.acceptRequest(action.requestId, action.requesterUid, action.targetUid, terminal);
+      case A.declineFriendRequest.type:
+        return this.svc.declineRequest(action.requestId, terminal);
+      case A.cancelFriendRequest.type:
+        return this.svc.cancelOutboundRequest(action.requestId, terminal);
+    }
   }
+
+  private verifyUncertainCommand$(
+    action: VersionedRequestAction, requestId: string,
+    command: FriendshipSendCommand | FriendshipTerminalCommand, origin: ErrorSessionOrigin
+  ): Observable<Action> {
+    const status = action.type === A.sendFriendRequest.type ? 'pending' :
+      action.type === A.acceptFriendRequest.type ? 'accepted' :
+        action.type === A.declineFriendRequest.type ? 'declined' : 'canceled';
+    const expected = { requestId, status,
+      ...('incarnationId' in command ? { incarnationId: command.incarnationId } : {}) } as const;
+    return concat(
+      of(A.friendshipCommandVerificationRequired({ requestId })),
+      this.actions$.pipe(
+        ofType(A.verifyFriendshipCommand),
+        filter(event => event.requestId === requestId),
+        exhaustMap(() => concat(
+          of(A.friendshipCommandVerificationStarted({ requestId })),
+          defer(() => this.svc.verifyCommandReceipt(command, expected)).pipe(
+            map(receipt => A.friendshipCommandVerificationFinished({ requestId, confirmed: receipt !== null })),
+            catchError(error => {
+              this.commandFailure(error, origin, 'verifyFriendshipCommand', 'Não foi possível verificar a solicitação.');
+              return of(A.friendshipCommandVerificationFinished({ requestId, confirmed: false }));
+            })
+          )
+        )),
+        // A verified historical receipt releases the reservation, but never
+        // fabricates a current pending row or an optimistic success action.
+        takeWhile(event => event.type !== A.friendshipCommandVerificationFinished.type ||
+          !event.confirmed, true)
+      )
+    );
+  }
+
+  versionedVerificationReset$ = createEffect(() => this.operationalUser$.pipe(
+    filter(() => this.commandV2),
+    skip(1),
+    map(() => A.resetFriendshipCommandVerification())
+  ));
 
   private versionedSuccess(action: VersionedRequestAction, receipt: FriendshipCommandReceipt): Action {
     const identity = { requestId: receipt.requestId, incarnationId: receipt.incarnationId };
@@ -364,7 +411,7 @@ export class FriendsRequestsCrudEffects {
       if (active) {
         // A duplicate of the active operation shares its eventual settlement.
         // Cancel/send maintain reducer loading flags even on conflicting actions.
-        if (active.operation !== action.type &&
+        if ((active.uncertain || active.operation !== action.type) &&
             (action.type === A.cancelFriendRequest.type || action.type === A.sendFriendRequest.type)) {
           return of(this.versionedFailure(action,
             { code: 'failed-precondition' }, origin));
@@ -373,9 +420,21 @@ export class FriendsRequestsCrudEffects {
       }
       const reservation: VersionedReservation = { origin, operation: action.type };
       keys.forEach(key => this.versionedReservations.set(key, reservation));
-      return this.executeVersioned$(action).pipe(
+      let command: FriendshipSendCommand | FriendshipTerminalCommand | undefined;
+      return defer(() => {
+        command = action.type === A.sendFriendRequest.type ? createFriendshipCommand() :
+          createTerminalFriendshipCommand(action.incarnationId ?? '');
+        return this.executeVersioned$(action, command);
+      }).pipe(
         map(receipt => this.versionedSuccess(action, receipt)),
-        catchError(error => of(this.versionedFailure(action, error, origin))),
+        catchError(error => {
+          const failure = this.versionedFailure(action, error, origin);
+          if (command && !this.isDefinitiveCommandRejection(error)) {
+            reservation.uncertain = true;
+            return concat(of(failure), this.verifyUncertainCommand$(action, requestId, command, origin));
+          }
+          return of(failure);
+        }),
         finalize(() => keys.forEach(key => {
           if (this.versionedReservations.get(key) === reservation) this.versionedReservations.delete(key);
         }))

@@ -160,6 +160,11 @@ export class FriendshipService {
     DeclineFriendRequestCallableResponse
   >(this.functions, 'declineFriendRequest');
 
+  private readonly friendshipCommandReceiptCallable = httpsCallable<
+    { commandId: string; requestId: string; status: FriendshipCommandReceipt['status']; incarnationId?: string },
+    { receipt: FriendshipCommandReceipt | null }
+  >(this.functions, 'getFriendshipCommandReceipt');
+
   private readonly endFriendshipCallable = httpsCallable<
     EndFriendshipCallablePayload,
     EndFriendshipCallableResponse
@@ -350,6 +355,17 @@ export class FriendshipService {
     ).pipe(map(({ data }) => intent === undefined ? void 0 : validateFriendshipCommandReceipt(data, {
       requestId: safeRequestId, status: 'declined', incarnationId: intent.incarnationId,
     })));
+  }
+
+  /** Explicit verification only: no mutation, polling or automatic retry. */
+  verifyCommandReceipt(
+    command: FriendshipSendCommand | FriendshipTerminalCommand,
+    expected: { requestId: string; status: FriendshipCommandReceipt['status']; incarnationId?: string }
+  ): Observable<FriendshipCommandReceipt | null> {
+    const query = { commandId: command.commandId, ...expected };
+    return defer(() => from(this.friendshipCommandReceiptCallable(query))).pipe(
+      map(({ data }) => data?.receipt === null ? null : validateFriendshipCommandReceipt(data?.receipt, expected))
+    );
   }
 
   /** Solicitações enviadas pendentes. */

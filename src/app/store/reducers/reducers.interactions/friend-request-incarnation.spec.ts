@@ -28,4 +28,18 @@ describe('Friend requests / proteção da instância no estado', () => {
       expect(friendsReducer({ ...initialState, [list]: [fresh] }, action)[list]).toEqual([fresh]);
     });
   }
+  it('mantém verificação sem comprovante e limpa apenas a confirmação correspondente', () => {
+    let state = friendsReducer(initialState, A.friendshipCommandVerificationRequired({ requestId: 'a' }));
+    state = friendsReducer(state, A.friendshipCommandVerificationRequired({ requestId: 'b' }));
+    state = friendsReducer(state, A.friendshipCommandVerificationStarted({ requestId: 'a' }));
+    expect(state.checkingCommandVerificationIds).toEqual(['a']);
+    state = friendsReducer(state, A.friendshipCommandVerificationFinished({ requestId: 'a', confirmed: false }));
+    expect(state.commandVerificationIds).toEqual(['a', 'b']);
+    expect(state.checkingCommandVerificationIds).toEqual([]);
+    state = friendsReducer(state, A.friendshipCommandVerificationFinished({ requestId: 'a', confirmed: true }));
+    expect(state.commandVerificationIds).toEqual(['b']);
+    state = friendsReducer(state, A.resetFriendshipCommandVerification());
+    expect(state.commandVerificationIds).toEqual([]);
+  });
+
 });

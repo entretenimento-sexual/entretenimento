@@ -22,3 +22,5 @@ export {
 
 export { getPendingFriendRequests } from './application/get-pending-friend-requests.handler';
 export { reconcilePublicMediaAccess } from './application/reconcile-public-media-access.handler';
+
+export { getFriendshipCommandReceipt } from './application/get-friendship-command-receipt.handler';
