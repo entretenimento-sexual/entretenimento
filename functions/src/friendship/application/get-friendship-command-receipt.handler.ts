@@ -27,7 +27,12 @@ function validUid(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
-function validateReceiptQuery(actorUid: string, query: ReceiptQuery) {
+function validateReceiptQuery(actorUid: string, query: ReceiptQuery): {
+  commandId: string;
+  requestId: string;
+  status: ReceiptStatus;
+  incarnationId: unknown;
+} {
   if (!validUid(actorUid)) throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
   const { commandId, requestId, status, incarnationId } = query ?? {};
   if (typeof commandId !== 'string' || typeof requestId !== 'string' ||
