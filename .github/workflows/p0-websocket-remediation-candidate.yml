@@ -1,0 +1,75 @@
+name: P0 WebSocket dependency remediation candidate
+on:
+  push:
+    branches: [certification/webkit-xhr-observation-b438832d6]
+    paths:
+      - '.github/workflows/p0-websocket-remediation-candidate.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Resolve exact patched release and regenerate both lockfiles
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          npm view websocket-driver@0.8.1 --json > evidence/websocket-driver-registry.json
+          node -e 'const p=require("./evidence/websocket-driver-registry.json"); if(p.version!=="0.8.1" || !p.dist.integrity || !p.dist.tarball) process.exit(1)'
+          for target in . functions; do
+            (
+              cd "$target"
+              npm pkg set overrides.websocket-driver=0.8.1
+              npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+            )
+          done
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const prefix of ['', 'functions/']) {
+            const manifest = JSON.parse(fs.readFileSync(prefix + 'package.json'));
+            const lock = JSON.parse(fs.readFileSync(prefix + 'package-lock.json'));
+            const nodes = Object.entries(lock.packages).filter(([p]) => p.endsWith('/websocket-driver'));
+            if (manifest.overrides['websocket-driver'] !== '0.8.1' || !nodes.length || nodes.some(([, p]) => p.version !== '0.8.1' || !p.integrity)) throw Error('Invalid candidate ' + prefix);
+          }
+          NODE
+          git diff -- package.json package-lock.json functions/package.json functions/package-lock.json > evidence/candidate.patch
+          git diff --stat
+          cat evidence/candidate.patch
+          cp package.json evidence/app-package.json
+          cp package-lock.json evidence/app-package-lock.json
+          cp functions/package.json evidence/functions-package.json
+          cp functions/package-lock.json evidence/functions-package-lock.json
+      - name: Verify reproducible installs and production audits
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          rc=0
+          npm audit --omit=dev --audit-level=moderate --json > evidence/app-prod-audit.json || rc=1
+          npm --prefix functions audit --omit=dev --audit-level=moderate --json > evidence/functions-prod-audit.json || rc=1
+          node <<'NODE'
+          const fs = require('node:fs');
+          for (const path of ['evidence/app-prod-audit.json', 'evidence/functions-prod-audit.json']) {
+            const report = JSON.parse(fs.readFileSync(path));
+            const counts = report.metadata?.vulnerabilities;
+            if (report.error || !counts || ['moderate','high','critical'].some(s => !Number.isInteger(counts[s]) || counts[s] !== 0)) throw Error('Production audit did not pass: ' + path);
+          }
+          NODE
+          exit "$rc"
+      - name: Upload candidate and audit evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: p0-websocket-remediation-candidate
+          path: evidence/
+          if-no-files-found: error
