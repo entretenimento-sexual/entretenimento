@@ -35,7 +35,9 @@ jobs:
           - { engine: chromium, channel: msedge, replica: 1, artifact: msedge }
           - { engine: firefox, replica: 1, artifact: firefox-r1 }
           - { engine: webkit, replica: 1, artifact: webkit-r1 }
-    timeout-minutes: 20
+    # WebKit installs a large OS dependency set on hosted Ubuntu runners.
+    # Keep the original budget for other browsers; do not change test deadlines.
+    timeout-minutes: ${{ matrix.engine == 'webkit' && 60 || 20 }}
     env:
       CI: 'true'
       CHAT_BROWSER_MIGRATION_ONLY: 'true'
