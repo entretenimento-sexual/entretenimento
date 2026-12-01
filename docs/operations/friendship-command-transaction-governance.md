@@ -99,3 +99,7 @@ Keep command admission and replay at 24h; authorize only authenticated historica
 ### C.7C.11 — production dependency audit recovery
 
 Quality Gate 46632846180: Angular 3662/3662, Rules 396/396, isolated Firestore 31/31, but functions_audit failed on GHSA-qxr8-q827-836c (glob 14.0.2 and dependent rimraf). Update the existing override to the officially patched glob 14.0.6; align minimatch 11.0.9, nonrecursive-glob-match 1.1.0, brace-expansion 5.0.13 and balanced-match 4.0.4 with declared dependency ranges on Node 22. Preserve existing rimraf 5.0.10 and all unrelated lock entries. Upstream manifests and published external lockfiles were cross-checked; direct registry access is unavailable in the authoring environment, so npm ci, audit and compatibility are mandatory in CI. No audit exceptions, gate changes or force upgrade. Prepare without canceling active certification runs; no deployment or V2 activation.
+
+### C.7C.12 — dependency-chain compatibility regression
+
+Add a pure Functions unit test resolving rimraf from Firebase Admin's own module context and exercising its real glob-based deletion against an isolated temporary directory, with a bounded brace ignore pattern. The ignored files and an unrelated extension must survive; cleanup uses Node's filesystem API only. The existing compiled unit-test runner discovers the test without changing the workflow or relaxing audit requirements. This supplements, not replaces, npm ci and production audit. Prepared on top of the dependency fix while prior certification is active.
