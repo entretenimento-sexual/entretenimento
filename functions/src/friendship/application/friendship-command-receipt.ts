@@ -25,14 +25,23 @@ export function consumeFriendshipCommandMutationQuota(transaction: Transaction, 
   });
 }
 
-export function validateCommandId(commandId: string): void {
+function validateCommandIdWithinWindow(commandId: string, windowMs: number): void {
   const match = /^(\d{13}):([0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12})$/.exec(commandId);
   const now = Date.now();
   const issuedAt = match ? Number(match[1]) : NaN;
   if (!Number.isSafeInteger(issuedAt) || issuedAt > now + COMMAND_CLOCK_SKEW_MS ||
-      issuedAt <= now - COMMAND_WINDOW_MS) {
+      issuedAt <= now - windowMs) {
     throw new HttpsError('invalid-argument', 'Identificador de comando inválido ou expirado.');
   }
+}
+
+export function validateCommandId(commandId: string): void {
+  validateCommandIdWithinWindow(commandId, COMMAND_WINDOW_MS);
+}
+
+// Read-only verification can outlive mutation admission, but never retention.
+export function validateReceiptQueryCommandId(commandId: string): void {
+  validateCommandIdWithinWindow(commandId, COMMAND_WINDOW_MS + RECEIPT_CLEANUP_GRACE_MS);
 }
 
 export function digest(value: unknown): string {

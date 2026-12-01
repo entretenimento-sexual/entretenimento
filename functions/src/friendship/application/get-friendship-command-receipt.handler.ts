@@ -1,5 +1,5 @@
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
-import { db } from '../../firebaseApp';
+import { db, Timestamp } from '../../firebaseApp';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { assertInteractionAccessInTransaction } from '../../account_lifecycle/interaction-access.policy';
 import { assertCallableAppCheck } from '../../shared/security/callable-app-check';
@@ -7,7 +7,7 @@ import { consumeBackendRateLimitQuota } from '../../shared/security/backend-rate
 import { assertNoActiveBilateralBlockInTransaction } from './bilateral-block-access.policy';
 import { resolveFriendshipCommandMode } from './friendship-command-admission';
 import { digest, friendshipReceiptParticipantKey, normalizeFriendRequestIncarnation,
-  validateCommandId } from './friendship-command-receipt';
+  validateReceiptQueryCommandId } from './friendship-command-receipt';
 
 type ReceiptStatus = 'pending' | 'accepted' | 'declined' | 'canceled';
 interface ReceiptQuery {
@@ -37,15 +37,17 @@ export async function readFriendshipCommandReceipt(
       (status === 'pending' ? incarnationId !== undefined : !normalizeFriendRequestIncarnation(incarnationId))) {
     throw new HttpsError('invalid-argument', 'Consulta de comando inválida.');
   }
-  validateCommandId(commandId);
+  validateReceiptQueryCommandId(commandId);
   return db.runTransaction(async transaction => {
-    validateCommandId(commandId);
+    validateReceiptQueryCommandId(commandId);
     await assertInteractionAccessInTransaction(transaction, actorUid);
     const receipt = await transaction.get(
       db.collection('friendship_command_receipts').doc(digest([actorUid, commandId]))
     );
     const recordedIncarnation = normalizeFriendRequestIncarnation(receipt.get('incarnationId'));
-    if (!receipt.exists || receipt.get('requestId') !== requestId ||
+    const expiresAt = receipt.get('expiresAt');
+    if (!receipt.exists || !(expiresAt instanceof Timestamp) || expiresAt.toMillis() <= Date.now() ||
+        receipt.get('requestId') !== requestId ||
         receipt.get('status') !== status || !recordedIncarnation ||
         (incarnationId !== undefined && recordedIncarnation !== incarnationId)) {
       // Absence is never proof that a mutation did not commit.

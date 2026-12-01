@@ -1,13 +1,13 @@
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { after, test } from 'node:test';
-import { db } from '../../firebaseApp';
+import { db, Timestamp } from '../../firebaseApp';
 import {
   TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
 } from '../../compliance/platform-legal.constants';
 import { executeSendFriendRequest } from './send-friend-request.handler';
 import { admitFriendshipCommand, FRIENDSHIP_COMMAND_DRAIN_MS } from './friendship-command-admission';
-import { friendshipReceiptParticipantKey } from './friendship-command-receipt';
+import { digest, friendshipReceiptParticipantKey } from './friendship-command-receipt';
 import { FirestoreAccountDataDeletionAdapter } from '../../account_lifecycle/account-data-deletion.firestore';
 import { executeAcceptFriendRequest } from './accept-friend-request.handler';
 import { readFriendshipCommandReceipt } from './get-friendship-command-receipt.handler';
@@ -255,4 +255,39 @@ test('receipt query returns own historical send identity only, not current pendi
   assert.deepEqual(await readFriendshipCommandReceipt(f.a, query), { receipt: sent });
   assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
   assert.equal((await f.req.get()).get('status'), 'declined');
+});
+
+test('receipt-only grace cannot reopen expired mutation admission or bypass physical retention', async () => {
+  const f = await fixture();
+  const cmd = command(f.incarnationId);
+  await executeDeclineFriendRequest(f.b, f.requestId, cmd);
+  const receipts = db.collection('friendship_command_receipts');
+  const original = await receipts.doc(digest([f.b, cmd.commandId])).get();
+  const hour = 60 * 60 * 1000;
+  const issuedAt = Date.now() - 24.5 * hour;
+  const agedCommandId = `${issuedAt}:${randomUUID()}`;
+  const aged = receipts.doc(digest([f.b, agedCommandId]));
+  await aged.set({ ...original.data(), expiresAt: Timestamp.fromMillis(issuedAt + 25 * hour) });
+  const query = { commandId: agedCommandId, requestId: f.requestId, status: 'declined',
+    incarnationId: f.incarnationId };
+  const before = await f.req.get();
+  const audit = (await f.audit()).size;
+  const revisions = await f.revisions();
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), {
+    receipt: { requestId: f.requestId, incarnationId: f.incarnationId, status: 'declined' },
+  });
+  await assert.rejects(executeDeclineFriendRequest(f.b, f.requestId, {
+    commandId: agedCommandId, incarnationId: f.incarnationId,
+  }), { code: 'invalid-argument' });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.a, query), { receipt: null });
+  await aged.update({ expiresAt: Timestamp.fromMillis(Date.now() - 1000) });
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  await aged.delete();
+  assert.deepEqual(await readFriendshipCommandReceipt(f.b, query), { receipt: null });
+  await assert.rejects(readFriendshipCommandReceipt(f.b, {
+    ...query, commandId: `${Date.now() - 26 * hour}:${randomUUID()}`,
+  }), { code: 'invalid-argument' });
+  assert.ok((await f.req.get()).updateTime?.isEqual(before.updateTime!));
+  assert.equal((await f.audit()).size, audit);
+  assert.deepEqual(await f.revisions(), revisions);
 });
