@@ -191,10 +191,10 @@ export class FriendshipService {
    *   existentes, mas a Function usa exclusivamente request.auth.uid.
    * - isso impede o cliente de enviar solicitação fingindo ser outro usuário.
    */
-  sendRequest(requesterUid: string, targetUid: string, message?: string): Observable<void>;
   sendRequest(
     requesterUid: string, targetUid: string, message: string | undefined, command: FriendshipSendCommand
   ): Observable<FriendshipCommandReceipt>;
+  sendRequest(requesterUid: string, targetUid: string, message?: string): Observable<void>;
   sendRequest(
     requesterUid: string,
     targetUid: string,
@@ -237,10 +237,10 @@ export class FriendshipService {
    * - a Function valida o requestId e identifica requester/target no backend;
    * - somente o target real pode aceitar.
    */
-  acceptRequest(requestId: string, requesterUid: string, targetUid: string): Observable<void>;
   acceptRequest(
     requestId: string, requesterUid: string, targetUid: string, command: FriendshipTerminalCommand
   ): Observable<FriendshipCommandReceipt>;
+  acceptRequest(requestId: string, requesterUid: string, targetUid: string): Observable<void>;
   acceptRequest(
     requestId: string,
     requesterUid: string,
@@ -283,8 +283,8 @@ export class FriendshipService {
    * - somente solicitação pending pode ser cancelada;
    * - backend preserva auditoria.
    */
-  cancelOutboundRequest(requestId: string): Observable<void>;
   cancelOutboundRequest(requestId: string, command: FriendshipTerminalCommand): Observable<FriendshipCommandReceipt>;
+  cancelOutboundRequest(requestId: string): Observable<void>;
   cancelOutboundRequest(
     requestId: string, command?: FriendshipTerminalCommand
   ): Observable<void | FriendshipCommandReceipt> {
@@ -322,8 +322,8 @@ export class FriendshipService {
    * - recusar não equivale a bloquear;
    * - bloqueio continua sendo uma ação separada.
    */
-  declineRequest(requestId: string): Observable<void>;
   declineRequest(requestId: string, command: FriendshipTerminalCommand): Observable<FriendshipCommandReceipt>;
+  declineRequest(requestId: string): Observable<void>;
   declineRequest(
     requestId: string, command?: FriendshipTerminalCommand
   ): Observable<void | FriendshipCommandReceipt> {
