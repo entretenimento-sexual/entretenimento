@@ -29,6 +29,51 @@ jobs:
           name: webkit-p3-source-check
           path: artifacts/webkit-cancellation-source-build/
           if-no-files-found: warn
+  hosted-preflight:
+    needs: source-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Measure hosted runner capacity and WPE prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/webkit-hosted-preflight
+          {
+            uname -a
+            cat /etc/os-release
+            nproc
+            free -h
+            df -h
+            for tool in git curl perl cmake ninja node tar pkg-config clang++ g++; do
+              command -v "$tool" || echo "missing_tool=$tool"
+            done
+            for pkg in wpe-1.0 wpebackend-fdo-1.0 glib-2.0 libsoup-3.0 gstreamer-1.0; do
+              if pkg-config --exists "$pkg"; then
+                echo "$pkg=$(pkg-config --modversion "$pkg")"
+              else
+                echo "missing_pkg=$pkg"
+              fi
+            done
+            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+            echo "available_kib=$available_kib"
+            if [[ "$available_kib" -ge 62914560 ]]; then
+              echo storage_precondition=met
+            else
+              echo storage_precondition=not_met
+            fi
+            echo stage=capacity_inventory_only
+          } | tee artifacts/webkit-hosted-preflight/capacity.txt
+      - name: Upload hosted runner evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-hosted-preflight
+          path: artifacts/webkit-hosted-preflight/
+          if-no-files-found: error
   experimental-build:
     needs: source-check
     # Never queue a costly build unless the repository owner enables a dedicated runner.
