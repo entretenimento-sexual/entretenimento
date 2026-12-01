@@ -140,10 +140,67 @@ jobs:
           options.write_text(content.replace(marker, marker + "\nSET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS ON)"))
           PY
           git -C "$source" diff -- Source/cmake/OptionsWPE.cmake > "$out/wpe-orientation-configuration.diff"
+          # Capture resource pressure independently of the SDK wrapper.
+          snapshot() {
+            date -u +%FT%TZ
+            free -m
+            df -Pk "$RUNNER_TEMP"
+            cat /proc/self/cgroup
+            local group
+            group=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+            for file in memory.current memory.peak memory.max memory.events memory.events.local memory.swap.current memory.swap.max; do
+              if [[ -r "/sys/fs/cgroup${group%/}/$file" ]]; then
+                echo "$file:"
+                cat "/sys/fs/cgroup${group%/}/$file"
+              fi
+            done
+            cat /proc/pressure/memory 2>/dev/null || true
+          }
+          snapshot > "$out/resources.log"
           (
-            cd "$source"
-            Tools/Scripts/build-webkit --wpe --release --cmakeargs="-DENABLE_MINIBROWSER=ON"
-          ) 2>&1 | tee "$out/build.log"
+            while sleep 30; do snapshot; done
+          ) >> "$out/resources.log" 2>&1 &
+          monitor=$!
+          finish() {
+            local rc=$?
+            trap - EXIT
+            kill "$monitor" 2>/dev/null || true
+            wait "$monitor" 2>/dev/null || true
+            snapshot >> "$out/resources.log" 2>&1 || true
+            (sudo dmesg --level=err,warn 2>/dev/null | grep -Ei 'oom|out of memory|killed process|memory cgroup' | tail -n 80) > "$out/kernel-memory.log" || true
+            exit "$rc"
+          }
+          trap finish EXIT
+          # A wrapper status of 241 was observed without a compiler diagnostic.
+          # Resume at most once in the SAME checkout and Ninja build tree.
+          # Never retry an ordinary compiler error or treat the first failure as success.
+          compile() {
+            local jobs=$1
+            local log=$2
+            (
+              cd "$source"
+              Tools/Scripts/build-webkit --wpe --release --makeargs="-j$jobs" --cmakeargs="-DENABLE_MINIBROWSER=ON"
+            ) 2>&1 | tee "$log"
+          }
+          if compile 4 "$out/build.log"; then
+            echo attempt_1_status=0 > "$out/build-attempts.txt"
+          else
+            rc=$?
+            echo "attempt_1_status=$rc" > "$out/build-attempts.txt"
+            snapshot >> "$out/resources.log"
+            if [[ "$rc" != 241 ]]; then exit "$rc"; fi
+            # Keep generated objects; reduce concurrent compiler processes for the retry.
+            test -f "$source/WebKitBuild/WPE/Release/build.ninja"
+            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+            test "$available_kib" -ge 10485760
+            if compile 3 "$out/build-retry.log"; then
+              echo attempt_2_status=0 >> "$out/build-attempts.txt"
+            else
+              rc=$?
+              echo "attempt_2_status=$rc" >> "$out/build-attempts.txt"
+              exit "$rc"
+            fi
+          fi
           product="$source/WebKitBuild/WPE/Release"
           test -x "$product/bin/MiniBrowser"
           sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
