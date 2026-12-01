@@ -45,6 +45,13 @@ import { friendshipVersionOf } from '../../../utils/friendship-generation';
 import { FriendRequest } from '../../../interfaces/friendship/friend-request.interface';
 import { BlockedUserActive } from '../../../interfaces/friendship/blocked-user.interface';
 import { IUserDados } from '../../../interfaces/iuser-dados';
+import {
+  friendshipCommandMetadata,
+  validateFriendshipCommandReceipt,
+  type FriendshipSendCommand,
+  type FriendshipTerminalCommand,
+  type FriendshipCommandReceipt,
+} from './friendship-command-contract';
 
 /* ============================================================================
  * Callable contracts
@@ -53,44 +60,48 @@ import { IUserDados } from '../../../interfaces/iuser-dados';
  * A validação real continua nas Cloud Functions.
  */
 
-interface SendFriendRequestCallablePayload {
+interface SendFriendRequestCallablePayload extends Partial<FriendshipSendCommand> {
   targetUid: string;
   message?: string;
 }
 
 interface SendFriendRequestCallableResponse {
   requestId: string;
+  incarnationId?: string;
   status: 'pending';
 }
 
-interface AcceptFriendRequestCallablePayload {
+interface AcceptFriendRequestCallablePayload extends Partial<FriendshipTerminalCommand> {
   requestId: string;
 }
 
 interface AcceptFriendRequestCallableResponse {
   requestId: string;
+  incarnationId?: string;
   requesterUid: string;
   targetUid: string;
   status: 'accepted';
 }
 
-interface CancelFriendRequestCallablePayload {
+interface CancelFriendRequestCallablePayload extends Partial<FriendshipTerminalCommand> {
   requestId: string;
 }
 
 interface CancelFriendRequestCallableResponse {
   requestId: string;
+  incarnationId?: string;
   requesterUid: string;
   targetUid: string;
   status: 'canceled';
 }
 
-interface DeclineFriendRequestCallablePayload {
+interface DeclineFriendRequestCallablePayload extends Partial<FriendshipTerminalCommand> {
   requestId: string;
 }
 
 interface DeclineFriendRequestCallableResponse {
   requestId: string;
+  incarnationId?: string;
   requesterUid: string;
   targetUid: string;
   status: 'declined';
@@ -180,11 +191,17 @@ export class FriendshipService {
    *   existentes, mas a Function usa exclusivamente request.auth.uid.
    * - isso impede o cliente de enviar solicitação fingindo ser outro usuário.
    */
+  sendRequest(requesterUid: string, targetUid: string, message?: string): Observable<void>;
+  sendRequest(
+    requesterUid: string, targetUid: string, message: string | undefined, command: FriendshipSendCommand
+  ): Observable<FriendshipCommandReceipt>;
   sendRequest(
     requesterUid: string,
     targetUid: string,
-    message?: string
-  ): Observable<void> {
+    message?: string,
+    command?: FriendshipSendCommand
+  ): Observable<void | FriendshipCommandReceipt> {
+    const intent = command === undefined ? undefined : { ...command };
     const safeTargetUid = String(targetUid ?? '').trim();
     const safeMessage = String(message ?? '').trim();
 
@@ -204,9 +221,12 @@ export class FriendshipService {
         this.sendFriendRequestCallable({
           targetUid: safeTargetUid,
           ...(safeMessage ? { message: safeMessage } : {}),
+          ...(intent === undefined ? {} : friendshipCommandMetadata(intent)),
         })
       )
-    ).pipe(map(() => void 0));
+    ).pipe(map(({ data }) => intent === undefined ? void 0 : validateFriendshipCommandReceipt(data, {
+      requestId: `${requesterUid.trim()}_${safeTargetUid}`, status: 'pending',
+    })));
   }
 
   /**
@@ -217,11 +237,17 @@ export class FriendshipService {
    * - a Function valida o requestId e identifica requester/target no backend;
    * - somente o target real pode aceitar.
    */
+  acceptRequest(requestId: string, requesterUid: string, targetUid: string): Observable<void>;
+  acceptRequest(
+    requestId: string, requesterUid: string, targetUid: string, command: FriendshipTerminalCommand
+  ): Observable<FriendshipCommandReceipt>;
   acceptRequest(
     requestId: string,
     requesterUid: string,
-    targetUid: string
-  ): Observable<void> {
+    targetUid: string,
+    command?: FriendshipTerminalCommand
+  ): Observable<void | FriendshipCommandReceipt> {
+    const intent = command === undefined ? undefined : { ...command };
     const safeRequestId = String(requestId ?? '').trim();
 
     if (!safeRequestId) {
@@ -240,9 +266,12 @@ export class FriendshipService {
       from(
         this.acceptFriendRequestCallable({
           requestId: safeRequestId,
+          ...(intent === undefined ? {} : friendshipCommandMetadata(intent, true)),
         })
       )
-    ).pipe(map(() => void 0));
+    ).pipe(map(({ data }) => intent === undefined ? void 0 : validateFriendshipCommandReceipt(data, {
+      requestId: safeRequestId, status: 'accepted', incarnationId: intent.incarnationId,
+    })));
   }
 
   /**
@@ -254,7 +283,12 @@ export class FriendshipService {
    * - somente solicitação pending pode ser cancelada;
    * - backend preserva auditoria.
    */
-  cancelOutboundRequest(requestId: string): Observable<void> {
+  cancelOutboundRequest(requestId: string): Observable<void>;
+  cancelOutboundRequest(requestId: string, command: FriendshipTerminalCommand): Observable<FriendshipCommandReceipt>;
+  cancelOutboundRequest(
+    requestId: string, command?: FriendshipTerminalCommand
+  ): Observable<void | FriendshipCommandReceipt> {
+    const intent = command === undefined ? undefined : { ...command };
     const safeRequestId = String(requestId ?? '').trim();
 
     if (!safeRequestId) {
@@ -271,9 +305,12 @@ export class FriendshipService {
       from(
         this.cancelFriendRequestCallable({
           requestId: safeRequestId,
+          ...(intent === undefined ? {} : friendshipCommandMetadata(intent, true)),
         })
       )
-    ).pipe(map(() => void 0));
+    ).pipe(map(({ data }) => intent === undefined ? void 0 : validateFriendshipCommandReceipt(data, {
+      requestId: safeRequestId, status: 'canceled', incarnationId: intent.incarnationId,
+    })));
   }
 
   /**
@@ -285,7 +322,12 @@ export class FriendshipService {
    * - recusar não equivale a bloquear;
    * - bloqueio continua sendo uma ação separada.
    */
-  declineRequest(requestId: string): Observable<void> {
+  declineRequest(requestId: string): Observable<void>;
+  declineRequest(requestId: string, command: FriendshipTerminalCommand): Observable<FriendshipCommandReceipt>;
+  declineRequest(
+    requestId: string, command?: FriendshipTerminalCommand
+  ): Observable<void | FriendshipCommandReceipt> {
+    const intent = command === undefined ? undefined : { ...command };
     const safeRequestId = String(requestId ?? '').trim();
 
     if (!safeRequestId) {
@@ -302,9 +344,12 @@ export class FriendshipService {
       from(
         this.declineFriendRequestCallable({
           requestId: safeRequestId,
+          ...(intent === undefined ? {} : friendshipCommandMetadata(intent, true)),
         })
       )
-    ).pipe(map(() => void 0));
+    ).pipe(map(({ data }) => intent === undefined ? void 0 : validateFriendshipCommandReceipt(data, {
+      requestId: safeRequestId, status: 'declined', incarnationId: intent.incarnationId,
+    })));
   }
 
   /** Solicitações enviadas pendentes. */
