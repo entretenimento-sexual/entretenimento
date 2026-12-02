@@ -52,7 +52,7 @@
             <button
               type="button"
               mat-menu-item
-              [disabled]="!interactionState.statusVerified || (blockActionBusy$ | async) === true"
+              [disabled]="!interactionState.blockStatusVerified || (blockActionBusy$ | async) === true"
               (click)="confirmBlockChange(interactionState.blockedByViewer)"
               [attr.aria-label]="interactionState.blockedByViewer ? 'Desbloquear perfil' : 'Bloquear perfil'"
             >

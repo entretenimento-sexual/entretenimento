@@ -78,6 +78,7 @@ import { VisitedProfileAffinityPresenter } from './application/visited-profile-a
 
 interface FriendshipInteractionState {
   statusVerified: boolean;
+  blockStatusVerified: boolean;
   isFriend: boolean;
   blockedByViewer: boolean;
   canSendFriendRequest: boolean;
@@ -429,7 +430,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
       take(1),
       filter((confirmed) => confirmed === true),
       switchMap(() => this.friendshipInteractionState$.pipe(take(1))),
-      filter((state) => state.statusVerified && state.blockedByViewer === wasBlocked),
+      filter((state) => state.blockStatusVerified && state.blockedByViewer === wasBlocked),
       tap(() => {
         this.blockActionBusy$.next(true);
         if (!wasBlocked) this.optimisticBlockTarget$.next(targetUid);
@@ -575,6 +576,8 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
           ? {
               ...relation,
               statusVerified: true,
+              // Optimism may revoke social access but cannot authorize unblock.
+              blockStatusVerified: relation.blockStatusVerified && relation.blockedByViewer,
               blockedByViewer: true,
               isFriend: false,
               hasPendingOutboundRequest: false,
@@ -594,6 +597,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     if (!relation.statusVerified) {
       return {
         statusVerified: false,
+        blockStatusVerified: relation.blockStatusVerified,
         isFriend: false,
         blockedByViewer: false,
         canSendFriendRequest: false,
@@ -607,6 +611,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     if (relation.blockedByViewer) {
       return {
         statusVerified: true,
+        blockStatusVerified: relation.blockStatusVerified,
         isFriend: false,
         blockedByViewer: true,
         canSendFriendRequest: false,
@@ -620,6 +625,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     if (relation.isFriend) {
       return {
         statusVerified: true,
+        blockStatusVerified: relation.blockStatusVerified,
         isFriend: true,
         blockedByViewer: false,
         canSendFriendRequest: false,
@@ -633,6 +639,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     if (relation.hasPendingOutboundRequest) {
       return {
         statusVerified: true,
+        blockStatusVerified: relation.blockStatusVerified,
         isFriend: false,
         blockedByViewer: false,
         canSendFriendRequest: false,
@@ -645,6 +652,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
 
     return {
       statusVerified: true,
+      blockStatusVerified: relation.blockStatusVerified,
       isFriend: false,
       blockedByViewer: false,
       canSendFriendRequest: !!safeTargetUid,

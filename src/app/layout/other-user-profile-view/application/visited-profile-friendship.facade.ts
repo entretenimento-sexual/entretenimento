@@ -18,6 +18,8 @@ export interface VisitedProfileFriendshipRelation {
   hasPendingOutboundRequest: boolean;
   /** Unknown on partial observer failure; never grant an action by default. */
   statusVerified: boolean;
+  /** Only the authenticated owner's block observer can verify this action. */
+  blockStatusVerified: boolean;
   blockedByViewer: boolean;
 }
 
@@ -25,6 +27,7 @@ const EMPTY_RELATION: VisitedProfileFriendshipRelation = {
   isFriend: false,
   hasPendingOutboundRequest: false,
   statusVerified: false,
+  blockStatusVerified: false,
   blockedByViewer: false,
 };
 
@@ -78,7 +81,8 @@ export class VisitedProfileFriendshipFacade {
                 safeTargetUid
               );
               return of(null);
-            })
+            }),
+            startWith(null)
           ),
           this.friendshipService.watchFriends(safeViewerUid).pipe(
             catchError((error) => {
@@ -90,7 +94,8 @@ export class VisitedProfileFriendshipFacade {
                 );
               }
               return of(null);
-            })
+            }),
+            startWith(null)
           ),
           this.friendshipService.watchBlocked(safeViewerUid, safeTargetUid).pipe(
             catchError((error) => {
@@ -116,6 +121,7 @@ export class VisitedProfileFriendshipFacade {
                   Array.isArray(outboundRequests) &&
                   Array.isArray(friends)
                 ),
+                blockStatusVerified: typeof blocked === 'boolean',
                 blockedByViewer,
                 isFriend: !blockedByViewer && (friends ?? []).some(
                   (friend) =>
@@ -147,6 +153,7 @@ export class VisitedProfileFriendshipFacade {
           a.relation.isFriend === b.relation.isFriend &&
           a.relation.hasPendingOutboundRequest === b.relation.hasPendingOutboundRequest &&
           a.relation.statusVerified === b.relation.statusVerified &&
+          a.relation.blockStatusVerified === b.relation.blockStatusVerified &&
           a.relation.blockedByViewer === b.relation.blockedByViewer
       ),
       map(({ relation }) => relation),

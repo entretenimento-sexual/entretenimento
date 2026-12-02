@@ -58,6 +58,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: true,
       hasPendingOutboundRequest: false,
       statusVerified: true,
+      blockStatusVerified: true,
       blockedByViewer: false,
     });
   });
@@ -74,6 +75,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: false,
       hasPendingOutboundRequest: true,
       statusVerified: true,
+      blockStatusVerified: true,
       blockedByViewer: false,
     });
   });
@@ -85,6 +87,7 @@ describe('VisitedProfileFriendshipFacade', () => {
         isFriend: false,
         hasPendingOutboundRequest: false,
         statusVerified: false,
+        blockStatusVerified: false,
         blockedByViewer: false,
       });
     expect(watchOutboundRequests).not.toHaveBeenCalled();
@@ -101,6 +104,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: false,
       hasPendingOutboundRequest: false,
       statusVerified: false,
+      blockStatusVerified: true,
       blockedByViewer: false,
     });
     expect(report).toHaveBeenCalledWith(error, {
@@ -132,6 +136,7 @@ describe('VisitedProfileFriendshipFacade', () => {
     const { values, subscription } = collect(facade);
     expect(values.at(-1)?.statusVerified).toBe(false);
     expect(values.at(-1)?.blockedByViewer).toBe(false);
+    expect(values.at(-1)?.blockStatusVerified).toBe(false);
     expect(report).toHaveBeenCalledWith(
       expect.any(Error),
       expect.objectContaining({
@@ -149,6 +154,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: false,
       hasPendingOutboundRequest: false,
       statusVerified: true,
+      blockStatusVerified: true,
       blockedByViewer: true,
     });
     subscription.unsubscribe();
@@ -162,6 +168,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: false,
       hasPendingOutboundRequest: false,
       statusVerified: false,
+      blockStatusVerified: false,
       blockedByViewer: false,
     }]);
     pendingBlocked$.next(false);
@@ -185,6 +192,7 @@ describe('VisitedProfileFriendshipFacade', () => {
       isFriend: false,
       hasPendingOutboundRequest: false,
       statusVerified: true,
+      blockStatusVerified: true,
       blockedByViewer: true,
     });
 
@@ -204,9 +212,9 @@ describe('VisitedProfileFriendshipFacade', () => {
     const states: boolean[] = [];
     const subscription = facade.observe$(of('viewer'), target$)
       .subscribe((relation) => states.push(relation.statusVerified));
-    expect(states).toEqual([false]);
+    expect(states).toEqual([false, false]);
     facade.refresh();
-    expect(states).toEqual([false, true]);
+    expect(states).toEqual([false, false, false, true]);
     expect(watchFriends).toHaveBeenCalledTimes(2);
     subscription.unsubscribe();
   });
@@ -258,8 +266,41 @@ describe('VisitedProfileFriendshipFacade', () => {
       .subscribe(({ statusVerified }) => verified.push(statusVerified));
 
     target$.next('profile-b');
-    expect(verified).toEqual([false, false]);
+    expect(verified).toEqual([false, false, false, false]);
     expect(watchFriends).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
+  });
+
+  it('verifica bloqueio sem aguardar amizade ou solicitação pendente de leitura', () => {
+    const { facade, watchFriends, watchOutboundRequests, watchBlocked } = setup();
+    const friends$ = new Subject<any[]>();
+    const requests$ = new Subject<any[]>();
+    watchFriends.mockReturnValue(friends$);
+    watchOutboundRequests.mockReturnValue(requests$);
+    const { values, subscription } = collect(facade);
+    expect(values.at(-1)?.blockStatusVerified).toBe(true);
+    expect(values.at(-1)?.statusVerified).toBe(false);
+    friends$.next([]);
+    requests$.next([]);
+    expect(values.at(-1)?.statusVerified).toBe(true);
+    expect(watchBlocked).toHaveBeenCalledTimes(1);
+    subscription.unsubscribe();
+  });
+
+  it('revoga autoridade de bloqueio ao trocar de perfil antes da nova leitura', () => {
+    const { facade, watchBlocked } = setup();
+    const old$ = new BehaviorSubject(false);
+    const next$ = new Subject<boolean>();
+    watchBlocked.mockReturnValueOnce(old$).mockReturnValueOnce(next$);
+    const target$ = new BehaviorSubject('a');
+    const { values, subscription } = collect(facade, target$);
+    expect(values.at(-1)?.blockStatusVerified).toBe(true);
+    target$.next('b');
+    expect(values.at(-1)?.blockStatusVerified).toBe(false);
+    old$.next(true);
+    expect(values.at(-1)?.blockStatusVerified).toBe(false);
+    next$.next(false);
+    expect(values.at(-1)?.blockStatusVerified).toBe(true);
+    subscription.unsubscribe();
   });
 });

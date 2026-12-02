@@ -532,6 +532,34 @@ describe('OtherUserProfileViewComponent', () => {
     expect(fixture.nativeElement.querySelector('app-report-content-button')).not.toBeNull();
   });
 
+  it('permite bloqueio canônico mesmo com amizade ainda não verificada', () => {
+    const friendship = TestBed.inject(FriendshipService);
+    const pendingFriends$ = new Subject<any[]>();
+    vi.mocked(friendship.watchFriends).mockReturnValue(pendingFriends$);
+    fixture.destroy();
+    fixture = TestBed.createComponent(OtherUserProfileViewComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.confirmBlockChange(false);
+    dialogAfterClosed$.next(true);
+    dialogAfterClosed$.complete();
+    expect(friendship.blockUser).toHaveBeenCalledWith(viewerUid, targetUid);
+  });
+
+  it('nega mutação quando o estado canônico do bloqueio ainda não foi lido', () => {
+    const friendship = TestBed.inject(FriendshipService);
+    const pendingBlock$ = new Subject<boolean>();
+    vi.mocked(friendship.watchBlocked).mockReturnValue(pendingBlock$);
+    fixture.destroy();
+    fixture = TestBed.createComponent(OtherUserProfileViewComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.confirmBlockChange(false);
+    dialogAfterClosed$.next(true);
+    dialogAfterClosed$.complete();
+    expect(friendship.blockUser).not.toHaveBeenCalled();
+  });
+
   it('não chama bloqueio ao cancelar confirmação', () => {
     const friendship = TestBed.inject(FriendshipService);
     component.confirmBlockChange(false);
