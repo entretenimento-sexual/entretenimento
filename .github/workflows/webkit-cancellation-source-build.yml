@@ -241,6 +241,12 @@ jobs:
               marker = "      - name: " + name + "\n"
               assert workflow.count(marker) == 1, name
               step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+              # Preserve v1 cache identity when only compile admission changes.
+              if name == "Compile prepared WPE candidate":
+                  current = "        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true" + "\n"
+                  previous = "        if: steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true'" + "\n"
+                  assert step.startswith(current), "Unexpected compile admission policy"
+                  step = previous + step[len(current):]
               h.update(name.encode() + b"\0" + step.encode() + b"\0")
           for path in (pathlib.Path("scripts/patches/webkit/document-replacement-cancellation.patch"),
                        out / "checkpoint-sdk-commits.txt", out / "checkpoint-runner.txt"):
@@ -539,8 +545,9 @@ jobs:
           if-no-files-found: warn
   experimental-build:
     needs: source-check
-    # Never queue a costly build unless the repository owner enables a dedicated runner.
-    if: vars.WEBKIT_P3_BUILD_ENABLED == 'true'
+    # Legacy dedicated-runner path lacks mandatory independent preservation.
+    # Keep disabled until it implements the same archive and restore contract.
+    if: ${{ false }}
     runs-on: [self-hosted, linux, x64, webkit-p3]
     timeout-minutes: 360
     steps:
