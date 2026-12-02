@@ -6,7 +6,6 @@ import { PrincipalComponent } from './principal/principal.component';
 import { DashboardLayoutComponent } from './dashboard-layout/dashboard-layout.component';
 import { OnlineUsersComponent } from './online/online-users/online-users.component';
 import { OnlineUsersFullComponent } from './online/online-users-full/online-users-full.component';
-import { DiscoveryPublicProfilesFacade } from './discovery/application/discovery-public-profiles.facade';
 
 import { authGuard } from '../core/guards/auth-guard/auth.guard';
 import { requireFeatureFlag } from '../core/guards/access-guard/feature-flag.guard';
@@ -49,15 +48,13 @@ export const DASHBOARD_ROUTES: Routes = [
        *
        * Por enquanto, /dashboard/online permanece intacta para evitar quebra.
        *
-       * O facade fica no injector desta rota para que streams de presença,
-       * localização e enriquecimento terminem ao sair do Explorar. O cache NgRx
-       * continua transversal, mas trabalho reativo específico da tela não vaza
-       * para Comunidades ou outras áreas do dashboard.
+       * O componente lazy possui o facade: cada montagem inicia as leituras e
+       * a destruição da página encerra os streams. O cache NgRx continua
+       * transversal, sem depender do ciclo de vida do injector da rota.
        */
       {
         path: 'explorar',
         canActivate: [authGuard, emailVerifiedGuard, profileCompletedGuard],
-        providers: [DiscoveryPublicProfilesFacade],
         data: {
           requireVerified: true,
           requireProfileCompleted: true,

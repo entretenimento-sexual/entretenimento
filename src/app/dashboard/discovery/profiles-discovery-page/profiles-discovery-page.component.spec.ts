@@ -1,7 +1,9 @@
 // src/app/dashboard/discovery/profiles-discovery-page/profiles-discovery-page.component.spec.ts
 import {
   Component,
+  DestroyRef,
   EventEmitter,
+  inject,
   Input,
   Output,
 } from '@angular/core';
@@ -85,6 +87,8 @@ describe('ProfilesDiscoveryPageComponent', () => {
     retry: vi.fn(),
   };
 
+  const destroyedFacades: Array<typeof facadeMock> = [];
+
   const currentUserStoreMock = {
     user$: of({
       uid: 'u1',
@@ -107,6 +111,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    destroyedFacades.length = 0;
     localStorage.clear();
     geolocationTrackingMock.queryPermission.mockResolvedValue('granted');
     geolocationTrackingMock.requestPermissionOnce.mockResolvedValue('granted');
@@ -117,10 +122,6 @@ describe('ProfilesDiscoveryPageComponent', () => {
       providers: [
         provideRouter([]),
         {
-          provide: DiscoveryPublicProfilesFacade,
-          useValue: facadeMock,
-        },
-        {
           provide: CurrentUserStoreService,
           useValue: currentUserStoreMock,
         },
@@ -130,6 +131,13 @@ describe('ProfilesDiscoveryPageComponent', () => {
         },
       ],
     })
+      .overrideProvider(DiscoveryPublicProfilesFacade, {
+        useFactory: () => {
+          const facade = { ...facadeMock };
+          inject(DestroyRef).onDestroy(() => destroyedFacades.push(facade));
+          return facade;
+        },
+      })
       .overrideComponent(ProfilesDiscoveryPageComponent, {
         remove: {
           imports: [
@@ -159,6 +167,21 @@ describe('ProfilesDiscoveryPageComponent', () => {
 
   it('deve criar a página de descoberta', () => {
     expect(component).toBeTruthy();
+  });
+
+  it('vincula o facade à montagem da página e o recria no retorno', () => {
+    expect(fixture.debugElement.providerTokens).toContain(DiscoveryPublicProfilesFacade);
+    const firstFacade = component.publicProfilesFacade;
+    fixture.destroy();
+    expect(destroyedFacades).toEqual([firstFacade]);
+
+    const remounted = TestBed.createComponent(ProfilesDiscoveryPageComponent);
+    try {
+      expect(remounted.componentInstance.publicProfilesFacade).not.toBe(firstFacade);
+    } finally {
+      remounted.destroy();
+    }
+    expect(destroyedFacades).toHaveLength(2);
   });
 
   it('deve iniciar no modo padrão todos', () => {

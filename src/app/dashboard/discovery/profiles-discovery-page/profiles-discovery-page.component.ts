@@ -55,6 +55,8 @@ type DiscoveryLocationPermissionState = GeoPermissionState | 'checking';
 @Component({
   selector: 'app-profiles-discovery-page',
   standalone: true,
+  // The route injector can outlive navigation; bind the facade to this page.
+  providers: [DiscoveryPublicProfilesFacade],
   imports: [
     CommonModule,
     DiscoveryModeTabsComponent,

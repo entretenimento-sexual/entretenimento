@@ -103,10 +103,9 @@ const PREFERENCE_REJECTION_REASONS = new Set<DiscoveryPreferenceRejectionReason>
 /**
  * Facade reativo da página /dashboard/explorar.
  *
- * O provider é deliberadamente definido na rota, não no root injector. Dessa
- * forma, DestroyRef encerra presença, localização, overlays e recomposição dos
- * cards assim que o usuário sai do Explorar, enquanto o cache NgRx permanece
- * disponível para a plataforma.
+ * O provider pertence ao componente da página, não ao injector da rota
+ * (que pode ser reutilizado). DestroyRef encerra os observadores na saída
+ * e o retorno cria uma nova facade, mantendo o cache NgRx transversal.
  */
 @Injectable()
 export class DiscoveryPublicProfilesFacade {
