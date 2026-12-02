@@ -1,0 +1,20 @@
+name: WebKit Cancellation Source Build
+# GitHub requires the dispatchable workflow path on the default branch.
+# The experimental implementation lives only on certification/webkit-build-checkpoint.
+on:
+  workflow_dispatch:
+    inputs:
+      allow_compile:
+        description: 'Authorize a new native build if no exact checkpoint exists'
+        type: boolean
+        default: false
+permissions: {}
+jobs:
+  reject-default-branch:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 1
+    steps:
+      - name: Require the experimental checkpoint branch
+        run: |
+          echo "::error::Select certification/webkit-build-checkpoint in Run workflow; native compilation is disabled on main."
+          exit 1
