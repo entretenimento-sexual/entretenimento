@@ -336,7 +336,19 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
-          npm run build:safe 2>&1 | tee logs/angular-build.log
+          npm run build:safe -- --stats-json 2>&1 | tee logs/angular-build.log
+
+      - name: Reconcile initial bundle (diagnostic)
+        if: steps.angular_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -eo pipefail
+          mapfile -t stats < <(find dist/entretenimento -type f -name stats.json)
+          test "${#stats[@]}" -eq 1
+          cp "${stats[0]}" logs/angular-stats.json
+          node --test scripts/quality/reconcile-initial-bundle.test.mjs 2>&1 | tee logs/angular-bundle-tests.log
+          node scripts/quality/reconcile-initial-bundle.mjs logs/angular-build.log logs/angular-stats.json 2>&1 | tee logs/angular-bundle-reconciliation.json
 
       - name: Run Firestore Rules and account deletion queue tests
         id: firestore_rules

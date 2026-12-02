@@ -645,6 +645,114 @@ async function certifyProfileBlockFromUi() {
   }
 }
 
+async function certifyDiscoveryBlockAcrossTabs() {
+  const label='discovery-block-cross-tabs';
+  const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
+  const names=new Map([[viewer,'Discovery Owner '+id],[target,'Discovery Target '+id],[control,'Discovery Control '+id]]);
+  currentPhase=label+': seed';
+  for(const user of [viewer,target,control]){
+    await adminAuth.createUser({uid:user,email:email(user),password,emailVerified:true});
+    await until('Discovery block registration seed',()=>db.doc('users/'+user).get(),snap=>snap.exists);
+  }
+  await seedPublicMediaCompliance(db,[viewer,target,control]);
+  for(const user of [viewer,target,control]){
+    const nickname=names.get(user);
+    const profile={uid:user,nickname,nicknameNormalized:nickname.toLowerCase(),gender:'mulher',
+      identityCode:'mulher',identityCatalogVersion:1,orientation:'bissexual',role:'free',
+      municipio:'Rio de Janeiro',estado:'RJ',createdAt:new Date(),updatedAt:new Date()};
+    await db.doc('users/'+user).set({...profile,emailVerified:true,loginAllowed:true,accountLocked:false},{merge:true});
+    await db.doc('public_profiles/'+user).set(profile);
+  }
+  const blockRef=db.doc('users/'+viewer+'/blocks/'+target);
+  const reverseRef=db.doc('users/'+target+'/blocks/'+viewer);
+  const contexts=[label+'-observer-a',label+'-observer-b',label+'-actor'];
+  const tabs=[];
+  const endpoint=(request,name)=>{
+    const url=new URL(request.url());
+    return url.hostname==='127.0.0.1'&&url.port==='15001'&&url.pathname.split('/').at(-1)===name&&request.method()==='POST';
+  };
+  let blockRequests=0,rateLimited=0;
+  const card=(page,user)=>page.locator('app-public-profiles-list').getByRole('link',{name:'Ver perfil adulto de '+names.get(user),exact:true});
+  const pageResponse=(page,expectedTarget)=>page.waitForResponse(async response=>{
+    const request=response.request();
+    if(!endpoint(request,'getPublicProfilesPage')||response.status()!==200)return false;
+    const data=request.postDataJSON()?.data;
+    if(data?.mode!=='all'||data.uids?.length)return false;
+    const items=(await response.json())?.result?.items;
+    if(!Array.isArray(items))return false;
+    const uids=new Set(items.map(item=>item.uid));
+    return uids.has(control)&&uids.has(target)===expectedTarget;
+  },{timeout:60_000});
+  try{
+    for(const context of contexts){
+      const page=await newPage(context,{width:1440,height:1000});
+      tabs.push(page);
+      page.on('request',request=>{if(endpoint(request,'blockUser'))blockRequests++;});
+      page.on('response',response=>{if(response.status()===429&&endpoint(response.request(),'getPublicProfilesPage'))rateLimited++;});
+      await login(page,viewer);
+    }
+    const observers=tabs.slice(0,2),actor=tabs[2];
+    currentPhase=label+': baseline';
+    await Promise.all(observers.map(page=>Promise.all([pageResponse(page,true),page.goto(BASE+'/dashboard/explorar')])));
+    await Promise.all(observers.map(async page=>{
+      await card(page,target).waitFor({state:'visible'});
+      await card(page,control).waitFor({state:'visible'});
+      await page.evaluate(({targetUid,marker})=>{
+        const selector='#uc-title-'+targetUid;
+        const state={marker,removed:false,reappearances:0};
+        window.__discoveryBlockCertification=state;
+        new MutationObserver(()=>{
+          const present=!!document.querySelector(selector);
+          if(!present)state.removed=true;
+          else if(state.removed)state.reappearances++;
+        }).observe(document.body,{childList:true,subtree:true,attributes:true,attributeFilter:['id']});
+      },{targetUid:target,marker:label});
+    }));
+    const documents=observers.map(page=>mountedDocumentNumbers.get(page));
+    assert.ok(documents.every(value=>Number.isInteger(value)&&value>0),'Missing mounted Discovery documents');
+    await actor.goto(BASE+'/perfil/'+target);
+    await actor.getByRole('heading',{name:names.get(target),exact:true}).waitFor({state:'visible'});
+    assert.equal((await blockRef.get()).exists,false,'Initial canonical block must not exist');
+    await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
+    await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
+    const dialog=actor.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
+    await dialog.waitFor({state:'visible'});
+    currentPhase=label+': block and revalidate';
+    const [response]=await Promise.all([
+      actor.waitForResponse(value=>endpoint(value.request(),'blockUser')),
+      ...observers.map(page=>pageResponse(page,false)),
+      dialog.getByRole('button',{name:'Bloquear perfil',exact:true}).click(),
+    ]);
+    assert.equal(response.status(),200,'Block callable failed');
+    await until('Discovery canonical block committed',()=>blockRef.get(),snap=>snap.exists);
+    assert.equal((await reverseRef.get()).exists,false,'Unexpected reverse block');
+    for(let i=0;i<observers.length;i++){
+      const page=observers[i];
+      await card(page,target).waitFor({state:'detached'});
+      await card(page,control).waitFor({state:'visible'});
+      assert.equal(mountedDocumentNumbers.get(page),documents[i],'Block must not reload observer document');
+      currentPhase=label+': return observer '+i;
+      await enterMountedRoute(page,card(page,control),'/perfil/'+control);
+      await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
+      await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
+      await card(page,control).waitFor({state:'visible'});
+      assert.equal(await card(page,target).count(),0,'Blocked card returned from stale cache');
+      const observation=await page.evaluate(()=>window.__discoveryBlockCertification);
+      assert.equal(observation?.marker,label,'Observer document replaced');
+      assert.equal(observation?.removed,true,'Removal was not observed');
+      assert.equal(observation?.reappearances,0,'Blocked card reappeared after removal');
+      assert.equal(mountedDocumentNumbers.get(page),documents[i],'Discovery return replaced document');
+      await screenshot(page,contexts[i]+'-revoked');
+    }
+    assert.equal(blockRequests,1,'Exactly one real block mutation');
+    assert.equal(rateLimited,0,'Discovery block certification must not exhaust quota');
+    pass('Discovery block revalidates two independent observers and preserves authorized profile without reload or stale cache');
+  }finally{
+    try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context));}
+    finally{await Promise.all(tabs.map(page=>page.context().close()));}
+  }
+}
+
 async function certifyFriendsPagination() {
   currentPhase='friends-pagination: seed';
   const owner=uid('pagination-owner'), other=uid('pagination-other'), acceptor=uid('pagination-acceptor');
@@ -2172,6 +2280,7 @@ try {
   }
   await certifyFriendsPagination();
   await certifyProfileBlockFromUi();
+  await certifyDiscoveryBlockAcrossTabs();
   assert.equal(nativeRuntimeFailures.length,0,'Native runtime exceptions or unhandled rejections including friendship');
   assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions including friendship');
   for(const endpoint of ['getPendingFriendRequests','listDirectChatCandidates']) {
