@@ -1,0 +1,44 @@
+name: WebKit XHR Observer Calibration
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/webkit-xhr-observer-calibration.yml'
+      - 'scripts/tests/webkit-xhr-observer-calibration.mjs'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  calibrate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        playwright: ['1.56.1', '1.65.1']
+    env:
+      CI: 'true'
+      WEBKIT_COMPARISON_VERSION: ${{ matrix.playwright }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 22
+      - name: Install isolated pinned runner
+        run: |
+          set -euo pipefail
+          npm install --prefix "$RUNNER_TEMP/webkit-calibration" --no-save --package-lock=false "playwright@$WEBKIT_COMPARISON_VERSION"
+          "$RUNNER_TEMP/webkit-calibration/node_modules/.bin/playwright" install --with-deps webkit
+          echo "CHAT_BROWSER_PLAYWRIGHT=$RUNNER_TEMP/webkit-calibration/node_modules/playwright/index.mjs" >> "$GITHUB_ENV"
+      - name: Calibrate actual integrated XHR observer
+        run: |
+          node --check scripts/tests/webkit-xhr-observer-calibration.mjs
+          node scripts/tests/webkit-xhr-observer-calibration.mjs
+      - name: Preserve calibration evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-xhr-calibration-${{ matrix.playwright }}
+          path: artifacts/webkit-xhr-observer-calibration/
+          if-no-files-found: error
