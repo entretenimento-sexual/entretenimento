@@ -143,7 +143,7 @@ jobs:
             Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/preflight.sh
           ) 2>&1 | tee "$out/runtime-preflight.log"
           grep -Fxq runtime_preflight=success "$out/runtime-preflight.log"
-      - name: Apply pinned patches and compile WPE candidate
+      - name: Apply pinned patches and prepare WPE candidate
         shell: bash
         run: |
           set -euo pipefail
@@ -202,6 +202,72 @@ jobs:
           platform.write_text(content.replace(marker, codecs + "\n" + marker))
           PY
           git -C "$source" diff -- Source/WebKit/PlatformWPE.cmake > "$out/wpe-codec-linkage.diff"
+      - name: Identify exact WPE build checkpoint
+        id: checkpoint-id
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/webkit-source"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          export FLATPAK_USER_DIR="$source/WebKitBuild/UserFlatpak"
+          test -d "$FLATPAK_USER_DIR"
+          flatpak --user list --columns=ref | LC_ALL=C sort > "$out/checkpoint-sdk-refs.txt"
+          test -s "$out/checkpoint-sdk-refs.txt"
+          : > "$out/checkpoint-sdk-commits.txt"
+          while IFS= read -r ref; do
+            test -n "$ref"
+            commit="$(flatpak --user info --show-commit "$ref")"
+            [[ "$commit" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s %s\n' "$ref" "$commit" >> "$out/checkpoint-sdk-commits.txt"
+          done < "$out/checkpoint-sdk-refs.txt"
+          test -s "$out/checkpoint-sdk-commits.txt"
+          : "${ImageOS:?}" "${ImageVersion:?}"
+          printf '%s\n' "$ImageOS" "$ImageVersion" "$(uname -m)" > "$out/checkpoint-runner.txt"
+          # Acceptance and launcher changes are deliberately excluded; all inputs to the
+          # native build, the exact SDK commits and the runner image are included.
+          digest="$(python3 - "$out" <<'PY'
+          import hashlib, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          workflow = pathlib.Path(".github/workflows/webkit-cancellation-source-build.yml").read_text()
+          h = hashlib.sha256()
+          for name in ("Prepare pinned source and official WPE SDK",
+                       "Apply pinned patches and prepare WPE candidate",
+                       "Compile prepared WPE candidate"):
+              marker = "      - name: " + name + "\n"
+              assert workflow.count(marker) == 1, name
+              step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+              h.update(name.encode() + b"\0" + step.encode() + b"\0")
+          for path in (pathlib.Path("scripts/patches/webkit/document-replacement-cancellation.patch"),
+                       out / "checkpoint-sdk-commits.txt", out / "checkpoint-runner.txt"):
+              h.update(path.read_bytes() + b"\0")
+          print(h.hexdigest())
+          PY
+          )"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'key=webkit-p3-build-v1-%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$digest" > "$out/checkpoint-fingerprint.txt"
+      - name: Restore exact WPE build checkpoint
+        id: wpe-cache
+        if: steps.checkpoint-id.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
+            ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
+          key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Compile prepared WPE candidate
+        if: steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          bootstrap="$RUNNER_TEMP/bootstrap.diff"
+          patch="$GITHUB_WORKSPACE/scripts/patches/webkit/document-replacement-cancellation.patch"
+          # Never consume an incomplete or non-exact restore.
+          rm -rf -- "$source/WebKitBuild/WPE/Release" "$source/WebKitBuild/.p3-checkpoint"
           # Capture resource pressure independently of the SDK wrapper.
           snapshot() {
             date -u +%FT%TZ
@@ -267,6 +333,67 @@ jobs:
           test -x "$product/bin/MiniBrowser"
           sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
           echo stage=compiled >> "$out/build-manifest.txt"
+      - name: Verify restored WPE checkpoint
+        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          product="$source/WebKitBuild/WPE/Release"
+          checkpoint="$source/WebKitBuild/.p3-checkpoint"
+          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          (
+            cd "$product"
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$out/restored-files.sha256"
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort > "$out/restored-links.txt"
+          )
+          cmp "$checkpoint/files.sha256" "$out/restored-files.sha256"
+          cmp "$checkpoint/links.txt" "$out/restored-links.txt"
+          test -s "$checkpoint/files.sha256"
+          # build-webkit normally creates this compatibility symlink.
+          if [[ ! -e "$source/WebKitBuild/Release" && ! -L "$source/WebKitBuild/Release" ]]; then
+            ln -s WPE/Release "$source/WebKitBuild/Release"
+          fi
+          test "$source/WebKitBuild/Release" -ef "$product"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          sha256sum scripts/patches/webkit/document-replacement-cancellation.patch "$RUNNER_TEMP/bootstrap.diff" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
+          echo stage=restored-exact-build >> "$out/build-manifest.txt"
+      - name: Record successful WPE build checkpoint before acceptance
+        id: checkpoint-record
+        if: steps.checkpoint-id.outcome == 'success' && (steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true')
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/webkit-source"
+          product="$source/WebKitBuild/WPE/Release"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          checkpoint="$source/WebKitBuild/.p3-checkpoint"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          mkdir -p "$checkpoint"
+          cp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          (
+            cd "$product"
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$checkpoint/files.sha256"
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort > "$checkpoint/links.txt"
+          )
+          test -s "$checkpoint/files.sha256"
+          du -sh "$product" | tee "$out/checkpoint-size.txt"
+          sha256sum "$checkpoint/fingerprint.txt" "$checkpoint/files.sha256" "$checkpoint/links.txt" > "$out/checkpoint-manifest-digests.txt"
+      - name: Save successful WPE build checkpoint before acceptance
+        if: steps.checkpoint-record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
+            ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
+          key: ${{ steps.checkpoint-id.outputs.key }}
       - name: Run strict acceptance inside the same WPE SDK
         shell: bash
         run: |
