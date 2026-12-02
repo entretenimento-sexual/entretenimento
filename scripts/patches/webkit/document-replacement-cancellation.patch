@@ -1,0 +1,87 @@
+diff --git a/Source/WebCore/loader/cache/CachedResource.cpp b/Source/WebCore/loader/cache/CachedResource.cpp
+--- a/Source/WebCore/loader/cache/CachedResource.cpp
++++ b/Source/WebCore/loader/cache/CachedResource.cpp
+@@ -156,9 +156,10 @@
+     error(CachedResource::LoadError);
+ }
+ 
+-void CachedResource::load(CachedResourceLoader& cachedResourceLoader)
+-{
+-    if (!cachedResourceLoader.frame()) {
++void CachedResource::load(CachedResourceLoader& cachedResourceLoader)
++{
++    m_refusedDuringDocumentReplacement = false;
++    if (!cachedResourceLoader.frame()) {
+         CACHEDRESOURCE_RELEASE_LOG("load: No associated frame");
+         failBeforeStarting();
+         return;
+@@ -192,14 +193,16 @@
+     Ref frameLoader = frame->loader();
+     if (m_options.securityCheck == SecurityCheckPolicy::DoSecurityCheck && !m_options.keepAlive && !shouldUsePingLoad(type())) {
+         while (true) {
+-            if (frameLoader->state() == FrameState::Provisional)
+-                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- state is provisional", frame.get());
+-            else if (!frameLoader->activeDocumentLoader())
+-                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- not active document", frame.get());
+-            else if (frameLoader->activeDocumentLoader()->isStopping())
+-                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- active loader is stopping", frame.get());
+-            else
+-                break;
++            if (frameLoader->state() == FrameState::Provisional) {
++                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- state is provisional", frame.get());
++                m_refusedDuringDocumentReplacement = true;
++            } else if (!frameLoader->activeDocumentLoader())
++                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- not active document", frame.get());
++            else if (frameLoader->activeDocumentLoader()->isStopping()) {
++                CACHEDRESOURCE_RELEASE_LOG_WITH_FRAME("load: Failed security check -- active loader is stopping", frame.get());
++                m_refusedDuringDocumentReplacement = true;
++            } else
++                break;
+             failBeforeStarting();
+             return;
+         }
+diff --git a/Source/WebCore/loader/cache/CachedResource.h b/Source/WebCore/loader/cache/CachedResource.h
+--- a/Source/WebCore/loader/cache/CachedResource.h
++++ b/Source/WebCore/loader/cache/CachedResource.h
+@@ -264,8 +264,9 @@
+     bool isExpired() const;
+ 
+     void cancelLoad(LoadWillContinueInAnotherProcess = LoadWillContinueInAnotherProcess::No);
+-    bool wasCanceled() const;
+-    bool errorOccurred() const { return m_status == LoadError || m_status == DecodeError; }
++    bool wasCanceled() const;
++    bool refusedDuringDocumentReplacement() const { return m_refusedDuringDocumentReplacement; }
++    bool errorOccurred() const { return m_status == LoadError || m_status == DecodeError; }
+     bool loadFailedOrCanceled() const;
+ 
+     bool shouldSendResourceLoadCallbacks() const { return m_options.sendLoadCallbacks == SendCallbackPolicy::SendCallbacks; }
+@@ -437,8 +438,9 @@
+     Status m_status : bitWidthOfStatus;
+     bool m_requestedFromNetworkingLayer : 1 { false };
+     bool m_inCache : 1 { false };
+-    bool m_loading : 1 { false };
+-    bool m_isLinkPreload : 1;
++    bool m_loading : 1 { false };
++    bool m_refusedDuringDocumentReplacement : 1 { false };
++    bool m_isLinkPreload : 1;
+     bool m_hasUnknownEncoding : 1;
+     bool m_switchingClientsToRevalidatedResource : 1 { false };
+     bool m_ignoreForRequestCount : 1;
+diff --git a/Source/WebCore/loader/cache/CachedResourceLoader.cpp b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
+--- a/Source/WebCore/loader/cache/CachedResourceLoader.cpp
++++ b/Source/WebCore/loader/cache/CachedResourceLoader.cpp
+@@ -1378,8 +1378,12 @@
+             if (resource->allowsCaching() && resource->inCache())
+                 memoryCache->remove(*resource);
+ 
+-            auto resourceError = resource->resourceError();
+-            // Synchronous cancellations are likely due to access control.
++            auto resourceError = resource->resourceError();
++            // Keep the cancellation type for loads explicitly refused during document replacement.
++            // Do not reinterpret other synchronous failures or actual access-control errors.
++            if (resource->refusedDuringDocumentReplacement() && (resourceError.isNull() || resourceError.isCancellation()))
++                return makeUnexpected(ResourceError { errorDomainWebKitInternal, 0, url, "Load cancelled during document replacement"_s, ResourceError::Type::Cancellation });
++            // Synchronous cancellations are likely due to access control.
+             if (resourceError.isNull() || resourceError.isCancellation())
+                 return makeUnexpected(ResourceError { String(), 0, url, String(), ResourceError::Type::AccessControl });
+             return makeUnexpected(resourceError);
