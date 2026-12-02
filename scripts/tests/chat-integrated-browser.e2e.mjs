@@ -573,6 +573,78 @@ async function certifyFriendshipPair(label,keys,actions) {
   }
 }
 
+// A1.1: exercise the actual visited-profile action, independently of the
+// existing SDK-triggered Chat revocation and original performance workload.
+async function certifyProfileBlockFromUi() {
+  const context='profile-block-ui';
+  const viewer=uid('profile-block-owner'), peer=uid('profile-block-peer');
+  const peerName='Browser UI Block Peer '+id;
+  currentPhase=context+': seed';
+  for(const user of [viewer,peer]) {
+    await adminAuth.createUser({uid:user,email:email(user),password,emailVerified:true});
+    await until('UI block registration seed',()=>db.doc('users/'+user).get(),snap=>snap.exists);
+  }
+  await seedPublicMediaCompliance(db,[viewer,peer]);
+  for(const [user,nickname] of [[viewer,'Browser UI Block Owner '+id],[peer,peerName]]) {
+    const profile={uid:user,nickname,nicknameNormalized:nickname.toLowerCase(),gender:'mulher',
+      identityCode:'mulher',identityCatalogVersion:1,orientation:'bissexual',role:'free',
+      municipio:'Rio de Janeiro',estado:'RJ',createdAt:new Date(),updatedAt:new Date()};
+    await db.doc('users/'+user).set({...profile,emailVerified:true,loginAllowed:true,accountLocked:false},{merge:true});
+    await db.doc('public_profiles/'+user).set(profile);
+  }
+  const blockRef=db.doc('users/'+viewer+'/blocks/'+peer);
+  const reverseRef=db.doc('users/'+peer+'/blocks/'+viewer);
+  const page=await newPage(context,{width:390,height:844});
+  const isBlockRequest=request=>{
+    const url=new URL(request.url());
+    return url.hostname==='127.0.0.1'&&url.port==='15001'&&
+      url.pathname.split('/').at(-1)==='blockUser'&&request.method()==='POST';
+  };
+  let blockRequests=0;
+  page.on('request',request=>{if(isBlockRequest(request)) blockRequests++;});
+  const dialog=page.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
+  const openConfirmation=async()=>{
+    await page.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
+    await page.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
+    await dialog.waitFor({state:'visible'});
+  };
+  try {
+    currentPhase=context+': open profile';
+    await login(page,viewer);
+    // Explicit deep link is the access boundary under test, not incidental navigation.
+    await page.goto(BASE+'/perfil/'+peer);
+    await page.getByRole('heading',{name:peerName,exact:true}).waitFor({state:'visible'});
+    const document=mountedDocumentNumbers.get(page);
+    assert.ok(Number.isInteger(document)&&document>0,'Mounted profile document required');
+    assert.equal((await blockRef.get()).exists,false,'Initial block must not exist');
+    currentPhase=context+': cancel';
+    await openConfirmation();
+    await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(blockRequests,0,'Cancelled dialog must not call blockUser');
+    assert.equal((await blockRef.get()).exists,false,'Cancelled dialog must not persist a block');
+    await page.getByRole('heading',{name:peerName,exact:true}).waitFor({state:'visible'});
+    currentPhase=context+': confirm';
+    await openConfirmation();
+    const [response]=await Promise.all([
+      page.waitForResponse(value=>isBlockRequest(value.request())),
+      dialog.getByRole('button',{name:'Bloquear perfil',exact:true}).click(),
+    ]);
+    assert.equal(response.status(),200,'Confirmed block must succeed through real callable');
+    await until('canonical owner block committed',()=>blockRef.get(),snap=>snap.exists);
+    await page.getByText('Perfil indisponível',{exact:true}).waitFor({state:'visible',timeout:60_000});
+    assert.equal(await page.locator('#profile-heading').count(),0,'Revoked profile identity must disappear');
+    assert.equal((await reverseRef.get()).exists,false,'Owner action must not write reverse block');
+    assert.equal(blockRequests,1,'Exactly one block mutation after explicit confirmation');
+    assert.equal(mountedDocumentNumbers.get(page),document,'Block must revoke profile without document reload');
+    await screenshot(page,context+'-revoked');
+    pass('visited profile UI cancellation and confirmed block revoke profile without reload');
+  } finally {
+    try { await reconcilePendingTransportEvidence(row=>row.context===context); }
+    finally { await page.context().close(); }
+  }
+}
+
 async function certifyFriendsPagination() {
   currentPhase='friends-pagination: seed';
   const owner=uid('pagination-owner'), other=uid('pagination-other'), acceptor=uid('pagination-acceptor');
@@ -2099,6 +2171,7 @@ try {
     }
   }
   await certifyFriendsPagination();
+  await certifyProfileBlockFromUi();
   assert.equal(nativeRuntimeFailures.length,0,'Native runtime exceptions or unhandled rejections including friendship');
   assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions including friendship');
   for(const endpoint of ['getPendingFriendRequests','listDirectChatCandidates']) {
