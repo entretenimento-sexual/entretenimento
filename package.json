@@ -261,6 +261,7 @@
     "fast-uri": "3.1.9",
     "@angular-devkit/core": {
       "picomatch": "npm:@ryotsu/picomatch@4.0.7-a"
-    }
+    },
+    "websocket-driver": "0.8.1"
   }
 }
