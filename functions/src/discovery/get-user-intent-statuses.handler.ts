@@ -248,6 +248,45 @@ export function filterUserIntentStatusesByOwnerLifecycle(
   });
 }
 
+/**
+ * Publication and owner reads share current_<uid> as the canonical status ID.
+ * Point reads avoid multiplying all region/visibility predicates by an IN list
+ * (Firestore counts filters after expansion to disjunctive normal form).
+ */
+export function selectOwnerFilteredUserIntentStatuses<
+  T extends { id: string; data(): Record<string, unknown> | undefined }
+>(
+  documents: readonly T[],
+  ownerUids: readonly string[],
+  region: { uf: string; city: string },
+  venueId: string | null,
+  nowMs: number,
+  maxScanned: number
+): T[] {
+  const owners = new Set(ownerUids);
+  const matching: { document: T; expiresAt: number }[] = [];
+  for (const document of documents) {
+    const data = document.data();
+    if (!data || typeof data['uid'] !== 'string' || !owners.has(data['uid'])
+      || document.id !== `current_${data['uid']}`) continue;
+    if (!isCurrentUserIntentStatusExposure(data, nowMs)) continue;
+
+    const expiresAt = data['expiresAt'];
+    if (typeof expiresAt !== 'number' || !Number.isFinite(expiresAt)) continue;
+    const destination = data['destination'] as Record<string, unknown> | null | undefined;
+    const statusRegion = destination?.['region'] as Record<string, unknown> | null | undefined;
+    if (statusRegion?.['uf'] !== region.uf || statusRegion?.['city'] !== region.city
+      || (venueId !== null && destination?.['venueId'] !== venueId)) continue;
+    matching.push({ document, expiresAt });
+  }
+
+  return matching
+    .sort((left, right) => left.expiresAt - right.expiresAt
+      || (left.document.id < right.document.id ? -1 : left.document.id > right.document.id ? 1 : 0))
+    .slice(0, maxScanned)
+    .map(({ document }) => document);
+}
+
 export const getUserIntentStatuses = onCall<UserIntentStatusesReadRequest>(
   {
     region: FUNCTIONS_REGION,
@@ -279,39 +318,42 @@ export const getUserIntentStatuses = onCall<UserIntentStatusesReadRequest>(
 
     await assertInteractionAccess(viewerUid);
 
-    let statusesQuery: FirebaseFirestore.Query = db
-      .collection('user_intent_statuses')
-      .where('destination.region.uf', '==', region.uf)
-      .where('destination.region.city', '==', region.city)
-      .where('moderation.state', '==', 'active')
-      .where('visibility', '==', 'public_discovery');
-
-    if (venueId) {
-      statusesQuery = statusesQuery.where(
-        'destination.venueId',
-        '==',
-        venueId
-      );
-    }
-
-    if (ownerUids.length) {
-      statusesQuery = statusesQuery.where('uid', 'in', ownerUids);
-    }
-
     const maxScanned = Math.min(
       MAX_SCAN_ABSOLUTE,
       Math.max(resultLimit, resultLimit * MAX_SCAN_MULTIPLIER)
     );
 
-    const snapshot = await statusesQuery
-      .where('expiresAt', '>', nowMs)
-      .orderBy('expiresAt', 'asc')
-      .limit(maxScanned)
-      .get();
+    let documents: FirebaseFirestore.DocumentSnapshot[];
+    if (ownerUids.length) {
+      const snapshots = await db.getAll(
+        ...ownerUids.map((uid) => db.doc(`user_intent_statuses/current_${uid}`))
+      );
+      documents = selectOwnerFilteredUserIntentStatuses(
+        snapshots, ownerUids, region, venueId, nowMs, maxScanned
+      );
+    } else {
+      let statusesQuery: FirebaseFirestore.Query = db
+        .collection('user_intent_statuses')
+        .where('destination.region.uf', '==', region.uf)
+        .where('destination.region.city', '==', region.city)
+        .where('moderation.state', '==', 'active')
+        .where('visibility', '==', 'public_discovery');
+
+      if (venueId) {
+        statusesQuery = statusesQuery.where('destination.venueId', '==', venueId);
+      }
+
+      const snapshot = await statusesQuery
+        .where('expiresAt', '>', nowMs)
+        .orderBy('expiresAt', 'asc')
+        .limit(maxScanned)
+        .get();
+      documents = snapshot.docs;
+    }
 
     const items: Record<string, unknown>[] = [];
 
-    for (const document of snapshot.docs) {
+    for (const document of documents) {
       const serialized = serializeUserIntentStatusForDiscovery(
         document.id,
         document.data() as Record<string, unknown>,
@@ -342,7 +384,7 @@ export const getUserIntentStatuses = onCall<UserIntentStatusesReadRequest>(
     return {
       items: filterUserIntentStatusesByOwnerLifecycle(items, owners),
       fetchedAt: nowMs,
-      scanned: snapshot.size,
+      scanned: documents.length,
     };
   }
 );
