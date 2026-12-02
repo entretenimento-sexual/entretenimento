@@ -297,11 +297,26 @@ jobs:
           # Assert the pinned launcher's checkout path selects the exact built MiniBrowser.
           test -x "$product/bin/MiniBrowser"
           test "$product/bin/MiniBrowser" -ef "$WK_CHECKOUT_PATH/WebKitBuild/WPE/Release/bin/MiniBrowser"
-          for binary in MiniBrowser WebKitWebProcess WebKitNetworkProcess; do
-            test -x "$product/bin/$binary"
-            ldd "$product/bin/$binary" | tee "$binary.ldd.txt"
-            if grep -Fq 'not found' "$binary.ldd.txt"; then exit 1; fi
+          # The pinned WPE port emits WPE-prefixed process names (not GTK names).
+          # Validate the actual four binaries linked by the successful Ninja build.
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            executable="$product/bin/$binary"
+            echo "runtime_binary_check=$executable"
+            if [[ ! -x "$executable" ]]; then
+              echo "Missing or non-executable WPE build product: $executable" >&2
+              ls -la "$product/bin" >&2
+              exit 1
+            fi
+            sha256sum "$executable"
+            ldd "$executable" | tee "$binary.ldd.txt"
+            if grep -Fq 'not found' "$binary.ldd.txt"; then
+              echo "Unresolved runtime dependency: $executable" >&2
+              exit 1
+            fi
+            echo "runtime_binary_verified=$binary"
           done
+          echo runtime_binary_checks=success
+          echo strict_acceptance_start=1
           ./node acceptance.mjs
           SH
           (
