@@ -689,11 +689,23 @@ async function certifyDiscoveryBlockAcrossTabs() {
       tabs.push(page);
       page.on('request',request=>{if(endpoint(request,'blockUser'))blockRequests++;});
       page.on('response',response=>{if(response.status()===429&&endpoint(response.request(),'getPublicProfilesPage'))rateLimited++;});
-      await login(page,viewer);
+      // Use the real post-auth redirect, not a second document navigation
+      // immediately after login. Independent contexts still share the backend
+      // quota by UID, but each has its own browser admission ledger.
+      const destination=context===contexts[2]?'/perfil/'+target:'/dashboard/explorar';
+      await page.goto(BASE+'/login?redirectTo='+encodeURIComponent(destination));
     }
     const observers=tabs.slice(0,2),actor=tabs[2];
+    const loginDocuments=tabs.map(page=>mountedDocumentNumbers.get(page));
     currentPhase=label+': baseline';
-    await Promise.all(observers.map(page=>Promise.all([pageResponse(page,true),page.goto(BASE+'/dashboard/explorar')])));
+    await Promise.all(observers.map(page=>Promise.all([
+      pageResponse(page,true),
+      loginFromCurrentPage(page,viewer),
+    ])));
+    for(let i=0;i<observers.length;i++){
+      assert.equal(new URL(observers[i].url()).pathname,'/dashboard/explorar','Post-login Discovery redirect failed');
+      assert.equal(mountedDocumentNumbers.get(observers[i]),loginDocuments[i],'Discovery login replaced the document');
+    }
     await Promise.all(observers.map(async page=>{
       await card(page,target).waitFor({state:'visible'});
       await card(page,control).waitFor({state:'visible'});
@@ -710,7 +722,9 @@ async function certifyDiscoveryBlockAcrossTabs() {
     }));
     const documents=observers.map(page=>mountedDocumentNumbers.get(page));
     assert.ok(documents.every(value=>Number.isInteger(value)&&value>0),'Missing mounted Discovery documents');
-    await actor.goto(BASE+'/perfil/'+target);
+    await loginFromCurrentPage(actor,viewer);
+    assert.equal(new URL(actor.url()).pathname,'/perfil/'+target,'Post-login profile redirect failed');
+    assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Actor login replaced the document');
     await actor.getByRole('heading',{name:names.get(target),exact:true}).waitFor({state:'visible'});
     assert.equal((await blockRef.get()).exists,false,'Initial canonical block must not exist');
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
@@ -746,9 +760,18 @@ async function certifyDiscoveryBlockAcrossTabs() {
     }
     assert.equal(blockRequests,1,'Exactly one real block mutation');
     assert.equal(rateLimited,0,'Discovery block certification must not exhaust quota');
+    assert.deepEqual(tabs.map(page=>mountedDocumentNumbers.get(page)),loginDocuments,'Discovery scenario replaced an authenticated document');
+    currentPhase=label+': drain pending transport';
+    const scenarioAttempts=()=>pendingAttempts.filter(row=>contexts.includes(row.context));
+    await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);
+    const accounting=summarizePendingAttempts(scenarioAttempts());
+    console.log('Discovery block pending read accounting '+JSON.stringify(accounting));
+    assert.equal(accounting.rateLimited,0,'Discovery block pending friendship quota exhausted');
+    assert.equal(accounting.unsettled,0,'Discovery block pending attempts require terminal transport evidence before closing contexts');
+    assert.equal(accounting.httpFailures,0,'Discovery block pending friendship HTTP failure');
     pass('Discovery block revalidates two independent observers and preserves authorized profile without reload or stale cache');
   }finally{
-    try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context));}
+    try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);}
     finally{await Promise.all(tabs.map(page=>page.context().close()));}
   }
 }
