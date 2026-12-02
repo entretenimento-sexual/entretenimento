@@ -8,7 +8,7 @@
 
 import { Injectable, inject } from '@angular/core';
 
-import { EMPTY, Observable, concat, of, throwError } from 'rxjs';
+import { EMPTY, Observable, Subject, concat, defer, of, throwError } from 'rxjs';
 import { filter, map, switchMap, take, takeUntil, tap } from 'rxjs/operators';
 
 import {
@@ -39,6 +39,8 @@ export class DiscoveryPublicProfilesRepository {
   );
   private readonly cache = inject(CacheService);
   private readonly access = inject(AccessControlService);
+  private readonly readGenerations = new Map<string, number>();
+  private readonly invalidatedViewerPrefixes$ = new Subject<string>();
 
   /** Invalidates only the current viewer's paginated Discovery pages. */
   invalidateViewerCache$(viewerUid: string): Observable<void> {
@@ -46,7 +48,13 @@ export class DiscoveryPublicProfilesRepository {
     if (!prefix) {
       return throwError(() => new Error('[DiscoveryPublicProfilesRepository] viewer inválido'));
     }
-    return this.cache.deleteByPrefix$(prefix);
+    return defer(() => {
+      // Invalidate before persistence work, including HTTP reads which cannot
+      // be aborted when their original subscriber leaves.
+      this.readGenerations.set(prefix, (this.readGenerations.get(prefix) ?? 0) + 1);
+      this.invalidatedViewerPrefixes$.next(prefix);
+      return this.cache.deleteByPrefix$(prefix);
+    });
   }
 
   loadPage$(
@@ -74,10 +82,14 @@ export class DiscoveryPublicProfilesRepository {
       take(1),
       filter((uid) => uid === normalizedRequest.viewerUid),
       switchMap(() => {
+        const prefix = buildDiscoveryViewerCachePrefix(normalizedRequest.viewerUid);
+        const generation = this.readGenerations.get(prefix);
         const server$ = this.fetchServerPage$(
           normalizedRequest,
-          normalizedCursor
+          normalizedCursor,
+          generation
         ).pipe(
+          filter(() => this.readGenerations.get(prefix) === generation),
           tap((page) => {
             const cachedPage: CachedDiscoveryFeedPage = {
               items: page.items,
@@ -113,6 +125,7 @@ export class DiscoveryPublicProfilesRepository {
               )
             );
         return source$.pipe(
+          takeUntil(this.invalidatedViewerPrefixes$.pipe(filter((value) => value === prefix))),
           takeUntil(
             this.access.authUid$.pipe(
               filter((uid) => uid !== normalizedRequest.viewerUid)
@@ -129,14 +142,15 @@ export class DiscoveryPublicProfilesRepository {
 
   private fetchServerPage$(
     request: DiscoveryFeedRequest,
-    cursor: DiscoveryFeedCursor | null
+    cursor: DiscoveryFeedCursor | null,
+    generation?: number
   ): Observable<DiscoveryFeedPage> {
     return this.publicProfileRead.read$({
       mode: request.mode,
       pageSize: request.pageSize,
       cursor,
       ...(request.mode === 'all' ? { suggestByIntimateInterests: true } : {}),
-    }, request.preferencesRevision).pipe(
+    }, request.preferencesRevision, generation).pipe(
       map((payload) => {
         const items = (payload.items ?? [])
           .map((raw) => mapPublicProfileCard(raw))

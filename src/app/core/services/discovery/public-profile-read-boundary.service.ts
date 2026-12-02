@@ -78,7 +78,8 @@ export class PublicProfileReadBoundaryService {
 
   read$(
     request: PublicProfileReadRequest,
-    preferencesRevision?: number
+    preferencesRevision?: number,
+    discoveryReadGeneration?: number
   ): Observable<PublicProfileReadResponse> {
     return defer(() => {
       const viewerUid = this.session.currentAuthUser?.uid?.trim() ?? '';
@@ -97,7 +98,9 @@ export class PublicProfileReadBoundaryService {
       }
 
       return this.inFlight.read$(
-        JSON.stringify([request, preferencesRevision]),
+        // A newer Discovery invalidation must not join an obsolete request.
+        // The generation is local to the client; the callable contract is unchanged.
+        JSON.stringify([request, preferencesRevision, discoveryReadGeneration]),
         () => defer(() => from(this.getPublicProfilesPageCallable(request))).pipe(
           map((response) => response.data),
           tap({

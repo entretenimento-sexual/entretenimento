@@ -50,6 +50,37 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
     );
   });
 
+  it('isola leituras após invalidação e impede resposta antiga de repovoar o cache', () => {
+    const uid = new BehaviorSubject<string | null>('user-a');
+    const oldRead = new Subject<any>();
+    const newRead = new Subject<any>();
+    const cache = { get: vi.fn(() => of(null)), set: vi.fn(), deleteByPrefix$: vi.fn(() => of(void 0)) };
+    const backend = { read$: vi.fn()
+      .mockReturnValueOnce(oldRead.asObservable())
+      .mockReturnValue(newRead.asObservable()) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+      { provide: CacheService, useValue: cache },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const oldOutput: unknown[] = [], newOutput: unknown[] = [];
+    const oldSub = repository.loadPage$(request, null, true).subscribe(page => oldOutput.push(page));
+    repository.invalidateViewerCache$('user-a').subscribe();
+    const newSub = repository.loadPage$(request, null, true).subscribe(page => newOutput.push(page));
+    expect(backend.read$.mock.calls.map(args => args[2])).toEqual([undefined, 1]);
+    oldRead.next({ items: [{ uid: 'revoked', nickname: 'Revoked' }], nextCursor: null, reachedEnd: true, fetchedAt: 1 });
+    expect(oldOutput).toEqual([]);
+    expect(cache.set).not.toHaveBeenCalled();
+    newRead.next({ items: [{ uid: 'allowed', nickname: 'Allowed' }], nextCursor: null, reachedEnd: true, fetchedAt: 2 });
+    expect(newOutput).toHaveLength(1);
+    expect(cache.set).toHaveBeenCalledTimes(1);
+    expect(cache.set.mock.calls[0][1].items.map((item: {uid: string}) => item.uid)).toEqual(['allowed']);
+    oldSub.unsubscribe();
+    newSub.unsubscribe();
+  });
+
   it('não consulta cache nem servidor para UID diferente da sessão', () => {
     const uid = new BehaviorSubject<string | null>('user-b');
     const cache = { get: vi.fn(() => of(null)), set: vi.fn() };

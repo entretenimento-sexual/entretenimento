@@ -96,6 +96,21 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
     await expect(previous).resolves.toEqual(page('old-result'));
   });
 
+  it('separa gerações invalidadas mantendo deduplicação dentro da mesma geração', async () => {
+    const complete: Array<(value: { data: PublicProfileReadResponse }) => void> = [];
+    callable.mockImplementation(() => new Promise(resolve => complete.push(resolve)));
+    const request = { mode: 'all' as const, pageSize: 24 };
+    const previous = firstValueFrom(service.read$(request, 100, 1));
+    const current = firstValueFrom(service.read$(request, 100, 2));
+    const sameGeneration = firstValueFrom(service.read$(request, 100, 2));
+    expect(callable.mock.calls).toEqual([[request], [request]]);
+    complete[1]({ data: page('allowed') });
+    await expect(current).resolves.toEqual(page('allowed'));
+    await expect(sameGeneration).resolves.toEqual(page('allowed'));
+    complete[0]({ data: page('revoked') });
+    await expect(previous).resolves.toEqual(page('revoked'));
+  });
+
   it('mantém deduplicação em voo quando o componente é destruído e remontado', async () => {
     let complete!: (value: { data: PublicProfileReadResponse }) => void;
     callable.mockImplementation(() => new Promise((resolve) => {
