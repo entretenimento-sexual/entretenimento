@@ -1,7 +1,7 @@
 name: WebKit Cancellation Source Build
 on:
   push:
-    branches: [certification/webkit-xhr-observation-b438832d6]
+    branches: [certification/webkit-build-checkpoint]
     paths:
       - '.github/workflows/webkit-cancellation-source-build.yml'
       - 'scripts/patches/webkit/**'
