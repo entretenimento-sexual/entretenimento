@@ -110,6 +110,39 @@ jobs:
           available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
           echo "available_kib=$available_kib" | tee "$out/storage.txt"
           test "$available_kib" -ge 62914560
+      - name: Preflight pinned test driver inside official WPE SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          runtime="$source/.p3-runtime"
+          mkdir -p "$runtime"
+          export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+          npm install --prefix "$runtime" --no-audit --no-fund --ignore-scripts --save-exact playwright@1.56.1
+          install -m 0700 "$(readlink -f "$(command -v node)")" "$runtime/node"
+          cp scripts/tests/webkit-cancellation-fix-acceptance.mjs "$runtime/acceptance.mjs"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$runtime/pw_run.sh" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/pw_run.sh
+          test "$(git hash-object "$runtime/pw_run.sh")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
+          chmod 0700 "$runtime/pw_run.sh"
+          sha256sum "$runtime/node" "$runtime/acceptance.mjs" "$runtime/pw_run.sh" "$runtime/package-lock.json" > "$out/runtime-manifest.txt"
+          cat > "$runtime/preflight.sh" <<'SH'
+          set -euo pipefail
+          cd /app/webkit/.p3-runtime
+          # Test the exact Node binary and dependency in the build SDK before spending hours compiling.
+          ./node --version
+          ./node --check acceptance.mjs
+          ./node -e 'require("node:assert/strict").equal(require("playwright/package.json").version,"1.56.1"); require("playwright")'
+          test -r /usr/lib/x86_64-linux-gnu/libWPEBackend-fdo-1.0.so.1
+          ldd /usr/lib/x86_64-linux-gnu/libWPEBackend-fdo-1.0.so.1 | tee backend-ldd.txt
+          if grep -Fq 'not found' backend-ldd.txt; then exit 1; fi
+          echo runtime_preflight=success
+          SH
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/preflight.sh
+          ) 2>&1 | tee "$out/runtime-preflight.log"
+          grep -Fxq runtime_preflight=success "$out/runtime-preflight.log"
       - name: Apply pinned patches and compile WPE candidate
         shell: bash
         run: |
@@ -234,19 +267,49 @@ jobs:
           test -x "$product/bin/MiniBrowser"
           sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
           echo stage=compiled >> "$out/build-manifest.txt"
-      - name: Install pinned test driver and run strict acceptance
+      - name: Run strict acceptance inside the same WPE SDK
         shell: bash
         run: |
           set -euo pipefail
-          export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
-          npm install --prefix "$RUNNER_TEMP/webkit-test-driver" --no-audit --no-fund --ignore-scripts playwright@1.56.1
-          export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/webkit-test-driver/node_modules/playwright/index.mjs"
-          export WK_CHECKOUT_PATH="$RUNNER_TEMP/webkit-source"
-          export WEBKIT_P3_EXECUTABLE="$RUNNER_TEMP/pw_run.sh"
-          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$WEBKIT_P3_EXECUTABLE" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/pw_run.sh
-          test "$(git hash-object "$WEBKIT_P3_EXECUTABLE")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
-          chmod 0700 "$WEBKIT_P3_EXECUTABLE"
-          node scripts/tests/webkit-cancellation-fix-acceptance.mjs
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          runtime="$source/.p3-runtime"
+          collect() {
+            local rc=$?
+            trap - EXIT
+            if [[ -d "$runtime/artifacts/webkit-cancellation-fix-acceptance" ]]; then
+              mkdir -p "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance"
+              cp -a "$runtime/artifacts/webkit-cancellation-fix-acceptance/." "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance/" || rc=1
+            fi
+            exit "$rc"
+          }
+          trap collect EXIT
+          cat > "$runtime/run-acceptance.sh" <<'SH'
+          set -euo pipefail
+          cd /app/webkit/.p3-runtime
+          product=/app/webkit/WebKitBuild/Release
+          export WK_CHECKOUT_PATH=/app/webkit
+          export WEBKIT_P3_EXECUTABLE=/app/webkit/.p3-runtime/pw_run.sh
+          export CHAT_BROWSER_PLAYWRIGHT=/app/webkit/.p3-runtime/node_modules/playwright/index.mjs
+          export LD_LIBRARY_PATH="$product/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export WEBKIT_INJECTED_BUNDLE_PATH="$product/lib"
+          # Both the driver and its child run in the SDK, preserving inspector pipe FDs.
+          # Assert the pinned launcher's checkout path selects the exact built MiniBrowser.
+          test -x "$product/bin/MiniBrowser"
+          test "$product/bin/MiniBrowser" -ef "$WK_CHECKOUT_PATH/WebKitBuild/WPE/Release/bin/MiniBrowser"
+          for binary in MiniBrowser WebKitWebProcess WebKitNetworkProcess; do
+            test -x "$product/bin/$binary"
+            ldd "$product/bin/$binary" | tee "$binary.ldd.txt"
+            if grep -Fq 'not found' "$binary.ldd.txt"; then exit 1; fi
+          done
+          ./node acceptance.mjs
+          SH
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/run-acceptance.sh
+          ) 2>&1 | tee "$out/runtime-acceptance.log"
+          # Independently require the strict test's result; a wrapper exit alone is insufficient.
+          node -e 'const a=require(process.argv[1]); require("node:assert/strict").equal(a.valid,true); require("node:assert/strict").equal(a.cells.length,15)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/acceptance.json"
       - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4
