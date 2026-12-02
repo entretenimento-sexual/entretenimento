@@ -1,0 +1,93 @@
+name: Dependency Security Candidate
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/dependency-security-candidate.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-security-candidate-main
+  cancel-in-progress: false
+
+jobs:
+  candidate:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CI: 'true'
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          registry-url: 'https://registry.npmjs.org'
+      - name: Resolve candidate from official registry
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p evidence
+          git rev-parse HEAD > evidence/base-commit.txt
+          node --version > evidence/node-version.txt
+          npm --version > evidence/npm-version.txt
+          for pkg in websocket-driver@0.8.1 glob@14.0.6 minimatch@11.0.8; do
+            npm view "$pkg" version dist.integrity engines dependencies --json \
+              --fetch-retries=1 --fetch-timeout=20000 > "evidence/$pkg.json"
+          done
+          npm pkg set 'overrides.websocket-driver=0.8.1'
+          npm --prefix functions pkg set 'overrides.websocket-driver=0.8.1' 'overrides.glob=14.0.6' 'overrides.minimatch=11.0.8'
+          npm install --package-lock-only --ignore-scripts --no-audit --no-fund
+          npm --prefix functions install --package-lock-only --ignore-scripts --no-audit --no-fund
+          node --input-type=module <<'JS'
+          import assert from 'node:assert/strict';
+          import { readFileSync } from 'node:fs';
+          for (const [dir, expected] of [['.', {'websocket-driver':'0.8.1'}], ['functions', {'websocket-driver':'0.8.1',glob:'14.0.6',minimatch:'11.0.8'}]]) {
+            const lock=JSON.parse(readFileSync(dir+'/package-lock.json','utf8'));
+            for (const [name,version] of Object.entries(expected)) {
+              const entries=Object.entries(lock.packages).filter(([key])=>key==='node_modules/'+name||key.endsWith('/node_modules/'+name));
+              assert.ok(entries.length,dir+': missing '+name);
+              for (const [key,value] of entries) {
+                assert.equal(value.version,version,key);
+                assert.match(value.integrity??'',/^sha(256|384|512)-/);
+              }
+            }
+          }
+          JS
+          git diff --check
+          git diff --stat | tee evidence/diff-stat.txt
+          git diff -- package.json package-lock.json functions/package.json functions/package-lock.json > evidence/candidate.patch
+          mkdir -p evidence/candidate/functions
+          cp package.json package-lock.json evidence/candidate/
+          cp functions/package.json functions/package-lock.json evidence/candidate/functions/
+          (cd evidence/candidate && sha256sum package.json package-lock.json functions/package.json functions/package-lock.json) > evidence/candidate.sha256
+      - name: Verify reproducible installation without lifecycle scripts
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm --prefix functions ci --ignore-scripts --no-audit --no-fund
+          sha256sum -c evidence/candidate.sha256
+      - name: Verify production security audits
+        shell: bash
+        run: |
+          set -euo pipefail
+          result=0
+          npm audit --omit=dev --audit-level=moderate --json > evidence/app-audit.json || result=1
+          npm --prefix functions audit --omit=dev --audit-level=moderate --json > evidence/functions-audit.json || result=1
+          if [[ "$result" != 0 ]]; then exit 1; fi
+          printf 'audits=pass\n' > evidence/candidate-status.txt
+      - name: Upload candidate and diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: dependency-security-candidate
+          path: evidence/
+          retention-days: 7
+          if-no-files-found: error
