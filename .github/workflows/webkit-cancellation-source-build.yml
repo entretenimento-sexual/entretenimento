@@ -1,6 +1,4 @@
 name: WebKit Cancellation Source Build
-# GitHub requires the dispatchable workflow path on the default branch.
-# The experimental implementation lives only on certification/webkit-build-checkpoint.
 on:
   workflow_dispatch:
     inputs:
@@ -8,13 +6,562 @@ on:
         description: 'Authorize a new native build if no exact checkpoint exists'
         type: boolean
         default: false
-permissions: {}
+permissions:
+  contents: read
+concurrency:
+  group: webkit-cancellation-source-build-main
+  cancel-in-progress: false
 jobs:
-  reject-default-branch:
+  source-check:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
-    timeout-minutes: 1
+    timeout-minutes: 10
     steps:
-      - name: Require the experimental checkpoint branch
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Verify pinned public sources and apply both patches
         run: |
-          echo "::error::Select certification/webkit-build-checkpoint in Run workflow; native compilation is disabled on main."
-          exit 1
+          bash -n scripts/patches/webkit/prepare-cancellation-build.sh
+          bash scripts/patches/webkit/prepare-cancellation-build.sh check
+          node --check scripts/tests/webkit-cancellation-fix-acceptance.mjs
+      - name: Upload source evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-source-check
+          path: artifacts/webkit-cancellation-source-build/
+          if-no-files-found: warn
+  hosted-preflight:
+    needs: source-check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Measure hosted runner capacity and WPE prerequisites
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p artifacts/webkit-hosted-preflight
+          {
+            uname -a
+            cat /etc/os-release
+            nproc
+            free -h
+            df -h
+            for tool in git curl perl cmake ninja node tar pkg-config clang++ g++; do
+              command -v "$tool" || echo "missing_tool=$tool"
+            done
+            for pkg in wpe-1.0 wpebackend-fdo-1.0 glib-2.0 libsoup-3.0 gstreamer-1.0; do
+              if pkg-config --exists "$pkg"; then
+                echo "$pkg=$(pkg-config --modversion "$pkg")"
+              else
+                echo "missing_pkg=$pkg"
+              fi
+            done
+            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+            echo "available_kib=$available_kib"
+            if [[ "$available_kib" -ge 62914560 ]]; then
+              echo storage_precondition=met
+            else
+              echo storage_precondition=not_met
+            fi
+            echo stage=capacity_inventory_only
+          } | tee artifacts/webkit-hosted-preflight/capacity.txt
+      - name: Upload hosted runner evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-hosted-preflight
+          path: artifacts/webkit-hosted-preflight/
+          if-no-files-found: error
+  hosted-sdk-build:
+    needs: hosted-preflight
+    runs-on: ubuntu-24.04
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Prepare pinned source and official WPE SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          mkdir -p "$out"
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends flatpak bubblewrap python3-requests
+          source="$RUNNER_TEMP/webkit-source"
+          git init "$source"
+          git -C "$source" remote add origin https://github.com/WebKit/WebKit.git
+          git -C "$source" fetch --depth=1 origin db897909f7c31d9b38793374c66427b6a4cb3dd3
+          git -C "$source" checkout --detach FETCH_HEAD
+          test "$(git -C "$source" rev-parse HEAD)" = db897909f7c31d9b38793374c66427b6a4cb3dd3
+          (
+            cd "$source"
+            Tools/Scripts/update-webkitwpe-libs --wpe --release
+          ) 2>&1 | tee "$out/sdk.log"
+          flatpak --user list --columns=application,branch,version > "$out/sdk-versions.txt"
+          # The upstream SDK uses its own Flatpak installation under UserFlatpak.
+          # Record the SDK version from the upstream tool; list does not support a commit column.
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --version
+          ) | tee "$out/sdk-version.txt"
+          available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+          echo "available_kib=$available_kib" | tee "$out/storage.txt"
+          test "$available_kib" -ge 62914560
+      - name: Preflight pinned test driver inside official WPE SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          runtime="$source/.p3-runtime"
+          mkdir -p "$runtime"
+          export PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1
+          npm install --prefix "$runtime" --no-audit --no-fund --ignore-scripts --save-exact playwright@1.56.1
+          install -m 0700 "$(readlink -f "$(command -v node)")" "$runtime/node"
+          cp scripts/tests/webkit-cancellation-fix-acceptance.mjs "$runtime/acceptance.mjs"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$runtime/pw_run.sh" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/pw_run.sh
+          test "$(git hash-object "$runtime/pw_run.sh")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
+          chmod 0700 "$runtime/pw_run.sh"
+          sha256sum "$runtime/node" "$runtime/acceptance.mjs" "$runtime/pw_run.sh" "$runtime/package-lock.json" > "$out/runtime-manifest.txt"
+          cat > "$runtime/preflight.sh" <<'SH'
+          set -euo pipefail
+          cd /app/webkit/.p3-runtime
+          # Test the exact Node binary and dependency in the build SDK before spending hours compiling.
+          ./node --version
+          ./node --check acceptance.mjs
+          ./node -e 'require("node:assert/strict").equal(require("playwright/package.json").version,"1.56.1"); require("playwright")'
+          test -r /usr/lib/x86_64-linux-gnu/libWPEBackend-fdo-1.0.so.1
+          ldd /usr/lib/x86_64-linux-gnu/libWPEBackend-fdo-1.0.so.1 | tee backend-ldd.txt
+          if grep -Fq 'not found' backend-ldd.txt; then exit 1; fi
+          echo runtime_preflight=success
+          SH
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/preflight.sh
+          ) 2>&1 | tee "$out/runtime-preflight.log"
+          grep -Fxq runtime_preflight=success "$out/runtime-preflight.log"
+      - name: Apply pinned patches and prepare WPE candidate
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          bootstrap="$RUNNER_TEMP/bootstrap.diff"
+          curl --fail --silent --show-error --location --proto '=https' --retry 2 --output "$bootstrap" https://raw.githubusercontent.com/microsoft/playwright/54c711571a37de525377e6f3d3608c3e029b1829/browser_patches/webkit/patches/bootstrap.diff
+          test "$(git hash-object "$bootstrap")" = f713c6fa093a1f45956c84844d50635376923b75
+          patch="$GITHUB_WORKSPACE/scripts/patches/webkit/document-replacement-cancellation.patch"
+          git -C "$source" apply --check "$bootstrap"
+          git -C "$source" apply "$bootstrap"
+          git -C "$source" apply --check "$patch"
+          git -C "$source" apply "$patch"
+          git -C "$source" apply --reverse --check "$patch"
+          # Playwright's bootstrap expects orientation events on desktop.
+          # Expose the feature in WPE's generated configuration as well as PlatformEnable.h.
+          python3 - "$source" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          platform = root / "Source/WTF/wtf/PlatformEnable.h"
+          assert "#define ENABLE_ORIENTATION_EVENTS 1" in platform.read_text()
+          options = root / "Source/cmake/OptionsWPE.cmake"
+          content = options.read_text()
+          marker = "WEBKIT_OPTION_END()"
+          assert content.count(marker) == 1
+          assert "SET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS" not in content
+          options.write_text(content.replace(marker, marker + "\nSET_AND_EXPOSE_TO_BUILD(ENABLE_ORIENTATION_EVENTS ON)"))
+          PY
+          git -C "$source" diff -- Source/cmake/OptionsWPE.cmake > "$out/wpe-orientation-configuration.diff"
+          # The pinned Playwright bootstrap adds screencast sources but WPE lacks
+          # the codec linkage supplied by its Windows build. Keep all features.
+          python3 - "$source" <<'PY'
+          import pathlib, sys
+          root = pathlib.Path(sys.argv[1])
+          platform = root / "Source/WebKit/PlatformWPE.cmake"
+          content = platform.read_text()
+          marker = "list(APPEND WebKit_LIBRARIES\n    WPE::libwpe"
+          assert content.count(marker) == 1
+          assert "playwright_wpe_mkvmuxer" not in content
+          codecs = """# Playwright WPE screencast linkage
+          find_package(PkgConfig REQUIRED)
+          pkg_check_modules(PW_WPE_VPX REQUIRED IMPORTED_TARGET vpx)
+          set(PW_WPE_WEBM_DIR "${THIRDPARTY_DIR}/libwebrtc/Source/third_party/libwebm")
+          add_library(playwright_wpe_mkvmuxer STATIC
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvmuxer.cc"
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvmuxerutil.cc"
+              "${PW_WPE_WEBM_DIR}/mkvmuxer/mkvwriter.cc"
+          )
+          set_target_properties(playwright_wpe_mkvmuxer PROPERTIES POSITION_INDEPENDENT_CODE ON)
+          target_include_directories(playwright_wpe_mkvmuxer PRIVATE "${PW_WPE_WEBM_DIR}")
+          if (NOT TARGET yuv)
+              add_subdirectory("${THIRDPARTY_DIR}/libwebrtc/Source/third_party/libyuv" "${CMAKE_BINARY_DIR}/playwright-wpe-libyuv" EXCLUDE_FROM_ALL)
+          endif ()
+          list(APPEND WebKit_LIBRARIES playwright_wpe_mkvmuxer yuv PkgConfig::PW_WPE_VPX)
+          """
+          platform.write_text(content.replace(marker, codecs + "\n" + marker))
+          PY
+          git -C "$source" diff -- Source/WebKit/PlatformWPE.cmake > "$out/wpe-codec-linkage.diff"
+      - name: Identify exact WPE build checkpoint
+        id: checkpoint-id
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/webkit-source"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          export FLATPAK_USER_DIR="$source/WebKitBuild/UserFlatpak"
+          test -d "$FLATPAK_USER_DIR"
+          flatpak --user list --columns=ref | LC_ALL=C sort > "$out/checkpoint-sdk-refs.txt"
+          test -s "$out/checkpoint-sdk-refs.txt"
+          : > "$out/checkpoint-sdk-commits.txt"
+          while IFS= read -r ref; do
+            test -n "$ref"
+            commit="$(flatpak --user info --show-commit "$ref")"
+            [[ "$commit" =~ ^[0-9a-f]{64}$ ]]
+            printf '%s %s\n' "$ref" "$commit" >> "$out/checkpoint-sdk-commits.txt"
+          done < "$out/checkpoint-sdk-refs.txt"
+          test -s "$out/checkpoint-sdk-commits.txt"
+          : "${ImageOS:?}" "${ImageVersion:?}"
+          printf '%s\n' "$ImageOS" "$ImageVersion" "$(uname -m)" > "$out/checkpoint-runner.txt"
+          # Acceptance and launcher changes are deliberately excluded; all inputs to the
+          # native build, the exact SDK commits and the runner image are included.
+          digest="$(python3 - "$out" <<'PY'
+          import hashlib, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          workflow = pathlib.Path(".github/workflows/webkit-cancellation-source-build.yml").read_text()
+          h = hashlib.sha256()
+          for name in ("Prepare pinned source and official WPE SDK",
+                       "Apply pinned patches and prepare WPE candidate",
+                       "Compile prepared WPE candidate"):
+              marker = "      - name: " + name + "\n"
+              assert workflow.count(marker) == 1, name
+              step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+              # Preserve v1 cache identity when only compile admission changes.
+              if name == "Compile prepared WPE candidate":
+                  current = "        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true" + "\n"
+                  previous = "        if: steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true'" + "\n"
+                  assert step.startswith(current), "Unexpected compile admission policy"
+                  step = previous + step[len(current):]
+              h.update(name.encode() + b"\0" + step.encode() + b"\0")
+          for path in (pathlib.Path("scripts/patches/webkit/document-replacement-cancellation.patch"),
+                       out / "checkpoint-sdk-commits.txt", out / "checkpoint-runner.txt"):
+              h.update(path.read_bytes() + b"\0")
+          print(h.hexdigest())
+          PY
+          )"
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          printf 'key=webkit-p3-build-v1-%s\n' "$digest" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$digest" > "$out/checkpoint-fingerprint.txt"
+      - name: Restore exact WPE build checkpoint
+        id: wpe-cache
+        if: steps.checkpoint-id.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
+            ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
+          key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Require verified checkpoint lookup or explicit build authorization
+        shell: bash
+        env:
+          CACHE_OUTCOME: ${{ steps.wpe-cache.outcome }}
+          CACHE_HIT: ${{ steps.wpe-cache.outputs.cache-hit }}
+          ALLOW_COMPILE: ${{ inputs.allow_compile || false }}
+        run: |
+          set -euo pipefail
+          command -v zstd
+          test "$CACHE_OUTCOME" = success
+          if [[ "$CACHE_HIT" != true && "$ALLOW_COMPILE" != true ]]; then
+            echo "No exact checkpoint; new native compilation was not authorized" >&2
+            exit 1
+          fi
+      - name: Compile prepared WPE candidate
+        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          bootstrap="$RUNNER_TEMP/bootstrap.diff"
+          patch="$GITHUB_WORKSPACE/scripts/patches/webkit/document-replacement-cancellation.patch"
+          # Never consume an incomplete or non-exact restore.
+          rm -rf -- "$source/WebKitBuild/WPE/Release" "$source/WebKitBuild/.p3-checkpoint"
+          # Capture resource pressure independently of the SDK wrapper.
+          snapshot() {
+            date -u +%FT%TZ
+            free -m
+            df -Pk "$RUNNER_TEMP"
+            cat /proc/self/cgroup
+            local group
+            group=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
+            for file in memory.current memory.peak memory.max memory.events memory.events.local memory.swap.current memory.swap.max; do
+              if [[ -r "/sys/fs/cgroup${group%/}/$file" ]]; then
+                echo "$file:"
+                cat "/sys/fs/cgroup${group%/}/$file"
+              fi
+            done
+            cat /proc/pressure/memory 2>/dev/null || true
+          }
+          snapshot > "$out/resources.log"
+          (
+            while sleep 30; do snapshot; done
+          ) >> "$out/resources.log" 2>&1 &
+          monitor=$!
+          finish() {
+            local rc=$?
+            trap - EXIT
+            kill "$monitor" 2>/dev/null || true
+            wait "$monitor" 2>/dev/null || true
+            snapshot >> "$out/resources.log" 2>&1 || true
+            (sudo dmesg --level=err,warn 2>/dev/null | grep -Ei 'oom|out of memory|killed process|memory cgroup' | tail -n 80) > "$out/kernel-memory.log" || true
+            exit "$rc"
+          }
+          trap finish EXIT
+          # A wrapper status of 241 was observed without a compiler diagnostic.
+          # Resume at most once in the SAME checkout and Ninja build tree.
+          # Never retry an ordinary compiler error or treat the first failure as success.
+          compile() {
+            local jobs=$1
+            local log=$2
+            (
+              cd "$source"
+              Tools/Scripts/build-webkit --wpe --release --makeargs="-j$jobs" --cmakeargs="-DENABLE_MINIBROWSER=ON"
+            ) 2>&1 | tee "$log"
+          }
+          if compile 4 "$out/build.log"; then
+            echo attempt_1_status=0 > "$out/build-attempts.txt"
+          else
+            rc=$?
+            echo "attempt_1_status=$rc" > "$out/build-attempts.txt"
+            snapshot >> "$out/resources.log"
+            if [[ "$rc" != 241 ]]; then exit "$rc"; fi
+            # Keep generated objects; reduce concurrent compiler processes for the retry.
+            test -f "$source/WebKitBuild/WPE/Release/build.ninja"
+            available_kib=$(df -Pk "$RUNNER_TEMP" | awk 'NR==2 {print $4}')
+            test "$available_kib" -ge 10485760
+            if compile 3 "$out/build-retry.log"; then
+              echo attempt_2_status=0 >> "$out/build-attempts.txt"
+            else
+              rc=$?
+              echo "attempt_2_status=$rc" >> "$out/build-attempts.txt"
+              exit "$rc"
+            fi
+          fi
+          product="$source/WebKitBuild/WPE/Release"
+          test -x "$product/bin/MiniBrowser"
+          sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
+          echo stage=compiled >> "$out/build-manifest.txt"
+      - name: Verify restored WPE checkpoint
+        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          product="$source/WebKitBuild/WPE/Release"
+          checkpoint="$source/WebKitBuild/.p3-checkpoint"
+          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          (
+            cd "$product"
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$out/restored-files.sha256"
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort > "$out/restored-links.txt"
+          )
+          cmp "$checkpoint/files.sha256" "$out/restored-files.sha256"
+          cmp "$checkpoint/links.txt" "$out/restored-links.txt"
+          test -s "$checkpoint/files.sha256"
+          # build-webkit normally creates this compatibility symlink.
+          if [[ ! -e "$source/WebKitBuild/Release" && ! -L "$source/WebKitBuild/Release" ]]; then
+            ln -s WPE/Release "$source/WebKitBuild/Release"
+          fi
+          test "$source/WebKitBuild/Release" -ef "$product"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          sha256sum scripts/patches/webkit/document-replacement-cancellation.patch "$RUNNER_TEMP/bootstrap.diff" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
+          echo stage=restored-exact-build >> "$out/build-manifest.txt"
+      - name: Record successful WPE build checkpoint before acceptance
+        id: checkpoint-record
+        if: steps.checkpoint-id.outcome == 'success' && steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true
+        shell: bash
+        run: |
+          set -euo pipefail
+          source="$RUNNER_TEMP/webkit-source"
+          product="$source/WebKitBuild/WPE/Release"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          checkpoint="$source/WebKitBuild/.p3-checkpoint"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          mkdir -p "$checkpoint"
+          cp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          (
+            cd "$product"
+            find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$checkpoint/files.sha256"
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort > "$checkpoint/links.txt"
+          )
+          test -s "$checkpoint/files.sha256"
+          du -sh "$product" | tee "$out/checkpoint-size.txt"
+          sha256sum "$checkpoint/fingerprint.txt" "$checkpoint/files.sha256" "$checkpoint/links.txt" > "$out/checkpoint-manifest-digests.txt"
+      - name: Save successful WPE build checkpoint before acceptance
+        if: steps.checkpoint-record.outcome == 'success'
+        continue-on-error: true
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
+            ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
+          key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Preserve verified native build as an independent archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/webkit-source/WebKitBuild"
+          product="$root/WPE/Release"
+          checkpoint="$root/.p3-checkpoint"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          archive="$RUNNER_TEMP/webkit-p3-preserved"
+          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          test -s "$checkpoint/files.sha256"
+          (
+            cd "$product"
+            sha256sum --strict -c "$checkpoint/files.sha256" >/dev/null
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort | cmp "$checkpoint/links.txt" -
+          )
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          mkdir -p "$archive"
+          # Preserve the complete verified product, not just the four executables.
+          # Fail closed if a conservative archive-space precondition is not met.
+          bytes=$(du -sb "$product" "$checkpoint" | awk '{sum+=$1} END {printf "%.0f",sum}')
+          available=$(df -PB1 "$archive" | awk 'NR==2 {print $4}')
+          printf 'product_bytes=%s\navailable_bytes=%s\n' "$bytes" "$available" > "$out/archive-capacity.txt"
+          test "$available" -ge "$((bytes + 1073741824))"
+          tar --zstd -cf "$archive/webkit-p3.tar.zst" -C "$root" WPE/Release .p3-checkpoint
+          (
+            cd "$archive"
+            sha256sum webkit-p3.tar.zst > webkit-p3.tar.zst.sha256
+            sha256sum -c webkit-p3.tar.zst.sha256
+          )
+          tar --zstd -tf "$archive/webkit-p3.tar.zst" > "$out/archive-members.txt"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            grep -Fxq "WPE/Release/bin/$binary" "$out/archive-members.txt"
+          done
+          grep -Fxq '.p3-checkpoint/files.sha256' "$out/archive-members.txt"
+          cp "$out/checkpoint-fingerprint.txt" "$archive/fingerprint.txt"
+          cp "$out/checkpoint-sdk-commits.txt" "$archive/sdk-commits.txt"
+          cp "$out/checkpoint-runner.txt" "$archive/runner.txt"
+          cp "$archive/webkit-p3.tar.zst.sha256" "$out/"
+      - name: Upload preserved native build before strict acceptance
+        id: preserved-build
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-native-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/webkit-p3-preserved/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Require independent native build preservation
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ steps.preserved-build.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.preserved-build.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          printf 'artifact_id=%s\nartifact_digest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" > artifacts/webkit-hosted-build/preserved-artifact.txt
+      - name: Run strict acceptance inside the same WPE SDK
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          source="$RUNNER_TEMP/webkit-source"
+          runtime="$source/.p3-runtime"
+          collect() {
+            local rc=$?
+            trap - EXIT
+            if [[ -d "$runtime/artifacts/webkit-cancellation-fix-acceptance" ]]; then
+              mkdir -p "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance"
+              cp -a "$runtime/artifacts/webkit-cancellation-fix-acceptance/." "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance/" || rc=1
+            fi
+            exit "$rc"
+          }
+          trap collect EXIT
+          cat > "$runtime/run-acceptance.sh" <<'SH'
+          set -euo pipefail
+          cd /app/webkit/.p3-runtime
+          product=/app/webkit/WebKitBuild/Release
+          export WK_CHECKOUT_PATH=/app/webkit
+          export WEBKIT_P3_EXECUTABLE=/app/webkit/.p3-runtime/pw_run.sh
+          export CHAT_BROWSER_PLAYWRIGHT=/app/webkit/.p3-runtime/node_modules/playwright/index.mjs
+          export LD_LIBRARY_PATH="$product/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export WEBKIT_INJECTED_BUNDLE_PATH="$product/lib"
+          # Both the driver and its child run in the SDK, preserving inspector pipe FDs.
+          # Assert the pinned launcher's checkout path selects the exact built MiniBrowser.
+          test -x "$product/bin/MiniBrowser"
+          test "$product/bin/MiniBrowser" -ef "$WK_CHECKOUT_PATH/WebKitBuild/WPE/Release/bin/MiniBrowser"
+          # The pinned WPE port emits WPE-prefixed process names (not GTK names).
+          # Validate the actual four binaries linked by the successful Ninja build.
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            executable="$product/bin/$binary"
+            echo "runtime_binary_check=$executable"
+            if [[ ! -x "$executable" ]]; then
+              echo "Missing or non-executable WPE build product: $executable" >&2
+              ls -la "$product/bin" >&2
+              exit 1
+            fi
+            sha256sum "$executable"
+            ldd "$executable" | tee "$binary.ldd.txt"
+            if grep -Fq 'not found' "$binary.ldd.txt"; then
+              echo "Unresolved runtime dependency: $executable" >&2
+              exit 1
+            fi
+            echo "runtime_binary_verified=$binary"
+          done
+          echo runtime_binary_checks=success
+          echo strict_acceptance_start=1
+          ./node acceptance.mjs
+          SH
+          (
+            cd "$source"
+            Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/run-acceptance.sh
+          ) 2>&1 | tee "$out/runtime-acceptance.log"
+          # Independently require the strict test's result; a wrapper exit alone is insufficient.
+          node -e 'const a=require(process.argv[1]); require("node:assert/strict").equal(a.valid,true); require("node:assert/strict").equal(a.cells.length,15)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/acceptance.json"
+      - name: Upload hosted build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-hosted-build
+          path: |
+            artifacts/webkit-hosted-build/
+            artifacts/webkit-cancellation-fix-acceptance/
+          if-no-files-found: warn
+  experimental-build:
+    needs: source-check
+    # Legacy dedicated-runner path lacks mandatory independent preservation.
+    # Keep disabled until it implements the same archive and restore contract.
+    if: ${{ false }}
+    runs-on: [self-hosted, linux, x64, webkit-p3]
+    timeout-minutes: 360
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - name: Compile pinned WPE engine and run isolated acceptance
+        env:
+          WEBKIT_P3_BUILD_HOST_ACK: '1'
+        run: bash scripts/patches/webkit/prepare-cancellation-build.sh build
+      - name: Upload experimental build evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-experimental-build
+          path: |
+            artifacts/webkit-cancellation-source-build/
+            artifacts/webkit-cancellation-fix-acceptance/
+          if-no-files-found: warn
