@@ -7,6 +7,11 @@ on:
       - 'scripts/patches/webkit/**'
       - 'scripts/tests/webkit-cancellation-fix-acceptance.mjs'
   workflow_dispatch:
+    inputs:
+      allow_compile:
+        description: 'Authorize a new native build if no exact checkpoint exists'
+        type: boolean
+        default: false
 permissions:
   contents: read
 jobs:
@@ -204,7 +209,6 @@ jobs:
           git -C "$source" diff -- Source/WebKit/PlatformWPE.cmake > "$out/wpe-codec-linkage.diff"
       - name: Identify exact WPE build checkpoint
         id: checkpoint-id
-        continue-on-error: true
         shell: bash
         run: |
           set -euo pipefail
@@ -257,8 +261,22 @@ jobs:
             ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
             ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
           key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Require verified checkpoint lookup or explicit build authorization
+        shell: bash
+        env:
+          CACHE_OUTCOME: ${{ steps.wpe-cache.outcome }}
+          CACHE_HIT: ${{ steps.wpe-cache.outputs.cache-hit }}
+          ALLOW_COMPILE: ${{ inputs.allow_compile || false }}
+        run: |
+          set -euo pipefail
+          command -v zstd
+          test "$CACHE_OUTCOME" = success
+          if [[ "$CACHE_HIT" != true && "$ALLOW_COMPILE" != true ]]; then
+            echo "No exact checkpoint; new native compilation was not authorized" >&2
+            exit 1
+          fi
       - name: Compile prepared WPE candidate
-        if: steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true'
+        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true
         shell: bash
         run: |
           set -euo pipefail
@@ -363,8 +381,7 @@ jobs:
           echo stage=restored-exact-build >> "$out/build-manifest.txt"
       - name: Record successful WPE build checkpoint before acceptance
         id: checkpoint-record
-        if: steps.checkpoint-id.outcome == 'success' && (steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true')
-        continue-on-error: true
+        if: steps.checkpoint-id.outcome == 'success' && steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true
         shell: bash
         run: |
           set -euo pipefail
@@ -394,6 +411,65 @@ jobs:
             ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
             ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
           key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Preserve verified native build as an independent archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          root="$RUNNER_TEMP/webkit-source/WebKitBuild"
+          product="$root/WPE/Release"
+          checkpoint="$root/.p3-checkpoint"
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          archive="$RUNNER_TEMP/webkit-p3-preserved"
+          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          test -s "$checkpoint/files.sha256"
+          (
+            cd "$product"
+            sha256sum --strict -c "$checkpoint/files.sha256" >/dev/null
+            find . -type l -printf '%P\t%l\n' | LC_ALL=C sort | cmp "$checkpoint/links.txt" -
+          )
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            test -x "$product/bin/$binary"
+          done
+          mkdir -p "$archive"
+          # Preserve the complete verified product, not just the four executables.
+          # Fail closed if a conservative archive-space precondition is not met.
+          bytes=$(du -sb "$product" "$checkpoint" | awk '{sum+=$1} END {printf "%.0f",sum}')
+          available=$(df -PB1 "$archive" | awk 'NR==2 {print $4}')
+          printf 'product_bytes=%s\navailable_bytes=%s\n' "$bytes" "$available" > "$out/archive-capacity.txt"
+          test "$available" -ge "$((bytes + 1073741824))"
+          tar --zstd -cf "$archive/webkit-p3.tar.zst" -C "$root" WPE/Release .p3-checkpoint
+          (
+            cd "$archive"
+            sha256sum webkit-p3.tar.zst > webkit-p3.tar.zst.sha256
+            sha256sum -c webkit-p3.tar.zst.sha256
+          )
+          tar --zstd -tf "$archive/webkit-p3.tar.zst" > "$out/archive-members.txt"
+          for binary in MiniBrowser WPEWebProcess WPENetworkProcess WPEGPUProcess; do
+            grep -Fxq "WPE/Release/bin/$binary" "$out/archive-members.txt"
+          done
+          grep -Fxq '.p3-checkpoint/files.sha256' "$out/archive-members.txt"
+          cp "$out/checkpoint-fingerprint.txt" "$archive/fingerprint.txt"
+          cp "$out/checkpoint-sdk-commits.txt" "$archive/sdk-commits.txt"
+          cp "$out/checkpoint-runner.txt" "$archive/runner.txt"
+          cp "$archive/webkit-p3.tar.zst.sha256" "$out/"
+      - name: Upload preserved native build before strict acceptance
+        id: preserved-build
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-p3-native-build-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/webkit-p3-preserved/
+          compression-level: 0
+          if-no-files-found: error
+      - name: Require independent native build preservation
+        shell: bash
+        env:
+          ARTIFACT_ID: ${{ steps.preserved-build.outputs.artifact-id }}
+          ARTIFACT_DIGEST: ${{ steps.preserved-build.outputs.artifact-digest }}
+        run: |
+          set -euo pipefail
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
+          [[ "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
+          printf 'artifact_id=%s\nartifact_digest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" > artifacts/webkit-hosted-build/preserved-artifact.txt
       - name: Run strict acceptance inside the same WPE SDK
         shell: bash
         run: |
