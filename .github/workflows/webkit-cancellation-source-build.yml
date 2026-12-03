@@ -6,6 +6,10 @@ on:
         description: 'Authorize a new native build if no exact checkpoint exists'
         type: boolean
         default: false
+      allow_runner_image_drift:
+        description: 'Authorize verified original binaries on a newer image of the same OS and architecture (no rebuild)'
+        type: boolean
+        default: false
 permissions:
   contents: read
 concurrency:
@@ -274,24 +278,77 @@ jobs:
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
+          ALLOW_RUNNER_IMAGE_DRIFT: ${{ inputs.allow_runner_image_drift || false }}
         run: |
           set -euo pipefail
           out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
           root="$RUNNER_TEMP/webkit-source/WebKitBuild"
           recovery="$RUNNER_TEMP/webkit-p3-recovery"
           expected=5510d46565c6ba046b2fd75b5dfc7d4fc89e8cbfeda50ee71227dc6f332e7c44
-          test "$(cat "$out/checkpoint-fingerprint.txt")" = "$expected"
+          current="$(cat "$out/checkpoint-fingerprint.txt")"
+          printf 'current_fingerprint=%s\norigin_fingerprint=%s\n' "$current" "$expected" | tee "$out/recovery-admission.txt"
+          if [[ "$current" != "$expected" && "$ALLOW_RUNNER_IMAGE_DRIFT" != true ]]; then
+            echo "Exact fingerprint differs; explicit runner-image drift authorization is required" >&2
+            exit 1
+          fi
           mkdir -p "$recovery"
+          # Immutable independently preserved artifact from the successful original build.
           gh api repos/entretenimento-sexual/entretenimento/actions/artifacts/15681687900/zip > "$recovery/artifact.zip"
           printf '%s  %s\n' 5d3ffec8544a5e2d4b28cf18a0b74eebce25343c718c805a909f782bb1f1163e "$recovery/artifact.zip" | sha256sum --strict -c -
           unzip -q "$recovery/artifact.zip" -d "$recovery"
-          cmp "$out/checkpoint-fingerprint.txt" "$recovery/fingerprint.txt"
+          test "$(cat "$recovery/fingerprint.txt")" = "$expected"
           cmp "$out/checkpoint-sdk-commits.txt" "$recovery/sdk-commits.txt"
-          cmp "$out/checkpoint-runner.txt" "$recovery/runner.txt"
           (cd "$recovery" && sha256sum --strict -c webkit-p3.tar.zst.sha256)
+          # Admit only runner image version drift: preserve OS, architecture, exact SDK,
+          # build recipe and source patch. Recompute the original fingerprint using the
+          # authenticated historical runner manifest, never relabel the old binaries.
+          if [[ "$current" == "$expected" ]]; then
+            cmp "$out/checkpoint-runner.txt" "$recovery/runner.txt"
+            mode=exact
+          else
+            test "$ALLOW_RUNNER_IMAGE_DRIFT" = true
+            python3 - "$out/checkpoint-runner.txt" "$recovery/runner.txt" <<'PY'
+          import pathlib, re, sys
+          current, origin = (pathlib.Path(p).read_text().splitlines() for p in sys.argv[1:])
+          assert len(current) == len(origin) == 3
+          assert current[0] == origin[0] == "ubuntu24", "Host OS changed"
+          assert current[2] == origin[2] == "x86_64", "Host architecture changed"
+          assert all(re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", v[1]) for v in (current, origin))
+          assert tuple(map(int, current[1].split("."))) > tuple(map(int, origin[1].split("."))), "Runner is not a newer image"
+          PY
+            historical="$(python3 - "$out" "$recovery/runner.txt" <<'PY'
+          import hashlib, pathlib, sys
+          out = pathlib.Path(sys.argv[1])
+          workflow = pathlib.Path(".github/workflows/webkit-cancellation-source-build.yml").read_text()
+          h = hashlib.sha256()
+          for name in ("Prepare pinned source and official WPE SDK",
+                       "Apply pinned patches and prepare WPE candidate",
+                       "Compile prepared WPE candidate"):
+              marker = "      - name: " + name + "\n"
+              assert workflow.count(marker) == 1, name
+              step = workflow.split(marker, 1)[1].split("\n      - ", 1)[0]
+              # Preserve v1 cache identity when only compile admission changes.
+              if name == "Compile prepared WPE candidate":
+                  current = "        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true" + "\n"
+                  previous = "        if: steps.wpe-cache.outcome != 'success' || steps.wpe-cache.outputs.cache-hit != 'true'" + "\n"
+                  assert step.startswith(current), "Unexpected compile admission policy"
+                  step = previous + step[len(current):]
+              h.update(name.encode() + b"\0" + step.encode() + b"\0")
+          for path in (pathlib.Path("scripts/patches/webkit/document-replacement-cancellation.patch"),
+                       out / "checkpoint-sdk-commits.txt", pathlib.Path(sys.argv[2])):
+              h.update(path.read_bytes() + b"\0")
+          print(h.hexdigest())
+          PY
+            )"
+            test "$historical" = "$expected"
+            mode=verified_origin_new_runner
+          fi
+          printf 'recovery_mode=%s\n' "$mode" | tee -a "$out/recovery-admission.txt"
+          cp "$recovery/fingerprint.txt" "$out/checkpoint-origin-fingerprint.txt"
+          cp "$recovery/runner.txt" "$out/checkpoint-origin-runner.txt"
           rm -rf -- "$root/WPE/Release" "$root/.p3-checkpoint"
           tar --zstd -xf "$recovery/webkit-p3.tar.zst" -C "$root"
-          printf 'artifact_id=15681687900\nsource_run=47002193265\n' > "$out/recovered-artifact.txt"
+          printf 'artifact_id=15681687900\nsource_run=47002193265\nrecovery_mode=%s\n' "$mode" > "$out/recovered-artifact.txt"
           rm -rf -- "$recovery"
       - name: Require verified checkpoint lookup or explicit build authorization
         shell: bash
@@ -393,7 +450,9 @@ jobs:
           source="$RUNNER_TEMP/webkit-source"
           product="$source/WebKitBuild/WPE/Release"
           checkpoint="$source/WebKitBuild/.p3-checkpoint"
-          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          origin_fingerprint="$out/checkpoint-fingerprint.txt"
+          if [[ -f "$out/checkpoint-origin-fingerprint.txt" ]]; then origin_fingerprint="$out/checkpoint-origin-fingerprint.txt"; fi
+          cmp "$origin_fingerprint" "$checkpoint/fingerprint.txt"
           (
             cd "$product"
             find . -type f -print0 | LC_ALL=C sort -z | xargs -0 -r sha256sum > "$out/restored-files.sha256"
@@ -411,7 +470,11 @@ jobs:
             test -x "$product/bin/$binary"
           done
           sha256sum scripts/patches/webkit/document-replacement-cancellation.patch "$RUNNER_TEMP/bootstrap.diff" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
-          echo stage=restored-exact-build >> "$out/build-manifest.txt"
+          if [[ -f "$out/recovered-artifact.txt" ]] && grep -Fxq recovery_mode=verified_origin_new_runner "$out/recovered-artifact.txt"; then
+            echo stage=restored-verified-origin-new-runner >> "$out/build-manifest.txt"
+          else
+            echo stage=restored-exact-build >> "$out/build-manifest.txt"
+          fi
       - name: Record successful WPE build checkpoint before acceptance
         id: checkpoint-record
         if: steps.checkpoint-id.outcome == 'success' && steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == true
@@ -453,7 +516,14 @@ jobs:
           checkpoint="$root/.p3-checkpoint"
           out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
           archive="$RUNNER_TEMP/webkit-p3-preserved"
-          cmp "$out/checkpoint-fingerprint.txt" "$checkpoint/fingerprint.txt"
+          origin_fingerprint="$out/checkpoint-fingerprint.txt"
+          origin_runner="$out/checkpoint-runner.txt"
+          if [[ -f "$out/checkpoint-origin-fingerprint.txt" ]]; then
+            origin_fingerprint="$out/checkpoint-origin-fingerprint.txt"
+            origin_runner="$out/checkpoint-origin-runner.txt"
+            test -s "$origin_runner"
+          fi
+          cmp "$origin_fingerprint" "$checkpoint/fingerprint.txt"
           test -s "$checkpoint/files.sha256"
           (
             cd "$product"
@@ -481,9 +551,9 @@ jobs:
             grep -Fxq "WPE/Release/bin/$binary" "$out/archive-members.txt"
           done
           grep -Fxq '.p3-checkpoint/files.sha256' "$out/archive-members.txt"
-          cp "$out/checkpoint-fingerprint.txt" "$archive/fingerprint.txt"
+          cp "$origin_fingerprint" "$archive/fingerprint.txt"
           cp "$out/checkpoint-sdk-commits.txt" "$archive/sdk-commits.txt"
-          cp "$out/checkpoint-runner.txt" "$archive/runner.txt"
+          cp "$origin_runner" "$archive/runner.txt"
           cp "$archive/webkit-p3.tar.zst.sha256" "$out/"
       - name: Upload preserved native build before strict acceptance
         id: preserved-build
