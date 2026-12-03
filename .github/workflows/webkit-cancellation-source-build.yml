@@ -522,6 +522,7 @@ jobs:
           collect() {
             local rc=$?
             trap - EXIT
+            if [[ -f "$runtime/legacy-api-help.txt" ]]; then cp "$runtime/legacy-api-help.txt" "$out/legacy-api-help.txt" || rc=1; fi
             if [[ -d "$runtime/artifacts/webkit-cancellation-fix-acceptance" ]]; then
               mkdir -p "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance"
               cp -a "$runtime/artifacts/webkit-cancellation-fix-acceptance/." "$GITHUB_WORKSPACE/artifacts/webkit-cancellation-fix-acceptance/" || rc=1
@@ -529,12 +530,24 @@ jobs:
             exit "$rc"
           }
           trap collect EXIT
+          # The pinned Playwright WPE screenshot callback requires the legacy backend.
+          # WPE Platform mode deliberately returns a null legacy backend; select the
+          # upstream-supported legacy API only for this experimental native candidate.
+          test "$(git hash-object "$runtime/pw_run.sh")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
+          cat > "$runtime/pw_run.legacy.sh" <<'LAUNCHER'
+          #!/usr/bin/env bash
+          set -euo pipefail
+          exec /app/webkit/.p3-runtime/pw_run.sh --use-legacy-api "$@"
+          LAUNCHER
+          chmod 0700 "$runtime/pw_run.legacy.sh"
+          bash -n "$runtime/pw_run.legacy.sh"
+          sha256sum "$runtime/pw_run.sh" "$runtime/pw_run.legacy.sh" > "$out/legacy-launcher-sha256.txt"
           cat > "$runtime/run-acceptance.sh" <<'SH'
           set -euo pipefail
           cd /app/webkit/.p3-runtime
           product=/app/webkit/WebKitBuild/Release
           export WK_CHECKOUT_PATH=/app/webkit
-          export WEBKIT_P3_EXECUTABLE=/app/webkit/.p3-runtime/pw_run.sh
+          export WEBKIT_P3_EXECUTABLE=/app/webkit/.p3-runtime/pw_run.legacy.sh
           export CHAT_BROWSER_PLAYWRIGHT=/app/webkit/.p3-runtime/node_modules/playwright/index.mjs
           export LD_LIBRARY_PATH="$product/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
           export WEBKIT_INJECTED_BUNDLE_PATH="$product/lib"
@@ -561,10 +574,41 @@ jobs:
             echo "runtime_binary_verified=$binary"
           done
           echo runtime_binary_checks=success
+          # Verify option availability in the exact binary, not in host documentation.
+          "$WEBKIT_P3_EXECUTABLE" --headless --help > legacy-api-help.txt 2>&1
+          grep -Fq -- '--use-legacy-api' legacy-api-help.txt
+          echo runtime_backend=explicit_legacy_api
           # Capture browser process stderr, exit status and protocol transport lifecycle.
           export DEBUG=pw:browser
           echo strict_acceptance_start=1
           ./node acceptance.mjs
+          # Independent screenshot control, in addition to the unchanged 15 cells.
+          # A successful startup alone is insufficient: exercise the callback twice.
+          timeout --signal=TERM --kill-after=10s 90s ./node --input-type=module <<'JS'
+          import assert from "node:assert/strict";
+          import { createHash } from "node:crypto";
+          import { writeFile } from "node:fs/promises";
+          import { webkit } from "playwright";
+          const browser = await webkit.launch({ executablePath: process.env.WEBKIT_P3_EXECUTABLE, headless: true });
+          try {
+            const context = await browser.newContext({ viewport: { width: 128, height: 96 }, deviceScaleFactor: 1, serviceWorkers: "block" });
+            const page = await context.newPage();
+            const shots = [];
+            for (const color of ["red", "blue"]) {
+              await page.setContent(`<html><body style="margin:0;background:${color}"></body></html>`);
+              const image = await page.screenshot({ type: "png", timeout: 15000 });
+              assert.equal(image.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
+              assert.equal(image.toString("ascii", 12, 16), "IHDR");
+              assert.equal(image.readUInt32BE(16), 128);
+              assert.equal(image.readUInt32BE(20), 96);
+              shots.push({ color, bytes: image.length, sha256: createHash("sha256").update(image).digest("hex") });
+            }
+            assert.notEqual(shots[0].sha256, shots[1].sha256, "Different page contents must produce different screenshots");
+            await context.close();
+            await writeFile("artifacts/webkit-cancellation-fix-acceptance/screenshot-control.json", JSON.stringify({ valid: true, backend: "explicit_legacy_api", shots }, null, 2));
+            console.log("legacy_screenshot_control=success");
+          } finally { await browser.close(); }
+          JS
           SH
           (
             cd "$source"
@@ -576,6 +620,7 @@ jobs:
           ) 2>&1 | tee "$out/runtime-acceptance.log"
           # Independently require the strict test's result; a wrapper exit alone is insufficient.
           node -e 'const a=require(process.argv[1]); require("node:assert/strict").equal(a.valid,true); require("node:assert/strict").equal(a.cells.length,15)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/acceptance.json"
+          node -e 'const a=require(process.argv[1]); const assert=require("node:assert/strict"); assert.equal(a.valid,true); assert.equal(a.backend,"explicit_legacy_api"); assert.equal(a.shots.length,2); assert.notEqual(a.shots[0].sha256,a.shots[1].sha256)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/screenshot-control.json"
       - name: Diagnose failed acceptance with native MiniBrowser backtrace
         if: failure() && steps.strict-acceptance.outcome == 'failure'
         timeout-minutes: 5
@@ -616,7 +661,7 @@ jobs:
               -ex 'set disable-randomization off' -ex 'set startup-with-shell off' \
               -ex 'set print frame-arguments none' \
               -ex 'run' -ex 'thread apply all bt' -ex 'info sharedlibrary' \
-              --args "$MINIBROWSER" "$@" >> /app/webkit/.p3-runtime/p3-diagnostic/gdb-backtrace.log 2>&1'''
+              --args "$MINIBROWSER" --use-legacy-api "$@" >> /app/webkit/.p3-runtime/p3-diagnostic/gdb-backtrace.log 2>&1'''
           (runtime / "pw_run.gdb.sh").write_text(pinned.replace(marker, replacement))
           PY
           chmod 0700 "$runtime/pw_run.gdb.sh"
