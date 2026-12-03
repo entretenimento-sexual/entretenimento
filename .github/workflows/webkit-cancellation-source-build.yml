@@ -79,6 +79,9 @@ jobs:
           if-no-files-found: error
   hosted-sdk-build:
     needs: hosted-preflight
+    permissions:
+      contents: read
+      actions: read
     runs-on: ubuntu-24.04
     timeout-minutes: 360
     steps:
@@ -265,17 +268,43 @@ jobs:
             ${{ runner.temp }}/webkit-source/WebKitBuild/WPE/Release
             ${{ runner.temp }}/webkit-source/WebKitBuild/.p3-checkpoint
           key: ${{ steps.checkpoint-id.outputs.key }}
+      - name: Recover independently preserved WPE build on exact cache miss
+        id: preserved-restore
+        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit != 'true' && inputs.allow_compile == false
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build"
+          root="$RUNNER_TEMP/webkit-source/WebKitBuild"
+          recovery="$RUNNER_TEMP/webkit-p3-recovery"
+          expected=5510d46565c6ba046b2fd75b5dfc7d4fc89e8cbfeda50ee71227dc6f332e7c44
+          test "$(cat "$out/checkpoint-fingerprint.txt")" = "$expected"
+          mkdir -p "$recovery"
+          gh api repos/entretenimento-sexual/entretenimento/actions/artifacts/15681687900/zip > "$recovery/artifact.zip"
+          printf '%s  %s\n' 5d3ffec8544a5e2d4b28cf18a0b74eebce25343c718c805a909f782bb1f1163e "$recovery/artifact.zip" | sha256sum --strict -c -
+          unzip -q "$recovery/artifact.zip" -d "$recovery"
+          cmp "$out/checkpoint-fingerprint.txt" "$recovery/fingerprint.txt"
+          cmp "$out/checkpoint-sdk-commits.txt" "$recovery/sdk-commits.txt"
+          cmp "$out/checkpoint-runner.txt" "$recovery/runner.txt"
+          (cd "$recovery" && sha256sum --strict -c webkit-p3.tar.zst.sha256)
+          rm -rf -- "$root/WPE/Release" "$root/.p3-checkpoint"
+          tar --zstd -xf "$recovery/webkit-p3.tar.zst" -C "$root"
+          printf 'artifact_id=15681687900\nsource_run=47002193265\n' > "$out/recovered-artifact.txt"
+          rm -rf -- "$recovery"
       - name: Require verified checkpoint lookup or explicit build authorization
         shell: bash
         env:
           CACHE_OUTCOME: ${{ steps.wpe-cache.outcome }}
           CACHE_HIT: ${{ steps.wpe-cache.outputs.cache-hit }}
           ALLOW_COMPILE: ${{ inputs.allow_compile || false }}
+          ARTIFACT_RESTORE: ${{ steps.preserved-restore.outcome }}
         run: |
           set -euo pipefail
           command -v zstd
           test "$CACHE_OUTCOME" = success
-          if [[ "$CACHE_HIT" != true && "$ALLOW_COMPILE" != true ]]; then
+          if [[ "$CACHE_HIT" != true && "$ARTIFACT_RESTORE" != success && "$ALLOW_COMPILE" != true ]]; then
             echo "No exact checkpoint; new native compilation was not authorized" >&2
             exit 1
           fi
@@ -356,7 +385,7 @@ jobs:
           sha256sum "$patch" "$bootstrap" "$product/bin/MiniBrowser" > "$out/build-manifest.txt"
           echo stage=compiled >> "$out/build-manifest.txt"
       - name: Verify restored WPE checkpoint
-        if: steps.wpe-cache.outcome == 'success' && steps.wpe-cache.outputs.cache-hit == 'true'
+        if: steps.wpe-cache.outcome == 'success' && (steps.wpe-cache.outputs.cache-hit == 'true' || steps.preserved-restore.outcome == 'success')
         shell: bash
         run: |
           set -euo pipefail
@@ -474,6 +503,14 @@ jobs:
           [[ "$ARTIFACT_ID" =~ ^[0-9]+$ ]]
           [[ "$ARTIFACT_DIGEST" =~ ^(sha256:)?[0-9a-f]{64}$ ]]
           printf 'artifact_id=%s\nartifact_digest=%s\n' "$ARTIFACT_ID" "$ARTIFACT_DIGEST" > artifacts/webkit-hosted-build/preserved-artifact.txt
+      - name: Provision host accessibility session for runtime acceptance
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends at-spi2-core dbus
+          command -v dbus-run-session
+          command -v gdbus
       - name: Run strict acceptance inside the same WPE SDK
         shell: bash
         run: |
@@ -523,12 +560,18 @@ jobs:
             echo "runtime_binary_verified=$binary"
           done
           echo runtime_binary_checks=success
+          # Capture browser process stderr, exit status and protocol transport lifecycle.
+          export DEBUG=pw:browser
           echo strict_acceptance_start=1
           ./node acceptance.mjs
           SH
           (
             cd "$source"
-            Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/run-acceptance.sh
+            dbus-run-session -- bash -c '
+              set -euo pipefail
+              gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress
+              exec Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/run-acceptance.sh
+            '
           ) 2>&1 | tee "$out/runtime-acceptance.log"
           # Independently require the strict test's result; a wrapper exit alone is insufficient.
           node -e 'const a=require(process.argv[1]); require("node:assert/strict").equal(a.valid,true); require("node:assert/strict").equal(a.cells.length,15)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/acceptance.json"
