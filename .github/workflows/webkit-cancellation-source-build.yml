@@ -512,6 +512,7 @@ jobs:
           command -v dbus-run-session
           command -v gdbus
       - name: Run strict acceptance inside the same WPE SDK
+        id: strict-acceptance
         shell: bash
         run: |
           set -euo pipefail
@@ -575,6 +576,99 @@ jobs:
           ) 2>&1 | tee "$out/runtime-acceptance.log"
           # Independently require the strict test's result; a wrapper exit alone is insufficient.
           node -e 'const a=require(process.argv[1]); require("node:assert/strict").equal(a.valid,true); require("node:assert/strict").equal(a.cells.length,15)' "$runtime/artifacts/webkit-cancellation-fix-acceptance/acceptance.json"
+      - name: Diagnose failed acceptance with native MiniBrowser backtrace
+        if: failure() && steps.strict-acceptance.outcome == 'failure'
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build/native-diagnostic"
+          source="$RUNNER_TEMP/webkit-source"
+          runtime="$source/.p3-runtime"
+          diagnostic="$runtime/p3-diagnostic"
+          mkdir -p "$out" "$diagnostic"
+          collect() {
+            local rc=$?
+            trap - EXIT
+            # Copy text diagnostics and the isolated acceptance result only, never raw cores.
+            for file in gdb-preflight.log gdb-backtrace.log status.txt browser-identities.txt; do
+              if [[ -f "$diagnostic/$file" ]]; then cp "$diagnostic/$file" "$out/$file" || rc=1; fi
+            done
+            if [[ -f "$diagnostic/artifacts/webkit-cancellation-fix-acceptance/acceptance.json" ]]; then
+              cp "$diagnostic/artifacts/webkit-cancellation-fix-acceptance/acceptance.json" "$out/diagnostic-acceptance.json" || rc=1
+            fi
+            exit "$rc"
+          }
+          trap collect EXIT
+          test "$(git hash-object "$runtime/pw_run.sh")" = f4f0f4ce940fc78c9f62c56e9edd4c57ed501e1f
+          # Derive a diagnostic-only launcher from the exact pinned official launcher.
+          # All path resolution, environment and inspector arguments are kept intact.
+          python3 - "$runtime" <<'PY'
+          import pathlib, sys
+          runtime = pathlib.Path(sys.argv[1])
+          pinned = (runtime / "pw_run.sh").read_text()
+          marker = '  WEBKIT_FORCE_COMPLEX_TEXT="1" "$MINIBROWSER" "$@"'
+          assert pinned.count(marker) == 1, "Unexpected pinned launcher layout"
+          replacement = r'''  export DEBUGINFOD_URLS=""
+            WEBKIT_FORCE_COMPLEX_TEXT="1" gdb --batch --nx --return-child-result \
+              -iex 'set auto-load off' \
+              -ex 'set pagination off' -ex 'set confirm off' \
+              -ex 'set disable-randomization off' -ex 'set startup-with-shell off' \
+              -ex 'set print frame-arguments none' \
+              -ex 'run' -ex 'thread apply all bt' -ex 'info sharedlibrary' \
+              --args "$MINIBROWSER" "$@" >> /app/webkit/.p3-runtime/p3-diagnostic/gdb-backtrace.log 2>&1'''
+          (runtime / "pw_run.gdb.sh").write_text(pinned.replace(marker, replacement))
+          PY
+          chmod 0700 "$runtime/pw_run.gdb.sh"
+          bash -n "$runtime/pw_run.gdb.sh"
+          sha256sum "$runtime/pw_run.sh" "$runtime/pw_run.gdb.sh" > "$out/launcher-sha256.txt"
+          cat > "$runtime/run-native-diagnostic.sh" <<'SH'
+          set -euo pipefail
+          cd /app/webkit/.p3-runtime/p3-diagnostic
+          ulimit -c 0
+          export WK_CHECKOUT_PATH=/app/webkit
+          export WEBKIT_P3_EXECUTABLE=/app/webkit/.p3-runtime/pw_run.gdb.sh
+          export CHAT_BROWSER_PLAYWRIGHT=/app/webkit/.p3-runtime/node_modules/playwright/index.mjs
+          product=/app/webkit/WebKitBuild/Release
+          export LD_LIBRARY_PATH="$product/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+          export WEBKIT_INJECTED_BUNDLE_PATH="$product/lib"
+          export DEBUG=pw:browser
+          export DEBUGINFOD_URLS=""
+          test "$product/bin/MiniBrowser" -ef "$WK_CHECKOUT_PATH/WebKitBuild/WPE/Release/bin/MiniBrowser"
+          sha256sum "$product/bin/MiniBrowser" > browser-identities.txt
+          if ! command -v gdb > gdb-preflight.log 2>&1; then
+            echo diagnostic_status=gdb_unavailable | tee status.txt
+            exit 1
+          fi
+          gdb --version >> gdb-preflight.log
+          if ! gdb --batch --nx --return-child-result -iex 'set auto-load off' -ex 'set disable-randomization off' -ex run --args /usr/bin/true >> gdb-preflight.log 2>&1 || ! grep -Fq 'exited normally' gdb-preflight.log; then
+            echo diagnostic_status=debugger_preflight_failed | tee status.txt
+            exit 1
+          fi
+          # Run the unchanged acceptance program in a separate working directory.
+          # It cannot overwrite the original strict result or satisfy its gate.
+          set +e
+          timeout --signal=TERM --kill-after=10s 120s ../node ../acceptance.mjs
+          rc=$?
+          set -e
+          printf 'diagnostic_acceptance_exit=%s\n' "$rc" > status.txt
+          if [[ -s gdb-backtrace.log ]] && grep -Eq 'received signal SIGSEGV|Program terminated with signal SIGSEGV' gdb-backtrace.log && grep -Eq '^#0[[:space:]]' gdb-backtrace.log; then
+            echo diagnostic_status=segv_backtrace_captured | tee -a status.txt
+          else
+            echo diagnostic_status=segv_backtrace_not_captured | tee -a status.txt
+            exit 1
+          fi
+          SH
+          bash -n "$runtime/run-native-diagnostic.sh"
+          (
+            cd "$source"
+            dbus-run-session -- bash -c '
+              set -euo pipefail
+              gdbus call --session --dest org.a11y.Bus --object-path /org/a11y/bus --method org.a11y.Bus.GetAddress
+              exec Tools/Scripts/webkit-flatpak --wpe --release --command /usr/bin/bash /app/webkit/.p3-runtime/run-native-diagnostic.sh
+            '
+          ) 2>&1 | tee "$out/diagnostic-runtime.log"
+          grep -Fxq diagnostic_status=segv_backtrace_captured "$diagnostic/status.txt"
       - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4
