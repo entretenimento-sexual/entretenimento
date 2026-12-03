@@ -210,6 +210,43 @@ publicação. Durante o desenvolvimento, seguir com os testes no emulador.
   `entretenimento-sexual` antes da liberação pública, seguindo o
   [runbook de produção](../production-deployment-runbook.md).
 
+## Compatibilidade WebKit/Safari — pendência de homologação V2
+
+**Registro técnico de 03/12/2026 — não é autorização de release nem dispensa
+de certificação.** A investigação repetitiva B4.1.3 pode ser encerrada em
+desenvolvimento, mantendo a incompatibilidade em aberto. Não declarar WebKit
+ou Safari homologados, nem ativar a V2 em produção com base neste registro.
+
+Evidências vinculadas aos commits efetivamente testados:
+
+- `75e5dc464bc396c56fb82a7d985c0c72041e25ac`: [Quality Gate agregado](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47169488494) e Media E2E aprovados. [Chat integrado](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47169488533): seis de sete jobs aprovados (três Chromium, Chrome, Edge e Firefox); WebKit reprovado por 19 exceções de página de assinatura não reconhecida, após 18 cenários funcionais aprovados. Firefox recuperou 181 mensagens, contabilizou 125 tentativas (116 respostas HTTP, oito cancelamentos comprovados e uma falha de transporte no cenário de resiliência), sem HTTP 429, falhas HTTP, tentativas sem evidência terminal ou exceções de página.
+- Mesmo commit: [reexecução da migração WebKit](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47169488460/job/144514763680) reprovada por oito exceções `unsupported-signature`; seis tentativas, seis respostas HTTP, zero falhas HTTP, HTTP 429 ou tentativas sem evidência terminal. Chromium, Chrome, Edge e Firefox aprovados. Artefato 15761484299.
+- `a17b012a9ac2acafca7666684f27b37d96e10bef`: [aceitação nativa WPE experimental](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47140387128) aprovada após restauração verificada, sem recompilar. Logs registram 12 células de substituição, dois controles CORS reais, calibração do runtime e controle independente de screenshots aprovados. Artefatos 15745267276 (binário) e 15744984322 (evidência), sujeitos à retenção. Esta prova não certifica o navegador distribuído pelo Playwright, o Chat integrado em WPE ou Safari oficial.
+
+A recuperação funcional não prova ausência de defeito de navegador ou de
+aplicação. A origem de todas as exceções não está demonstrada. Manter os
+workflows, as asserções estritas e os resultados vermelhos visíveis; não
+usar filtros de erro, `continue-on-error`, exclusão de cenários, alteração
+de limites ou substituição de navegador como aprovação equivalente.
+
+Antes da liberação pública:
+
+- [ ] Definir matriz de navegadores e versões suportadas e ambiente autorizado
+  para certificação de Safari oficial (macOS e iOS/iPadOS quando aplicável).
+- [ ] Executar cenários reais de autenticação, troca de sessão, Chat,
+  amizades, revogação, recuperação, navegação, cancelamento e isolamento
+  com dados sintéticos, incluindo controles negativos de CORS.
+- [ ] Exigir evidências terminais de transporte, ausência de HTTP 429,
+  falhas HTTP não esperadas e exceções não tratadas; documentar qualquer
+  falha residual e deliberar explicitamente sobre compatibilidade e release.
+- [ ] Revalidar o candidato final da release no commit exato. Evidências
+  experimentais e resultados de commits anteriores não substituem esse gate.
+
+Não repetir compilação WPE sem necessidade técnica comprovada e autorização
+explícita. A continuidade de correções independentes de segurança e
+desenvolvimento em `main` não altera os critérios de liberação pública nem
+antecipa as atividades de staging/produção adiadas por custo.
+
 ## Ferramentas de consulta (somente leitura)
 
 ```powershell
