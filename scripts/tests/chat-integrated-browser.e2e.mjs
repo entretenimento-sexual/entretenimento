@@ -616,6 +616,17 @@ async function certifyProfileBlockFromUi() {
     await page.getByRole('heading',{name:peerName,exact:true}).waitFor({state:'visible'});
     const document=mountedDocumentNumbers.get(page);
     assert.ok(Number.isInteger(document)&&document>0,'Mounted profile document required');
+    // This scenario certifies UI confirmation and canonical block revocation,
+    // not interruption of bootstrap reads. Establish an actual profile-document
+    // baseline before the mutation, while keeping deep-link cancellation strict.
+    // A missing terminal event must fail here, never be inferred from closure.
+    const profileReads=row=>row.context===context&&row.document===document&&row.route==='perfil';
+    await until(context+' mounted profile canonical read baseline',async()=>{
+      await reconcilePendingTransportEvidence(profileReads,1000);
+      return pendingAttempts.filter(profileReads);
+    },rows=>['inbound','outbound'].every(direction=>rows.some(row=>row.direction===direction&&row.httpStatus===200))&&
+      summarizePendingAttempts(rows).unsettled===0&&summarizePendingAttempts(rows).httpFailures===0,15_000);
+    assert.equal(mountedDocumentNumbers.get(page),document,'Profile document replaced during bootstrap');
     assert.equal((await blockRef.get()).exists,false,'Initial block must not exist');
     currentPhase=context+': cancel';
     await openConfirmation();
