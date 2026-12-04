@@ -3,9 +3,67 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   combinePublicVideoExposure$, watchPublicMediaAvailability$,
+  type PublicMediaAvailabilitySnapshot,
 } from './public-media-availability-observer';
 
 describe('public media projection observer', () => {
+  it('não reconcilia cache inicial nem escritas locais antes de confirmação do servidor', () => {
+    const projection$ = new Subject<PublicMediaAvailabilitySnapshot>();
+    const reconcile = vi.fn(() => new Subject<false>().asObservable());
+    const seen: boolean[] = [];
+    const subscription = watchPublicMediaAvailability$(projection$, reconcile)
+      .subscribe(value => seen.push(value));
+
+    projection$.next('unconfirmed');
+    projection$.next('unconfirmed');
+    expect(seen).toEqual([]);
+    expect(reconcile).not.toHaveBeenCalled();
+    projection$.next(true);
+    expect(seen).toEqual([true]);
+    expect(reconcile).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
+  it('revoga imediatamente concessão anterior sem reconciliar snapshot local', () => {
+    const projection$ = new Subject<PublicMediaAvailabilitySnapshot>();
+    const reconcile = vi.fn(() => new Subject<false>().asObservable());
+    const seen: boolean[] = [];
+    const subscription = watchPublicMediaAvailability$(projection$, reconcile)
+      .subscribe(value => seen.push(value));
+
+    projection$.next(true);
+    projection$.next('unconfirmed');
+    projection$.next('unconfirmed');
+    expect(seen).toEqual([true, false]);
+    expect(reconcile).not.toHaveBeenCalled();
+    projection$.next(null);
+    expect(reconcile).toHaveBeenCalledOnce();
+    expect(seen).toEqual([true, false]);
+    projection$.next(true);
+    expect(seen).toEqual([true, false, true]);
+    subscription.unsubscribe();
+  });
+
+  it('cancela reconciliação obsoleta durante perda de confirmação', () => {
+    const projection$ = new Subject<PublicMediaAvailabilitySnapshot>();
+    const pending = new Subject<false>();
+    const reconcile = vi.fn(() => pending.asObservable());
+    const seen: boolean[] = [];
+    const subscription = watchPublicMediaAvailability$(projection$, reconcile)
+      .subscribe(value => seen.push(value));
+
+    projection$.next(null);
+    expect(pending.observed).toBe(true);
+    projection$.next('unconfirmed');
+    expect(pending.observed).toBe(false);
+    pending.next(false);
+    expect(seen).toEqual([]);
+    projection$.next(false);
+    expect(seen).toEqual([false]);
+    expect(reconcile).toHaveBeenCalledOnce();
+    subscription.unsubscribe();
+  });
+
   it('aguarda projeção legada na primeira leitura sem revogar playback', () => {
     const projection$ = new Subject<boolean | null>();
     const reconciliation$ = new Subject<false>();

@@ -1,9 +1,12 @@
 import {
-  Observable, combineLatest, concat, defer, of,
+  EMPTY, Observable, combineLatest, concat, defer, of,
 } from 'rxjs';
 import {
   distinctUntilChanged, filter, map, startWith, switchMap,
 } from 'rxjs/operators';
+
+/** null = confirmed missing/legacy; unconfirmed = cache or pending writes. */
+export type PublicMediaAvailabilitySnapshot = boolean | null | 'unconfirmed';
 
 /**
  * An absent projection on first read is legacy state awaiting reconciliation,
@@ -11,11 +14,13 @@ import {
  * explicit grant, disappearance is a revocation and must emit false before
  * any asynchronous reconciliation, even when the callable never emits.
  *
- * Only Firestore's versioned document may emit true. Reconciliation can
- * fail closed (false) but cannot grant playback from its HTTP response.
+ * An unconfirmed snapshot must not trigger a paid reconciliation: it is
+ * neither proof of absence nor a grant. Revoke an earlier grant immediately.
+ * Only Firestore's confirmed versioned document may emit true. Reconciliation
+ * can fail closed (false) but cannot grant playback from its HTTP response.
  */
 export function watchPublicMediaAvailability$(
-  projection$: Observable<boolean | null>,
+  projection$: Observable<PublicMediaAvailabilitySnapshot>,
   reconcileMissing$: () => Observable<false>
 ): Observable<boolean> {
   return defer(() => {
@@ -24,14 +29,19 @@ export function watchPublicMediaAvailability$(
     return projection$.pipe(
       distinctUntilChanged(),
       switchMap((availability) => {
-        if (availability !== null) {
+        if (typeof availability === 'boolean') {
           observedGrant = availability;
           return of(availability);
         }
 
         const mustRevoke = observedGrant;
         observedGrant = false;
-        const reconcile$ = reconcileMissing$();
+        if (availability === 'unconfirmed') {
+          // Cache/optimistic writes can invalidate a previous grant, but do
+          // not prove that the backend projection needs repairing.
+          return mustRevoke ? of(false) : EMPTY;
+        }
+        const reconcile$ = defer(reconcileMissing$);
 
         // Initial null: await the actual document; do not terminate a valid
         // playback on a temporary absence during a legacy bootstrap.

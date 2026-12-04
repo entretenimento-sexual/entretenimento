@@ -34,7 +34,7 @@ export class PublicBilateralMediaAvailabilityService {
           map((snapshot) => {
             // Não promover concessões antigas do cache a permissão atual.
             if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) {
-              return null;
+              return 'unconfirmed' as const;
             }
             return resolvePublicMediaAvailability(
               snapshot.exists() ? snapshot.data() : null
