@@ -35,6 +35,7 @@ jobs:
           - { engine: chromium, replica: 1, artifact: r1 }
           - { engine: chromium, replica: 2, artifact: r2 }
           - { engine: chromium, replica: 3, artifact: r3 }
+          - { engine: chromium, replica: 4, artifact: css-candidate, css_candidate: 'true' }
           - { engine: chromium, channel: chrome, replica: 1, artifact: chrome }
           - { engine: chromium, channel: msedge, replica: 1, artifact: msedge }
           - { engine: firefox, replica: 1, artifact: firefox-r1 }
@@ -45,6 +46,7 @@ jobs:
       CHAT_BROWSER_ENGINE: ${{ matrix.engine }}
       CHAT_BROWSER_CHANNEL: ${{ matrix.channel || '' }}
       CHAT_BROWSER_ARTIFACTS: artifacts/chat-browser
+      CHAT_BROWSER_CSS_CANDIDATE: ${{ matrix.css_candidate || 'false' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/setup-node@v6
@@ -75,6 +77,11 @@ jobs:
           npm run rules:build
           npm run rules:check
           npm run functions:build
+      - name: Prepare isolated reduced glyph candidate
+        if: matrix.css_candidate == 'true'
+        run: |
+          node --test scripts/tests/chat-integrated-browser-css-observation.test.mjs
+          node scripts/tests/chat-integrated-browser-css-prepare.mjs
       - name: Run actual Angular and Firebase browser scenarios
         shell: bash
         run: |
