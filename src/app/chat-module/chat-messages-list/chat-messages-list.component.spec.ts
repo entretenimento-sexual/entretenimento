@@ -104,6 +104,49 @@ describe('ChatMessagesListComponent', () => {
     expect(fixture.nativeElement.querySelector('app-content-state')?.getAttribute('state')).toBe('empty');
   });
 
+  it('renderiza imediatamente sem aguardar recibo e cancela efeito do snapshot anterior', () => {
+    const receipts = vi.mocked(TestBed.inject(DirectThreadFacade).markVisibleMessagesAsRead$);
+    const pending = new Subject<number>();
+    const nextPending = new Subject<number>();
+    receipts.mockReturnValueOnce(pending).mockReturnValueOnce(nextPending);
+    const stamp = { seconds: 100, nanoseconds: 0 };
+
+    threadState$.next({ chatId: 'c1', messages: [{ id: 'm1', timestamp: stamp }] });
+    expect(fixture.componentInstance.messages.map(m => m.id)).toEqual(['m1']);
+    expect(pending.observers).toHaveLength(1);
+
+    threadState$.next({ chatId: 'c1', messages: [
+      { id: 'm1', timestamp: stamp, status: 'read' },
+      { id: 'm2', timestamp: { seconds: 101, nanoseconds: 0 } },
+    ] });
+    expect(pending.observers).toHaveLength(0);
+    expect(fixture.componentInstance.messages.map(m => m.id)).toEqual(['m1', 'm2']);
+    expect(fixture.componentInstance.messages[0].status).toBe('read');
+    expect(nextPending.observers).toHaveLength(1);
+
+    nextPending.complete(); // cancellation/empty acknowledgement cannot hide messages
+    expect(fixture.componentInstance.messages.map(m => m.id)).toEqual(['m1', 'm2']);
+  });
+
+  it('mantém janela renderizada após erro de recibo, sem segundo render', () => {
+    const receipts = vi.mocked(TestBed.inject(DirectThreadFacade).markVisibleMessagesAsRead$);
+    const report = vi.mocked(TestBed.inject(ApplicationErrorService).report);
+    const pending = new Subject<number>();
+    receipts.mockReturnValueOnce(pending);
+    threadState$.next({ chatId: 'c1', messages: [
+      { id: 'm1', timestamp: { seconds: 100, nanoseconds: 0 } },
+    ] });
+    const rendered = fixture.componentInstance.messages;
+    const error = new Error('receipt failed');
+    pending.error(error);
+
+    expect(fixture.componentInstance.messages).toBe(rendered);
+    expect(report).toHaveBeenCalledWith(error, expect.objectContaining({
+      operation: 'bindDirectChatThread.markVisibleMessagesAsRead',
+      presentation: { surface: 'none', severity: 'error' },
+    }));
+  });
+
   it('acumula a página histórica sem duplicar mensagens e preserva a janela realtime', () => {
     const timestamp = (seconds: number) => ({ seconds, nanoseconds: 0 });
     const incoming = Array.from({ length: 20 }, (_, index) => ({
@@ -498,6 +541,39 @@ describe('ChatMessagesListComponent', () => {
     fixture.componentInstance.loadOlderMessages();
     threadState$.next({ chatId: 'c1', messages: [] });
     expect(fixture.componentInstance.messages).toEqual([]);
+  });
+
+  it('reabre paginação após janela vazia mesmo quando o histórico anterior havia terminado', () => {
+    const stamp = (seconds: number) => ({ seconds, nanoseconds: 0 });
+    threadState$.next({ chatId: 'c1', messages: [{ id: 'old-window', timestamp: stamp(100) }] });
+    loadOlderMessages.mockReturnValueOnce(of([{ id: 'first', timestamp: stamp(1) }]));
+    fixture.componentInstance.loadOlderMessages();
+    expect(fixture.componentInstance.hasMoreHistory).toBe(false);
+
+    threadState$.next({ chatId: 'c1', messages: [] });
+    expect(fixture.componentInstance.messages).toEqual([]);
+    expect(fixture.componentInstance.hasMoreHistory).toBe(true);
+    threadState$.next({ chatId: 'c1', messages: [{ id: 'new-window', timestamp: stamp(200) }] });
+    loadOlderMessages.mockReturnValueOnce(of([{ id: 'bridge', timestamp: stamp(150) }]));
+    fixture.componentInstance.loadOlderMessages();
+    expect(loadOlderMessages).toHaveBeenNthCalledWith(2, 'c1', stamp(200), 'new-window');
+    expect(fixture.componentInstance.messages.map(m => m.id)).toEqual(['bridge', 'new-window']);
+  });
+
+  it('cancela página histórica pendente quando a janela realtime é invalidada', () => {
+    const stamp = (seconds: number) => ({ seconds, nanoseconds: 0 });
+    const pending = new Subject<any[]>();
+    threadState$.next({ chatId: 'c1', messages: [{ id: 'old-window', timestamp: stamp(100) }] });
+    loadOlderMessages.mockReturnValueOnce(pending);
+    fixture.componentInstance.loadOlderMessages();
+    expect(fixture.componentInstance.loadingOlderMessages).toBe(true);
+    threadState$.next({ chatId: 'c1', messages: [] });
+    threadState$.next({ chatId: 'c1', messages: [{ id: 'new-window', timestamp: stamp(200) }] });
+    expect(pending.observers).toHaveLength(0);
+    pending.next([{ id: 'stale', timestamp: stamp(1) }]);
+    expect(fixture.componentInstance.messages.map(m => m.id)).toEqual(['new-window']);
+    expect(fixture.componentInstance.loadingOlderMessages).toBe(false);
+    expect(fixture.componentInstance.hasMoreHistory).toBe(true);
   });
 
   it('recupera lacuna em páginas completas e fecha ao alcançar o ponto conhecido', () => {

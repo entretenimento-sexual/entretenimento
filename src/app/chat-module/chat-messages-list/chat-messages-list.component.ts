@@ -36,8 +36,8 @@ import {
   inject,
 } from '@angular/core';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
-import { Observable, Subscription, fromEvent, of } from 'rxjs';
-import { catchError, map, switchMap, take, tap, throttleTime } from 'rxjs/operators';
+import { EMPTY, Observable, Subscription, concat, defer, fromEvent, of } from 'rxjs';
+import { catchError, ignoreElements, map, switchMap, take, tap, throttleTime } from 'rxjs/operators';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
 import { Message } from 'src/app/core/interfaces/interfaces-chat/message.interface';
@@ -216,7 +216,10 @@ export class ChatMessagesListComponent implements OnInit, OnChanges, OnDestroy {
           if (!incoming.length) {
             // Um snapshot vazio não é prova de expulsão por limite;
             // nunca retenha mensagens privadas sem uma janela válida.
+            this.cancelHistoryRequest();
             this.olderMessages = [];
+            this.hasMoreHistory = true;
+            this.historyLoadError = false;
             this.resetGap();
           } else if (this.latestRealtimeMessages.length) {
             const floor = incoming[0];
@@ -278,19 +281,25 @@ export class ChatMessagesListComponent implements OnInit, OnChanges, OnDestroy {
           return of(messages);
         }
 
-        return this.directThreadFacade.markVisibleMessagesAsRead$(messages).pipe(
-          take(1),
-          map(() => messages),
-          catchError((error) => {
-            this.reportError(
-              'Falha ao atualizar status das mensagens.',
-              error,
-              { op: 'bindDirectChatThread.markVisibleMessagesAsRead', chatId },
-              false
-            );
-
-            return of(messages);
-          })
+        // The canonical snapshot is the rendering authority. Receipt writes
+        // are best-effort side effects, never a prerequisite for displaying it.
+        // Keep the same subscription lifetime: a new snapshot or revoked
+        // thread cancels pending receipt observation.
+        return concat(
+          of(messages),
+          defer(() => this.directThreadFacade.markVisibleMessagesAsRead$(messages)).pipe(
+            take(1),
+            ignoreElements(),
+            catchError((error) => {
+              this.reportError(
+                'Falha ao atualizar status das mensagens.',
+                error,
+                { op: 'bindDirectChatThread.markVisibleMessagesAsRead', chatId },
+                false
+              );
+              return EMPTY;
+            })
+          )
         );
       }),
       tap((messages) => {
