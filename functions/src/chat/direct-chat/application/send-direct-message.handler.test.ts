@@ -90,6 +90,47 @@ run('sendDirectMessage — Firestore Emulator transactional integration', () => 
     assert.equal(chat.data()?.timestamp?.toMillis(), chat.data()?.lastMessage?.timestamp?.toMillis());
   });
 
+  it('rejeita intenção de outra sessão sem gravar mensagem, preview ou quota', async () => {
+    const id = randomUUID();
+    const chatRef = db.doc(`chats/${chatId}`);
+    const before = await Promise.all([
+      chatRef.get(), quotaRef(actorUid).get(), quotaRef(targetUid).get(),
+    ]);
+
+    for (const expectedActorUid of [actorUid, null, '', { uid: targetUid }]) {
+      await assert.rejects(invoke({
+        data: { chatId, content: 'intenção da sessão anterior', clientRequestId: id, expectedActorUid },
+        app: { appId: 'test-chat-app' },
+        auth: { uid: targetUid, token: { email_verified: true } },
+      }, {}), { code: 'permission-denied' });
+    }
+
+    const after = await Promise.all([
+      chatRef.get(), quotaRef(actorUid).get(), quotaRef(targetUid).get(),
+    ]);
+    assert.deepEqual(after.map(snapshot => snapshot.data()), before.map(snapshot => snapshot.data()));
+    assert.deepEqual(after.map(snapshot => snapshot.updateTime?.toMillis()),
+      before.map(snapshot => snapshot.updateTime?.toMillis()));
+    assert.equal((await chatRef.collection('messages').where('clientRequestId', '==', id).get()).empty, true);
+  });
+
+  it('preserva idempotência entre envio vinculado à sessão e retry de cliente anterior', async () => {
+    const id = randomUUID();
+    const content = 'envio vinculado';
+    const first = await invoke({
+      data: { chatId, content, clientRequestId: id, expectedActorUid: actorUid },
+      app: { appId: 'test-chat-app' },
+      auth: { uid: actorUid, token: { email_verified: true } },
+    }, {});
+    const retry = await send(content, id);
+    assert.equal(first.deduplicated, false);
+    assert.equal(retry.deduplicated, true);
+    assert.equal(first.messageId, retry.messageId);
+    const stored = await db.doc(`chats/${chatId}/messages/${first.messageId}`).get();
+    assert.equal(stored.get('senderId'), actorUid);
+    assert.equal(stored.get('expectedActorUid'), undefined);
+  });
+
   it('deduplica retry sequencial da mesma intenção sem alterar preview', async () => {
     const id = randomUUID();
     const first = await send('mensagem com confirmação perdida', id);

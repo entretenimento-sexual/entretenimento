@@ -333,6 +333,7 @@ describe('DirectThreadService', () => {
       chatId: 'chat-1',
       content: 'olá',
       clientRequestId: 'req-1',
+      expectedActorUid: 'user-a',
     });
     expect(result).toBe('msg-1');
     expect(applicationErrorMock.report).not.toHaveBeenCalled();
@@ -346,6 +347,31 @@ describe('DirectThreadService', () => {
         deduplicated: false,
       }
     );
+  });
+
+  it('não despacha intenção capturada antes da troca de sessão', async () => {
+    const pending$ = service.sendMessage$('chat-1', 'olá', 'req-1', 'user-a');
+    authUid$.next('user-b');
+
+    expect(await firstValueFrom(pending$)).toBeNull();
+    expect(sendCallableMock).not.toHaveBeenCalled();
+    expect(applicationErrorMock.report).not.toHaveBeenCalled();
+    expect(errorNotifierMock.showError).not.toHaveBeenCalled();
+  });
+
+  it('despacha a intenção vinculada ao UID atual sem alterar requestId', async () => {
+    sendCallableMock.mockResolvedValueOnce({
+      data: { chatId: 'chat-1', messageId: 'msg-1', deduplicated: false },
+    });
+    authUid$.next('user-b');
+
+    expect(await firstValueFrom(
+      service.sendMessage$('chat-1', 'olá', 'req-1', 'user-b')
+    )).toBe('msg-1');
+    expect(sendCallableMock).toHaveBeenCalledExactlyOnceWith({
+      chatId: 'chat-1', content: 'olá', clientRequestId: 'req-1',
+      expectedActorUid: 'user-b',
+    });
   });
 
   it('sendMessage$ centraliza falha do callable em um único diagnóstico e snackbar', async () => {

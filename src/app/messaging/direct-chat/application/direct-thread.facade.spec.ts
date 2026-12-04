@@ -466,7 +466,8 @@ describe('DirectThreadFacade', () => {
     expect(directThreadService.sendMessage$).toHaveBeenCalledWith(
       'chat-1',
       'oi',
-      undefined
+      undefined,
+      'me'
     );
     expect(applicationError.report).not.toHaveBeenCalled();
   });

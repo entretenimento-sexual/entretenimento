@@ -263,7 +263,7 @@ export class DirectThreadFacade {
           return of(null);
         }
         return this.withinCommandContext$(
-          this.directThreadService.sendMessage$(context.chatId, safeContent, clientRequestId),
+          this.directThreadService.sendMessage$(context.chatId, safeContent, clientRequestId, context.uid),
           context,
           true
         );

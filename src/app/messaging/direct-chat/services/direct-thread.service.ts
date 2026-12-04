@@ -45,6 +45,7 @@ interface SendDirectMessagePayload {
   chatId: string;
   content: string;
   clientRequestId: string;
+  expectedActorUid: string;
 }
 
 interface DeleteDirectMessagePayload {
@@ -180,7 +181,8 @@ export class DirectThreadService {
   sendMessage$(
     chatId: string,
     content: string,
-    clientRequestId = this.createClientRequestId()
+    clientRequestId = this.createClientRequestId(),
+    expectedActorUid?: string
   ): Observable<string | null> {
     const safeChatId = (chatId ?? '').trim();
     const safeContent = (content ?? '').trim();
@@ -210,7 +212,8 @@ export class DirectThreadService {
     ]).pipe(
       take(1),
       switchMap(([ownerUid, canSend]) => {
-        if (!ownerUid || !canSend) {
+        if (!ownerUid || !canSend ||
+            (expectedActorUid !== undefined && expectedActorUid !== ownerUid)) {
           return of(null);
         }
 
@@ -218,6 +221,7 @@ export class DirectThreadService {
           chatId: safeChatId,
           content: safeContent,
           clientRequestId: safeClientRequestId,
+          expectedActorUid: ownerUid,
         })).pipe(
           map((result) => {
             const messageId = String(result.data?.messageId ?? '').trim();

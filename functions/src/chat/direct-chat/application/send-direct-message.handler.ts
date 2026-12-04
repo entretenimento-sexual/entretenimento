@@ -69,6 +69,7 @@ import type {
 
 interface SendDirectMessageRequest {
   chatId?: unknown;
+  expectedActorUid?: unknown;
   content?: unknown;
   clientRequestId?: unknown;
 }
@@ -224,6 +225,12 @@ export const sendDirectMessage = onCall<SendDirectMessageRequest>(
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
     }
 
+    // Older clients may omit this field during rollout. The authenticated UID
+    // remains authoritative; this only binds a new client's send intent.
+    if (request.data?.expectedActorUid !== undefined &&
+        request.data.expectedActorUid !== actorUid) {
+      throw new HttpsError('permission-denied', 'A sessão do envio mudou.');
+    }
     assertDirectChatEmailVerified(
       request.auth?.token?.email_verified, 'Verifique seu e-mail antes de enviar mensagens.'
     );
