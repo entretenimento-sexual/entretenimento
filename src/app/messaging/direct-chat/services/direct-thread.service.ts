@@ -40,23 +40,13 @@ import { AccessControlService } from '@core/services/autentication/auth/access-c
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 import { ErrorNotificationService } from '@core/services/error-handler/error-notification.service';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
+import { DirectMessageActionsService } from './direct-message-actions.service';
 
 interface SendDirectMessagePayload {
   chatId: string;
   content: string;
   clientRequestId: string;
   expectedActorUid: string;
-}
-
-interface DeleteDirectMessagePayload {
-  chatId: string;
-  messageId: string;
-}
-
-interface DeleteDirectMessageResponse {
-  chatId: string;
-  messageId: string;
-  deleted: true;
 }
 
 interface SendDirectMessageResponse {
@@ -71,10 +61,6 @@ export class DirectThreadService {
     typeof httpsCallable<SendDirectMessagePayload, SendDirectMessageResponse>
   >;
 
-  private readonly deleteDirectMessageCallable: ReturnType<
-    typeof httpsCallable<DeleteDirectMessagePayload, DeleteDirectMessageResponse>
-  >;
-
   constructor(
     private readonly functions: Functions,
     private readonly chatService: ChatService,
@@ -82,14 +68,12 @@ export class DirectThreadService {
     private readonly applicationError: ApplicationErrorService,
     private readonly errorNotifier: ErrorNotificationService,
     private readonly privacyDebug: PrivacyDebugLoggerService,
+    private readonly directMessageActions: DirectMessageActionsService,
   ) {
     this.sendDirectMessageCallable = httpsCallable<
       SendDirectMessagePayload,
       SendDirectMessageResponse
     >(this.functions, 'sendDirectMessage');
-    this.deleteDirectMessageCallable = httpsCallable<
-      DeleteDirectMessagePayload, DeleteDirectMessageResponse
-    >(this.functions, 'deleteDirectMessage');
   }
 
   // ---------------------------------------------------------------------------
@@ -263,7 +247,7 @@ export class DirectThreadService {
    * - ownership real continua sendo responsabilidade das rules/backend
    * - aqui fazemos apenas validação mínima local
    */
-  deleteMessage$(chatId: string, messageId: string): Observable<void> {
+  deleteMessage$(chatId: string, messageId: string, expectedActorUid?: string): Observable<void> {
     const safeChatId = (chatId ?? '').trim();
     const safeMessageId = (messageId ?? '').trim();
 
@@ -277,15 +261,16 @@ export class DirectThreadService {
     ]).pipe(
       take(1),
       switchMap(([ownerUid, canDelete]) => {
-        if (!ownerUid || !canDelete) {
+        if (!ownerUid || !canDelete ||
+            (expectedActorUid !== undefined && expectedActorUid !== ownerUid)) {
           return of(void 0);
         }
 
-        return from(this.deleteDirectMessageCallable({
-          chatId: safeChatId,
-          messageId: safeMessageId,
-        })).pipe(
-          map(() => void 0),
+        const origin = this.applicationError.captureSessionOrigin();
+        if (!origin || !this.applicationError.isCurrentSessionOrigin(origin)) return of(void 0);
+
+        return this.directMessageActions.deleteDirectMessage$(safeChatId, safeMessageId, ownerUid).pipe(
+          takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
           takeUntil(combineLatest([
             this.accessControl.authUid$,
             this.accessControl.canListenRealtime$,
@@ -299,11 +284,20 @@ export class DirectThreadService {
             });
           }),
           catchError((error) => {
-            this.reportSilent(error, 'chat.delete', {
-              chatId: safeChatId,
-              messageId: safeMessageId,
-            });
-            this.notifyError('Não foi possível excluir a mensagem.');
+            try {
+              this.applicationError.report(error, {
+                feature: 'direct-thread',
+                operation: 'chat.delete',
+                fallbackMessage: 'Não foi possível excluir a mensagem.',
+                presentation: { surface: 'snackbar', severity: 'error' },
+                sessionOrigin: origin,
+                metadata: { chatId: safeChatId, messageId: safeMessageId },
+              });
+            } catch {
+              if (this.applicationError.isCurrentSessionOrigin(origin)) {
+                this.notifyError('Não foi possível excluir a mensagem.');
+              }
+            }
             return of(void 0);
           })
         );

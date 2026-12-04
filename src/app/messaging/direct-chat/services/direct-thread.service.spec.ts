@@ -10,6 +10,9 @@ type MockFn = ReturnType<typeof vi.fn>;
 describe('DirectThreadService', () => {
   let service: any;
   let DirectThreadServiceToken: any;
+  let DirectMessageActionsServiceToken: any;
+  let revoked$: Subject<void>;
+  const origin = Object.freeze({});
 
   let canListenRealtime$: BehaviorSubject<boolean>;
   let authUid$: BehaviorSubject<string | null>;
@@ -23,6 +26,9 @@ describe('DirectThreadService', () => {
 
   let applicationErrorMock: {
     report: MockFn;
+    captureSessionOrigin: MockFn;
+    isCurrentSessionOrigin: MockFn;
+    observeSessionOriginRevocation$: MockFn;
   };
 
   let errorNotifierMock: {
@@ -43,6 +49,7 @@ describe('DirectThreadService', () => {
 
     const serviceModule = await import('./direct-thread.service');
     DirectThreadServiceToken = serviceModule.DirectThreadService;
+    DirectMessageActionsServiceToken = (await import('./direct-message-actions.service')).DirectMessageActionsService;
   });
 
   afterAll(() => {
@@ -61,8 +68,12 @@ describe('DirectThreadService', () => {
       deleteMessage: vi.fn(),
     };
 
+    revoked$ = new Subject<void>();
     applicationErrorMock = {
       report: vi.fn(),
+      captureSessionOrigin: vi.fn(() => origin),
+      isCurrentSessionOrigin: vi.fn(() => true),
+      observeSessionOriginRevocation$: vi.fn(() => revoked$),
     };
 
     errorNotifierMock = {
@@ -88,7 +99,8 @@ describe('DirectThreadService', () => {
       },
       applicationErrorMock,
       errorNotifierMock,
-      privacyDebugMock
+      privacyDebugMock,
+      new DirectMessageActionsServiceToken({})
     );
   });
 
@@ -488,6 +500,29 @@ describe('DirectThreadService', () => {
     expect(deleteCallableMock).not.toHaveBeenCalled();
   });
 
+  it('deleteMessage$ não despacha intenção de outra sessão', async () => {
+    authUid$.next('user-b');
+    await firstValueFrom(service.deleteMessage$('chat-1', 'msg-1', 'user-a'));
+    expect(deleteCallableMock).not.toHaveBeenCalled();
+  });
+
+  it('deleteMessage$ descarta falha após revogação operacional com mesmo UID', async () => {
+    let rejectPending!: (error: unknown) => void;
+    deleteCallableMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
+      rejectPending = reject;
+    }));
+    const next = vi.fn();
+    const subscription = service.deleteMessage$('chat-1', 'msg-1', 'user-a').subscribe(next);
+    expect(deleteCallableMock).toHaveBeenCalledTimes(1);
+    revoked$.next();
+    rejectPending(new Error('old session'));
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(next).not.toHaveBeenCalled();
+    expect(applicationErrorMock.report).not.toHaveBeenCalled();
+    subscription.unsubscribe();
+  });
+
   it('deleteMessage$ descarta falha tardia após troca de UID', async () => {
     let rejectPending!: (reason: unknown) => void;
     deleteCallableMock.mockImplementationOnce(() => new Promise((_resolve, reject) => {
@@ -546,7 +581,7 @@ describe('DirectThreadService', () => {
     });
     await firstValueFrom(service.deleteMessage$('chat-1', 'msg-1'));
     expect(deleteCallableMock).toHaveBeenCalledWith({
-      chatId: 'chat-1', messageId: 'msg-1',
+      chatId: 'chat-1', messageId: 'msg-1', expectedActorUid: 'user-a',
     });
     expect(privacyDebugMock.log).toHaveBeenCalledWith(
       'chat', 'DirectThreadService: deleteMessage$',
@@ -557,11 +592,14 @@ describe('DirectThreadService', () => {
   it('deleteMessage$ apresenta erro da callable', async () => {
     deleteCallableMock.mockRejectedValueOnce(new Error('delete failed'));
     await firstValueFrom(service.deleteMessage$('chat-1', 'msg-1'));
-    expect(errorNotifierMock.showError).toHaveBeenCalledTimes(1);
-    expect(errorNotifierMock.showError).toHaveBeenCalledWith(
-      'Não foi possível excluir a mensagem.'
-    );
-    expect(applicationErrorMock.report).toHaveBeenCalledTimes(1);
+    expect(errorNotifierMock.showError).not.toHaveBeenCalled();
+    expect(applicationErrorMock.report).toHaveBeenCalledExactlyOnceWith(expect.any(Error), {
+      feature: 'direct-thread', operation: 'chat.delete',
+      fallbackMessage: 'Não foi possível excluir a mensagem.',
+      presentation: { surface: 'snackbar', severity: 'error' },
+      sessionOrigin: origin,
+      metadata: { chatId: 'chat-1', messageId: 'msg-1' },
+    });
   });
 
   it('deleteMessage$ diagnostica silenciosamente falha originada no gate', async () => {

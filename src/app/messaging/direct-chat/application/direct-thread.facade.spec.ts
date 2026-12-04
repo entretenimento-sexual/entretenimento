@@ -397,7 +397,7 @@ describe('DirectThreadFacade', () => {
     await firstValueFrom(facade.deleteMessage$('message-1'));
     expect(await firstValueFrom(facade.markVisibleMessagesAsRead$([{ id: 'message-1' }] as any))).toBe(1);
     expect(sendMessage$).toHaveBeenCalledTimes(1);
-    expect(deleteMessage$).toHaveBeenCalledTimes(1);
+    expect(deleteMessage$).toHaveBeenCalledExactlyOnceWith('chat-1', 'message-1', 'user-a');
     expect(markDeliveredAsRead$).toHaveBeenCalledTimes(1);
     sub.unsubscribe();
   });

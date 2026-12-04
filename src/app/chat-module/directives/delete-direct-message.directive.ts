@@ -14,8 +14,9 @@
 import { Directive, HostBinding, HostListener, Input, OnDestroy } from '@angular/core';
 import { MatDialog } from '@angular/material/dialog';
 import { Subscription, of } from 'rxjs';
-import { catchError, finalize, switchMap, take } from 'rxjs/operators';
+import { catchError, finalize, switchMap, take, takeUntil } from 'rxjs/operators';
 
+import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { DirectMessageActionsService } from 'src/app/messaging/direct-chat/services/direct-message-actions.service';
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
@@ -49,6 +50,7 @@ export class DeleteDirectMessageDirective implements OnDestroy {
     private readonly dialog: MatDialog,
     private readonly errorNotifier: ErrorNotificationService,
     private readonly applicationError: ApplicationErrorService,
+    private readonly authSession: AuthSessionService,
   ) {}
 
   ngOnDestroy(): void {
@@ -74,23 +76,28 @@ export class DeleteDirectMessageDirective implements OnDestroy {
 
     this.sub?.unsubscribe();
     const origin = this.applicationError.captureSessionOrigin();
-    if (!origin) return;
+    const actorUid = this.authSession.currentAuthUser?.uid;
+    if (!origin || !actorUid) return;
 
     this.sub = this.confirmDelete$()
       .pipe(
         switchMap((confirmed) => {
           // A confirmação pertence à conta que abriu o diálogo.
-          if (!confirmed || !this.applicationError.isCurrentSessionOrigin(origin)) {
+          if (!confirmed || !this.applicationError.isCurrentSessionOrigin(origin) ||
+              this.authSession.currentAuthUser?.uid !== actorUid ||
+              String(this.deleteChatId ?? '').trim() !== chatId ||
+              String(this.deleteMessageId ?? '').trim() !== messageId) {
             return of(void 0);
           }
 
           this.busy = true;
-          return this.directMessageActions.deleteDirectMessage$(chatId, messageId);
+          return this.directMessageActions.deleteDirectMessage$(chatId, messageId, actorUid);
         }),
         catchError((error) => {
           this.reportError(error, origin);
           return of(void 0);
         }),
+        takeUntil(this.applicationError.observeSessionOriginRevocation$(origin)),
         finalize(() => { this.busy = false; })
       )
       .subscribe();

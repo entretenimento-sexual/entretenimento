@@ -18,6 +18,7 @@ import { map } from 'rxjs/operators';
 interface DeleteDirectMessagePayload {
   chatId: string;
   messageId: string;
+  expectedActorUid: string;
 }
 
 interface DeleteDirectMessageResponse {
@@ -35,7 +36,7 @@ export class DirectMessageActionsService {
 
   constructor(private readonly functions: Functions) {}
 
-  deleteDirectMessage$(chatId: string, messageId: string): Observable<void> {
+  deleteDirectMessage$(chatId: string, messageId: string, expectedActorUid: string): Observable<void> {
     const safeChatId = String(chatId ?? '').trim();
     const safeMessageId = String(messageId ?? '').trim();
 
@@ -44,6 +45,7 @@ export class DirectMessageActionsService {
         this.deleteDirectMessageCallable({
           chatId: safeChatId,
           messageId: safeMessageId,
+          expectedActorUid,
         })
       )
     ).pipe(map(() => void 0));

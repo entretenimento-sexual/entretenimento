@@ -288,7 +288,7 @@ export class DirectThreadFacade {
           return of(void 0);
         }
         return this.withinCommandContext$(
-          this.directThreadService.deleteMessage$(context.chatId, safeMessageId),
+          this.directThreadService.deleteMessage$(context.chatId, safeMessageId, context.uid),
           context
         );
       }),

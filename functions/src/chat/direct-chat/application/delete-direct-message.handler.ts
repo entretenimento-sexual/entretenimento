@@ -23,6 +23,7 @@ import { assertCallableAppCheck } from '../../../shared/security/callable-app-ch
 interface DeleteDirectMessageRequest {
   chatId?: unknown;
   messageId?: unknown;
+  expectedActorUid?: unknown;
 }
 
 interface DeleteDirectMessageResponse {
@@ -74,6 +75,11 @@ export const deleteDirectMessage = onCall<DeleteDirectMessageRequest>(
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
     }
 
+    // Legacy clients may omit the field; auth.uid remains authoritative.
+    if (request.data?.expectedActorUid !== undefined &&
+        request.data.expectedActorUid !== actorUid) {
+      throw new HttpsError('permission-denied', 'A sessão da exclusão mudou.');
+    }
     assertDirectChatEmailVerified(
       request.auth?.token?.email_verified, 'Verifique seu e-mail antes de apagar mensagens.'
     );

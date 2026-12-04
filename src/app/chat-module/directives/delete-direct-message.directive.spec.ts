@@ -1,3 +1,4 @@
+import type { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import type { MatDialog } from '@angular/material/dialog';
 import { Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
@@ -10,6 +11,8 @@ import { DeleteDirectMessageDirective } from './delete-direct-message.directive'
 function setup() {
   const origin = Object.freeze({}) as ErrorSessionOrigin;
   const confirmed = new Subject<boolean>();
+  const revoked = new Subject<void>();
+  const session = { currentAuthUser: { uid: 'actor' } };
   const result = new Subject<void>();
   const actions = { deleteDirectMessage$: vi.fn(() => result) };
   const dialog = { open: vi.fn(() => ({ afterClosed: () => confirmed })) };
@@ -17,6 +20,7 @@ function setup() {
   const errors = {
     captureSessionOrigin: vi.fn<() => ErrorSessionOrigin | null>(() => origin),
     isCurrentSessionOrigin: vi.fn(() => true),
+    observeSessionOriginRevocation$: vi.fn(() => revoked),
     report: vi.fn(),
   };
   const directive = new DeleteDirectMessageDirective(
@@ -24,11 +28,12 @@ function setup() {
     dialog as unknown as MatDialog,
     notifications as unknown as ErrorNotificationService,
     errors as unknown as ApplicationErrorService,
+    session as unknown as AuthSessionService,
   );
   directive.deleteChatId = 'chat';
   directive.deleteMessageId = 'message';
   const click = () => directive.onClick(new Event('click'));
-  return { origin, confirmed, result, actions, dialog, notifications, errors, directive, click };
+  return { origin, confirmed, revoked, session, result, actions, dialog, notifications, errors, directive, click };
 }
 
 describe('DeleteDirectMessageDirective — origem operacional', () => {
@@ -68,11 +73,36 @@ describe('DeleteDirectMessageDirective — origem operacional', () => {
     expect(t.directive.ariaBusy).toBeNull();
   });
 
+  it('não executa confirmação após troca de UID ou de mensagem', () => {
+    const changedUser = setup();
+    changedUser.click();
+    changedUser.session.currentAuthUser = { uid: 'other' };
+    changedUser.confirmed.next(true);
+    expect(changedUser.actions.deleteDirectMessage$).not.toHaveBeenCalled();
+
+    const changedMessage = setup();
+    changedMessage.click();
+    changedMessage.directive.deleteMessageId = 'another-message';
+    changedMessage.confirmed.next(true);
+    expect(changedMessage.actions.deleteDirectMessage$).not.toHaveBeenCalled();
+  });
+
+  it('revoga exclusão pendente e ignora falha tardia da sessão anterior', () => {
+    const t = setup();
+    t.click();
+    t.confirmed.next(true);
+    expect(t.directive.busy).toBe(true);
+    t.revoked.next();
+    t.result.error(new Error('late'));
+    expect(t.directive.busy).toBe(false);
+    expect(t.errors.report).not.toHaveBeenCalled();
+  });
+
   it('preserva exclusão válida e libera estado ocupado ao concluir', () => {
     const t = setup();
     t.click();
     t.confirmed.next(true);
-    expect(t.actions.deleteDirectMessage$).toHaveBeenCalledWith('chat', 'message');
+    expect(t.actions.deleteDirectMessage$).toHaveBeenCalledWith('chat', 'message', 'actor');
     t.result.next();
     t.result.complete();
     expect(t.directive.busy).toBe(false);

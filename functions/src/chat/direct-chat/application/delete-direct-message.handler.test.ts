@@ -36,6 +36,36 @@ run('deleteDirectMessage — Firestore Emulator integration', () => {
     cleanup?.();
   });
 
+  it('rejeita exclusão de outra sessão sem alterar mensagem ou preview', async () => {
+    const id = randomUUID();
+    await message(id).set({ senderId: actor, content: 'original' });
+    await chatRef.update({ lastMessage: { messageId: id, senderId: actor, content: 'original' } });
+    const before = await Promise.all([message(id).get(), chatRef.get()]);
+    for (const expectedActorUid of [peer, null, '', { uid: actor }]) {
+      await assert.rejects(invoke({
+        data: { chatId, messageId: id, expectedActorUid },
+        app: { appId: 'test-chat-app' },
+        auth: { uid: actor, token: { email_verified: true } },
+      }, {}), { code: 'permission-denied' });
+    }
+    const after = await Promise.all([message(id).get(), chatRef.get()]);
+    assert.deepEqual(after.map(snapshot => snapshot.data()), before.map(snapshot => snapshot.data()));
+    assert.deepEqual(after.map(snapshot => snapshot.updateTime?.toMillis()),
+      before.map(snapshot => snapshot.updateTime?.toMillis()));
+    await invoke({
+      data: { chatId, messageId: id, expectedActorUid: actor },
+      app: { appId: 'test-chat-app' },
+      auth: { uid: actor, token: { email_verified: true } },
+    }, {});
+    const deleted = await Promise.all([message(id).get(), chatRef.get()]);
+    assert.equal(deleted[0].get('deleted'), true);
+    assert.equal(deleted[1].get('lastMessage.deleted'), true);
+    await call(actor, id);
+    const retry = await Promise.all([message(id).get(), chatRef.get()]);
+    assert.deepEqual(retry.map(snapshot => snapshot.updateTime?.toMillis()),
+      deleted.map(snapshot => snapshot.updateTime?.toMillis()));
+  });
+
   it('não altera preview de outra mensagem com mesmo texto', async () => {
     const oldId = randomUUID();
     const latestId = randomUUID();
