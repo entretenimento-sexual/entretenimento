@@ -104,3 +104,6 @@ ui-debug.log
 
 # Cloud audit inheritance inventory - do not commit private operations reports
 /nickname-audit-inheritance*.json
+
+# Reproducible vendor CSS build output
+/generated/vendor-css/

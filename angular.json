@@ -88,7 +88,27 @@
               "outputHashing": "all",
               "sourceMap": false,
               "extractLicenses": true,
-              "namedChunks": false
+              "namedChunks": false,
+              "styles": [
+                "src/styles/reset.css",
+                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
+                "src/styles/angular-material-bridge.css",
+                "generated/vendor-css/fontawesome.css",
+                "node_modules/@fortawesome/fontawesome-free/css/solid.css",
+                "generated/vendor-css/brands.css",
+                "src/styles/variables.css",
+                "src/styles/global-layout.css",
+                "src/styles/global-components.css",
+                "src/styles/cards.css",
+                "src/styles/global-forms.css",
+                "src/styles/global-animations.css",
+                "src/styles.css",
+                "src/styles/gallery-clean.css",
+                "src/app/header/navbar/navbar.clean.css",
+                "src/app/account/pages/account-home/account-home.clean.css",
+                "src/styles/visual-clean.css"
+              ]
             },
             "development": {
               "fileReplacements": [
@@ -241,7 +261,27 @@
               "outputHashing": "all",
               "sourceMap": false,
               "extractLicenses": true,
-              "namedChunks": false
+              "namedChunks": false,
+              "styles": [
+                "src/styles/reset.css",
+                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
+                "src/styles/angular-material-bridge.css",
+                "generated/vendor-css/fontawesome.css",
+                "node_modules/@fortawesome/fontawesome-free/css/solid.css",
+                "generated/vendor-css/brands.css",
+                "src/styles/variables.css",
+                "src/styles/global-layout.css",
+                "src/styles/global-components.css",
+                "src/styles/cards.css",
+                "src/styles/global-forms.css",
+                "src/styles/global-animations.css",
+                "src/styles.css",
+                "src/styles/gallery-clean.css",
+                "src/app/header/navbar/navbar.clean.css",
+                "src/app/account/pages/account-home/account-home.clean.css",
+                "src/styles/visual-clean.css"
+              ]
             },
             "dev-emu-registration-visual": {
               "fileReplacements": [
@@ -384,7 +424,27 @@
               "outputHashing": "all",
               "sourceMap": false,
               "extractLicenses": true,
-              "namedChunks": false
+              "namedChunks": false,
+              "styles": [
+                "src/styles/reset.css",
+                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
+                "src/styles/angular-material-bridge.css",
+                "generated/vendor-css/fontawesome.css",
+                "node_modules/@fortawesome/fontawesome-free/css/solid.css",
+                "generated/vendor-css/brands.css",
+                "src/styles/variables.css",
+                "src/styles/global-layout.css",
+                "src/styles/global-components.css",
+                "src/styles/cards.css",
+                "src/styles/global-forms.css",
+                "src/styles/global-animations.css",
+                "src/styles.css",
+                "src/styles/gallery-clean.css",
+                "src/app/header/navbar/navbar.clean.css",
+                "src/app/account/pages/account-home/account-home.clean.css",
+                "src/styles/visual-clean.css"
+              ]
             },
             "dev-emu-preferences-visual": {
               "fileReplacements": [
@@ -531,7 +591,27 @@
               "outputHashing": "all",
               "sourceMap": false,
               "extractLicenses": true,
-              "namedChunks": false
+              "namedChunks": false,
+              "styles": [
+                "src/styles/reset.css",
+                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
+                "src/styles/angular-material-bridge.css",
+                "generated/vendor-css/fontawesome.css",
+                "node_modules/@fortawesome/fontawesome-free/css/solid.css",
+                "generated/vendor-css/brands.css",
+                "src/styles/variables.css",
+                "src/styles/global-layout.css",
+                "src/styles/global-components.css",
+                "src/styles/cards.css",
+                "src/styles/global-forms.css",
+                "src/styles/global-animations.css",
+                "src/styles.css",
+                "src/styles/gallery-clean.css",
+                "src/app/header/navbar/navbar.clean.css",
+                "src/app/account/pages/account-home/account-home.clean.css",
+                "src/styles/visual-clean.css"
+              ]
             },
             "dev-emu-discovery-visual": {
               "fileReplacements": [
@@ -593,7 +673,27 @@
               "outputHashing": "none",
               "sourceMap": true,
               "extractLicenses": false,
-              "namedChunks": true
+              "namedChunks": true,
+              "styles": [
+                "src/styles/reset.css",
+                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
+                "src/styles/angular-material-bridge.css",
+                "generated/vendor-css/fontawesome.css",
+                "node_modules/@fortawesome/fontawesome-free/css/solid.css",
+                "generated/vendor-css/brands.css",
+                "src/styles/variables.css",
+                "src/styles/global-layout.css",
+                "src/styles/global-components.css",
+                "src/styles/cards.css",
+                "src/styles/global-forms.css",
+                "src/styles/global-animations.css",
+                "src/styles.css",
+                "src/styles/gallery-clean.css",
+                "src/app/header/navbar/navbar.clean.css",
+                "src/app/account/pages/account-home/account-home.clean.css",
+                "src/styles/visual-clean.css"
+              ]
             }
           },
           "defaultConfiguration": "production"

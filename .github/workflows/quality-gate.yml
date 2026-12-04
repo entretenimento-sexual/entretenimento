@@ -337,7 +337,12 @@ jobs:
         shell: bash
         run: |
           set -o pipefail
+          set -e
+          node --test scripts/quality/generate-vendor-css.test.mjs scripts/quality/experiment-vendor-css.test.mjs scripts/quality/verify-vendor-css-candidate.test.mjs 2>&1 | tee logs/vendor-css-tests.log
           npm run build:safe -- --stats-json 2>&1 | tee logs/angular-build.log
+          mapfile -t stats < <(find dist/entretenimento -type f -name stats.json)
+          test "${#stats[@]}" -eq 1
+          node scripts/quality/verify-official-vendor-css.mjs logs/angular-build.log "${stats[0]}" logs/vendor-css-official.json 2>&1 | tee logs/vendor-css-official.log
 
       - name: Reconcile initial bundle (diagnostic)
         if: steps.angular_build.outcome == 'success'
@@ -350,28 +355,6 @@ jobs:
           cp "${stats[0]}" logs/angular-stats.json
           node --test scripts/quality/reconcile-initial-bundle.test.mjs 2>&1 | tee logs/angular-bundle-tests.log
           node scripts/quality/reconcile-initial-bundle.mjs logs/angular-build.log logs/angular-stats.json 2>&1 | tee logs/angular-bundle-reconciliation.json
-
-      - name: Inventory vendor CSS (diagnostic)
-        if: steps.angular_build.outcome == 'success'
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -eo pipefail
-          node --test scripts/quality/audit-vendor-css.test.mjs 2>&1 | tee logs/vendor-css-tests.log
-          node scripts/quality/audit-vendor-css.mjs logs/angular-stats.json logs/vendor-css-inventory.json 2>&1 | tee logs/vendor-css-summary.log
-
-      - name: Measure reduced Font Awesome glyph catalog (experiment only)
-        id: vendor_css_experiment
-        if: steps.angular_build.outcome == 'success'
-        continue-on-error: true
-        shell: bash
-        run: |
-          set -eo pipefail
-          node --test scripts/quality/experiment-vendor-css.test.mjs scripts/quality/verify-vendor-css-candidate.test.mjs 2>&1 | tee logs/vendor-css-experiment-tests.log
-          npm install --prefix "$RUNNER_TEMP/css-experiment-playwright" --no-save --package-lock=false playwright@1.56.1
-          "$RUNNER_TEMP/css-experiment-playwright/node_modules/.bin/playwright" install --with-deps chromium
-          export CSS_EXPERIMENT_PLAYWRIGHT="$RUNNER_TEMP/css-experiment-playwright/node_modules/playwright/index.mjs"
-          node scripts/quality/experiment-vendor-css.mjs logs 2>&1 | tee logs/vendor-css-experiment-summary.log
 
       - name: Run Firestore Rules and account deletion queue tests
         id: firestore_rules
@@ -489,23 +472,6 @@ jobs:
             echo "| Bilateral block two-session E2E | $BILATERAL_BLOCK_E2E |"
             echo "| Authenticated Media revocation E2E | $MEDIA_REVOCATION_E2E |"
             echo "| Community and notification E2E | $COMMUNITY_INTERACTION_E2E |"
-          } >> "$GITHUB_STEP_SUMMARY"
-
-      - name: Publish CSS experiment outcome
-        if: always() && !cancelled()
-        shell: bash
-        env:
-          CSS_EXPERIMENT_OUTCOME: ${{ steps.vendor_css_experiment.outcome }}
-        run: |
-          {
-            echo '## CSS experiment (diagnostic, not release certification)'
-            echo
-            echo "| Experimental glyph compatibility | ${CSS_EXPERIMENT_OUTCOME:-skipped} |"
-            if [ "$CSS_EXPERIMENT_OUTCOME" != success ]; then
-              echo 'The reduced CSS candidate is not approved. Consult the experimental step logs.'
-            else
-              echo 'Synthetic browser parity and compiled literal scan completed; real application coverage remains required.'
-            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish aggregate commit status
