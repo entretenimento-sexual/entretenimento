@@ -5,6 +5,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseInitialTable, reconcileInitialBundle } from './reconcile-initial-bundle.mjs';
 import { initialCssContributions } from './audit-vendor-css.mjs';
+import { glyphClasses, verifyGlyphCandidate } from './verify-vendor-css-candidate.mjs';
 
 const { parse } = createRequire(import.meta.url)('postcss');
 const files = [
@@ -37,7 +38,7 @@ function statsFiles(directory) {
   });
 }
 
-function run(logDir) {
+async function run(logDir) {
   // This deliberately edits installed vendor files only inside an ephemeral
   // CI checkout. It is NOT a production build step or a deployable artifact.
   if (process.env.GITHUB_ACTIONS !== 'true' || process.env.CI !== 'true') throw new Error('Experiment requires ephemeral GitHub Actions CI');
@@ -49,6 +50,7 @@ function run(logDir) {
   if (inventory.status !== 'REVIEW_REQUIRED' || inventory.initialCssBytes !== initialCssContributions(baselineStats).bytes) throw new Error('Inventory does not match baseline');
   const backups = new Map();
   const changes = [];
+  const catalogs = [];
   mkdirSync(path.join(root, 'dist'), { recursive: true });
   const output = mkdtempSync(path.join(root, 'dist', 'vendor-css-experiment-'));
   try {
@@ -60,6 +62,7 @@ function run(logDir) {
       backups.set(filename, original);
       const result = reduceGlyphCatalog(original.toString('utf8'), new Set(item.unreferencedClasses));
       if (result.removedRules === 0) throw new Error('No eligible glyph mappings in ' + file);
+      catalogs.push({ family: file.endsWith('/brands.css') ? 'fa-brands' : 'fa-solid', original: glyphClasses(original.toString('utf8')), retained: glyphClasses(result.css) });
       writeFileSync(filename, result.css);
       changes.push({ file, removedRules: result.removedRules, sourceBytesRemoved: original.length - Buffer.byteLength(result.css) });
     }
@@ -90,6 +93,13 @@ function run(logDir) {
     writeFileSync(path.join(logs, 'vendor-css-experiment.json'), JSON.stringify(report, null, 2) + '\n');
     console.log(JSON.stringify(report, null, 2));
     if (report.rawBytesSaved <= 0 || report.cssBytesSaved <= 0) throw new Error('No measured savings');
+    const parity = await verifyGlyphCandidate({
+      baselineRoot: path.join(root, 'dist', 'entretenimento'), candidateRoot: output,
+      baselineStats, candidateStats, catalogs, playwrightPath: process.env.CSS_EXPERIMENT_PLAYWRIGHT,
+    });
+    writeFileSync(path.join(logs, 'vendor-css-candidate-parity.json'), JSON.stringify(parity, null, 2) + '\n');
+    console.log(JSON.stringify({ ...parity, compiledLiteralReferences: parity.compiledLiteralReferences.length, browserMismatches: parity.browserMismatches.length }, null, 2));
+    if (parity.status !== 'GLYPH_FIXTURE_PARITY_PASSED') throw new Error('Reduced glyph candidate rejected by compatibility checks');
   } finally {
     for (const [file, content] of backups) writeFileSync(file, content);
     rmSync(output, { recursive: true, force: true });
@@ -98,5 +108,5 @@ function run(logDir) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   if (!process.argv[2]) throw new Error('Usage: node experiment-vendor-css.mjs <logs-directory>');
-  run(process.argv[2]);
+  await run(process.argv[2]);
 }

@@ -365,7 +365,10 @@ jobs:
         shell: bash
         run: |
           set -eo pipefail
-          node --test scripts/quality/experiment-vendor-css.test.mjs 2>&1 | tee logs/vendor-css-experiment-tests.log
+          node --test scripts/quality/experiment-vendor-css.test.mjs scripts/quality/verify-vendor-css-candidate.test.mjs 2>&1 | tee logs/vendor-css-experiment-tests.log
+          npm install --prefix "$RUNNER_TEMP/css-experiment-playwright" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/css-experiment-playwright/node_modules/.bin/playwright" install --with-deps chromium
+          export CSS_EXPERIMENT_PLAYWRIGHT="$RUNNER_TEMP/css-experiment-playwright/node_modules/playwright/index.mjs"
           node scripts/quality/experiment-vendor-css.mjs logs 2>&1 | tee logs/vendor-css-experiment-summary.log
 
       - name: Run Firestore Rules and account deletion queue tests
