@@ -29,7 +29,7 @@ import {
   MatDialogRef,
   MatDialogTitle,
 } from '@angular/material/dialog';
-import { SharedMaterialModule } from 'src/app/shared/shared-material.module';
+import { MatIconModule } from '@angular/material/icon';
 
 export type ConfirmationDialogTone = 'danger' | 'warning' | 'info' | 'success';
 
@@ -58,7 +58,7 @@ export interface ConfirmationDialogData {
   standalone: true,
   imports: [
     CommonModule,
-    SharedMaterialModule,
+    MatIconModule,
     MatDialogTitle,
     MatDialogContent,
     MatDialogActions,

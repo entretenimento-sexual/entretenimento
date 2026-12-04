@@ -1,6 +1,7 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_DIALOG_DATA, MatDialogRef } from '@angular/material/dialog';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
 
 import {
   ConfirmationDialogComponent,
@@ -24,6 +25,8 @@ describe('ConfirmationDialogComponent', () => {
 
     await TestBed.configureTestingModule({
       imports: [ConfirmationDialogComponent],
+      errorOnUnknownElements: true,
+      errorOnUnknownProperties: true,
       providers: [
         { provide: MAT_DIALOG_DATA, useValue: data },
         { provide: MatDialogRef, useValue: { close } },
@@ -32,6 +35,20 @@ describe('ConfirmationDialogComponent', () => {
 
     fixture = TestBed.createComponent(ConfirmationDialogComponent);
     fixture.detectChanges();
+  });
+
+  it('mantém dependências de apresentação explícitas sem o agregado Material no bootstrap', () => {
+    const source = readFileSync(
+      'src/app/shared/components-globais/confirmation-dialog/confirmation-dialog.component.ts',
+      'utf8'
+    );
+    expect(source).not.toMatch(/\bSharedMaterialModule\b/);
+    const dialog = fixture.nativeElement.querySelector('.confirmation-dialog') as HTMLElement;
+    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.querySelector('mat-icon')?.getAttribute('data-mat-icon-name') ??
+      fixture.componentInstance.icon()).toBe('shield');
+    expect(dialog.querySelector('button[cdkFocusInitial]')?.textContent).toContain('Manter conexão');
+    expect(dialog.querySelector('h2[mat-dialog-title]')?.textContent).toContain('Desfazer conexão?');
   });
 
   it('normaliza tone legado default para warning', () => {
