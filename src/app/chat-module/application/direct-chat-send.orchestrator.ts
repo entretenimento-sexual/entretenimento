@@ -2,7 +2,6 @@ import { Injectable } from '@angular/core';
 import { Observable, of } from 'rxjs';
 import { catchError, map } from 'rxjs/operators';
 
-import { DirectChatFacade } from 'src/app/messaging/direct-chat/application/direct-chat.facade';
 import { DirectThreadFacade } from 'src/app/messaging/direct-chat/application/direct-thread.facade';
 import { resolveDirectMessageBlockMessage } from '../policies/direct-chat-composer.policy';
 
@@ -14,28 +13,29 @@ export interface DirectChatSendResult {
 @Injectable()
 export class DirectChatSendOrchestrator {
   constructor(
-    private readonly directChatFacade: DirectChatFacade,
     private readonly directThreadFacade: DirectThreadFacade
   ) {}
 
   send$(
     chatId: string,
     content: string,
-    clientRequestId?: string
+    clientRequestId: string | undefined,
+    expectedActorUid: string
   ): Observable<DirectChatSendResult> {
     const safeChatId = String(chatId ?? '').trim();
     const safeContent = String(content ?? '').trim();
 
-    if (!safeChatId || !safeContent) {
+    if (!safeChatId || !safeContent || !expectedActorUid) {
       return of({
         messageId: null,
         blockedReason: null,
       });
     }
 
-    this.directChatFacade.selectChat(safeChatId);
-
-    return this.directThreadFacade.sendMessage$(safeContent, clientRequestId).pipe(
+    return this.directThreadFacade.sendMessage$(safeContent, clientRequestId, {
+      chatId: safeChatId,
+      actorUid: expectedActorUid,
+    }).pipe(
       map((messageId) => ({
         messageId: messageId ?? null,
         blockedReason: null,

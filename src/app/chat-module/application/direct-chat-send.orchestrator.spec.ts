@@ -1,41 +1,37 @@
 import { firstValueFrom, Observable, of, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
-import { DirectChatFacade } from 'src/app/messaging/direct-chat/application/direct-chat.facade';
 import { DirectThreadFacade } from 'src/app/messaging/direct-chat/application/direct-thread.facade';
 import { DirectChatSendOrchestrator } from './direct-chat-send.orchestrator';
 
 describe('DirectChatSendOrchestrator', () => {
   function setup(sendResult: Observable<string | null>) {
-    const selectChat = vi.fn();
     const sendMessage$ = vi.fn(() => sendResult as any);
 
     const orchestrator = new DirectChatSendOrchestrator(
-      { selectChat } as unknown as DirectChatFacade,
       { sendMessage$ } as unknown as DirectThreadFacade
     );
 
-    return { orchestrator, selectChat, sendMessage$ };
+    return { orchestrator, sendMessage$ };
   }
 
-  it('seleciona a conversa e devolve messageId no sucesso', async () => {
-    const { orchestrator, selectChat, sendMessage$ } = setup(of('msg-1'));
+  it('vincula a conversa original e devolve messageId no sucesso', async () => {
+    const { orchestrator, sendMessage$ } = setup(of('msg-1'));
 
     await expect(
-      firstValueFrom(orchestrator.send$(' chat-1 ', ' olá '))
+      firstValueFrom(orchestrator.send$(' chat-1 ', ' olá ', undefined, 'user-a'))
     ).resolves.toEqual({
       messageId: 'msg-1',
       blockedReason: null,
     });
 
-    expect(selectChat).toHaveBeenCalledWith('chat-1');
-    expect(sendMessage$).toHaveBeenCalledWith('olá', undefined);
+    expect(sendMessage$).toHaveBeenCalledWith('olá', undefined, { chatId: 'chat-1', actorUid: 'user-a' });
   });
 
   it('repassa clientRequestId explícito para a facade', async () => {
     const { orchestrator, sendMessage$ } = setup(of('msg-1'));
-    await firstValueFrom(orchestrator.send$('chat-1', 'olá', 'retry-stable-1'));
-    expect(sendMessage$).toHaveBeenCalledWith('olá', 'retry-stable-1');
+    await firstValueFrom(orchestrator.send$('chat-1', 'olá', 'retry-stable-1', 'user-a'));
+    expect(sendMessage$).toHaveBeenCalledWith('olá', 'retry-stable-1', { chatId: 'chat-1', actorUid: 'user-a' });
   });
 
   it('traduz bloqueio conhecido sem lançar para o shell', async () => {
@@ -47,7 +43,7 @@ describe('DirectChatSendOrchestrator', () => {
     );
 
     await expect(
-      firstValueFrom(orchestrator.send$('chat-1', 'olá'))
+      firstValueFrom(orchestrator.send$('chat-1', 'olá', undefined, 'user-a'))
     ).resolves.toEqual({
       messageId: null,
       blockedReason: 'Vocês precisam estar conectados para trocar mensagens.',
@@ -60,24 +56,23 @@ describe('DirectChatSendOrchestrator', () => {
     );
 
     await expect(
-      firstValueFrom(orchestrator.send$('chat-1', 'olá'))
+      firstValueFrom(orchestrator.send$('chat-1', 'olá', undefined, 'user-a'))
     ).resolves.toEqual({
       messageId: null,
       blockedReason: null,
     });
   });
 
-  it('ignora comando vazio sem selecionar conversa', async () => {
-    const { orchestrator, selectChat, sendMessage$ } = setup(of('msg-1'));
+  it('ignora comando vazio sem acionar a facade', async () => {
+    const { orchestrator, sendMessage$ } = setup(of('msg-1'));
 
     await expect(
-      firstValueFrom(orchestrator.send$(' ', ' '))
+      firstValueFrom(orchestrator.send$(' ', ' ', undefined, 'user-a'))
     ).resolves.toEqual({
       messageId: null,
       blockedReason: null,
     });
 
-    expect(selectChat).not.toHaveBeenCalled();
     expect(sendMessage$).not.toHaveBeenCalled();
   });
 });

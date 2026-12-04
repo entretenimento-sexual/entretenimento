@@ -456,6 +456,37 @@ describe('DirectThreadFacade', () => {
     expect(observer).not.toHaveBeenCalled();
   });
 
+  it('rejeita intenção cuja conversa ou sessão mudou antes da assinatura', async () => {
+    const selectedChatId$ = new BehaviorSubject<string | null>('chat-1');
+    const uid$ = new BehaviorSubject<string | null>('user-a');
+    const sendMessage$ = vi.fn(() => of('msg-1'));
+    const facade = new DirectThreadFacade(
+      { selectedChatId$, selectedChatCanOpen$: of(true), selectedChatAccess$: keyedAccess(selectedChatId$, of(true), uid$) } as any,
+      { sendMessage$ } as any,
+      {} as any,
+      { uid$ } as any,
+      { canListenRealtime$: of(true) } as any,
+      { report: vi.fn() } as any,
+      { log: vi.fn() } as any,
+    );
+
+    const expectedContext = { chatId: 'chat-1', actorUid: 'user-a' };
+    const pendingChat$ = facade.sendMessage$('oi', 'stable-request-id', expectedContext);
+    selectedChatId$.next('chat-2');
+    expect(await firstValueFrom(pendingChat$)).toBeNull();
+    selectedChatId$.next('chat-1');
+
+    const pendingSession$ = facade.sendMessage$('oi', 'stable-request-id', expectedContext);
+    uid$.next('user-b');
+    expect(await firstValueFrom(pendingSession$)).toBeNull();
+    expect(sendMessage$).not.toHaveBeenCalled();
+
+    expect(await firstValueFrom(facade.sendMessage$('oi', 'stable-request-id', {
+      chatId: 'chat-1', actorUid: 'user-b',
+    }))).toBe('msg-1');
+    expect(sendMessage$).toHaveBeenCalledExactlyOnceWith('chat-1', 'oi', 'stable-request-id', 'user-b');
+  });
+
   it('envia mensagem pela conversa ativa quando o envio está liberado', async () => {
     const { facade, directThreadService, applicationError } = setup();
 

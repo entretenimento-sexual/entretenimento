@@ -630,7 +630,7 @@ if (this.isMessageTooLong) {
     this.isSendingMessage.set(true);
     const sendingContent = this.messageContent;
 
-    defer(() => this.sendOrchestrator.send$(selectedChatId, content, requestId))
+    defer(() => this.sendOrchestrator.send$(selectedChatId, content, requestId, sendingUid))
       .pipe(
         take(1),
         tap((result) => {

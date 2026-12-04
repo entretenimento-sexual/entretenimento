@@ -252,14 +252,20 @@ export class DirectThreadFacade {
     ));
   }
 
-  sendMessage$(content: string, clientRequestId?: string): Observable<string | null> {
+  sendMessage$(
+    content: string,
+    clientRequestId?: string,
+    expectedContext?: Readonly<{ chatId: string; actorUid: string }>
+  ): Observable<string | null> {
     const safeContent = (content ?? '').trim();
     if (!safeContent) return of(null);
 
     return defer(() => this.commandContext$().pipe(
       take(1),
       switchMap((context) => {
-        if (!context.chatId || !context.uid || !context.canOpen || !context.canSend || !context.canListen) {
+        if (!context.chatId || !context.uid || !context.canOpen || !context.canSend || !context.canListen ||
+            (expectedContext !== undefined &&
+              (expectedContext.chatId !== context.chatId || expectedContext.actorUid !== context.uid))) {
           return of(null);
         }
         return this.withinCommandContext$(
