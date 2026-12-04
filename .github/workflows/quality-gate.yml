@@ -20,7 +20,8 @@ env:
 jobs:
   validate:
     name: Canonical quality gate
-    runs-on: ubuntu-latest
+    # Keep the browser runner aligned with the pinned Playwright version.
+    runs-on: ubuntu-24.04
     timeout-minutes: 60
 
     steps:
@@ -360,6 +361,7 @@ jobs:
           node scripts/quality/audit-vendor-css.mjs logs/angular-stats.json logs/vendor-css-inventory.json 2>&1 | tee logs/vendor-css-summary.log
 
       - name: Measure reduced Font Awesome glyph catalog (experiment only)
+        id: vendor_css_experiment
         if: steps.angular_build.outcome == 'success'
         continue-on-error: true
         shell: bash
@@ -487,6 +489,23 @@ jobs:
             echo "| Bilateral block two-session E2E | $BILATERAL_BLOCK_E2E |"
             echo "| Authenticated Media revocation E2E | $MEDIA_REVOCATION_E2E |"
             echo "| Community and notification E2E | $COMMUNITY_INTERACTION_E2E |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Publish CSS experiment outcome
+        if: always() && !cancelled()
+        shell: bash
+        env:
+          CSS_EXPERIMENT_OUTCOME: ${{ steps.vendor_css_experiment.outcome }}
+        run: |
+          {
+            echo '## CSS experiment (diagnostic, not release certification)'
+            echo
+            echo "| Experimental glyph compatibility | ${CSS_EXPERIMENT_OUTCOME:-skipped} |"
+            if [ "$CSS_EXPERIMENT_OUTCOME" != success ]; then
+              echo 'The reduced CSS candidate is not approved. Consult the experimental step logs.'
+            else
+              echo 'Synthetic browser parity and compiled literal scan completed; real application coverage remains required.'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish aggregate commit status
