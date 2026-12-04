@@ -1,11 +1,12 @@
 import { TestBed } from '@angular/core/testing';
 import { Functions } from '@angular/fire/functions';
-import { BehaviorSubject, of } from 'rxjs';
+import { BehaviorSubject, of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { IPublicPhotoProjection } from 'src/app/core/interfaces/media/i-public-photo-item';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
 import {
   PUBLIC_PHOTO_ACCESS_CACHE_MAX_ENTRIES,
@@ -34,10 +35,12 @@ interface PublicPhotoAccessInternals {
 describe('PublicPhotoAccessService cache boundary', () => {
   function setup(initialUid: string | null = 'viewer-a') {
     const uid$ = new BehaviorSubject<string | null>(initialUid);
+    const sessionChanges$ = new Subject<void>();
 
     TestBed.configureTestingModule({
       providers: [
         PublicPhotoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         {
           provide: PublicPhotoOwnerEnrichmentService,
@@ -73,6 +76,7 @@ describe('PublicPhotoAccessService cache boundary', () => {
     return {
       service,
       uid$,
+      sessionChanges$,
       internals: service as unknown as PublicPhotoAccessInternals,
     };
   }
@@ -143,6 +147,30 @@ describe('PublicPhotoAccessService cache boundary', () => {
     expect(firstKey).toContain('session:uid:viewer-a');
     expect(secondKey).toContain('session:uid:viewer-b');
   });
+  it('invalida credenciais e enriquecimento pendente em substituição da mesma sessão UID', () => {
+    const { service, internals, sessionChanges$ } = setup();
+    const candidate = projection();
+    const key = internals.buildCacheKey(candidate);
+    internals.setCachedAccess(key, {
+      url: 'https://signed.example.test/old', expiresAt: Date.now() + 120_000,
+    });
+    const pending = new Subject<IPublicPhotoProjection[]>();
+    const enrichment = vi.mocked(TestBed.inject(PublicPhotoOwnerEnrichmentService).enrich$);
+    enrichment.mockReturnValueOnce(pending);
+    const emitted: unknown[][] = [];
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => emitted.push(items));
+    const deferred$ = service.hydratePublicPhotoUrls$([candidate]);
+    sessionChanges$.next();
+    expect(internals.accessCache.size).toBe(0);
+    expect(internals.buildCacheKey(candidate)).not.toBe(key);
+    pending.next([candidate]);
+    pending.complete();
+    deferred$.subscribe(items => emitted.push(items));
+    expect(emitted).toEqual([[], []]);
+    expect(enrichment).toHaveBeenCalledTimes(1);
+    expect(TestBed.inject(FirestoreContextService).deferPromise$).not.toHaveBeenCalled();
+  });
+
   it('distingue sessões sucessivas da mesma conta e descarta resposta antiga', () => {
     const { uid$, internals } = setup('viewer-a');
     const candidate = projection();

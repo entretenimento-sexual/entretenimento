@@ -2,8 +2,9 @@ import { TestBed } from '@angular/core/testing';
 import { Functions } from '@angular/fire/functions';
 import { BehaviorSubject, Subject } from 'rxjs';
 import type { IPublicVideoAccess, IPublicVideoProjection } from 'src/app/core/interfaces/media/i-public-video-item';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
@@ -11,12 +12,15 @@ import { PublicVideoAccessService } from './public-video-access.service';
 import { PublicVideoOwnerEnrichmentService } from './public-video-owner-enrichment.service';
 
 describe('PublicVideoAccessService / session lifecycle', () => {
+  let sessionChanges$: Subject<void>;
+  beforeEach(() => { sessionChanges$ = new Subject<void>(); });
   it('limpa acesso temporário e refresh in-flight ao trocar A por B', () => {
     const uid$ = new BehaviorSubject<string | null>('viewer-a');
 
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         {
           provide: Functions,
           useValue: {},
@@ -69,6 +73,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -109,6 +114,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         {
@@ -146,6 +152,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -175,6 +182,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -239,6 +247,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -282,6 +291,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -316,6 +326,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
@@ -347,6 +358,45 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     });
     return { service, internal, projection, access };
   }
+
+  it('invalida refresh pendente e replay concluído em nova sessão com mesmo UID', () => {
+    const { service, internal, projection, access } = createInvalidationFixture();
+    const a = projection('video-a');
+    const b = projection('video-b');
+    const completed = new Subject<{ items: IPublicVideoAccess[] }>();
+    const pending = new Subject<{ items: IPublicVideoAccess[] }>();
+    const request = vi.fn().mockReturnValueOnce(completed).mockReturnValueOnce(pending);
+    internal.requestAccessUrls$ = request;
+    const old$ = service.refreshPublicVideoUrl$(a);
+    const results: unknown[] = [];
+    old$.subscribe(item => results.push(item));
+    completed.next({ items: [access('video-a', 'old')] });
+    completed.complete();
+    expect(results[0]).toMatchObject({ url: 'https://example.test/old' });
+    const late: unknown[] = [];
+    service.refreshPublicVideoUrl$(b).subscribe(item => late.push(item));
+    sessionChanges$.next();
+    expect(internal.accessCache.size).toBe(0);
+    expect(internal.inFlightRefreshes.size).toBe(0);
+    old$.subscribe(item => late.push(item));
+    pending.next({ items: [access('video-b', 'late')] });
+    pending.complete();
+    expect(late).toEqual([null, null]);
+    expect(internal.accessCache.size).toBe(0);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('não despacha renovação criada antes de mudança operacional da sessão', () => {
+    const { service, internal, projection } = createInvalidationFixture();
+    const request = vi.fn();
+    internal.requestAccessUrls$ = request;
+    const old$ = service.refreshPublicVideoUrl$(projection('video-a'));
+    sessionChanges$.next();
+    const received: unknown[] = [];
+    old$.subscribe(item => received.push(item));
+    expect(received).toEqual([null]);
+    expect(request).not.toHaveBeenCalled();
+  });
 
   it('rejeita refresh atrasado depois de invalidar o mesmo vídeo', () => {
     const { service, internal, projection, access } = createInvalidationFixture();

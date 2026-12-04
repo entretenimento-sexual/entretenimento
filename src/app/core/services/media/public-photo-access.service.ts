@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, forkJoin, of, throwError } from 'rxjs';
+import { Observable, defer, forkJoin, of, throwError } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -15,6 +15,7 @@ import {
   IPublicPhotoProjection,
 } from 'src/app/core/interfaces/media/i-public-photo-item';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
 import {
@@ -60,6 +61,7 @@ export function isSupportedPublicPhotoAccessAudience(value: unknown): boolean {
 @Injectable({ providedIn: 'root' })
 export class PublicPhotoAccessService {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly applicationError = inject(ApplicationErrorService);
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicPhotoOwnerEnrichmentService);
   private readonly accessCache = new Map<
@@ -84,12 +86,21 @@ export class PublicPhotoAccessService {
         const normalizedUid = uid?.trim() || null;
 
         if (this.lastSessionUid !== normalizedUid) {
-          this.sessionEpoch += 1;
-          this.accessCache.clear();
+          this.invalidateSessionAccess();
         }
 
         this.lastSessionUid = normalizedUid;
       });
+    // Operational replacement/revocation may preserve the UID.
+    this.applicationError.observeSessionChanges$().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.invalidateSessionAccess());
+    this.destroyRef.onDestroy(() => this.invalidateSessionAccess());
+  }
+
+  private invalidateSessionAccess(): void {
+    this.sessionEpoch += 1;
+    this.accessCache.clear();
   }
 
   hydratePublicPhotoUrls$(
@@ -102,8 +113,13 @@ export class PublicPhotoAccessService {
       ),
     }));
 
-    return this.ownerEnrichment.enrich$(normalized).pipe(
-      switchMap((enriched) => this.hydrateAccess$(enriched))
+    const sessionScope = this.currentSessionScope();
+    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
+      this.ownerEnrichment.enrich$(normalized).pipe(
+        switchMap((enriched) => sessionScope === this.currentSessionScope()
+          ? this.hydrateAccess$(enriched) : of([])),
+        map(items => sessionScope === this.currentSessionScope() ? items : [])
+      )
     );
   }
 

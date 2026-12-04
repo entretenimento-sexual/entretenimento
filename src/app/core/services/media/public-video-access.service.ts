@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, forkJoin, of, throwError } from 'rxjs';
+import { Observable, defer, forkJoin, of, throwError } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -17,6 +17,7 @@ import {
   IPublicVideoProjection,
 } from 'src/app/core/interfaces/media/i-public-video-item';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
 import { buildPublicMediaAccessCacheKey } from './public-media-access-cache-key';
@@ -53,6 +54,7 @@ const CACHE_EXPIRY_SAFETY_MS = 30_000;
 @Injectable({ providedIn: 'root' })
 export class PublicVideoAccessService {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly applicationError = inject(ApplicationErrorService);
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicVideoOwnerEnrichmentService);
   private readonly accessCache = new Map<string, IPublicVideoAccess>();
@@ -80,15 +82,24 @@ export class PublicVideoAccessService {
         const normalizedUid = uid?.trim() || null;
 
         if (this.lastSessionUid !== normalizedUid) {
-          this.sessionEpoch += 1;
-          this.accessCache.clear();
-          this.inFlightRefreshes.clear();
-          this.invalidationRevisionByVideo.clear();
-          this.invalidationSequence = 0;
+          this.invalidateSessionAccess();
         }
 
         this.lastSessionUid = normalizedUid;
       });
+    // Operational replacement/revocation may preserve the UID.
+    this.applicationError.observeSessionChanges$().pipe(
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.invalidateSessionAccess());
+    this.destroyRef.onDestroy(() => this.invalidateSessionAccess());
+  }
+
+  private invalidateSessionAccess(): void {
+    this.sessionEpoch += 1;
+    this.accessCache.clear();
+    this.inFlightRefreshes.clear();
+    this.invalidationRevisionByVideo.clear();
+    this.invalidationSequence = 0;
   }
 
   /**
@@ -98,8 +109,13 @@ export class PublicVideoAccessService {
   hydratePublicVideoPreviews$(
     projections: readonly IPublicVideoProjection[]
   ): Observable<IPublicVideoItem[]> {
-    return this.ownerEnrichment.enrich$(projections).pipe(
-      switchMap((enriched) => this.hydrateAccess$(enriched, 'PREVIEW'))
+    const sessionScope = this.currentSessionScope();
+    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
+      this.ownerEnrichment.enrich$(projections).pipe(
+        switchMap((enriched) => sessionScope === this.currentSessionScope()
+          ? this.hydrateAccess$(enriched, 'PREVIEW') : of([])),
+        map(items => sessionScope === this.currentSessionScope() ? items : [])
+      )
     );
   }
 
@@ -110,8 +126,13 @@ export class PublicVideoAccessService {
   hydratePublicVideoUrls$(
     projections: readonly IPublicVideoProjection[]
   ): Observable<IPublicVideoItem[]> {
-    return this.ownerEnrichment.enrich$(projections).pipe(
-      switchMap((enriched) => this.hydrateAccess$(enriched, 'PLAYBACK'))
+    const sessionScope = this.currentSessionScope();
+    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
+      this.ownerEnrichment.enrich$(projections).pipe(
+        switchMap((enriched) => sessionScope === this.currentSessionScope()
+          ? this.hydrateAccess$(enriched, 'PLAYBACK') : of([])),
+        map(items => sessionScope === this.currentSessionScope() ? items : [])
+      )
     );
   }
 
@@ -140,7 +161,12 @@ export class PublicVideoAccessService {
 
     this.accessCache.delete(this.buildCacheKey(projection, sessionScope));
 
-    const refresh$: Observable<IPublicVideoItem | null> = this.requestAccessUrls$([projection], 'PLAYBACK').pipe(
+    const isCurrent = () => sessionScope === this.currentSessionScope() &&
+      requestRevision === this.currentInvalidationRevision(identityKey);
+    const refresh$: Observable<IPublicVideoItem | null> = defer(() => isCurrent()
+      ? this.requestAccessUrls$([projection], 'PLAYBACK')
+      : of({ items: [] } as PublicVideoAccessResponse)
+    ).pipe(
       map((response) => {
         // A promise de uma callable pode concluir depois de logout/troca A→B.
         // Nunca entregar nem armazenar a credencial da sessão anterior.
@@ -168,7 +194,10 @@ export class PublicVideoAccessService {
           this.inFlightRefreshes.delete(refreshKey);
         }
       }),
-      shareReplay({ bufferSize: 1, refCount: false })
+      shareReplay({ bufferSize: 1, refCount: false }),
+      // Replay is downstream of the shared response: check again for each
+      // subscriber, including one that holds an already completed refresh.
+      map(item => isCurrent() ? item : null)
     );
 
     this.inFlightRefreshes.set(refreshKey, refresh$);
