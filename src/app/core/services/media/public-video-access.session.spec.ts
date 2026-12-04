@@ -4,7 +4,6 @@ import { BehaviorSubject, Subject } from 'rxjs';
 import type { IPublicVideoAccess, IPublicVideoProjection } from 'src/app/core/interfaces/media/i-public-video-item';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
@@ -20,7 +19,6 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         {
           provide: Functions,
           useValue: {},
@@ -39,6 +37,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
           provide: MediaApplicationErrorService,
           useValue: {
             reportSilently: vi.fn(),
+            observeSessionChanges$: () => sessionChanges$,
           },
         },
         {
@@ -73,11 +72,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });
@@ -114,7 +112,6 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         {
@@ -123,7 +120,7 @@ describe('PublicVideoAccessService / session lifecycle', () => {
         },
         {
           provide: MediaApplicationErrorService,
-          useValue: { reportSilently: vi.fn() },
+          useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ },
         },
         {
           provide: PublicVideoOwnerEnrichmentService,
@@ -152,11 +149,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });
@@ -182,11 +178,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });
@@ -247,11 +242,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });
@@ -291,11 +285,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });
@@ -326,11 +319,10 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicVideoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
         { provide: Functions, useValue: {} },
         { provide: FirestoreContextService, useValue: {} },
         { provide: AuthSessionService, useValue: { uid$: uid$.asObservable() } },
-        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn() } },
+        { provide: MediaApplicationErrorService, useValue: { reportSilently: vi.fn(), observeSessionChanges$: () => sessionChanges$ } },
         { provide: PublicVideoOwnerEnrichmentService, useValue: {} },
       ],
     });

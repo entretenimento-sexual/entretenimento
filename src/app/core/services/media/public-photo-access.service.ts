@@ -15,7 +15,6 @@ import {
   IPublicPhotoProjection,
 } from 'src/app/core/interfaces/media/i-public-photo-item';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
-import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
 import {
@@ -61,7 +60,6 @@ export function isSupportedPublicPhotoAccessAudience(value: unknown): boolean {
 @Injectable({ providedIn: 'root' })
 export class PublicPhotoAccessService {
   private readonly destroyRef = inject(DestroyRef);
-  private readonly applicationError = inject(ApplicationErrorService);
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicPhotoOwnerEnrichmentService);
   private readonly accessCache = new Map<
@@ -92,7 +90,7 @@ export class PublicPhotoAccessService {
         this.lastSessionUid = normalizedUid;
       });
     // Operational replacement/revocation may preserve the UID.
-    this.applicationError.observeSessionChanges$().pipe(
+    this.errorHandler.observeSessionChanges$().pipe(
       takeUntilDestroyed(this.destroyRef)
     ).subscribe(() => this.invalidateSessionAccess());
     this.destroyRef.onDestroy(() => this.invalidateSessionAccess());

@@ -1,4 +1,5 @@
 import { Injectable, inject } from '@angular/core';
+import type { Observable } from 'rxjs';
 
 import {
   ApplicationErrorDescriptor,
@@ -38,6 +39,11 @@ export interface MediaApplicationErrorOptions {
 @Injectable({ providedIn: 'root' })
 export class MediaApplicationErrorService {
   private readonly applicationError = inject(ApplicationErrorService);
+
+  /** Reuse the global operational session lifecycle without a parallel Media authority. */
+  observeSessionChanges$(): Observable<void> {
+    return this.applicationError.observeSessionChanges$();
+  }
 
   report(
     error: unknown,

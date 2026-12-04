@@ -1,4 +1,5 @@
 import { TestBed } from '@angular/core/testing';
+import { Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
@@ -24,8 +25,10 @@ describe('MediaApplicationErrorService', () => {
         severity: 'error' as const,
       },
     };
+    const sessionChanges$ = new Subject<void>();
     const applicationErrorMock = {
       report: vi.fn(() => descriptor),
+      observeSessionChanges$: vi.fn(() => sessionChanges$),
     };
 
     TestBed.configureTestingModule({
@@ -41,9 +44,25 @@ describe('MediaApplicationErrorService', () => {
     return {
       service: TestBed.inject(MediaApplicationErrorService),
       applicationErrorMock,
+      sessionChanges$,
       descriptor,
     };
   }
+
+  it('propaga mudanças da sessão canônica sem criar outra fonte ou apresentar erro', () => {
+    const { service, applicationErrorMock, sessionChanges$ } = configure();
+    const changes$ = service.observeSessionChanges$();
+    expect(changes$).toBe(sessionChanges$);
+    const received = vi.fn();
+    const sub = changes$.subscribe(received);
+    expect(received).not.toHaveBeenCalled();
+    sessionChanges$.next();
+    expect(received).toHaveBeenCalledTimes(1);
+    expect(applicationErrorMock.observeSessionChanges$).toHaveBeenCalledOnce();
+    expect(applicationErrorMock.report).not.toHaveBeenCalled();
+    sub.unsubscribe();
+    expect(sessionChanges$.observed).toBe(false);
+  });
 
   it('entrega os catálogos canônicos de Media à fronteira global', () => {
     const { service, applicationErrorMock } = configure();
