@@ -3,7 +3,6 @@ import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
-import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
 import { By } from '@angular/platform-browser';
@@ -11,6 +10,8 @@ import { By } from '@angular/platform-browser';
 import { describe, beforeEach, it, expect, vi } from 'vitest';
 
 import { NavbarComponent } from './navbar.component';
+import { HeaderModule } from '../header.module';
+import { readFileSync } from 'node:fs';
 import { Auth } from '@angular/fire/auth';
 
 import { AuthSessionService } from '../../core/services/autentication/auth/auth-session.service';
@@ -91,8 +92,8 @@ describe('NavbarComponent', () => {
     document.documentElement.removeAttribute('data-hc');
 
     await TestBed.configureTestingModule({
-      declarations: [NavbarComponent],
       imports: [
+        HeaderModule,
         DummyRouteComponent,
         RouterTestingModule.withRoutes([
           { path: 'login', component: DummyRouteComponent },
@@ -122,7 +123,8 @@ describe('NavbarComponent', () => {
           },
         },
       ],
-      schemas: [NO_ERRORS_SCHEMA],
+      errorOnUnknownElements: true,
+      errorOnUnknownProperties: true,
     }).compileComponents();
 
     router = TestBed.inject(Router);
@@ -142,8 +144,14 @@ describe('NavbarComponent', () => {
     fixture.detectChanges();
   });
 
-  it('deve criar o componente', () => {
+  it('deve criar o componente com as dependências reais do HeaderModule', () => {
     expect(component).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('app-logo img')).not.toBeNull();
+  });
+
+  it('mantém o header inicial livre do agregado Angular Material', () => {
+    const source = readFileSync('src/app/header/header.module.ts', 'utf8');
+    expect(source).not.toMatch(/\bSharedMaterialModule\b/);
   });
 
   it('deve alternar o sidebar ao chamar onToggleSidebar()', () => {

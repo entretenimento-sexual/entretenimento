@@ -10,7 +10,6 @@ import {
   LegalUpdateNoticeBridgeComponent,
 } from './legal-update-notice-bridge/legal-update-notice-bridge.component';
 
-import { SharedMaterialModule } from 'src/app/shared/shared-material.module';
 import { ImageFallbackDirective } from 'src/app/shared/directives/image-fallback.directive';
 import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar.directive';
 
@@ -24,7 +23,6 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
     ProfileAvatarDirective,
     CommonModule,
     RouterModule,
-    SharedMaterialModule,
     ImageFallbackDirective,
     LegalUpdateNoticeBridgeComponent,
   ],
