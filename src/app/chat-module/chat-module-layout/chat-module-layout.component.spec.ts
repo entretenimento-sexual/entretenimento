@@ -267,7 +267,7 @@ describe('ChatModuleLayoutComponent', () => {
     component.canSendCurrentMessage.set(true);
     component.messageContent = 'texto para A';
     await component.sendMessage();
-    expect(orchestrator.send$).toHaveBeenCalledWith('chat-1', 'texto para A', expect.any(String));
+    expect(orchestrator.send$).toHaveBeenCalledWith('chat-1', 'texto para A', expect.any(String), 'u1');
 
     selection.selectedChatId.mockReturnValue('chat-2');
     selectedChatId$.next('chat-2');
@@ -412,7 +412,7 @@ describe('ChatModuleLayoutComponent', () => {
     rejectHash(new Error('late hash'));
     await old;
     expect(hash).toHaveBeenCalledTimes(2);
-    expect(orchestrator.send$).toHaveBeenCalledExactlyOnceWith('chat-1', 'texto novo', expect.any(String));
+    expect(orchestrator.send$).toHaveBeenCalledExactlyOnceWith('chat-1', 'texto novo', expect.any(String), 'u1');
     expect(component.isSendingMessage()).toBe(true);
     expect(component.messageContent).toBe('texto novo');
     expect(errors.report).not.toHaveBeenCalled();
