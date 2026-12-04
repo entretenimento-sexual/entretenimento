@@ -17,8 +17,8 @@
 import { DestroyRef, Injectable } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 
-import { combineLatest, defer, from, Observable, of } from 'rxjs';
-import { catchError, defaultIfEmpty, filter, finalize, map, mergeMap, switchMap, take, takeUntil, tap, toArray } from 'rxjs/operators';
+import { combineLatest, defer, from, Observable, of, Subject } from 'rxjs';
+import { catchError, defaultIfEmpty, finalize, map, mergeMap, switchMap, take, takeUntil, tap, toArray } from 'rxjs/operators';
 import { DirectReceiptWriteQueue } from './direct-receipt-write-queue';
 
 import { Message } from 'src/app/core/interfaces/interfaces-chat/message.interface';
@@ -46,6 +46,7 @@ export class DirectReceiptsService {
   private readonly maxConfirmedEntries = 512;
   private receiptSessionUid: string | null = null;
   private receiptSessionEpoch = 0;
+  private readonly sessionInvalidated$ = new Subject<void>();
   private destroyed = false;
 
   private rememberConfirmed(key: string): void {
@@ -75,17 +76,26 @@ export class DirectReceiptsService {
     ]).pipe(takeUntilDestroyed(destroyRef)).subscribe(([uid, allowed]) => {
       const activeUid = allowed ? uid : null;
       if (this.receiptSessionUid !== activeUid) {
-        this.receiptSessionEpoch++;
-        this.confirmedTransitions.clear();
         this.receiptSessionUid = activeUid;
+        this.invalidateReceiptSession();
       }
     });
+    // Operational session replacement can keep the same UID and access gate.
+    // Reuse the canonical in-memory lifecycle, not another Firebase listener.
+    this.applicationError.observeSessionChanges$().pipe(takeUntilDestroyed(destroyRef))
+      .subscribe(() => this.invalidateReceiptSession());
     destroyRef.onDestroy(() => {
       this.destroyed = true;
-      this.receiptSessionEpoch++;
       this.receiptSessionUid = null;
-      this.confirmedTransitions.clear();
+      this.invalidateReceiptSession();
+      this.sessionInvalidated$.complete();
     });
+  }
+
+  private invalidateReceiptSession(): void {
+    this.receiptSessionEpoch++;
+    this.confirmedTransitions.clear();
+    this.sessionInvalidated$.next();
   }
 
   /**
@@ -116,6 +126,7 @@ export class DirectReceiptsService {
       return of(0);
     }
 
+    const epoch = this.receiptSessionEpoch;
     const candidates = this.pickReceiptTransitions(safeUid, safeMessages);
     if (!candidates.length) {
       return of(0);
@@ -130,13 +141,12 @@ export class DirectReceiptsService {
       take(1),
       switchMap(([uid, canListen]) => {
         if (this.destroyed || uid !== safeUid || !canListen ||
-            this.receiptSessionUid !== safeUid) return of(0);
-        const epoch = this.receiptSessionEpoch;
+            this.receiptSessionUid !== safeUid || epoch !== this.receiptSessionEpoch) return of(0);
 
         // Do not let already confirmed/in-flight entries consume the bounded
         // batch ahead of fresh receipts. Recheck again at actual dispatch.
         const transitions = candidates.filter(transition =>
-          !this.isTransitionCovered(this.transitionKey(safeUid, safeChatId, transition))
+          !this.isTransitionCovered(this.transitionKey(epoch, safeUid, safeChatId, transition))
         ).slice(0, this.maxUpdatesPerTick);
         if (!transitions.length) return of(0);
 
@@ -145,7 +155,7 @@ export class DirectReceiptsService {
             defer(() => {
               // Coalesce apenas a MESMA transição. delivered -> read deve
               // continuar possível quando o snapshot local avançar de status.
-              const key = this.transitionKey(safeUid, safeChatId, transition);
+              const key = this.transitionKey(epoch, safeUid, safeChatId, transition);
               if (this.destroyed || epoch !== this.receiptSessionEpoch ||
                   this.receiptSessionUid !== safeUid || this.isTransitionCovered(key)) {
                 return of({ index, confirmed: false });
@@ -160,7 +170,8 @@ export class DirectReceiptsService {
                 return this.chatService.updateMessageStatus(
                   safeChatId,
                   transition.messageId,
-                  transition.nextStatus
+                  transition.nextStatus,
+                  safeUid
                 ).pipe(map(() => {
                   const confirmed = !this.destroyed && epoch === this.receiptSessionEpoch &&
                     this.receiptSessionUid === safeUid;
@@ -187,9 +198,7 @@ export class DirectReceiptsService {
               );
             }), this.maxConcurrentUpdates),
           toArray(),
-          takeUntil(access$.pipe(
-            filter(([activeUid, allowed]) => activeUid !== safeUid || !allowed)
-          )),
+          takeUntil(this.sessionInvalidated$),
           takeUntilDestroyed(this.destroyRef),
           tap((results) => {
             const confirmed = results
@@ -271,8 +280,8 @@ export class DirectReceiptsService {
       });
   }
 
-  private transitionKey(uid: string, chatId: string, transition: ReceiptTransition): string {
-    return JSON.stringify([uid, chatId, transition.messageId, transition.nextStatus]);
+  private transitionKey(epoch: number, uid: string, chatId: string, transition: ReceiptTransition): string {
+    return JSON.stringify([epoch, uid, chatId, transition.messageId, transition.nextStatus]);
   }
 
   private isTransitionCovered(key: string): boolean {

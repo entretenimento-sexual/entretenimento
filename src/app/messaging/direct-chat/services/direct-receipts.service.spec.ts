@@ -7,6 +7,7 @@ describe('DirectReceiptsService', () => {
   function setup(updateResult = of(void 0)) {
     const updateMessageStatus = vi.fn((_chatId: string, _messageId: string, _status: string) => updateResult as any);
     const report = vi.fn();
+    const sessionChanges = new Subject<void>();
     const log = vi.fn();
     const uid = new BehaviorSubject<string | null>('me');
     const canListen = new BehaviorSubject(true);
@@ -27,7 +28,7 @@ describe('DirectReceiptsService', () => {
 
     const service = new DirectReceiptsService(
       { updateMessageStatus } as any,
-      { report } as any,
+      { report, observeSessionChanges$: () => sessionChanges.asObservable() } as any,
       { log } as any,
       {
         authUid$: uid.asObservable(),
@@ -36,7 +37,7 @@ describe('DirectReceiptsService', () => {
       destroyRef as any
     );
 
-    return { service, updateMessageStatus, report, log, uid, canListen, destroy };
+    return { service, updateMessageStatus, report, log, uid, canListen, sessionChanges, destroy };
   }
 
   it('encerra o listener de sessão quando o injector destrói o serviço', () => {
@@ -76,13 +77,15 @@ describe('DirectReceiptsService', () => {
       1,
       'chat-1',
       'm1',
-      'delivered'
+      'delivered',
+      'me'
     );
     expect(updateMessageStatus).toHaveBeenNthCalledWith(
       2,
       'chat-1',
       'm2',
-      'read'
+      'read',
+      'me'
     );
   });
 
@@ -165,7 +168,7 @@ describe('DirectReceiptsService', () => {
     ]));
     expect(count).toBe(1);
     expect(updateMessageStatus).toHaveBeenCalledTimes(1);
-    expect(updateMessageStatus).toHaveBeenCalledWith('chat-1', 'm1', 'delivered');
+    expect(updateMessageStatus).toHaveBeenCalledWith('chat-1', 'm1', 'delivered', 'me');
   });
 
   it('ignora autoria ausente, divergente e destinatário incompatível', async () => {
@@ -179,7 +182,7 @@ describe('DirectReceiptsService', () => {
     ] as any));
     expect(count).toBe(1);
     expect(updateMessageStatus).toHaveBeenCalledTimes(1);
-    expect(updateMessageStatus).toHaveBeenCalledWith('chat-1', 'legacy', 'delivered');
+    expect(updateMessageStatus).toHaveBeenCalledWith('chat-1', 'legacy', 'delivered', 'me');
   });
 
   it('coalesce chamadas simultâneas para a mesma transição enquanto aguarda confirmação', async () => {
@@ -343,6 +346,41 @@ describe('DirectReceiptsService', () => {
     expect(updateMessageStatus).toHaveBeenCalledTimes(2);
   });
 
+  it('invalida confirmações e comandos diferidos em nova sessão com mesmo UID', async () => {
+    const { service, sessionChanges, updateMessageStatus } = setup();
+    const messages = [{ id: 'same-uid', senderId: 'peer', status: 'sent' }] as any;
+    expect(await firstValueFrom(service.markDeliveredAsRead$('chat-1', 'me', messages))).toBe(1);
+    const old$ = service.markDeliveredAsRead$('chat-1', 'me', messages);
+    sessionChanges.next();
+    expect(await firstValueFrom(old$)).toBe(0);
+    expect(await firstValueFrom(service.markDeliveredAsRead$('chat-1', 'me', messages))).toBe(1);
+    expect(updateMessageStatus).toHaveBeenCalledTimes(2);
+  });
+
+  it('cancela lotes ativos e enfileirados após mudança operacional com mesmo UID', async () => {
+    const { service, sessionChanges, updateMessageStatus, report } = setup();
+    const pending = new Subject<void>();
+    updateMessageStatus.mockReturnValue(pending.asObservable());
+    const messages = Array.from({ length: 10 }, (_, i) =>
+      ({ id: 'session-' + i, senderId: 'peer', status: 'sent' }) as any);
+    const next = vi.fn();
+    const a = service.markDeliveredAsRead$('chat-1', 'me', messages).subscribe(next);
+    const b = service.markDeliveredAsRead$('chat-2', 'me', messages).subscribe(next);
+    expect(updateMessageStatus).toHaveBeenCalledTimes(5);
+    sessionChanges.next();
+    pending.error(new Error('old session'));
+    await Promise.resolve();
+    expect(pending.observers).toHaveLength(0);
+    expect(updateMessageStatus).toHaveBeenCalledTimes(5);
+    expect(next).not.toHaveBeenCalled();
+    expect(report).not.toHaveBeenCalled();
+    updateMessageStatus.mockReturnValue(of(void 0));
+    expect(await firstValueFrom(service.markDeliveredAsRead$('chat-1', 'me', messages))).toBe(10);
+    expect(updateMessageStatus).toHaveBeenCalledTimes(15);
+    a.unsubscribe();
+    b.unsubscribe();
+  });
+
   it('falha de escrita não ativa deduplicação temporal', async () => {
     const { service, updateMessageStatus } = setup();
     updateMessageStatus.mockImplementationOnce(() => throwError(() => new Error('offline')));
@@ -404,7 +442,7 @@ describe('DirectReceiptsService', () => {
     expect(await firstValueFrom(service.markDeliveredAsRead$('chat-1', 'me', old))).toBe(50);
     expect(await firstValueFrom(service.markDeliveredAsRead$('chat-1', 'me', [...old, fresh]))).toBe(1);
     expect(updateMessageStatus).toHaveBeenCalledTimes(51);
-    expect(updateMessageStatus).toHaveBeenLastCalledWith('chat-1', 'fresh', 'delivered');
+    expect(updateMessageStatus).toHaveBeenLastCalledWith('chat-1', 'fresh', 'delivered', 'me');
   });
 
   it('não deixa recibos em voo ocuparem o limite de uma nova chamada', async () => {

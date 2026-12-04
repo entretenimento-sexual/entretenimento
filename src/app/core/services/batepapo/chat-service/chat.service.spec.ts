@@ -157,6 +157,17 @@ describe('ChatService canonical errors', () => {
     expect(applicationError.report).toHaveBeenCalledTimes(1);
   });
 
+  it('não despacha recibo cuja identidade esperada diverge da sessão', async () => {
+    const { service, msgsRepo, applicationError } = createHarness();
+    const value = await firstValueFrom(
+      service.updateMessageStatus('chat-1', 'message-1', 'delivered', 'another-user'),
+      { defaultValue: 'cancelled' }
+    );
+    expect(value).toBe('cancelled');
+    expect(msgsRepo.updateMessageStatus$).not.toHaveBeenCalled();
+    expect(applicationError.report).not.toHaveBeenCalled();
+  });
+
   it('recibo não publica erro tardio de outra sessão', () => {
     const { service, applicationError, msgsRepo, uid$ } = createHarness();
     const pending = new Subject<void>();

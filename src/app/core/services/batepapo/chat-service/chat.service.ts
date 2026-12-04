@@ -8,7 +8,7 @@
 // - Erros: ApplicationErrorService centraliza diagnóstico e apresentação declarativa.
 // =============================================================================
 import { Injectable, OnDestroy } from '@angular/core';
-import { Observable, Subject, combineLatest, defer, of, throwError } from 'rxjs';
+import { EMPTY, Observable, Subject, combineLatest, defer, of, throwError } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
@@ -262,14 +262,18 @@ export class ChatService implements OnDestroy {
     );
   }
 
-  updateMessageStatus(chatId: string, messageId: string, status: 'sent' | 'delivered' | 'read'): Observable<void> {
+  updateMessageStatus(
+    chatId: string, messageId: string, status: 'sent' | 'delivered' | 'read',
+    expectedActorUid?: string
+  ): Observable<void> {
     const cid = (chatId ?? '').toString().trim();
     const mid = (messageId ?? '').toString().trim();
     if (!cid || !mid) return this.reportSilent('updateMessageStatus', new Error('ids inválidos'));
 
     return this.requireUidOnce$().pipe(
-      switchMap((uid) =>
-        this.sessionBoundWrite$(
+      switchMap((uid) => expectedActorUid !== undefined && expectedActorUid !== uid
+        ? EMPTY
+        : this.sessionBoundWrite$(
           uid,
           this.msgsRepo.updateMessageStatus$(cid, mid, status)
         )
