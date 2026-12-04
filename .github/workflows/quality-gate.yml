@@ -359,6 +359,15 @@ jobs:
           node --test scripts/quality/audit-vendor-css.test.mjs 2>&1 | tee logs/vendor-css-tests.log
           node scripts/quality/audit-vendor-css.mjs logs/angular-stats.json logs/vendor-css-inventory.json 2>&1 | tee logs/vendor-css-summary.log
 
+      - name: Measure reduced Font Awesome glyph catalog (experiment only)
+        if: steps.angular_build.outcome == 'success'
+        continue-on-error: true
+        shell: bash
+        run: |
+          set -eo pipefail
+          node --test scripts/quality/experiment-vendor-css.test.mjs 2>&1 | tee logs/vendor-css-experiment-tests.log
+          node scripts/quality/experiment-vendor-css.mjs logs 2>&1 | tee logs/vendor-css-experiment-summary.log
+
       - name: Run Firestore Rules and account deletion queue tests
         id: firestore_rules
         if: steps.app_install.outcome == 'success'
