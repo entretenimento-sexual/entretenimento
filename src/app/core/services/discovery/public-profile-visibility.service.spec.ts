@@ -117,7 +117,7 @@ describe('PublicProfileVisibilityService injection context', () => {
         { provide: PUBLIC_PROFILE_VISIBILITY_FIRESTORE, useValue: {
           doc: createDocument, docSnapshots: watchDocument,
         } },
-        { provide: AuthSessionService, useValue: { uid$: of('owner-1') } },
+        { provide: AuthSessionService, useValue: { authUser$: of({ uid: 'owner-1' }) } },
         { provide: PublicProfileReadBoundaryService, useValue: { readByUids$ } },
         { provide: PublicBilateralMediaAvailabilityService, useValue: {} },
       ],
@@ -159,7 +159,7 @@ describe('PublicProfileVisibilityService injection context', () => {
 
 describe('PublicProfileVisibilityService session transition', () => {
   it('revoga a disponibilidade anterior antes da confirmação da nova conta', () => {
-    const uid$ = new BehaviorSubject<string | null>('owner');
+    const authUser$ = new BehaviorSubject<{ uid: string } | null>({ uid: 'owner' });
     const snapshot$ = new Subject<DocumentSnapshot>();
     const bilateral$ = new Subject<boolean>();
     const watch = vi.fn(() => snapshot$);
@@ -168,7 +168,7 @@ describe('PublicProfileVisibilityService session transition', () => {
       { provide: PUBLIC_PROFILE_VISIBILITY_FIRESTORE, useValue: {
         doc: () => ({} as DocumentReference), docSnapshots: watch,
       } },
-      { provide: AuthSessionService, useValue: { uid$ } },
+      { provide: AuthSessionService, useValue: { authUser$ } },
       { provide: PublicProfileReadBoundaryService, useValue: {} },
       { provide: PublicBilateralMediaAvailabilityService, useValue: { watch$: () => bilateral$ } },
     ] });
@@ -181,13 +181,108 @@ describe('PublicProfileVisibilityService session transition', () => {
         exists: () => true, data: () => ({ publicMediaRevision: 1 }),
       } as unknown as DocumentSnapshot);
       expect(seen).toEqual([true]);
-      uid$.next('other');
+      authUser$.next({ uid: 'other' });
       expect(seen).toEqual([true, false]);
       expect(snapshot$.observed).toBe(false);
       bilateral$.next(false);
       expect(watch).toHaveBeenCalledOnce();
     } finally {
       sub.unsubscribe();
+      TestBed.resetTestingModule();
+    }
+  });
+});
+
+
+describe('PublicProfileVisibilityService shared active indexes', () => {
+  function setup() {
+    const authUser$ = new BehaviorSubject<{ uid: string } | null>({ uid: 'viewer' });
+    const pair$ = new BehaviorSubject(true);
+    const first$ = new Subject<DocumentSnapshot>();
+    const second$ = new Subject<DocumentSnapshot>();
+    const bilateral = vi.fn(() => pair$);
+    const watch = vi.fn()
+      .mockReturnValueOnce(first$)
+      .mockReturnValueOnce(second$);
+    TestBed.configureTestingModule({ providers: [
+      { provide: Firestore, useValue: {} },
+      { provide: PUBLIC_PROFILE_VISIBILITY_FIRESTORE, useValue: {
+        doc: () => ({} as DocumentReference), docSnapshots: watch,
+      } },
+      { provide: AuthSessionService, useValue: { authUser$ } },
+      { provide: PublicProfileReadBoundaryService, useValue: {} },
+      { provide: PublicBilateralMediaAvailabilityService, useValue: { watch$: bilateral } },
+    ] });
+    const snapshot = (revision: number): DocumentSnapshot => ({
+      metadata: { fromCache: false, hasPendingWrites: false },
+      exists: () => true, data: () => ({ publicMediaRevision: revision }),
+    }) as unknown as DocumentSnapshot;
+    return { service: TestBed.inject(PublicProfileVisibilityService), authUser$, pair$,
+      first$, second$, bilateral, watch, snapshot };
+  }
+
+  it('compartilha galeria e playback e libera todas as fontes após o último consumidor', () => {
+    const { service, authUser$, pair$, first$, second$, bilateral, watch, snapshot } = setup();
+    const available: boolean[] = [];
+    const revisions: number[] = [];
+    const a = service.watch$('owner').subscribe(value => available.push(value));
+    const b = service.watchMediaIndex$('owner').subscribe(value => revisions.push(value.mediaRevision));
+    try {
+      expect(bilateral).toHaveBeenCalledOnce();
+      expect(watch).toHaveBeenCalledOnce();
+      expect(first$.observers).toHaveLength(1);
+      expect(pair$.observers).toHaveLength(1);
+      first$.next(snapshot(7));
+      expect(available).toEqual([true]);
+      expect(revisions).toEqual([7]);
+      a.unsubscribe();
+      expect(first$.observed).toBe(true);
+      b.unsubscribe();
+      expect(first$.observed).toBe(false);
+      expect(pair$.observed).toBe(false);
+      expect(authUser$.observed).toBe(false);
+
+      const fresh: boolean[] = [];
+      const c = service.watch$('owner').subscribe(value => fresh.push(value));
+      try {
+        expect(fresh).toEqual([]);
+        expect(watch).toHaveBeenCalledTimes(2);
+        second$.next(snapshot(8));
+        expect(fresh).toEqual([true]);
+      } finally { c.unsubscribe(); }
+    } finally {
+      a.unsubscribe();
+      b.unsubscribe();
+      TestBed.resetTestingModule();
+    }
+  });
+
+  it('revoga o índice compartilhado quando o objeto User muda mantendo o mesmo UID', () => {
+    const { service, authUser$, first$, second$, watch, snapshot } = setup();
+    const seen: boolean[] = [];
+    const a = service.watch$('owner').subscribe(value => seen.push(value));
+    try {
+      first$.next(snapshot(3));
+      expect(seen).toEqual([true]);
+      authUser$.next(authUser$.value);
+      expect(watch).toHaveBeenCalledOnce();
+      authUser$.next({ uid: 'viewer' });
+      expect(seen).toEqual([true, false]);
+      expect(first$.observed).toBe(false);
+      expect(watch).toHaveBeenCalledTimes(2);
+      const late: boolean[] = [];
+      const b = service.watch$('owner').subscribe(value => late.push(value));
+      try {
+        expect(late).toEqual([false]);
+        first$.next(snapshot(99));
+        expect(seen).toEqual([true, false]);
+        second$.next(snapshot(4));
+        expect(late).toEqual([false, true]);
+        expect(seen).toEqual([true, false, true]);
+        expect(watch).toHaveBeenCalledTimes(2);
+      } finally { b.unsubscribe(); }
+    } finally {
+      a.unsubscribe();
       TestBed.resetTestingModule();
     }
   });

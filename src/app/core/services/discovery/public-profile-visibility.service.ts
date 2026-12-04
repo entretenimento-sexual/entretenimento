@@ -1,10 +1,11 @@
-import { Injectable, InjectionToken, inject } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, inject } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import {
   Firestore, doc, docSnapshots, type DocumentReference, type DocumentSnapshot,
 } from '@angular/fire/firestore';
-import { Observable, concat, defer, of, timer } from 'rxjs';
+import { Observable, ReplaySubject, concat, defer, of, timer } from 'rxjs';
 import {
-  catchError, distinctUntilChanged, exhaustMap, filter, map, repeat, startWith, switchMap, take, timeout,
+  catchError, distinctUntilChanged, exhaustMap, filter, finalize, map, repeat, share, startWith, switchMap, take, timeout,
 } from 'rxjs/operators';
 
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
@@ -101,6 +102,9 @@ export class PublicProfileVisibilityService {
   private readonly publicRead = inject(PublicProfileReadBoundaryService);
   private readonly authSession = inject(AuthSessionService);
   private readonly bilateral = inject(PublicBilateralMediaAvailabilityService);
+  private readonly destroyRef = inject(DestroyRef);
+  // Only active owners are retained. The stream itself follows the operational viewer.
+  private readonly activeIndexes = new Map<string, Observable<PublicProfileMediaIndexState>>();
 
   watch$(ownerUid: string): Observable<boolean> {
     return this.watchMediaIndex$(ownerUid).pipe(
@@ -118,8 +122,34 @@ export class PublicProfileVisibilityService {
     const uid = String(ownerUid ?? '').trim();
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(uid)) return of(UNAVAILABLE_MEDIA_INDEX);
 
-    return this.authSession.uid$.pipe(
-      switchMap((viewerUid, index) => {
+    return defer(() => {
+      const existing = this.activeIndexes.get(uid);
+      if (existing) return existing;
+
+      const shared$ = this.observeMediaIndex$(uid).pipe(
+        takeUntilDestroyed(this.destroyRef),
+        finalize(() => {
+          if (this.activeIndexes.get(uid) === shared$) this.activeIndexes.delete(uid);
+        }),
+        share({
+          connector: () => new ReplaySubject<PublicProfileMediaIndexState>(1),
+          resetOnError: true,
+          resetOnComplete: true,
+          resetOnRefCountZero: true,
+        })
+      );
+      this.activeIndexes.set(uid, shared$);
+      return shared$;
+    });
+  }
+
+  private observeMediaIndex$(uid: string): Observable<PublicProfileMediaIndexState> {
+    // Same UID can belong to a replaced Firebase User. Never replay the
+    // previous operational viewer's grant across that identity transition.
+    return this.authSession.authUser$.pipe(
+      distinctUntilChanged(),
+      switchMap((viewer, index) => {
+        const viewerUid = viewer?.uid;
         if (!viewerUid) return of(UNAVAILABLE_MEDIA_INDEX);
         const watch$ = viewerUid === uid
           ? this.watchOwnerProfileIndex$(uid)
