@@ -338,7 +338,7 @@ jobs:
         run: |
           set -o pipefail
           set -e
-          node --test scripts/quality/generate-vendor-css.test.mjs scripts/quality/experiment-vendor-css.test.mjs scripts/quality/verify-vendor-css-candidate.test.mjs 2>&1 | tee logs/vendor-css-tests.log
+          node --test scripts/quality/generate-vendor-css.test.mjs scripts/quality/experiment-vendor-css.test.mjs scripts/quality/verify-vendor-css-candidate.test.mjs scripts/quality/audit-vendor-css.test.mjs 2>&1 | tee logs/vendor-css-tests.log
           npm run build:safe -- --stats-json 2>&1 | tee logs/angular-build.log
           mapfile -t stats < <(find dist/entretenimento -type f -name stats.json)
           test "${#stats[@]}" -eq 1
