@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
-import { observeVendorGlyphs, classifyGlyphEvidence } from './chat-integrated-browser-css-observation.mjs';
+import { observeVendorGlyphs, classifyGlyphEvidence, verifyBootstrapObserverControl, summarizeBootstrapRuntime } from './chat-integrated-browser-css-observation.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -40,6 +40,8 @@ if (bootstrapCandidate) {
 }
 const cssGlyphNames = new Set(cssCandidate ? [...cssCandidate.retained, ...cssCandidate.removed, ...bootstrapCandidate.retained, ...bootstrapCandidate.removed] : []);
 const cssObserved = new Set();
+let cssObserverDocuments = 0;
+let bootstrapObserverControl = null;
 const browserEngine = resolveBrowserEngine(process.env.CHAT_BROWSER_ENGINE);
 const browserChannel = resolveBrowserChannel(browserEngine,process.env.CHAT_BROWSER_CHANNEL);
 const browserName = browserChannel ?? browserEngine;
@@ -213,6 +215,7 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   const page = await context.newPage();
   if (cssCandidate) {
     page.on('console', message => {
+      if (message.text() === '[CSS candidate observer] ready') cssObserverDocuments++;
       const match = /^\[CSS candidate glyph\] ([a-z][a-z0-9-]*)$/.exec(message.text());
       if (match && cssGlyphNames.has(match[1])) cssObserved.add(match[1]);
     });
@@ -1859,6 +1862,12 @@ try {
     browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,
     cdpMetrics:browserEngine==='chromium'
   },null,2));
+  if (bootstrapCandidate) {
+    bootstrapObserverControl = await verifyBootstrapObserverControl(browser, BASE, bootstrapCandidate);
+    writeFileSync(resolve(out, 'bootstrap-observer-control.json'), JSON.stringify(bootstrapObserverControl, null, 2));
+    console.log('Bootstrap observer control '+JSON.stringify(bootstrapObserverControl));
+    assert.equal(bootstrapObserverControl.status, 'BOOTSTRAP_OBSERVER_CONTROL_PASSED');
+  }
   if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
     await certifyBrowserMigration();
     await certifyMigrationCancellation();
@@ -2344,11 +2353,11 @@ try {
     assert.ok(evidence.retainedObserved.length > 0, 'No actual vendor glyph observed');
     assert.deepEqual(evidence.removedObserved, [], 'Removed glyph classes encountered during real application scenarios');
     console.log('CSS candidate runtime coverage '+JSON.stringify({retained: evidence.retainedObserved.length, removed: evidence.removedObserved.length}));
-    const bootstrapEvidence = classifyGlyphEvidence(bootstrapCandidate, cssObserved);
+    const bootstrapEvidence = summarizeBootstrapRuntime(bootstrapCandidate, cssObserved, cssObserverDocuments, bootstrapObserverControl);
     writeFileSync(resolve(out, 'bootstrap-candidate-runtime.json'), JSON.stringify(bootstrapEvidence, null, 2));
-    assert.ok(bootstrapEvidence.retainedObserved.length > 0, 'No actual Bootstrap utility observed');
     assert.deepEqual(bootstrapEvidence.removedObserved, [], 'Removed Bootstrap utilities encountered during real application scenarios');
-    console.log('Bootstrap candidate runtime coverage '+JSON.stringify({retained: bootstrapEvidence.retainedObserved.length, removed: bootstrapEvidence.removedObserved.length}));
+    assert.notEqual(bootstrapEvidence.status, 'BOOTSTRAP_RUNTIME_REJECTED', 'Bootstrap observer control or natural observation instrumentation failed');
+    console.log('Bootstrap candidate runtime coverage '+JSON.stringify({status: bootstrapEvidence.status, observerDocuments: cssObserverDocuments, retained: bootstrapEvidence.retainedObserved.length, removed: bootstrapEvidence.removedObserved.length}));
   }
   assert.equal(nativeRuntimeFailures.length,0,'Native runtime exceptions or unhandled rejections including friendship');
   assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions including friendship');

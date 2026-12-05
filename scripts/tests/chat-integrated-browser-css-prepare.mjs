@@ -27,7 +27,13 @@ try {
   const { original, result, retained, sources, compiled } = collectBootstrapCandidate(path.join(output, 'browser'));
   assert.ok(result.removedRules > 0 && retained.length > 0);
   assert.deepEqual(result.partiallyRemoved, [], 'Partially removed Bootstrap utilities require review');
-  const bootstrapManifest = { status: 'BOOTSTRAP_CANDIDATE_ONLY', removed: result.removed, retained, removedRules: result.removedRules, sourceFiles: sources.length, compiledFiles: compiled.length };
+  const referenceSources = new Map(retained.map(name => [name, []]));
+  for (const file of sources) {
+    const source = readFileSync(file, 'utf8');
+    const tokens = new Set(source.match(/[\w-]+/g) ?? []);
+    for (const name of retained) if (tokens.has(name)) referenceSources.get(name).push(path.relative(process.cwd(), file).replaceAll('\\', '/'));
+  }
+  const bootstrapManifest = { status: 'BOOTSTRAP_CANDIDATE_ONLY', removed: result.removed, retained, removedRules: result.removedRules, sourceFiles: sources.length, compiledFiles: compiled.length, referenceSources: Object.fromEntries([...referenceSources].map(([name, files]) => [name, files.sort()])) };
   writeFileSync(path.join(out, 'bootstrap-candidate-manifest.json'), JSON.stringify(bootstrapManifest, null, 2) + '\n');
   const parity = await verifyBootstrapParity({ original, candidate: result.css, retained, playwrightPath: process.env.CHAT_BROWSER_PLAYWRIGHT });
   writeFileSync(path.join(out, 'bootstrap-responsive-parity.json'), JSON.stringify(parity, null, 2) + '\n');
