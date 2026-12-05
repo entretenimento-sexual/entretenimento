@@ -2,6 +2,10 @@ name: WebKit Cancellation Source Build
 on:
   workflow_dispatch:
     inputs:
+      run_sdk_attribution:
+        description: 'Run real Firebase SDK attribution on the accepted preserved native candidate (no rebuild)'
+        type: boolean
+        default: false
       allow_compile:
         description: 'Authorize a new native build if no exact checkpoint exists'
         type: boolean
@@ -27,6 +31,12 @@ jobs:
       - name: Verify pinned public sources and apply both patches
         run: |
           bash -n scripts/patches/webkit/prepare-cancellation-build.sh
+          bash -n scripts/tests/run-webkit-p3-sdk-attribution.sh
+          node --check scripts/tests/webkit-sdk-transport-attribution.mjs
+          if [[ '${{ inputs.run_sdk_attribution }}' == 'true' && '${{ inputs.allow_compile }}' == 'true' ]]; then
+            echo 'SDK attribution requires restoration without new compilation' >&2
+            exit 1
+          fi
           bash scripts/patches/webkit/prepare-cancellation-build.sh check
           node --check scripts/tests/webkit-cancellation-fix-acceptance.mjs
       - name: Upload source evidence
@@ -784,6 +794,26 @@ jobs:
             '
           ) 2>&1 | tee "$out/diagnostic-runtime.log"
           grep -Fxq diagnostic_status=segv_backtrace_captured "$diagnostic/status.txt"
+      - name: Set up Node for optional native SDK attribution
+        if: inputs.run_sdk_attribution == true
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
+          cache: npm
+      - name: Set up Java for optional native SDK attribution
+        if: inputs.run_sdk_attribution == true
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Run real Firebase SDK on accepted preserved native engine
+        if: inputs.run_sdk_attribution == true
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm ci
+          bash scripts/tests/run-webkit-p3-sdk-attribution.sh
       - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4

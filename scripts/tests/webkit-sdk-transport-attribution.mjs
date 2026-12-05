@@ -3,8 +3,9 @@
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createRequire } from 'node:module';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { resolve } from 'node:path';
+import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { createHash } from 'node:crypto';
+import { isAbsolute, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
@@ -18,18 +19,32 @@ assert.ok(['abrupt','drain-disable'].includes(mode));
 const runner=resolve(process.env.CHAT_BROWSER_PLAYWRIGHT);
 assert.equal(createRequire(runner)('./package.json').version,'1.56.1');
 const {webkit}=await import(pathToFileURL(runner).href);
-const require=createRequire(import.meta.url);
-const viteRequire=createRequire(require.resolve('vite/package.json'));
-const {build}=viteRequire('esbuild');
-const bundle=await build({entryPoints:['scripts/tests/firebase-webchannel-probe-client.mjs'],
-  bundle:true,write:false,platform:'browser',format:'esm',target:'es2022'});
+// An explicit pair is required for the separate native WPE experiment.
+// The distributed Playwright browser and its existing strict probe remain the default.
+const candidateExecutable=process.env.WEBKIT_P3_EXECUTABLE;
+const candidateBundle=process.env.WEBKIT_P3_CLIENT_BUNDLE;
+assert.equal(Boolean(candidateExecutable),Boolean(candidateBundle),'Incomplete native candidate configuration');
+let clientSource;
+if(candidateExecutable){
+  assert.ok(isAbsolute(candidateExecutable)&&isAbsolute(candidateBundle),'Absolute candidate paths required');
+  clientSource=await readFile(candidateBundle,'utf8');
+}else{
+  const require=createRequire(import.meta.url);
+  const viteRequire=createRequire(require.resolve('vite/package.json'));
+  const {build}=viteRequire('esbuild');
+  const bundle=await build({entryPoints:['scripts/tests/firebase-webchannel-probe-client.mjs'],
+    bundle:true,write:false,platform:'browser',format:'esm',target:'es2022'});
+  clientSource=bundle.outputFiles[0].text;
+}
+assert.ok(clientSource.length>0,'Empty Firebase client bundle');
 const directory=resolve('artifacts/webkit-sdk-transport');
 await mkdir(directory,{recursive:true});
-const evidence={mode,passed:false,controls:null,network:[],xhr:[],timing:[],nativeErrors:[],pageErrors:[],blockedExternal:0};
+const evidence={mode,runnerKind:candidateExecutable?'preserved-native-wpe':'distributed-playwright',
+  clientBundleSha256:createHash('sha256').update(clientSource).digest('hex'),passed:false,controls:null,network:[],xhr:[],timing:[],nativeErrors:[],pageErrors:[],blockedExternal:0};
 const server=http.createServer((req,res)=>{
   res.setHeader('Cache-Control','no-store');
   if(req.url==='/client.js'){
-    res.setHeader('Content-Type','text/javascript');res.end(bundle.outputFiles[0].text);return;
+    res.setHeader('Content-Type','text/javascript');res.end(clientSource);return;
   }
   if(req.url!=='/'&&req.url!=='/next'){res.writeHead(404);res.end();return;}
   res.setHeader('Content-Type','text/html');
@@ -50,7 +65,7 @@ const safeType=value=>['xhr','fetch','xmlhttprequest','other'].includes(value)?v
 const handles=new Map();
 let browser,context;
 try{
-  browser=await webkit.launch({headless:true});
+  browser=await webkit.launch({headless:true,...(candidateExecutable?{executablePath:candidateExecutable}:{})});
   evidence.browserVersion=browser.version();
   context=await browser.newContext({serviceWorkers:'block'});
   await context.route('**/*',route=>{
@@ -134,7 +149,7 @@ try{
   server.closeAllConnections();
   await new Promise(ok=>server.close(ok));
   await writeFile(resolve(directory,'evidence.json'),JSON.stringify(evidence,null,2));
-  console.log('SDK transport attribution '+JSON.stringify({mode,passed:evidence.passed,
+  console.log('SDK transport attribution '+JSON.stringify({mode,runnerKind:evidence.runnerKind,clientBundleSha256:evidence.clientBundleSha256,passed:evidence.passed,
     browserVersion:evidence.browserVersion,network:evidence.network.reduce((counts,row)=>{
       const key=row.rpc+':'+row.type;counts[key]=(counts[key]??0)+1;return counts;
     },{}),xhr:evidence.xhr.length,timing:evidence.timing,activeBeforeNavigation:evidence.activeBeforeNavigation,
