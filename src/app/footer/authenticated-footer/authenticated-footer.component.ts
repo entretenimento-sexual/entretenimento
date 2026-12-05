@@ -1,5 +1,6 @@
 // src/app/footer/authenticated-footer/authenticated-footer.component.ts
 import { ChangeDetectionStrategy, Component } from '@angular/core';
+import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 
 @Component({
   selector: 'app-authenticated-footer',
@@ -9,5 +10,6 @@ import { ChangeDetectionStrategy, Component } from '@angular/core';
   standalone: false,
 })
 export class AuthenticatedFooterComponent {
+  readonly institution = PLATFORM_INSTITUTIONAL_IDENTITY;
   readonly currentYear = new Date().getFullYear();
 }

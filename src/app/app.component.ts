@@ -1,3 +1,4 @@
+import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 // src/app/app.component.ts
 // Componente raiz da aplicação.
 //
@@ -37,7 +38,7 @@ import { PlatformSubscriptionReconciliationService } from './payments-core/appli
   standalone: false,
 })
 export class AppComponent implements OnInit {
-  title = 'entretenimento';
+  title = PLATFORM_INSTITUTIONAL_IDENTITY.displayName;
   private readonly sessionExit = inject(AuthSessionExitService);
   private readonly notificationSessionLifecycle = inject(NotificationSessionLifecycleService);
   private readonly logoutService = inject(LogoutService);

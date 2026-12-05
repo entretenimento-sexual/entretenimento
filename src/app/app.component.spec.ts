@@ -1,3 +1,4 @@
+import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 // src/app/app.component.spec.ts
 import { Component, NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
@@ -102,9 +103,9 @@ describe('AppComponent', () => {
     expect(fixture.componentInstance).toBeTruthy();
   });
 
-  it(`should have title 'entretenimento'`, () => {
+  it('should expose the canonical institutional title', () => {
     const fixture = TestBed.createComponent(AppComponent);
-    expect(fixture.componentInstance.title).toBe('entretenimento');
+    expect(fixture.componentInstance.title).toBe(PLATFORM_INSTITUTIONAL_IDENTITY.displayName);
   });
 
   it('expõe um link de salto para o conteúdo roteado', () => {
