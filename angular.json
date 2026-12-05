@@ -91,7 +91,7 @@
               "namedChunks": false,
               "styles": [
                 "src/styles/reset.css",
-                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "generated/vendor-css/bootstrap.css",
                 "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
                 "src/styles/angular-material-bridge.css",
                 "generated/vendor-css/fontawesome.css",
@@ -264,7 +264,7 @@
               "namedChunks": false,
               "styles": [
                 "src/styles/reset.css",
-                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "generated/vendor-css/bootstrap.css",
                 "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
                 "src/styles/angular-material-bridge.css",
                 "generated/vendor-css/fontawesome.css",
@@ -427,7 +427,7 @@
               "namedChunks": false,
               "styles": [
                 "src/styles/reset.css",
-                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "generated/vendor-css/bootstrap.css",
                 "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
                 "src/styles/angular-material-bridge.css",
                 "generated/vendor-css/fontawesome.css",
@@ -594,7 +594,7 @@
               "namedChunks": false,
               "styles": [
                 "src/styles/reset.css",
-                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "generated/vendor-css/bootstrap.css",
                 "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
                 "src/styles/angular-material-bridge.css",
                 "generated/vendor-css/fontawesome.css",
@@ -676,7 +676,7 @@
               "namedChunks": true,
               "styles": [
                 "src/styles/reset.css",
-                "node_modules/bootstrap/dist/css/bootstrap.min.css",
+                "generated/vendor-css/bootstrap.css",
                 "node_modules/@angular/material/prebuilt-themes/indigo-pink.css",
                 "src/styles/angular-material-bridge.css",
                 "generated/vendor-css/fontawesome.css",

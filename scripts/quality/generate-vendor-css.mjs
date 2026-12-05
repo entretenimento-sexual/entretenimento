@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import { collectUsage, inventoryVendor } from './audit-vendor-css.mjs';
 import { reduceGlyphCatalog } from './experiment-vendor-css.mjs';
 import { glyphClasses } from './verify-vendor-css-candidate.mjs';
+import { generateBootstrapCatalog } from './generate-bootstrap-catalog.mjs';
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const vendor = 'node_modules/@fortawesome/fontawesome-free/css';
@@ -21,7 +22,7 @@ export function generateCatalog(css, tokens, full = false) {
   const retained = glyphClasses(result.css);
   return { css: result.css.replaceAll('../webfonts/', '../../node_modules/@fortawesome/fontawesome-free/webfonts/'), original, retained, removedRules: result.removedRules };
 }
-export function generateVendorCss({ full = process.env.FONT_AWESOME_FULL_CATALOG === '1' } = {}) {
+export function generateVendorCss({ full = process.env.FONT_AWESOME_FULL_CATALOG === '1', fullBootstrap = process.env.BOOTSTRAP_FULL_CATALOG === '1' } = {}) {
   const policy = JSON.parse(readFileSync(path.join(root, 'scripts/quality/fontawesome-certified-glyphs.json'), 'utf8'));
   assert.equal(policy.retained.length, new Set(policy.retained).size, 'Duplicate certified glyph');
   const sources = ['src', 'node_modules/@ng-bootstrap/ng-bootstrap/fesm2022'].flatMap(dir => walk(path.join(root, dir)));
@@ -40,10 +41,17 @@ export function generateVendorCss({ full = process.env.FONT_AWESOME_FULL_CATALOG
   const removed = [...original].filter(name => !retained.has(name)).sort();
   if (!full) assert.ok(removed.length > 0, 'No glyph classes removed');
   const manifest = { status: full ? 'FULL_CATALOG_FALLBACK' : 'REDUCED_CATALOG', sourceFiles: sources.length, changes, removed, retained: [...retained].sort() };
+  const bootstrapPolicy = JSON.parse(readFileSync(path.join(root, 'scripts/quality/bootstrap-certified-utilities.json'), 'utf8'));
+  const bootstrapVersion = JSON.parse(readFileSync(path.join(root, 'node_modules/bootstrap/package.json'), 'utf8')).version;
+  const bootstrapOriginal = readFileSync(path.join(root, 'node_modules/bootstrap/dist/css/bootstrap.min.css'), 'utf8');
+  const bootstrap = generateBootstrapCatalog(bootstrapOriginal, tokens, bootstrapPolicy, bootstrapVersion, fullBootstrap);
+  const { css: bootstrapCss, ...bootstrapManifest } = bootstrap;
+  manifest.bootstrap = { ...bootstrapManifest, version: bootstrapVersion, sourceBytesRemoved: Buffer.byteLength(bootstrapOriginal) - Buffer.byteLength(bootstrapCss) };
+  generated.push({ file: 'bootstrap.css', css: bootstrapCss });
   mkdirSync(path.join(root, target), { recursive: true });
   for (const { file, css } of generated) writeFileSync(path.join(root, target, file), css);
   writeFileSync(path.join(root, target, 'manifest.json'), JSON.stringify(manifest, null, 2) + '\n');
-  console.log(JSON.stringify({ status: manifest.status, retained: retained.size, removed: removed.length, changes }));
+  console.log(JSON.stringify({ status: manifest.status, retained: retained.size, removed: removed.length, changes, bootstrap: { status: bootstrapManifest.status, retained: bootstrapManifest.retained.length, removed: bootstrapManifest.removed.length, removedRules: bootstrapManifest.removedRules } }));
   return manifest;
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) generateVendorCss();

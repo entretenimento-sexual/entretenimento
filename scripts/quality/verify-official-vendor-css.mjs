@@ -18,7 +18,10 @@ for (const name of ['fontawesome.css', 'brands.css']) {
   assert.ok((contributions.get(generated) ?? 0) > 0, 'Missing generated CSS contribution: ' + generated);
   assert.ok(!contributions.has('node_modules/@fortawesome/fontawesome-free/css/' + name), 'Full vendor catalog unexpectedly bundled: ' + name);
 }
-const removed = new Set(manifest.removed), references = [];
+assert.equal(manifest.bootstrap.status, 'REDUCED_BOOTSTRAP_CATALOG', 'Canonical CI must certify reduced Bootstrap');
+assert.ok((contributions.get('generated/vendor-css/bootstrap.css') ?? 0) > 0, 'Missing generated Bootstrap contribution');
+assert.ok(!contributions.has('node_modules/bootstrap/dist/css/bootstrap.min.css'), 'Full Bootstrap unexpectedly bundled');
+const removed = new Set([...manifest.removed, ...manifest.bootstrap.removed]), references = [];
 function scan(dir) {
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
     const filename = path.join(dir, entry.name);
@@ -30,7 +33,7 @@ function scan(dir) {
   }
 }
 scan('dist/entretenimento/browser');
-const report = { status: references.length ? 'REJECTED' : 'OFFICIAL_REDUCED_CATALOG_VERIFIED', rawBytes: bundle.rawBytes, initialCssBytes: bytes, transferBytesRounded: bundle.estimatedTransferBytesRounded, initialFiles: bundle.initialFiles, retainedGlyphClasses: manifest.retained.length, removedGlyphClasses: removed.size, references };
+const report = { status: references.length ? 'REJECTED' : 'OFFICIAL_REDUCED_CATALOG_VERIFIED', rawBytes: bundle.rawBytes, initialCssBytes: bytes, transferBytesRounded: bundle.estimatedTransferBytesRounded, initialFiles: bundle.initialFiles, retainedGlyphClasses: manifest.retained.length, removedGlyphClasses: manifest.removed.length, retainedBootstrapClasses: manifest.bootstrap.retained.length, removedBootstrapClasses: manifest.bootstrap.removed.length, bootstrapBytes: contributions.get('generated/vendor-css/bootstrap.css'), targetReached: bundle.rawBytes <= 2600000, references };
 writeFileSync(reportPath, JSON.stringify(report, null, 2) + '\n');
 console.log(JSON.stringify(report, null, 2));
-assert.deepEqual(references, [], 'Removed glyph classes found in official compiled output');
+assert.deepEqual(references, [], 'Removed vendor classes found in official compiled output');

@@ -1,0 +1,26 @@
+{
+  "version": "5.3.8",
+  "certificationRun": 47523147971,
+  "artifact": 15934147880,
+  "retained": [
+    "align-items-center",
+    "d-block",
+    "d-flex",
+    "d-inline-flex",
+    "flex-column",
+    "flex-wrap",
+    "gap-2",
+    "justify-content-between",
+    "m-0",
+    "m-1",
+    "m-2",
+    "mb-2",
+    "mb-3",
+    "me-auto",
+    "mt-2",
+    "mt-3",
+    "p-1"
+  ],
+  "removedCount": 1237,
+  "removedSha256": "5aaabd5b0ca1c4440a1896180746b555a15a704c8de06ff2a555091f060930dc"
+}
