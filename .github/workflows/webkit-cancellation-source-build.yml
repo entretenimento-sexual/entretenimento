@@ -2,6 +2,10 @@ name: WebKit Cancellation Source Build
 on:
   workflow_dispatch:
     inputs:
+      run_integrated_certification:
+        description: 'Run strict Chat and migration on preserved WPE after SDK qualification'
+        type: boolean
+        default: false
       run_sdk_attribution:
         description: 'Run real Firebase SDK attribution on the accepted preserved native candidate (no rebuild)'
         type: boolean
@@ -33,6 +37,13 @@ jobs:
           bash -n scripts/patches/webkit/prepare-cancellation-build.sh
           bash -n scripts/tests/run-webkit-p3-sdk-attribution.sh
           node --check scripts/tests/webkit-sdk-transport-attribution.mjs
+          bash -n scripts/tests/run-webkit-p3-integrated.sh
+          node --check scripts/tests/webkit-p3-browser-server.mjs
+          node --check scripts/tests/chat-integrated-browser.e2e.mjs
+          if [[ '${{ inputs.run_integrated_certification }}' == 'true' && '${{ inputs.run_sdk_attribution }}' != 'true' ]]; then
+            echo 'Integrated candidate requires SDK qualification in the same run' >&2
+            exit 1
+          fi
           if [[ '${{ inputs.run_sdk_attribution }}' == 'true' && '${{ inputs.allow_compile }}' == 'true' ]]; then
             echo 'SDK attribution requires restoration without new compilation' >&2
             exit 1
@@ -814,6 +825,14 @@ jobs:
           set -euo pipefail
           npm ci
           bash scripts/tests/run-webkit-p3-sdk-attribution.sh
+      - name: Run independent strict integrated certification on native candidate
+        if: inputs.run_integrated_certification == true
+        timeout-minutes: 75
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm --prefix functions ci
+          bash scripts/tests/run-webkit-p3-integrated.sh
       - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4

@@ -45,6 +45,17 @@ let bootstrapObserverControl = null;
 const browserEngine = resolveBrowserEngine(process.env.CHAT_BROWSER_ENGINE);
 const browserChannel = resolveBrowserChannel(browserEngine,process.env.CHAT_BROWSER_CHANNEL);
 const browserName = browserChannel ?? browserEngine;
+// Explicit opt-in only in the independent, manually dispatched WPE candidate.
+// The official browser matrices still launch their distributed engines locally.
+const p3EndpointFile=process.env.CHAT_BROWSER_P3_ENDPOINT_FILE;
+if(p3EndpointFile){
+  assert.equal(process.env.GITHUB_EVENT_NAME,'workflow_dispatch');
+  assert.equal(process.env.GITHUB_REF,'refs/heads/main');
+  assert.equal(process.env.GITHUB_WORKFLOW,'WebKit Cancellation Source Build');
+  assert.equal(browserEngine,'webkit');
+  assert.ok(!browserChannel&&!cssCandidate);
+}
+const runnerKind=p3EndpointFile?'preserved-native-wpe':'distributed-playwright';
 const playwright = await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
 const browserType = playwright[browserEngine];
 assert.equal(browserType?.name(), browserEngine, 'Requested Playwright engine unavailable');
@@ -1857,9 +1868,18 @@ try {
     if(server.exitCode!==null) throw new Error('Angular exited: '+server.exitCode);
     try {return (await fetch(BASE+'/login')).ok;} catch {return false;}
   },Boolean,180_000);
-  browser = await browserType.launch({headless:true,...(browserChannel?{channel:browserChannel}:{})});
+  if(p3EndpointFile){
+    const endpoint=readFileSync(p3EndpointFile,'utf8').trim();
+    const url=new URL(endpoint);
+    assert.equal(url.protocol,'ws:');
+    assert.equal(url.hostname,'127.0.0.1');
+    assert.ok(url.port&&url.pathname.length>1&&!url.username&&!url.password);
+    browser=await browserType.connect(endpoint,{timeout:30_000});
+  }else{
+    browser=await browserType.launch({headless:true,...(browserChannel?{channel:browserChannel}:{})});
+  }
   writeFileSync(resolve(out,'browser-version.json'),JSON.stringify({
-    browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,
+    browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,runnerKind,
     cdpMetrics:browserEngine==='chromium'
   },null,2));
   if (bootstrapCandidate) {
