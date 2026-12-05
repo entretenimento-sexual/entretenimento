@@ -435,10 +435,49 @@ async function loginFromCurrentPage(page,user) {
   await page.waitForURL(url => url.pathname !== '/login', {timeout:60_000});
 }
 async function logout(page) {
-  const menu = page.locator('.account-menu__summary');
-  if (await menu.isVisible()) await menu.click();
-  await page.getByRole('button',{name:'Sair',exact:true}).filter({visible:true}).click();
-  await page.locator('#email').waitFor({state:'visible'});
+  // Session/admission events can precede the authenticated navbar render.
+  // Wait for a real actionable control, not a one-time visibility snapshot.
+  // A native details menu that is already open must never be toggled shut.
+  const exit = page.getByRole('button',{name:'Sair',exact:true}).filter({visible:true});
+  const closedMenu = page.locator('details.account-menu:not([open]) > summary.account-menu__summary').filter({visible:true});
+  const deadline = Date.now()+60_000;
+  const remaining = () => {
+    const ms=deadline-Date.now();
+    assert.ok(ms>0,'Logout control deadline exceeded');
+    return ms;
+  };
+  try {
+    await exit.or(closedMenu).first().waitFor({state:'visible',timeout:remaining()});
+    if (!await exit.isVisible()) {
+      await closedMenu.click({timeout:remaining()});
+    }
+    await exit.click({timeout:remaining()});
+    await page.locator('#email').waitFor({state:'visible'});
+  } catch (error) {
+    // Record the state before the caller's finally closes the context. No URL,
+    // identity, cookie, local-storage contents or request payload in the snapshot.
+    const name=pages.find(entry=>entry.page===page)?.name??'unknown';
+    const state=await page.evaluate(()=>{
+      const summary=document.querySelector('.account-menu__summary');
+      const details=summary?.closest('details');
+      const visible=element=>!!element?.getClientRects().length;
+      const buttons=[...document.querySelectorAll('button')];
+      return {
+        loginVisible:visible(document.querySelector('#email')),
+        accountMenuPresent:!!summary,
+        accountMenuVisible:visible(summary),
+        accountMenuOpen:details?.open??null,
+        signOutPresent:buttons.some(button=>button.textContent.trim()==='Sair'),
+        signOutVisible:buttons.some(button=>button.textContent.trim()==='Sair'&&visible(button)),
+        signOutPending:buttons.some(button=>button.textContent.trim()==='Encerrando sessão…'),
+        online:navigator.onLine,
+        documentReadyState:document.readyState
+      };
+    }).catch(()=>({snapshotUnavailable:true}));
+    writeFileSync(resolve(out,name+'-logout-failure.json'),JSON.stringify(state,null,2));
+    await page.screenshot({path:resolve(out,name+'-logout-failure.png'),timeout:5000}).catch(()=>{});
+    throw error;
+  }
 }
 // Use real Angular links for incidental authenticated screen entry. The explicit
 // deep-link, hard-reload, concurrent-tab and history-reentry scenarios below
