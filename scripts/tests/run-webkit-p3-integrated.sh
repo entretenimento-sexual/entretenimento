@@ -6,10 +6,17 @@ test "${GITHUB_REF:-}" = refs/heads/main
 test "${GITHUB_EVENT_NAME:-}" = workflow_dispatch
 test "${GITHUB_WORKFLOW:-}" = 'WebKit Cancellation Source Build'
 : "${RUNNER_TEMP:?}" "${GITHUB_WORKSPACE:?}"
+scope="${1:-both}"
+case "$scope" in
+  both) modes=(chat migration);;
+  chat) modes=(chat);;
+  *) echo 'Invalid integrated candidate scope' >&2; exit 1;;
+esac
 source="$RUNNER_TEMP/webkit-source"
 runtime="$source/.p3-runtime"
 out="$GITHUB_WORKSPACE/artifacts/webkit-hosted-build/integrated-candidate"
 mkdir -p "$out"
+printf 'scope=%s\n' "$scope" > "$out/scope.txt"
 cd "$GITHUB_WORKSPACE"
 test -x "$runtime/node"
 test -x "$runtime/pw_run.legacy.sh"
@@ -32,6 +39,8 @@ export CHAT_BROWSER_PLAYWRIGHT=/app/webkit/.p3-runtime/node_modules/playwright/i
 product=/app/webkit/WebKitBuild/Release
 export LD_LIBRARY_PATH="$product/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 export WEBKIT_INJECTED_BUNDLE_PATH="$product/lib"
+# Browser process lifecycle and native stderr only; no protocol payloads.
+export DEBUG=pw:browser
 test "$product/bin/MiniBrowser" -ef /app/webkit/WebKitBuild/WPE/Release/bin/MiniBrowser
 exec ./node webkit-p3-browser-server.mjs serve /app/webkit/.p3-runtime/integrated-endpoint /app/webkit/.p3-runtime/integrated-stop
 SDK
@@ -42,6 +51,17 @@ export CHAT_BROWSER_P3_ENDPOINT_FILE="$runtime/integrated-endpoint"
 export GCLOUD_PROJECT=demo-entretenimento-media-e2e
 stop="$runtime/integrated-stop"
 pid=''
+observer_pid=''
+observer_stop=''
+finish_observation() {
+  if [[ -n "$observer_pid" ]]; then
+    touch "$observer_stop"
+    local observer_rc=0
+    wait "$observer_pid" || observer_rc=$?
+    observer_pid=''
+    return "$observer_rc"
+  fi
+}
 cleanup() {
   if [[ -n "$pid" ]]; then
     touch "$stop"
@@ -63,14 +83,18 @@ cleanup() {
     return "$rc"
   fi
 }
-trap 'rc=$?; trap - EXIT; cleanup || rc=1; exit "$rc"' EXIT
+trap 'rc=$?; trap - EXIT; cleanup || rc=1; finish_observation || rc=1; exit "$rc"' EXIT
 trap 'exit 130' INT
 trap 'exit 143' TERM
 rc=0
-for mode in chat migration; do
+for mode in "${modes[@]}"; do
   export CHAT_BROWSER_ARTIFACTS="$out/$mode"
   mkdir -p "$CHAT_BROWSER_ARTIFACTS"
   rm -f "$CHAT_BROWSER_P3_ENDPOINT_FILE" "$stop"
+  observer_stop="$runtime/integrated-observer-stop"
+  rm -f "$observer_stop"
+  python3 scripts/tests/webkit-p3-native-process-observation.py "$CHAT_BROWSER_ARTIFACTS" "$observer_stop" &
+  observer_pid=$!
   (
     cd "$source"
     exec timeout --signal=TERM --kill-after=10s 40m dbus-run-session -- bash -c '
@@ -88,12 +112,14 @@ for mode in chat migration; do
   if [[ ! -s "$CHAT_BROWSER_P3_ENDPOINT_FILE" ]]; then
     echo 'Native server did not publish endpoint' >&2
     cleanup || true
+    finish_observation || true
     rc=1
     continue
   fi
   if ! node scripts/tests/webkit-p3-browser-server.mjs verify "$CHAT_BROWSER_P3_ENDPOINT_FILE" 2>&1 | tee "$CHAT_BROWSER_ARTIFACTS/remote-control.log"; then
     echo 'Remote protocol calibration failed' >&2
     cleanup || true
+    finish_observation || true
     rc=1
     continue
   fi
@@ -141,5 +167,9 @@ console.log('strict_native_integrated_'+mode+'=success');
 JS
   then rc=1; fi
   cleanup || rc=1
+  finish_observation || rc=1
 done
+if [[ "$rc" == 0 ]]; then
+  printf 'CANDIDATE_SCOPE_PASS=%s\n' "$scope"
+fi
 exit "$rc"

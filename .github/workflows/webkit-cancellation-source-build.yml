@@ -2,6 +2,11 @@ name: WebKit Cancellation Source Build
 on:
   workflow_dispatch:
     inputs:
+      integrated_scope:
+        description: 'Candidate test scope: both for combined qualification; chat for focused recovery'
+        type: choice
+        options: [both, chat]
+        default: both
       run_integrated_certification:
         description: 'Run strict Chat and migration on preserved WPE after SDK qualification'
         type: boolean
@@ -38,6 +43,7 @@ jobs:
           bash -n scripts/tests/run-webkit-p3-sdk-attribution.sh
           node --check scripts/tests/webkit-sdk-transport-attribution.mjs
           bash -n scripts/tests/run-webkit-p3-integrated.sh
+          python3 -m py_compile scripts/tests/webkit-p3-native-process-observation.py
           node --check scripts/tests/webkit-p3-browser-server.mjs
           node --check scripts/tests/chat-integrated-browser.e2e.mjs
           if [[ '${{ inputs.run_integrated_certification }}' == 'true' && '${{ inputs.run_sdk_attribution }}' != 'true' ]]; then
@@ -832,7 +838,7 @@ jobs:
         run: |
           set -euo pipefail
           npm --prefix functions ci
-          bash scripts/tests/run-webkit-p3-integrated.sh
+          bash scripts/tests/run-webkit-p3-integrated.sh "${{ inputs.integrated_scope }}"
       - name: Upload hosted build evidence
         if: always()
         uses: actions/upload-artifact@v4
