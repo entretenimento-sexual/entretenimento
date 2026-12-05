@@ -46,3 +46,12 @@ test('committed projections match the canonical source', () => {
   assert.equal(index, replaceIndexBlock(index, identity));
   assert.equal(angular, renderAngular(identity));
 });
+
+test('changing only the display name also changes the SEO description', () => {
+  const candidate = {...identity, displayName: 'Marca de teste'};
+  const html = renderIndex(candidate);
+  assert.ok(html.includes('name="description" content="Marca de teste '+identity.descriptionSuffix+'"'));
+  assert.ok(!html.includes('Entretenimento Sexual é a plataforma'));
+  assert.throws(() => validateIdentity({...identity, socialDescription: 'Conheça Sexo é o Limite'}));
+  assert.throws(() => validateIdentity({...candidate, descriptionSuffix: 'Entretenimento Sexual é uma marca'}));
+});

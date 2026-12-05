@@ -1,3 +1,4 @@
+import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
@@ -28,6 +29,8 @@ export class LegalDocumentsComponent {
   private readonly currentUserStore = inject(CurrentUserStoreService);
 
   readonly legalManifest = PLATFORM_LEGAL_MANIFEST;
+  readonly institutionalName = PLATFORM_INSTITUTIONAL_IDENTITY.displayName;
+  readonly institutionalSubtitle = `Área de documentos de ${this.institutionalName}. Consulte os documentos vigentes quando precisar. A leitura desta página ou a abertura de qualquer documento não altera seu aceite e não gera nova confirmação.`;
 
   readonly acceptance$ = this.currentUserStore.user$.pipe(
     map((user): LegalAcceptanceVm => {

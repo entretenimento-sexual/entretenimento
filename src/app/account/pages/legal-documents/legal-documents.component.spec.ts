@@ -1,3 +1,4 @@
+import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
 import { BehaviorSubject } from 'rxjs';
@@ -62,5 +63,12 @@ describe('LegalDocumentsComponent', () => {
     ]);
     expect(links.every((link) => link.target === '_blank')).toBe(true);
     expect(links.every((link) => link.rel.includes('noopener'))).toBe(true);
+  });
+  it('identifica a área institucional sem modificar o aceite ou os documentos', () => {
+    const main: HTMLElement = fixture.nativeElement.querySelector('main');
+    const name = PLATFORM_INSTITUTIONAL_IDENTITY.displayName;
+    expect(main.getAttribute('aria-label')).toBe('Documentos legais — '+name);
+    expect(main.textContent).toContain('Área de documentos de '+name);
+    expect(main.querySelector('input')).toBeNull();
   });
 });

@@ -7,12 +7,18 @@ const START = "  <!-- BEGIN GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 const END = "  <!-- END GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 
 export function validateIdentity(identity){
-  const required=["schemaVersion","brandStatus","displayName","titleSuffix","description","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath"];
+  const required=["schemaVersion","brandStatus","displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath"];
   if(!identity||typeof identity!=="object"||Array.isArray(identity)||Object.keys(identity).sort().join("|")!==required.sort().join("|"))throw new Error("Invalid institutional identity schema");
   if(identity.schemaVersion!==1||identity.brandStatus!=="PROVISIONAL"||identity.canonicalUrlStatus!=="UNVERIFIED_LEGACY")throw new Error("Only the provisional development contract is authorized");
-  for(const key of ["displayName","titleSuffix","description","keywords","socialDescription","twitterDescription"]){
+  for(const key of ["displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription"]){
     const value=identity[key];
     if(typeof value!=="string"||!value.trim()||value!==value.trim()||value.length>500||/[\u0000-\u001f\u007f]/.test(value))throw new Error("Invalid institutional text: "+key);
+  }
+  // Descriptive fragments cannot embed an independent display name.
+  const fold = value => value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+  const names = [identity.displayName, "Entretenimento Sexual", "Sexo é o Limite"].map(fold);
+  for (const key of ["titleSuffix", "descriptionSuffix", "socialDescription", "twitterDescription"]) {
+    if (names.some(name => fold(identity[key]).includes(name))) throw new Error("Independent institutional name in " + key);
   }
   if(identity.locale!=="pt_BR"||identity.minimumAge!==18)throw new Error("Institutional identity cannot change the adult classification or locale");
   if(typeof identity.canonicalUrl!=="string"||!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/$/.test(identity.canonicalUrl))throw new Error("Canonical URL must be an HTTPS DNS origin with trailing slash");
@@ -24,7 +30,7 @@ export function renderIndex(identity){
   validateIdentity(identity);
   const title=htmlEscape(identity.displayName+" — "+identity.titleSuffix);
   const attr=(name,value,property="name")=>'  <meta '+property+'="'+name+'" content="'+htmlEscape(value)+'" />';
-  return [START,"  <title>"+title+"</title>",'  <link rel="canonical" href="'+htmlEscape(identity.canonicalUrl)+'" />',attr("description",identity.description),attr("keywords",identity.keywords),attr("robots","index,follow"),attr("rating","adult"),attr("restricted-to",identity.minimumAge),attr("og:locale",identity.locale,"property"),attr("og:site_name",identity.displayName,"property"),attr("og:title",identity.displayName+" — "+identity.titleSuffix,"property"),attr("og:description",identity.socialDescription,"property"),attr("og:type","website","property"),attr("og:url",identity.canonicalUrl,"property"),attr("twitter:card","summary_large_image"),attr("twitter:title",identity.displayName+" — "+identity.titleSuffix),attr("twitter:description",identity.twitterDescription),END].join("\n");
+  return [START,"  <title>"+title+"</title>",'  <link rel="canonical" href="'+htmlEscape(identity.canonicalUrl)+'" />',attr("description",identity.displayName+" "+identity.descriptionSuffix),attr("keywords",identity.keywords),attr("robots","index,follow"),attr("rating","adult"),attr("restricted-to",identity.minimumAge),attr("og:locale",identity.locale,"property"),attr("og:site_name",identity.displayName,"property"),attr("og:title",identity.displayName+" — "+identity.titleSuffix,"property"),attr("og:description",identity.socialDescription,"property"),attr("og:type","website","property"),attr("og:url",identity.canonicalUrl,"property"),attr("twitter:card","summary_large_image"),attr("twitter:title",identity.displayName+" — "+identity.titleSuffix),attr("twitter:description",identity.twitterDescription),END].join("\n");
 }
 export function renderAngular(identity){
   validateIdentity(identity);
