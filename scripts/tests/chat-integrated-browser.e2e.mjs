@@ -33,7 +33,12 @@ if (cssCandidate) {
   assert.equal(cssCandidate.status, 'CANDIDATE_ONLY');
   assert.ok(cssCandidate.removed.length && cssCandidate.retained.length);
 }
-const cssGlyphNames = new Set(cssCandidate ? [...cssCandidate.retained, ...cssCandidate.removed] : []);
+const bootstrapCandidate = cssCandidate ? JSON.parse(readFileSync(resolve(out, 'bootstrap-candidate-manifest.json'), 'utf8')) : null;
+if (bootstrapCandidate) {
+  assert.equal(bootstrapCandidate.status, 'BOOTSTRAP_CANDIDATE_ONLY');
+  assert.ok(bootstrapCandidate.removed.length && bootstrapCandidate.retained.length);
+}
+const cssGlyphNames = new Set(cssCandidate ? [...cssCandidate.retained, ...cssCandidate.removed, ...bootstrapCandidate.retained, ...bootstrapCandidate.removed] : []);
 const cssObserved = new Set();
 const browserEngine = resolveBrowserEngine(process.env.CHAT_BROWSER_ENGINE);
 const browserChannel = resolveBrowserChannel(browserEngine,process.env.CHAT_BROWSER_CHANNEL);
@@ -208,7 +213,7 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   const page = await context.newPage();
   if (cssCandidate) {
     page.on('console', message => {
-      const match = /^\[CSS candidate glyph\] (fa-[a-z0-9-]+)$/.exec(message.text());
+      const match = /^\[CSS candidate glyph\] ([a-z][a-z0-9-]*)$/.exec(message.text());
       if (match && cssGlyphNames.has(match[1])) cssObserved.add(match[1]);
     });
     await page.addInitScript(observeVendorGlyphs, [...cssGlyphNames]);
@@ -2339,6 +2344,11 @@ try {
     assert.ok(evidence.retainedObserved.length > 0, 'No actual vendor glyph observed');
     assert.deepEqual(evidence.removedObserved, [], 'Removed glyph classes encountered during real application scenarios');
     console.log('CSS candidate runtime coverage '+JSON.stringify({retained: evidence.retainedObserved.length, removed: evidence.removedObserved.length}));
+    const bootstrapEvidence = classifyGlyphEvidence(bootstrapCandidate, cssObserved);
+    writeFileSync(resolve(out, 'bootstrap-candidate-runtime.json'), JSON.stringify(bootstrapEvidence, null, 2));
+    assert.ok(bootstrapEvidence.retainedObserved.length > 0, 'No actual Bootstrap utility observed');
+    assert.deepEqual(bootstrapEvidence.removedObserved, [], 'Removed Bootstrap utilities encountered during real application scenarios');
+    console.log('Bootstrap candidate runtime coverage '+JSON.stringify({retained: bootstrapEvidence.retainedObserved.length, removed: bootstrapEvidence.removedObserved.length}));
   }
   assert.equal(nativeRuntimeFailures.length,0,'Native runtime exceptions or unhandled rejections including friendship');
   assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions including friendship');

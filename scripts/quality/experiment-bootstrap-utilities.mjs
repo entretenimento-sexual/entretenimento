@@ -56,6 +56,22 @@ function walk(dir, predicate) {
     return entry.isDirectory() ? walk(filename, predicate) : entry.isFile() && predicate(filename) ? [filename] : [];
   });
 }
+export function collectBootstrapCandidate(baselineBrowserDirectory) {
+  const sources = ['src', 'node_modules/@ng-bootstrap/ng-bootstrap/fesm2022'].flatMap(dir => walk(path.join(root, dir), file => /\.(?:html|[cm]?[jt]sx?|css|scss|sass|json|svg)$/i.test(file)));
+  const compiled = walk(baselineBrowserDirectory, file => /\.(?:js|html)$/i.test(file));
+  assert.ok(compiled.length > 0, 'No baseline compiled assets');
+  const { tokens, dynamicFiles } = collectUsage([...sources, ...compiled].map(name => ({ name: path.relative(root, name).replaceAll('\\', '/'), source: readFileSync(name, 'utf8') })));
+  const original = readFileSync(path.join(root, vendor), 'utf8');
+  const result = reduceBootstrapUtilities(original, tokens);
+  const retained = new Set();
+  parse(result.css).walkRules(rule => {
+    for (const selector of rule.selectors) {
+      const name = /^\.([a-z][a-z0-9-]*)$/.exec(selector.trim())?.[1];
+      if (name && eligibleUtility(name)) retained.add(name);
+    }
+  });
+  return { original, result, retained: [...retained].sort(), sources, compiled, dynamicFiles };
+}
 function run(logDir) {
   assert.equal(process.env.CI, 'true');
   assert.equal(process.env.GITHUB_ACTIONS, 'true');
@@ -64,11 +80,7 @@ function run(logDir) {
   const baseline = reconcileInitialBundle(parseInitialTable(readFileSync(path.join(logs, 'angular-build.log'), 'utf8')), baselineStats);
   const beforeCss = initialCssContributions(baselineStats);
   assert.ok((beforeCss.contributions.get(vendor) ?? 0) > 0, 'Bootstrap absent from baseline');
-  const sources = ['src', 'node_modules/@ng-bootstrap/ng-bootstrap/fesm2022'].flatMap(dir => walk(path.join(root, dir), file => /\.(?:html|[cm]?[jt]sx?|css|scss|sass|json|svg)$/i.test(file)));
-  const compiled = walk(path.join(root, 'dist/entretenimento/browser'), file => /\.(?:js|html)$/i.test(file));
-  const { tokens, dynamicFiles } = collectUsage([...sources, ...compiled].map(name => ({ name: path.relative(root, name).replaceAll('\\', '/'), source: readFileSync(name, 'utf8') })));
-  const original = readFileSync(path.join(root, vendor), 'utf8');
-  const result = reduceBootstrapUtilities(original, tokens);
+  const { result, sources, compiled, dynamicFiles } = collectBootstrapCandidate(path.join(root, 'dist/entretenimento/browser'));
   assert.ok(result.removedRules > 0, 'No eligible utility rules');
   const angularPath = path.join(root, 'angular.json');
   const configOriginal = readFileSync(angularPath);

@@ -77,10 +77,11 @@ jobs:
           npm run rules:build
           npm run rules:check
           npm run functions:build
-      - name: Prepare isolated reduced glyph candidate
+      - name: Prepare isolated reduced glyph and Bootstrap candidate
         if: matrix.css_candidate == 'true'
         run: |
-          node --test scripts/tests/chat-integrated-browser-css-observation.test.mjs
+          node --test scripts/tests/chat-integrated-browser-css-observation.test.mjs scripts/tests/chat-integrated-browser-bootstrap-parity.test.mjs
+          export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/chat-browser-playwright/node_modules/playwright/index.mjs"
           node scripts/tests/chat-integrated-browser-css-prepare.mjs
       - name: Run actual Angular and Firebase browser scenarios
         shell: bash
