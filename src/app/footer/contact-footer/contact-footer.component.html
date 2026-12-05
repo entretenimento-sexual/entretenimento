@@ -1,1 +1,8 @@
 <!-- src\app\footer\contact-footer\contact-footer.component.html -->
+@if (publicContacts.length > 0) {
+  <nav class="footer-links" aria-label="Contatos institucionais">
+    @for (contact of publicContacts; track contact.role) {
+      <a [href]="contact.href">{{ contact.label }}</a>
+    }
+  </nav>
+}

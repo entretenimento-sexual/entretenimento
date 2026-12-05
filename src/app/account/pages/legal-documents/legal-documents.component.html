@@ -100,6 +100,17 @@
     </a>
   </nav>
 
+  @if (publicContacts.length > 0) {
+    <section class="app-card app-card--flat" aria-labelledby="institutional-contacts-title">
+      <h2 id="institutional-contacts-title">Contatos institucionais</h2>
+      <ul>
+        @for (contact of publicContacts; track contact.role) {
+          <li><a [href]="contact.href">{{ contact.label }}</a></li>
+        }
+      </ul>
+    </section>
+  }
+
   <footer class="legal-center__footer">
     <p>Os documentos abrem em nova aba para preservar a tela em que você estava.</p>
     <a class="app-action app-action--ghost" routerLink="/conta">Voltar para Conta</a>

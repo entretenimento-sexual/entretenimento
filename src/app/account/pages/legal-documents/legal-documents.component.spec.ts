@@ -50,6 +50,11 @@ describe('LegalDocumentsComponent', () => {
     expect(fixture.nativeElement.querySelector('form')).toBeNull();
   });
 
+  it('não publica contatos institucionais ainda não configurados', () => {
+    expect(fixture.nativeElement.querySelector('[href^="mailto:"]')).toBeNull();
+    expect(fixture.nativeElement.querySelector('#institutional-contacts-title')).toBeNull();
+  });
+
   it('oferece os três documentos preservando a tela anterior', () => {
     const links = Array.from(
       fixture.nativeElement.querySelectorAll('.document-card')

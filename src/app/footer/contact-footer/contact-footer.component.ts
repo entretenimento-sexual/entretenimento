@@ -1,3 +1,4 @@
+import { PLATFORM_PUBLIC_CONTACTS } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 //src\app\footer\contact-footer\contact-footer.component.ts
 import { Component } from '@angular/core';
 
@@ -8,5 +9,5 @@ import { Component } from '@angular/core';
     standalone: false
 })
 export class ContactFooterComponent {
-
+  readonly publicContacts = PLATFORM_PUBLIC_CONTACTS;
 }

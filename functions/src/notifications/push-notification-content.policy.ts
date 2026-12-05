@@ -3,8 +3,7 @@ export interface ExternalPushNotificationContent {
   body: string;
 }
 
-const PRIVATE_PUSH_TITLE = 'Entretenimento';
-const PRIVATE_PUSH_BODY = 'Você tem uma nova notificação.';
+import {PRIVATE_PUSH_TITLE, PRIVATE_PUSH_BODY} from './platform-private-push-content.generated';
 
 /**
  * O conteúdo detalhado permanece exclusivamente na Central de Notificações.

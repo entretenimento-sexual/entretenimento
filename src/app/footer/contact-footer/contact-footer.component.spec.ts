@@ -18,4 +18,10 @@ describe('ContactFooterComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
+
+  it('does not publish an unconfigured contact', () => {
+    expect(component.publicContacts).toHaveLength(0);
+    expect(fixture.nativeElement.querySelector('a')).toBeNull();
+    expect(fixture.nativeElement.querySelector('nav')).toBeNull();
+  });
 });

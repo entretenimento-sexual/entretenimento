@@ -7,7 +7,7 @@ const START = "  <!-- BEGIN GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 const END = "  <!-- END GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 
 export function validateIdentity(identity){
-  const required=["schemaVersion","brandStatus","displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath"];
+  const required=["schemaVersion","brandStatus","displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath","communication"];
   if(!identity||typeof identity!=="object"||Array.isArray(identity)||Object.keys(identity).sort().join("|")!==required.sort().join("|"))throw new Error("Invalid institutional identity schema");
   if(identity.schemaVersion!==1||identity.brandStatus!=="PROVISIONAL"||identity.canonicalUrlStatus!=="UNVERIFIED_LEGACY")throw new Error("Only the provisional development contract is authorized");
   for(const key of ["displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription"]){
@@ -23,7 +23,20 @@ export function validateIdentity(identity){
   if(identity.locale!=="pt_BR"||identity.minimumAge!==18)throw new Error("Institutional identity cannot change the adult classification or locale");
   if(typeof identity.canonicalUrl!=="string"||!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/$/.test(identity.canonicalUrl))throw new Error("Canonical URL must be an HTTPS DNS origin with trailing slash");
   if(typeof identity.logoPath!=="string"||!/^assets\/[a-zA-Z0-9][a-zA-Z0-9._/-]*\.(png|svg|webp|jpg|jpeg)$/.test(identity.logoPath)||identity.logoPath.split("/").some(p=>p===".."||p==="."||!p))throw new Error("Invalid local logo path");
+  validateCommunication(identity.communication);
   return identity;
+}
+
+export function validateCommunication(value) {
+  const exact = (v,keys) => v && typeof v==="object" && !Array.isArray(v) && Object.keys(v).sort().join("|")===keys.slice().sort().join("|");
+  if (!exact(value,["status","channels","privatePush"])) throw new Error("Invalid communication schema");
+  if (value.status!=="UNCONFIGURED" || !exact(value.channels,["support","privacy","reports","security","operations","transactionalSender","transactionalReplyTo"]) || Object.values(value.channels).some(v=>v!==null)) {
+    throw new Error("Institutional contacts require explicit approval and a verified public domain before activation");
+  }
+  if (!exact(value.privatePush,["title","body"]) || value.privatePush.title!=="Entretenimento" || value.privatePush.body!=="Você tem uma nova notificação.") {
+    throw new Error("Private Web Push content requires separate privacy review");
+  }
+  return value;
 }
 function htmlEscape(s){return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");}
 export function renderIndex(identity){
@@ -34,7 +47,16 @@ export function renderIndex(identity){
 }
 export function renderAngular(identity){
   validateIdentity(identity);
-  return "// GENERATED from config/platform-institutional-identity.json. Do not edit.\n// Run npm run institution:identity:build.\n\nexport const PLATFORM_INSTITUTIONAL_IDENTITY = Object.freeze("+JSON.stringify({displayName:identity.displayName,logoPath:identity.logoPath,logoAlt:"Logotipo de "+identity.displayName},null,2)+" as const);\n";
+  const projection = {displayName:identity.displayName,logoPath:identity.logoPath,logoAlt:"Logotipo de "+identity.displayName};
+  const labels = {"support":"Atendimento e suporte","privacy":"Privacidade e proteção de dados","reports":"Denúncias","security":"Segurança","operations":"Comunicação operacional"};
+  const publicContacts = Object.entries(labels).flatMap(([role,label]) => {
+    const email=identity.communication.channels[role];
+    return email===null ? [] : [{role,label,href:"mailto:"+email}];
+  });
+  return "// GENERATED from config/platform-institutional-identity.json. Do not edit.\n// Run npm run institution:identity:build.\n\n"+"export const PLATFORM_INSTITUTIONAL_IDENTITY = Object.freeze("+JSON.stringify(projection,null,2)+" as const);\n\n"+
+    "export interface InstitutionalPublicContact { readonly role: string; readonly label: string; readonly href: string; }\n"+
+    "export const PLATFORM_PUBLIC_CONTACTS: readonly InstitutionalPublicContact[] = Object.freeze("+JSON.stringify(publicContacts,null,2)+");\n"+
+    "export const PLATFORM_COMMUNICATION_STATUS = "+JSON.stringify(identity.communication.status)+";\n";
 }
 export function replaceIndexBlock(index,identity){
   const value=index.replace(/\r\n/g,"\n");
@@ -45,6 +67,30 @@ export function replaceIndexBlock(index,identity){
   return value.slice(0,start)+renderIndex(identity)+value.slice(end);
 }
 
+export function renderPrivatePush(identity) {
+  validateIdentity(identity);
+  const {title,body}=identity.communication.privatePush;
+  return "// GENERATED from config/platform-institutional-identity.json. Do not edit.\n// Run npm run institution:identity:build.\n\n"+"export const PRIVATE_PUSH_TITLE = "+JSON.stringify(title)+";\n"+
+    "export const PRIVATE_PUSH_BODY = "+JSON.stringify(body)+";\n";
+}
+export function replacePrivatePushBlock(worker,identity) {
+  validateIdentity(identity);
+  const value=worker.replace(/\r\n/g,"\n");
+  const start="// BEGIN GENERATED PLATFORM PRIVATE PUSH CONTENT",end="// END GENERATED PLATFORM PRIVATE PUSH CONTENT";
+  if (value.split(start).length!==2 || value.split(end).length!==2 || value.indexOf(start)>=value.indexOf(end)) throw new Error("Private push block missing or duplicated");
+  const {title,body}=identity.communication.privatePush;
+  const before=value.slice(0,value.indexOf(start)),after=value.slice(value.indexOf(end)+end.length);
+  if (/\b(?:const|let|var)\s+PRIVATE_PUSH_(?:TITLE|BODY)\b/.test(before+after)) throw new Error("Independent private push content");
+  return before+start+"\nconst PRIVATE_PUSH_TITLE = "+JSON.stringify(title)+";\nconst PRIVATE_PUSH_BODY = "+JSON.stringify(body)+";\n"+end+after;
+}
+// Compare normalized contents before writing. Preserve the checkout line endings
+// and do not touch unchanged files, including CRLF working copies on Windows.
+export async function writeProjectionIfChanged(path,current,next) {
+  if (current.replace(/\r\n/g,"\n")===next) return false;
+  const crlf=current.includes("\r\n")&&!current.replace(/\r\n/g,"").includes("\n");
+  await writeFile(path,crlf?next.replace(/\n/g,"\r\n"):next,"utf8");
+  return true;
+}
 async function main() {
   const args = process.argv.slice(2);
   if (args.length > 1 || (args.length === 1 && args[0] !== '--check')) throw new Error('Use --check or no argument');
@@ -53,19 +99,27 @@ async function main() {
   await access(resolve(ROOT, 'src', identity.logoPath));
   const indexPath = resolve(ROOT, 'src/index.html');
   const angularPath = resolve(ROOT, 'src/app/core/domain/platform-identity/platform-institutional-identity.generated.ts');
-  const index = (await readFile(indexPath, 'utf8')).replace(/\r\n/g, '\n');
-  const angular = await readFile(angularPath, 'utf8').catch(() => '');
-  const nextIndex = replaceIndexBlock(index, identity);
-  const nextAngular = renderAngular(identity);
-  if (check) {
-    if (index !== nextIndex || angular.replace(/\r\n/g, '\n') !== nextAngular) {
+  const functionsPath=resolve(ROOT,'functions/src/notifications/platform-private-push-content.generated.ts');
+  const workerPath=resolve(ROOT,'src/assets/firebase-messaging-sw.js');
+  const index=await readFile(indexPath,'utf8');
+  const angular=await readFile(angularPath,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
+  const functions=await readFile(functionsPath,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
+  const worker=await readFile(workerPath,'utf8');
+  const projections=[
+    [indexPath,index,replaceIndexBlock(index,identity)],
+    [angularPath,angular,renderAngular(identity)],
+    [functionsPath,functions,renderPrivatePush(identity)],
+    [workerPath,worker,replacePrivatePushBlock(worker,identity)]
+  ];
+  if(check){
+    if(projections.some(([,current,next])=>current.replace(/\r\n/g,"\n")!==next)){
       throw new Error('Institutional identity projections out of sync. Run npm run institution:identity:build');
     }
     console.log('PLATFORM_INSTITUTIONAL_IDENTITY_VERIFIED');
-  } else {
-    await writeFile(indexPath, nextIndex, 'utf8');
-    await writeFile(angularPath, nextAngular, 'utf8');
-    console.log('Institutional identity projections generated');
+  }else{
+    let changed=0;
+    for(const [path,current,next] of projections) if(await writeProjectionIfChanged(path,current,next))changed++;
+    console.log('Institutional identity projections generated; changed='+changed);
   }
 }
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {

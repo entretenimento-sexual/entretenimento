@@ -10,5 +10,8 @@
     <a routerLink="/politica-de-cookies" target="_blank" rel="noopener">
       Cookies
     </a>
+    @for (contact of publicContacts; track contact.role) {
+      <a [href]="contact.href">{{ contact.label }}</a>
+    }
   </nav>
 </footer>

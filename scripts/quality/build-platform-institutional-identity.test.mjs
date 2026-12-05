@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
-import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock } from './build-platform-institutional-identity.mjs';
+import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock, renderPrivatePush, replacePrivatePushBlock, writeProjectionIfChanged } from './build-platform-institutional-identity.mjs';
 
 const identity = JSON.parse(readFileSync(new URL('../../config/platform-institutional-identity.json', import.meta.url), 'utf8'));
 test('canonical provisional identity keeps the 18+ classification', () => {
@@ -54,4 +57,32 @@ test('changing only the display name also changes the SEO description', () => {
   assert.ok(!html.includes('Entretenimento Sexual é a plataforma'));
   assert.throws(() => validateIdentity({...identity, socialDescription: 'Conheça Sexo é o Limite'}));
   assert.throws(() => validateIdentity({...candidate, descriptionSuffix: 'Entretenimento Sexual é uma marca'}));
+});
+
+test('unapproved communication cannot expose email addresses or change private push content',()=>{
+  assert.equal(identity.communication.status,'UNCONFIGURED');
+  assert.ok(Object.values(identity.communication.channels).every(value=>value===null));
+  assert.throws(()=>validateIdentity({...identity,communication:{...identity.communication,channels:{...identity.communication.channels,support:'support@example.test'}}}));
+  assert.throws(()=>validateIdentity({...identity,communication:{...identity.communication,status:'APPROVED'}}));
+  assert.throws(()=>validateIdentity({...identity,communication:{...identity.communication,privatePush:{...identity.communication.privatePush,title:identity.displayName}}}));
+  assert.match(renderAngular(identity),/PLATFORM_PUBLIC_CONTACTS: readonly InstitutionalPublicContact\[\] = Object.freeze\(\[\]\)/);
+});
+test('private push functions and worker projections are synchronized',()=>{
+  const fn=readFileSync(new URL('../../functions/src/notifications/platform-private-push-content.generated.ts',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const worker=readFileSync(new URL('../../src/assets/firebase-messaging-sw.js',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  assert.equal(fn,renderPrivatePush(identity));
+  assert.equal(worker,replacePrivatePushBlock(worker,identity));
+  assert.throws(()=>replacePrivatePushBlock(worker+'\nconst PRIVATE_PUSH_TITLE = "duplicate";',identity));
+});
+test('unchanged CRLF projections are not rewritten and changed projections preserve CRLF',async()=>{
+  const dir=await mkdtemp(join(tmpdir(),'institution-identity-'));
+  try{
+    const path=join(dir,'projection.txt');
+    const original='first\r\nsecond\r\n';
+    await writeFile(path,original,'utf8');
+    assert.equal(await writeProjectionIfChanged(path,original,'first\nsecond\n'),false);
+    assert.equal(await readFile(path,'utf8'),original);
+    assert.equal(await writeProjectionIfChanged(path,original,'first\nchanged\n'),true);
+    assert.equal(await readFile(path,'utf8'),'first\r\nchanged\r\n');
+  }finally{await rm(dir,{recursive:true,force:true});}
 });

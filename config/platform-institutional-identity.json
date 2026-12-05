@@ -11,5 +11,21 @@
   "canonicalUrlStatus": "UNVERIFIED_LEGACY",
   "locale": "pt_BR",
   "minimumAge": 18,
-  "logoPath": "assets/FastStoneEditor1-removebg-preview.png"
+  "logoPath": "assets/FastStoneEditor1-removebg-preview.png",
+  "communication": {
+    "status": "UNCONFIGURED",
+    "channels": {
+      "support": null,
+      "privacy": null,
+      "reports": null,
+      "security": null,
+      "operations": null,
+      "transactionalSender": null,
+      "transactionalReplyTo": null
+    },
+    "privatePush": {
+      "title": "Entretenimento",
+      "body": "Você tem uma nova notificação."
+    }
+  }
 }

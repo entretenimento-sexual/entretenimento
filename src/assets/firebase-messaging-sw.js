@@ -12,8 +12,10 @@
 'use strict';
 
 const NOTIFICATION_FALLBACK_ROUTE = '/notificacoes';
-const PRIVATE_PUSH_TITLE = 'Entretenimento';
-const PRIVATE_PUSH_BODY = 'Você tem uma nova notificação.';
+// BEGIN GENERATED PLATFORM PRIVATE PUSH CONTENT
+const PRIVATE_PUSH_TITLE = "Entretenimento";
+const PRIVATE_PUSH_BODY = "Você tem uma nova notificação.";
+// END GENERATED PLATFORM PRIVATE PUSH CONTENT
 const DELIVERY_DATABASE = 'entretenimento-web-push';
 const DELIVERY_STORE = 'delivery';
 const DELIVERY_KEY = 'active';
