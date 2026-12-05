@@ -212,6 +212,12 @@ publicação. Durante o desenvolvimento, seguir com os testes no emulador.
 
 ## Compatibilidade WebKit/Safari — pendência de homologação V2
 
+**Atualização de 05/12/2026 — WEBKIT-05 (candidato experimental):** investigação encerrada para desenvolvimento, com aprovação independente do Chat no [run 47556289402](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556289402) (31 fases registradas, 181 mensagens, zero pageerrors, erros nativos e HTTP 429; cancelamento 2/2) e da migração no [run 47545191978](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47545191978) (10 importações únicas, seis respostas HTTP, cancelamento 2/2, zero pageerrors e HTTP 429). Execuções e revisões distintas; não houve aprovação conjunta no mesmo run. Motor WPE experimental restaurado, sem recompilação, aceitação nativa e Firebase real aprovados. Evidência e limites em [certificação integrada nativa](webkit-native-integrated-certification.md).
+
+No commit `74237247`, Quality Gate e Media E2E aprovados, mas o WebKit oficial permanece reprovado: [Chat — 23 exceções](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012001) e [migração — sete exceções](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012062). **Não homologar Safari/WebKit distribuído, não ativar V2 em produção, não substituir o gate oficial.** Preservar o candidato e retomar a homologação oficial diante de correção upstream admissível ou necessidade de release; não repetir a investigação experimental sem nova hipótese material.
+
+
+
 **Registro técnico de 03/12/2026 — não é autorização de release nem dispensa
 de certificação.** A investigação repetitiva B4.1.3 pode ser encerrada em
 desenvolvimento, mantendo a incompatibilidade em aberto. Não declarar WebKit
