@@ -75,10 +75,9 @@ export const ensureCurrentLegalNotice = onCall(
       .collection('compliance_audit')
       .doc(`terms_update_notice_${uid}_${TERMS_ACCEPTANCE_VERSION}`);
 
-    let required = false;
-    let noticeCreated = false;
-
-    await db.runTransaction(async (tx) => {
+    // Firestore pode reexecutar o callback após contenção. O resultado deve
+    // pertencer somente à tentativa efetivamente confirmada.
+    const result = await db.runTransaction(async (tx) => {
       const [userSnap, notificationSnap] = await Promise.all([
         tx.get(userRef),
         tx.get(notificationRef),
@@ -94,7 +93,7 @@ export const ensureCurrentLegalNotice = onCall(
       const legalState = resolveLegalAcceptanceState(
         userSnap.data()?.['acceptedTerms']
       );
-      required = !legalState.current;
+      const required = !legalState.current;
 
       /**
        * Usuários novos já estão na etapa obrigatória do cadastro. Criar uma
@@ -107,7 +106,7 @@ export const ensureCurrentLegalNotice = onCall(
         !legalState.hasPriorAcceptance ||
         notificationSnap.exists
       ) {
-        return;
+        return { required, noticeCreated: false };
       }
 
       const now = FieldValue.serverTimestamp();
@@ -142,12 +141,11 @@ export const ensureCurrentLegalNotice = onCall(
         { merge: true }
       );
 
-      noticeCreated = true;
+      return { required, noticeCreated: true };
     });
 
     return {
-      required,
-      noticeCreated,
+      ...result,
       version: TERMS_ACCEPTANCE_VERSION,
     };
   }

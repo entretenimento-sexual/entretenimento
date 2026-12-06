@@ -192,11 +192,27 @@ async function run() {
     assert.equal((await legacyRef.get()).get('acceptedTerms.accepted'), true);
     assert.notEqual((await legacyRef.get()).get('acceptedTerms.version'), currentVersions.version);
     assert.equal((await audit.get()).size, beforeAcceptance);
+    // Exercita aviso real com versão anterior e duas solicitações concorrentes.
+    const ensureLegal = httpsCallable(legacy.functions, 'ensureCurrentLegalNotice');
+    await legacyRef.update({ acceptedTerms: { accepted: true, version: 'v2' } });
+    const noticeRef = db.doc('notifications/terms_update_required_' + legacyUser.uid + '_' + currentVersions.version);
+    const notices = await Promise.all([ensureLegal({}), ensureLegal({})]);
+    assert.equal(notices.filter(result => result.data.noticeCreated === true).length, 1);
+    assert.ok(notices.every(result => result.data.required === true));
+    assert.equal((await noticeRef.get()).exists, true);
+    assert.equal((await audit.get()).size, beforeAcceptance + 1);
     const legacyReceipts = await Promise.all([
       acceptLegacyTerms(legalAcceptance), acceptLegacyTerms(legalAcceptance),
     ]);
     assert.deepEqual(legacyReceipts[0].data, legacyReceipts[1].data);
-    assert.equal((await audit.get()).size, beforeAcceptance + 1);
+    assert.equal((await audit.get()).size, beforeAcceptance + 2);
+    assert.equal((await noticeRef.get()).exists, false);
+    assert.deepEqual((await ensureLegal({})).data, {
+      required: false, noticeCreated: false, version: currentVersions.version,
+    });
+    assert.equal((await noticeRef.get()).exists, false);
+    assert.equal((await audit.get()).size, beforeAcceptance + 2);
+    console.log('[registration:e2e] PASS concurrent legal notices and acceptance remain idempotent');
     assert.equal((await completeLegacy(legacyPayload)).data.status, 'COMPLETED');
     const completedLegacy = await legacyRef.get();
     assert.equal(completedLegacy.get('profileCompleted'), true);
