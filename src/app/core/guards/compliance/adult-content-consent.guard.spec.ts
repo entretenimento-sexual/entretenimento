@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { DefaultUrlSerializer, Router } from '@angular/router';
 import { BehaviorSubject, firstValueFrom, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -46,7 +46,7 @@ describe('adultContentConsentGuard / admission 18+ and Terms without legacy cons
     reconcileAge = vi.fn(() => of(ageState));
     createUrlTree = vi.fn((commands, options) => ({ commands, options }));
     TestBed.configureTestingModule({ providers: [
-      { provide: Router, useValue: { createUrlTree } },
+      { provide: Router, useValue: { createUrlTree, parseUrl: (url: string) => new DefaultUrlSerializer().parse(url) } },
       { provide: AuthSessionService, useValue: {
         ready$: of(true), authUser$: of({ uid: 'user-1' }),
       } },
@@ -118,6 +118,8 @@ describe('adultContentConsentGuard / admission 18+ and Terms without legacy cons
       accountStatus: 'active', profileCompleted: true });
     await expect(firstValueFrom(run('/chat') as never)).resolves.not.toBe(true);
     expect(reconcileAge).not.toHaveBeenCalled();
+    expect(createUrlTree).toHaveBeenCalledWith(['/login'],
+      expect.objectContaining({ queryParams: expect.objectContaining({ redirectTo: '/chat' }) }));
   });
 
   it('não confunde rota parecida com rota essencial da conta', async () => {

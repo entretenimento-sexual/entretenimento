@@ -53,12 +53,13 @@ export const adultContentConsentGuard: CanActivateFn = (_route, state): GuardRes
 
       // Cadastro concluído não deve voltar à admissão etária, inclusive
       // quando o lifecycle materializa uma restrição posterior.
-      if (appUser?.profileCompleted === true &&
-          normalizeUserAccountLifecycleStatus(appUser) !== 'active') {
+      if (appUser?.profileCompleted === true) {
+        if (normalizeUserAccountLifecycleStatus(appUser) === 'active') {
+          return of(isCurrentLegalAcceptanceSatisfied(appUser.acceptedTerms) ? true : terms());
+        }
         return of(buildRedirectTree(router, '/conta/status', state.url));
       }
       if (!isCurrentLegalAcceptanceSatisfied(appUser?.acceptedTerms)) return of(terms());
-      if (appUser?.profileCompleted === true) return of(true);
 
       // Onboarding pré-admissão pode reconciliar a decisão canônica; a
       // projeção/cache do usuário não substitui resposta do backend em erro.
