@@ -6,6 +6,7 @@ import {
   buildConfirmedUnderageSuspensionPatch,
   buildProviderAgeConflictRestrictionPatch,
   canOwnProviderAgeConflictRestriction,
+  buildProviderAgeConflictSecurityProof,
 } from '../account_lifecycle/account-age-review-lifecycle.policy';
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db, FieldValue } from '../firebaseApp';
@@ -192,6 +193,7 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
             assertionId: assertion.assertionId,
             restrictedAt: decidedAtMs,
             ownsInitialRestriction: canOwnProviderAgeConflictRestriction(user),
+            securityProof: buildProviderAgeConflictSecurityProof({ ...user, ...lifecyclePatch }),
           },
         });
       }

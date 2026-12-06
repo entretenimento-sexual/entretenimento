@@ -162,6 +162,7 @@ match /users/{userId} {
       "ageVerification",
       "ageReverification",
       "ageReverificationRestrictedAt",
+      "ageReverificationSuspensionCaseId",
 
       "role",
       "tier",

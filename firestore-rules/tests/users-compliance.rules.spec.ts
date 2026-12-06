@@ -245,6 +245,20 @@ describe('Firestore Rules / users compliance', () => {
     await assertFails(getDoc(doc(stranger, 'users', USER_UID)));
   });
 
+  it('protege a propriedade de suspensão etária contra alterações do titular', async () => {
+    await seedUserAsAdmin();
+    const own = doc(authenticatedDb(), 'users', USER_UID);
+    await assertFails(updateDoc(own, { ageReverificationSuspensionCaseId: 'fake-case' }));
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'users', USER_UID), {
+        ageReverificationSuspensionCaseId: 'backend-case',
+      });
+    });
+    await assertFails(updateDoc(own, { ageReverificationSuspensionCaseId: 'another-case' }));
+    await assertFails(updateDoc(own, { ageReverificationSuspensionCaseId: deleteField() }));
+    await assertSucceeds(updateDoc(own, { descricao: 'Atualização ordinária' }));
+  });
+
   it('preserva atualização de campo comum do próprio perfil', async () => {
     await seedUserAsAdmin();
     const db = authenticatedDb();

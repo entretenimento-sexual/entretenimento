@@ -295,7 +295,10 @@ async function run() {
       await waitFor('pending conflict remains', () => readData(laterRef),
         (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING', PROVIDER_EVENT_TIMEOUT_MS);
       assert.equal((await readData(providerRecordRef)).caseId, reportId);
-      // First prove the positive path without independent account changes.
+      // Ordinary profile and financial writes must not strand a legitimate adult.
+      // These are synthetic writes in the isolated emulator, not live billing.
+      await providerUserRef.update({ descricao: 'Atualização comum durante revisão', billingUpdatedAt: Date.now() });
+      // First prove the positive path without independent security changes.
       const resolvePayload = {
         reportId, decision: 'VERIFY',
         resolution: 'Evidência sintética confiável confirmou maioridade.',
@@ -308,6 +311,9 @@ async function run() {
       assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
       const restoredReport = await readData(providerReportRef);
       assert.equal(restoredReport.status, 'resolved');
+      assert.equal(restoredReport.providerConflictRecoveryChecks?.hasSecurityProof, true);
+      assert.equal(restoredReport.providerConflictRecoveryChecks?.unchangedSinceRestriction, false);
+      assert.equal(restoredReport.providerConflictRecoveryChecks?.securityStateUnchanged, true);
       assert.equal(restoredReport.providerConflictAccessRestored, true,
         'Recovery checks: ' + JSON.stringify(restoredReport.providerConflictRecoveryChecks ?? null));
       const restoredUser = await readData(providerUserRef);
@@ -337,6 +343,7 @@ async function run() {
       const resolved = await readData(db.doc(`moderation_reports/${lockedReportId}`));
       assert.equal(resolved.status, 'resolved');
       assert.equal(resolved.providerConflictAccessRestored, false);
+      assert.equal(resolved.providerConflictRecoveryChecks?.securityStateUnchanged, false);
       const stillRestricted = await readData(providerUserRef);
       assert.equal(stillRestricted.accountLocked, true);
       assert.equal(stillRestricted.loginAllowed, false);

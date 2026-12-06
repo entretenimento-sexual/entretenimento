@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Timestamp } from 'firebase-admin/firestore';
 import { assertPlatformAccountAccessData } from './interaction-access.policy';
 import { evaluateCanonicalOwnerLifecycle } from '../media/application/owner-lifecycle-exposure.policy';
 
@@ -8,6 +9,8 @@ import {
   buildProviderAgeConflictRestrictionPatch,
   canOwnProviderAgeConflictRestriction,
   canRestoreProviderAgeConflictRestriction,
+  buildProviderAgeConflictSecurityProof,
+  matchesProviderAgeConflictSecurityProof,
   buildAgeReviewRestorePatch,
   resolveAgeReviewRestoration,
   buildConfirmedUnderageSuspensionPatch,
@@ -91,6 +94,42 @@ describe('account age review lifecycle policy', () => {
     assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, unchangedSinceRestriction: false }), false);
     assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, ownsInitialRestriction: false }), false);
     assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, currentRestrictedAt: 201 }), false);
+  });
+
+  it('preserva propriedade após alterações comuns e detecta mudança de segurança mesmo com flags iguais', () => {
+    const restricted = {
+      accountStatus: 'active', profileCompleted: true,
+      publicVisibility: 'hidden', interactionBlocked: true, loginAllowed: true,
+      accountLocked: false, suspended: false, ageReverificationRestrictedAt: 200,
+      statusUpdatedAt: 100, statusUpdatedBy: 'self',
+      moderatedAt: new Timestamp(1, 2),
+      moderationAutomationHold: { active: false, source: 'automation' },
+    };
+    const proof = buildProviderAgeConflictSecurityProof(restricted);
+    assert.match(proof ?? '', /^v1:[a-f0-9]{64}$/);
+    assert.equal(matchesProviderAgeConflictSecurityProof(proof, {
+      ...restricted, descricao: 'nova descrição', billingUpdatedAt: 999,
+      profileId: 'new-id', updatedAt: 999,
+      moderationAutomationHold: { source: 'automation', active: false },
+      moderatedAt: new Timestamp(1, 2),
+    }), true);
+    for (const mutation of [
+      { accountLocked: true }, { loginAllowed: false },
+      { statusUpdatedAt: 300 }, { statusUpdatedBy: 'moderator' },
+      { moderatedAt: new Timestamp(1, 3) },
+      { ageReverificationRestrictedAt: 201 },
+      { ageReverification: { caseId: 'other', status: 'REQUIRED' } },
+      { ageReverificationSuspensionCaseId: 'other' },
+      { moderationAutomationHold: { active: true } },
+      { deletionRequestedAt: 300 }, { suspendedAtMs: 300 },
+      { accountStatus: 'moderation_suspended' },
+      { publicVisibility: 'visible' }, { interactionBlocked: false },
+    ]) {
+      assert.equal(matchesProviderAgeConflictSecurityProof(proof, { ...restricted, ...mutation }), false);
+    }
+    assert.equal(matchesProviderAgeConflictSecurityProof(null, restricted), false);
+    assert.equal(matchesProviderAgeConflictSecurityProof('v2:' + 'a'.repeat(64), restricted), false);
+    assert.equal(buildProviderAgeConflictSecurityProof({ ...restricted, statusUpdatedAt: new Date() }), null);
   });
 
   it('restaura apenas a restrição da revalidação quando ela não é dona da suspensão', () => {

@@ -14,6 +14,7 @@ import {
   buildConfirmedUnderageSuspensionPatch,
   buildProviderAgeConflictRestrictionPatch,
   canRestoreProviderAgeConflictRestriction,
+  matchesProviderAgeConflictSecurityProof,
   resolveAgeReviewRestoration,
 } from '../account_lifecycle/account-age-review-lifecycle.policy';
 import { isUserEligibleForPublicProjection, type UserDoc } from '../account_lifecycle/_shared';
@@ -146,6 +147,7 @@ export const reviewInitialAgeVerification = onCall<
       const providerConflict = report['providerConflict'] as {
         restrictedAt?: unknown;
         ownsInitialRestriction?: unknown;
+        securityProof?: unknown;
       } | undefined;
       const isProviderConflict = current.method === 'EXTERNAL_PROVIDER';
       if (isProviderConflict && (report['source'] !== 'system' || !providerConflict)) {
@@ -154,9 +156,16 @@ export const reviewInitialAgeVerification = onCall<
       const conflictCreatedAt = report['createdAt'];
       const unchangedSinceRestriction = conflictCreatedAt instanceof Timestamp &&
         userSnapshot.updateTime?.isEqual(conflictCreatedAt) === true;
+      // Only old cases without a proof field retain the full-document check.
+      // An invalid/new unsupported proof never silently falls back.
+      const hasSecurityProof = providerConflict !== undefined &&
+        Object.prototype.hasOwnProperty.call(providerConflict, 'securityProof');
+      const securityStateUnchanged = hasSecurityProof
+        ? matchesProviderAgeConflictSecurityProof(providerConflict?.securityProof, user)
+        : unchangedSinceRestriction;
       const ownsRestriction = isProviderConflict && canRestoreProviderAgeConflictRestriction({
         ownsInitialRestriction: providerConflict?.ownsInitialRestriction,
-        unchangedSinceRestriction,
+        unchangedSinceRestriction: securityStateUnchanged,
         restrictedAt: providerConflict?.restrictedAt,
         currentRestrictedAt: user.ageReverificationRestrictedAt,
       });
@@ -170,6 +179,8 @@ export const reviewInitialAgeVerification = onCall<
       const providerConflictRecoveryChecks = {
         ownsInitialRestriction: providerConflict?.ownsInitialRestriction === true,
         unchangedSinceRestriction,
+        hasSecurityProof,
+        securityStateUnchanged,
         restrictionTimestampMatches: typeof providerConflict?.restrictedAt === 'number' &&
           providerConflict.restrictedAt === user.ageReverificationRestrictedAt,
         ownsRestriction,

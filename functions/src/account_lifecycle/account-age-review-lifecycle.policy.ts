@@ -7,6 +7,68 @@
 // Media, Discovery e demais superfícies apenas consomem o lifecycle resultante.
 // -----------------------------------------------------------------------------
 
+import { createHash } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
+
+// Historical proof of the security state when the case was opened, not a
+// second authorization source. All inputs are existing lifecycle fields.
+// Ordinary profile, billing, and projection writes are deliberately excluded.
+const PROVIDER_CONFLICT_SECURITY_FIELDS = [
+  'accountStatus', 'profileCompleted', 'publicVisibility', 'interactionBlocked',
+  'accountLocked', 'loginAllowed', 'suspended', 'suspensionSource',
+  'suspensionReason', 'suspensionEndsAt', 'suspendedAt', 'suspendedAtMs',
+  'suspendedBy', 'unsuspendedAtMs', 'unsuspendedBy',
+  'ageReverification', 'ageReverificationRestrictedAt',
+  'ageReverificationSuspensionCaseId', 'moderationAutomationHold',
+  'deletionRequestedAt', 'deletionRequestedBy', 'deletionUndoUntil', 'purgeAfter',
+  'deletedAt', 'deletionRestoreStatus', 'deletionRestoreSuspended',
+  'deletionRestoreSuspensionReason', 'deletionRestoreSuspensionSource',
+  'deletionRestoreSuspensionEndsAt', 'purgeStartedAt', 'purgeAttemptCount',
+  'purgeLastAttemptAt', 'statusUpdatedAt', 'statusUpdatedBy',
+  'moderatedAt', 'moderatedBy', 'lastStatusChangeAt',
+] as const;
+
+function encodeSecurityValue(value: unknown): unknown {
+  if (value === undefined) return ['absent'];
+  if (value === null) return ['null'];
+  if (typeof value === 'boolean' || typeof value === 'string') {
+    return [typeof value, value];
+  }
+  if (typeof value === 'number' && Number.isFinite(value)) return ['number', value];
+  if (value instanceof Timestamp) return ['timestamp', value.seconds, value.nanoseconds];
+  if (Array.isArray(value)) return ['array', value.map(encodeSecurityValue)];
+  if (typeof value === 'object' && Object.getPrototypeOf(value) === Object.prototype) {
+    const fields = value as Record<string, unknown>;
+    return ['map', Object.keys(fields).sort().map(key => [key, encodeSecurityValue(fields[key])])];
+  }
+  throw new Error('Unsupported lifecycle evidence value');
+}
+
+/**
+ * Return a versioned digest of the existing lifecycle security fields only.
+ * Unsupported historical shapes fail closed. Do not store the underlying
+ * fields, identity data or moderation details in the review report.
+ */
+export function buildProviderAgeConflictSecurityProof(account: object): string | null {
+  try {
+    const fields = account as Record<string, unknown>;
+    const encoded = PROVIDER_CONFLICT_SECURITY_FIELDS.map(key =>
+      [key, encodeSecurityValue(fields[key])]);
+    return 'v1:' + createHash('sha256').update(JSON.stringify(encoded)).digest('hex');
+  } catch {
+    return null;
+  }
+}
+
+export function matchesProviderAgeConflictSecurityProof(
+  proof: unknown,
+  account: object
+): boolean {
+  return typeof proof === 'string' &&
+    /^v1:[a-f0-9]{64}$/.test(proof) &&
+    buildProviderAgeConflictSecurityProof(account) === proof;
+}
+
 export function buildAgeReviewRestrictionPatch(input: {
   restrictedAt: number;
 }): Readonly<Record<string, unknown>> {
@@ -36,8 +98,8 @@ export function buildProviderAgeConflictRestrictionPatch(input: {
 
 /**
  * The provider may own a new restriction only on a previously unrestricted
- * completed account. The review must also prove that no later user write
- * occurred; identical flags alone cannot prove ownership.
+ * completed account. Review must also prove the lifecycle security state
+ * remains owned by this case; identical access flags alone are insufficient.
  */
 export function canOwnProviderAgeConflictRestriction(account: {
   accountStatus?: unknown;
