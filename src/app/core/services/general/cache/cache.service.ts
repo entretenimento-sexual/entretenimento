@@ -52,6 +52,7 @@ interface CacheReadToken {
   revision: number;
 }
 
+// Identidade e perfil runtime: protegidos de eviction, nunca persistidos.
 const HOT_KEYS: ReadonlySet<string> = new Set([
   'currentUser',
   'currentUserUid',
@@ -118,6 +119,9 @@ export class CacheService {
     private readonly globalErrorHandler: GlobalErrorHandlerService,
     private readonly privacyDebug: PrivacyDebugLoggerService
   ) {
+    // Remove a cópia legada mesmo antes de o Firebase restaurar a sessão.
+    // O reset canônico de UID já purga estas chaves no IndexedDB.
+    for (const key of HOT_KEYS) this.removeLocalStorageKeyBestEffort(key);
     this.recordMemorySize();
     this.log('Serviço inicializado.', {
       maxMemoryEntries: this.maxMemoryEntries,
@@ -137,7 +141,9 @@ export class CacheService {
     const normalizedKey = this.normalizeKey(key);
     if (!normalizedKey) return;
 
-    const policy = this.cachePolicy.resolve(normalizedKey, ttl, opts?.persist);
+    const policy = this.cachePolicy.resolve(
+      normalizedKey, ttl, HOT_KEYS.has(normalizedKey) ? false : opts?.persist
+    );
     const expiration = this.expirationFromTtl(policy.ttlMs);
     const previous = this.cache.get(normalizedKey);
 
@@ -168,9 +174,6 @@ export class CacheService {
         });
     }
 
-    if (HOT_KEYS.has(normalizedKey)) {
-      this.mirrorHotKeyToLocalStorage(normalizedKey, data);
-    }
   }
 
   /** Compatibilidade semântica para consumidores antigos. */
@@ -216,7 +219,9 @@ export class CacheService {
       return;
     }
 
-    const policy = this.cachePolicy.resolve(normalizedKey, ttl, opts?.persist);
+    const policy = this.cachePolicy.resolve(
+      normalizedKey, ttl, HOT_KEYS.has(normalizedKey) ? false : opts?.persist
+    );
     const expiration = this.resolveUpdateExpiration(ttl, policy, current.expiration);
 
     if (
@@ -244,9 +249,6 @@ export class CacheService {
         });
     }
 
-    if (HOT_KEYS.has(normalizedKey)) {
-      this.mirrorHotKeyToLocalStorage(normalizedKey, data);
-    }
   }
 
   // ---------------------------------------------------------------------------
@@ -262,6 +264,12 @@ export class CacheService {
     const memoryValue = this.readValidMemory<T>(normalizedKey, true);
     if (memoryValue.hit) {
       return of(memoryValue.value);
+    }
+
+    // A ausência de um snapshot runtime não autoriza reidratação do disco.
+    if (HOT_KEYS.has(normalizedKey)) {
+      this.metrics.increment('misses');
+      return of(null);
     }
 
     const inFlight = this.inFlightGets.get(normalizedKey);
@@ -317,7 +325,7 @@ export class CacheService {
     return request$;
   }
 
-  /** Snapshot síncrono limitado à memória e às HOT_KEYS do localStorage. */
+  /** Snapshot síncrono exclusivamente em memória. */
   getSync<T>(key: string): T | null {
     const normalizedKey = this.normalizeKey(key);
     if (!normalizedKey) return null;
@@ -327,16 +335,7 @@ export class CacheService {
       return memoryValue.value;
     }
 
-    if (!HOT_KEYS.has(normalizedKey)) {
-      return null;
-    }
-
-    try {
-      const raw = localStorage.getItem(normalizedKey);
-      return raw ? (JSON.parse(raw) as T) : null;
-    } catch {
-      return null;
-    }
+    return null;
   }
 
   // ---------------------------------------------------------------------------
@@ -684,14 +683,6 @@ export class CacheService {
       this.recordMemorySize();
     }
     return matchingKeys.length;
-  }
-
-  private mirrorHotKeyToLocalStorage(key: string, data: unknown): void {
-    try {
-      localStorage.setItem(key, JSON.stringify(data));
-    } catch {
-      // O cache em memória permanece funcional.
-    }
   }
 
   private removeLocalStorageKeyBestEffort(key: string): void {

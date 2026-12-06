@@ -63,6 +63,9 @@ describe('CacheService', () => {
       ],
     });
 
+    // A inicialização deve remover resíduos do espelho legado.
+    localStorage.setItem('currentUser', JSON.stringify({ uid: 'legacy-user', email: 'private@example.test' }));
+    localStorage.setItem('currentUserUid', JSON.stringify('legacy-user'));
     service = TestBed.inject(CacheService);
   });
 
@@ -86,6 +89,40 @@ describe('CacheService', () => {
 
   it('should be created', () => {
     expect(service).toBeTruthy();
+  });
+
+  it('remove resíduos legados e não reidrata identidade do LocalStorage nem IndexedDB', async () => {
+    expect(localStorage.getItem('currentUser')).toBeNull();
+    expect(localStorage.getItem('currentUserUid')).toBeNull();
+
+    // Uma aba antiga pode ainda escrever no LocalStorage: jamais consumir.
+    localStorage.setItem('currentUser', JSON.stringify({ uid: 'legacy-user' }));
+    localStorage.setItem('currentUserUid', JSON.stringify('legacy-user'));
+    expect(service.getSync('currentUser')).toBeNull();
+    expect(service.getSync('currentUserUid')).toBeNull();
+    await expect(firstValueFrom(service.get('currentUser'))).resolves.toBeNull();
+    await expect(firstValueFrom(service.get('currentUserUid'))).resolves.toBeNull();
+    expect(getPersistentEntry).not.toHaveBeenCalled();
+    await firstValueFrom(service.clearSensitiveSessionCache$());
+    expect(localStorage.getItem('currentUser')).toBeNull();
+    expect(localStorage.getItem('currentUserUid')).toBeNull();
+    expect(purgeSensitiveSessionEntries).toHaveBeenCalledWith(
+      expect.arrayContaining(['currentUser', 'currentUserUid']), expect.any(Array)
+    );
+  });
+
+  it('mantém snapshots runtime em memória mesmo quando o chamador pede persistência', async () => {
+    const initial = { uid: 'user-a', email: 'private@example.test' };
+    const updated = { ...initial, nickname: 'updated' };
+    service.set('currentUser', initial, undefined, { persist: true });
+    service.set('currentUserUid', 'user-a', undefined, { persist: true });
+    service.update('currentUser', updated, undefined, { persist: true });
+    service.update('currentUserUid', 'user-b', undefined, { persist: true });
+    expect(service.getSync('currentUser')).toEqual(updated);
+    await expect(firstValueFrom(service.get('currentUserUid'))).resolves.toBe('user-b');
+    expect(localStorage.getItem('currentUser')).toBeNull();
+    expect(localStorage.getItem('currentUserUid')).toBeNull();
+    expect(setPersistentEntry).not.toHaveBeenCalled();
   });
 
   it('retorna null quando memória e IndexedDB não possuem a chave', async () => {

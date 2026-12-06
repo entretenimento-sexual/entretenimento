@@ -81,6 +81,7 @@ describe('GlobalErrorHandlerService — diagnostic boundary', () => {
       fingerprint: ['TypeError', 'unavailable', 'no-status'],
     });
     expect(JSON.stringify(result)).not.toContain('secret');
+    expect(result).toHaveProperty('type', undefined);
     expect(result?.extra.sanitized.status).toBeUndefined();
     expect(service['buildExternalErrorEvent']({ extra: { sanitized: { name: 'private-name' } } })).toBeNull();
     expect(service['buildExternalErrorEvent']({})).toBeNull();

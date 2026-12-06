@@ -227,6 +227,7 @@ export class GlobalErrorHandlerService implements ErrorHandler {
     return {
       ...(typeof event.event_id === 'string' && /^[a-f0-9]{32}$/i.test(event.event_id)
         ? { event_id: event.event_id } : {}),
+      type: undefined,
       level: 'error' as const,
       environment: environment.env,
       message: `[${safe.name}] ${safe.message}`,
