@@ -77,7 +77,57 @@ describe('AgeEligibilityService', () => {
     }
   );
 
-  it('consulta novamente quando a etapa cancela a única assinatura pendente', async () => {
+  it('compartilha a Callable pendente após cancelamento de rota e consulta manual', async () => {
+    const user$ = new BehaviorSubject<IUserDados | null | undefined>({ uid: 'user-1' } as IUserDados);
+    const app = initializeApp({ projectId: 'demo-age-eligibility' }, 'age-shared-refresh-spec');
+    let complete!: (response: Response) => void;
+    const fetch = vi.fn().mockImplementation(() => new Promise<Response>(resolve => { complete = resolve; }));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const service = createService(user$, getFunctions(app));
+      const subscription = service.reconcileTrustedStateOncePerSession$().subscribe();
+      await vi.waitFor(() => expect(fetch).toHaveBeenCalledTimes(1));
+      subscription.unsubscribe();
+      const automatic = firstValueFrom(service.reconcileTrustedStateOncePerSession$());
+      const manual = firstValueFrom(service.refreshTrustedSources$());
+      complete(new Response(JSON.stringify({
+        data: { status: 'UNVERIFIED', ageEligibility: null, evaluatedAtMs: 2_000 },
+      })));
+      await expect(automatic).resolves.toMatchObject({ status: 'UNVERIFIED' });
+      await expect(manual).resolves.toBe('UNVERIFIED');
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      await deleteApp(app);
+    }
+  });
+
+  it('reutiliza a decisão canônica da declaração sem consultar novamente na mesma sessão', async () => {
+    const user$ = new BehaviorSubject<IUserDados | null | undefined>({ uid: 'user-1' } as IUserDados);
+    const app = initializeApp({ projectId: 'demo-age-eligibility' }, 'age-declaration-reuse-spec');
+    const fetch = vi.fn().mockImplementation(async () => new Response(JSON.stringify({
+      data: {
+        uid: 'user-1', status: 'SELF_DECLARED_ADULT', declaredAtMs: 2_000,
+        ageEligibility: {
+          status: 'SELF_DECLARED_ADULT', policyVersion: 1, source: 'SELF_DECLARATION',
+          method: 'SELF_DECLARATION', updatedAtMs: 2_000, expiresAtMs: null,
+        },
+      },
+    })));
+    vi.stubGlobal('fetch', fetch);
+    try {
+      const service = createService(user$, getFunctions(app));
+      await expect(firstValueFrom(service.acceptSelfDeclaration$())).resolves.toBe('SELF_DECLARED_ADULT');
+      await expect(firstValueFrom(service.reconcileTrustedStateOncePerSession$()))
+        .resolves.toMatchObject({ status: 'SELF_DECLARED_ADULT' });
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      vi.unstubAllGlobals();
+      await deleteApp(app);
+    }
+  });
+
+  it('libera a assinatura de navegação cancelada para retomar a reconciliação', async () => {
     const service = createService(new BehaviorSubject<IUserDados | null | undefined>({
       uid: 'user-1',
     } as IUserDados));

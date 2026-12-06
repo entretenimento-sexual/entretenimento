@@ -1,4 +1,4 @@
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 
 import { describe, expect, it } from 'vitest';
@@ -9,7 +9,27 @@ function source(path: string): string {
   return readFileSync(resolve(ROOT, path), 'utf8');
 }
 
+function runtimeSources(directory: string): string[] {
+  return readdirSync(resolve(ROOT, directory), { withFileTypes: true }).flatMap(entry => {
+    const path = `${directory}/${entry.name}`;
+    if (entry.isDirectory()) return runtimeSources(path);
+    return entry.isFile() && /\.ts$/.test(path) && !/\.(spec|test|d)\.ts$/.test(path) ? [path] : [];
+  });
+}
+
 describe('Account 18+ admission and age assurance boundary', () => {
+  it('não introduz consultas canônicas de idade no runtime dos módulos sociais', () => {
+    const directories = [
+      'functions/src/media', 'functions/src/chat', 'functions/src/community',
+      'functions/src/discovery', 'functions/src/friendship',
+      'src/app/media', 'src/app/chat-module', 'src/app/explore',
+      'src/app/user-profile', 'src/app/layout/friend-management',
+    ];
+    const redundantRead = /\b(?:getCanonicalAgeEligibilityForUid|assertAdultAgeAccessEligibility|assertTrustedAdultAgeEligibility|assertVerifiedAdultAgeEligibility)\s*\(|\b(?:refreshTrustedSources|reconcileTrustedStateOncePerSession)\$\s*\(|['"](?:age_eligibility_records|refreshMyAgeEligibility)['"]/;
+    const offenders = directories.flatMap(runtimeSources).filter(path => redundantRead.test(source(path)));
+    expect(offenders).toEqual([]);
+  });
+
   it('preserva autodeclaração histórica sem transformá-la em autorização', () => {
     const refresh = source(
       'functions/src/compliance/refresh-my-age-eligibility.handler.ts'

@@ -9,7 +9,7 @@ import { CurrentUserStoreService } from 'src/app/core/services/autentication/aut
 import { AgeEligibilityService } from 'src/app/core/services/compliance/age-eligibility.service';
 import { isCurrentAdultAccountAdmissionProjection } from 'src/app/core/services/compliance/trusted-adult-age-assurance.policy';
 import { isCurrentLegalAcceptanceSatisfied } from 'src/app/core/services/compliance/terms-acceptance.service';
-import { buildRedirectTree, guardLog } from '../_shared-guard/guard-utils';
+import { buildAuthRetryTree, buildRedirectTree, guardLog } from '../_shared-guard/guard-utils';
 
 /**
  * Nome histórico preservado para todas as rotas existentes.
@@ -47,11 +47,18 @@ export const adultContentConsentGuard: CanActivateFn = (_route, state): GuardRes
     take(1),
     switchMap(([_, authUser, appUser]): Observable<GuardResult> => {
       if (!authUser) return of(true);
-      if (!isCurrentLegalAcceptanceSatisfied(appUser?.acceptedTerms)) return of(terms());
+      if (appUser && appUser.uid !== authUser.uid) {
+        return of(buildAuthRetryTree(router, state.url));
+      }
 
-      const admittedAccount = appUser?.profileCompleted === true &&
-        normalizeUserAccountLifecycleStatus(appUser) === 'active';
-      if (admittedAccount) return of(true);
+      // Cadastro concluído não deve voltar à admissão etária, inclusive
+      // quando o lifecycle materializa uma restrição posterior.
+      if (appUser?.profileCompleted === true &&
+          normalizeUserAccountLifecycleStatus(appUser) !== 'active') {
+        return of(buildRedirectTree(router, '/conta/status', state.url));
+      }
+      if (!isCurrentLegalAcceptanceSatisfied(appUser?.acceptedTerms)) return of(terms());
+      if (appUser?.profileCompleted === true) return of(true);
 
       // Onboarding pré-admissão pode reconciliar a decisão canônica; a
       // projeção/cache do usuário não substitui resposta do backend em erro.

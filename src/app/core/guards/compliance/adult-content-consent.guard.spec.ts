@@ -100,6 +100,26 @@ describe('adultContentConsentGuard / admission 18+ and Terms without legacy cons
     expect(createUrlTree).not.toHaveBeenCalled();
   });
 
+  it.each([
+    { accountLocked: true },
+    { interactionBlocked: true },
+    { ageReverificationRestrictedAt: 1 },
+    { accountStatus: 'moderation_suspended' },
+  ])('encaminha conta concluída restrita ao lifecycle sem consulta etária (%o)', async (restriction) => {
+    user$.next({ uid: 'user-1', acceptedTerms: CURRENT_TERMS,
+      accountStatus: 'active', profileCompleted: true, ...restriction });
+    await firstValueFrom(run('/chat') as never);
+    expect(reconcileAge).not.toHaveBeenCalled();
+    expect(createUrlTree).toHaveBeenCalledWith(['/conta/status'], expect.any(Object));
+  });
+
+  it('não utiliza projeção de outra conta para liberar a navegação', async () => {
+    user$.next({ uid: 'other-user', acceptedTerms: CURRENT_TERMS,
+      accountStatus: 'active', profileCompleted: true });
+    await expect(firstValueFrom(run('/chat') as never)).resolves.not.toBe(true);
+    expect(reconcileAge).not.toHaveBeenCalled();
+  });
+
   it('não confunde rota parecida com rota essencial da conta', async () => {
     ageState = { ...DECLARED, status: 'REVIEW_REQUIRED' };
     await firstValueFrom(run('/conta-falsa') as never);

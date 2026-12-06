@@ -64,6 +64,9 @@ export class AgeEligibilityService {
     new BehaviorSubject<TrustedSessionAgeProjection | null>(null);
   private reconciledUid: string | null = null;
   private sessionGeneration = 0;
+  private refreshInFlight:
+    | { uid: string; stream: Observable<IUserAgeEligibility['status']> }
+    | null = null;
   private reconcileInFlight:
     | { uid: string; stream: Observable<IUserAgeEligibility> }
     | null = null;
@@ -76,6 +79,7 @@ export class AgeEligibilityService {
     this.currentUser.getLoggedUserUID$().pipe(distinctUntilChanged()).subscribe(() => {
       this.sessionGeneration++;
       this.reconciledUid = null;
+      this.refreshInFlight = null;
       this.reconcileInFlight = null;
       if (this.trustedSessionProjection.value !== null) {
         this.trustedSessionProjection.next(null);
@@ -123,6 +127,27 @@ export class AgeEligibilityService {
   }
 
   refreshTrustedSources$(): Observable<IUserAgeEligibility['status']> {
+    return defer(() => {
+      const uid = this.currentUser.getLoggedUserUIDSnapshot();
+      if (!uid) return this.executeTrustedSourcesRefresh$();
+      if (this.refreshInFlight?.uid === uid) return this.refreshInFlight.stream;
+
+      const stream = this.executeTrustedSourcesRefresh$().pipe(
+        finalize(() => {
+          if (this.refreshInFlight?.stream === stream) {
+            this.refreshInFlight = null;
+          }
+        }),
+        // A Promise da Callable não é cancelável pela saída da rota.
+        // Compartilhar até o término evita uma segunda requisição no retry.
+        shareReplay({ bufferSize: 1, refCount: false })
+      );
+      this.refreshInFlight = { uid, stream };
+      return stream;
+    });
+  }
+
+  private executeTrustedSourcesRefresh$(): Observable<IUserAgeEligibility['status']> {
     return defer(() => {
       const uid = this.currentUser.getLoggedUserUIDSnapshot();
       if (!uid) throw new Error('Entre para consultar sua elegibilidade etária.');
@@ -232,8 +257,8 @@ export class AgeEligibilityService {
           this.reconcileInFlight = null;
         }
       }),
-      // Ao sair da etapa, libera uma consulta pendente sem outros consumidores
-      // para que a próxima tentativa possa consultar a autoridade novamente.
+      // Libera apenas a assinatura de navegação; a Callable em andamento
+      // continua compartilhada por refreshTrustedSources$ até seu término.
       shareReplay({ bufferSize: 1, refCount: true })
     );
 
@@ -272,7 +297,10 @@ export class AgeEligibilityService {
           if (data.uid !== uid) throw new Error('Confirmação vinculada a outra conta.');
           const state = this.normalize(data.ageEligibility);
 
-          if (state.status === 'SELF_DECLARED_ADULT' || state.status === 'VERIFIED_ADULT') {
+          if ((state.status === 'SELF_DECLARED_ADULT' || state.status === 'VERIFIED_ADULT') &&
+              state.status === data.status) {
+            // A própria confirmação já retornou a decisão canônica desta sessão.
+            this.reconciledUid = uid;
             this.trustedSessionProjection.next({ uid, state, registrationRequiresTrustedVerification: false });
           }
 
