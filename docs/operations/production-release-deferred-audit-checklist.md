@@ -10,6 +10,88 @@
 
 A PREP-01 está tecnicamente encerrada no escopo provisório, conforme [homologação transversal PREP-01.5](platform-institutional-identity.md#prep-015--homologação-transversal-e-encerramento-técnico-05122026-horário-de-brasília). Todos os itens de pré-deploy abaixo continuam pendentes até aprovação e evidência próprias; a marca e os contatos não estão aprovados nem ativos. A divergência de denominação nos três documentos jurídicos versionados deve ser resolvida com revisão e avaliação do aceite antes da release. Não habilitar produção, comprar domínio ou ativar serviços pagos com base no encerramento técnico.
 
+## Requisito P0 de admissibilidade do negócio adulto e privacidade institucional
+
+**Diretriz expressa do proprietário — 05/12/2026.** A plataforma é um serviço
+social exclusivamente para adultos (18+), no qual a sexualidade é elemento
+nativo, inclusive a possibilidade de publicação e compartilhamento de conteúdo
+sexual explícito lícito e consensual entre adultos, sujeito à elegibilidade,
+aos consentimentos e às políticas de segurança e moderação aplicáveis.
+Não tratar esse conteúdo como excepcional ou incidental ao avaliar o modelo
+de negócio. Marca neutra e privacidade não significam ocultar a finalidade
+real de fornecedores, autoridades ou titulares de dados.
+
+### Critério eliminatório de seleção de fornecedores
+
+Antes da contratação ou liberação pública, avaliar a admissibilidade do uso
+real por produto, plano, região, modalidade de operação e cadeia de
+subcontratação. Considerar inclusive fornecedores atuais, sem aprovação
+presumida por já integrarem a arquitetura. Priorizar serviços que aceitem o
+segmento adulto descrito, com condições operacionais e de privacidade
+compatíveis. Restrições contra conteúdo ilegal, não consensual, exploração
+ou envolvendo menores são obrigatórias e não constituem incompatibilidade
+com o modelo lícito pretendido.
+
+| Frente | Evidência exigida antes do GO |
+| --- | --- |
+| BD, autenticação, funções e processamento | Aceitação expressa do caso de uso adulto e das categorias de dados tratadas, inclusive dados sensíveis e metadados; acesso mínimo, retenção, backups, exclusão, exportação e condições de tratamento. |
+| Storage, CDN, transcodificação e entrega de mídia | Aceitação de mídia sexual explícita lícita gerada por usuários, inclusive miniaturas e processamento; acesso autenticado, revogação, moderação e resposta a incidentes. |
+| Pagamentos, adquirência e serviços bancários | Aceitação expressa do modelo adulto e dos fluxos previstos (assinaturas, compras e eventuais repasses, se aplicáveis); classificação comercial correta, políticas do adquirente e bandeiras, KYC/KYB, chargebacks, reservas, bloqueios e liquidação. Não mascarar categoria comercial nem usar intermediário para contornar restrições. |
+| Domínio, DNS, hosting, e-mail, OAuth, push e comunicação | Compatibilidade dos termos de cada serviço com a finalidade adulta declarada; dados públicos de titularidade, remetentes funcionais, canais de suporte e respostas. |
+| Moderação, verificação etária, observabilidade, atendimento e integrações auxiliares | Aceitação do contexto adulto e das categorias de informação efetivamente recebidas; minimização, acesso restrito, retenção, suboperadores e vedação de usos incompatíveis dos dados. |
+
+Para cada candidato, registrar em matriz de homologação restrita: produto,
+uso concreto, jurisdição, plano, fonte oficial e data da revisão, cláusulas
+aplicáveis, confirmação escrita específica para o caso de uso, limitações,
+responsável e decisão. Distinguir **APTO**, **INCOMPATÍVEL** e
+**PENDENTE DE CONFIRMAÇÃO**. Silêncio contratual, ausência de proibição
+aparente, conta já criada ou teste bem-sucedido não equivalem a permissão.
+Quando houver dúvida material, obter confirmação formal do fornecedor ou
+avaliar alternativa compatível. Não contratar nem executar migração apenas
+por esta diretriz. Preço e conveniência técnica são avaliados depois da
+admissibilidade e da privacidade.
+
+### Privacidade da equipe, gestores, administradores e operador
+
+- [ ] Definir operador jurídico legítimo e os dados que precisam ser públicos.
+  Priorizar contas empresariais, contatos por função e endereços institucionais
+  válidos, sem exposição desnecessária de nome pessoal, residência, telefone
+  ou e-mail privado. Avaliar juridicamente quais divulgações são obrigatórias.
+- [ ] Verificar RDAP/WHOIS, identificação em comprovantes e extratos de
+  pagamentos, descritor comercial aprovado, páginas de suporte e jurídicas,
+  OAuth, e-mails, metadados, perfis administrativos, repositórios e artefatos
+  públicos. Validar a partir de conta externa e sessão sem login, usando
+  somente dados sintéticos nos testes. Não confundir privacidade cadastral com
+  anonimato garantido.
+- [ ] Separar credenciais pessoais, administrativas e de serviço; identidades
+  individuais e rastreáveis para acesso privilegiado, MFA, privilégios
+  mínimos, segregação de ambientes, proteção de segredos e trilhas internas
+  de auditoria. Não compartilhar contas administrativas para ocultar autoria.
+- [ ] Preservar KYC/KYB, titularidade e beneficiários finais verdadeiros,
+  obrigações fiscais, legais e contratuais e acesso legítimo de autoridades.
+  Dados necessários a essas finalidades ficam restritos aos destinatários
+  autorizados; não usar identidade fictícia, dados falsos ou evasão de
+  controles do fornecedor.
+- [ ] Revisar também privacidade do usuário adulto: dados de vida sexual,
+  consentimento, verificação de maioridade, acesso a arquivos privados,
+  logs e notificações sem conteúdo sensível desnecessário, retenção e
+  exclusão, com validação jurídica conforme as jurisdições de operação.
+
+### Regra de GO/NO-GO
+
+A autorização de lançamento exige admissibilidade comprovada de todos os
+serviços essenciais, privacidade institucional validada, proteção de menores,
+consentimento e moderação efetivos, aprovação jurídica e plano de continuidade
+e saída para indisponibilidade ou alteração contratual de fornecedor.
+Nenhum serviço crítico incompatível ou pendente de confirmação pode ser
+considerado homologado para o uso adulto. Uma alternativa ou migração exige
+projeto, testes e autorização próprios. Revalidar termos antes do lançamento
+e em alterações relevantes de contrato ou modelo de negócio.
+
+No desenvolvimento, preservar a arquitetura atual, usar emuladores e
+dados sintéticos. Esta diretriz não autoriza compras, alteração de fornecedor,
+deploy, migração, habilitação de cobrança ou alteração no Firebase real.
+
 ## Onde se aplica
 
 | Ambiente | Projeto Firebase | Situação verificada em 03/11/2026 |
@@ -65,7 +147,7 @@ Console: repetir o diagnóstico antes de qualquer decisão.
 
 ## Domínio internacional e privacidade cadastral
 
-**Decisão recomendada para o pré-deploy.** Escolher um `.com` de marca neutra,
+**Recomendação arquitetural provisória, condicionada ao requisito P0 de admissibilidade e privacidade acima; não representa aprovação de fornecedor.** Escolher um `.com` de marca neutra,
 sem conotação sexual nem dados pessoais. Usar Cloudflare Registrar e o DNS da
 Cloudflare em modo `DNS only`, com o Angular servido no domínio próprio pelo
 Firebase Hosting. Manter Auth, Functions e Firestore nos projetos próprios de

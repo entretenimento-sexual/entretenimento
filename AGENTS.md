@@ -24,6 +24,19 @@ Para App Check, reCAPTCHA Enterprise (Fraud Defense) ou Web Push de
 A ativação e a homologação hospedada foram adiadas para o pré-deploy por
 possível custo. No desenvolvimento, use `dev-emu`.
 
+## Premissa permanente: público adulto e privacidade institucional
+
+A sexualidade integra nativamente o modelo social 18+ da plataforma, inclusive
+conteúdo sexual explícito lícito e consensual entre adultos. Na preparação
+de produção, aplicar o [requisito P0 de admissibilidade e privacidade](./docs/operations/production-release-deferred-audit-checklist.md#requisito-p0-de-admissibilidade-do-negócio-adulto-e-privacidade-institucional)
+a todos os fornecedores, inclusive BD, pagamentos, hosting, mídia,
+autenticação e integrações. Não presumir que a infraestrutura atual está
+contratualmente autorizada para o uso real. Priorizar proteção de dados e
+minimização da exposição pessoal da equipe, gestores, administradores e
+operador, sem mascarar a atividade, violar termos, omitir dados obrigatórios
+ou reduzir controles de maioridade, consentimento e moderação. Nenhuma
+contratação, migração, despesa ou implantação é autorizada por esta diretriz.
+
 ## Branch policy
 
 All interventions, corrections and certification must be on `main`. Do not create or use parallel intervention or homologation branches. Preserve existing quality and security checks.

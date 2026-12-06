@@ -21,6 +21,17 @@ Baseline operacional: `75b90c0e9a03f879f26ce24e585e1b52d1bfb9b9`; 22 testes oper
 
 Exclusivamente `main`, sem novas branches ou PRs, sincronização por fetch explícito e merge --ff-only; preservar nomenclaturas, Observables, acessibilidade, reatividade e tratamento centralizado de erros. Não enfraquecer regras de segurança. Exigir evidência de testes e validação operacional antes de liberar produção. Retomar este roteiro após o Chat; não considerar QA local uma certificação de produção.
 
+## Requisito transversal P0 para preparação de produção (05/12/2026)
+
+Natureza adulta e sexual nativa do serviço, compatibilidade contratual de
+todos os fornecedores (incluindo bancos de dados e pagamentos) e privacidade
+da equipe, gestores e administradores são requisitos de projeto e de GO/NO-GO,
+não ajustes estéticos. O contrato operacional de seleção, evidências e
+privacidade está no [checklist de pré-deploy](operations/production-release-deferred-audit-checklist.md#requisito-p0-de-admissibilidade-do-negócio-adulto-e-privacidade-institucional).
+A PREP-02 deve preservar maioridade, consentimento, privacidade e moderação
+sem descaracterizar a finalidade adulta. Não aprovar fornecedor, migrar
+infraestrutura ou assumir compromisso comercial nesta fase.
+
 ## Requisito transversal do Chat (24/11/2026)
 
 Reatividade de ponta a ponta é critério obrigatório de aceite: lista e thread, prévias, mensagens, exclusões, reações, recibos, badges individuais e globais, contadores de não lidas, notificações internas e push (sujeitas a entrega do sistema), mudanças de perfil, bloqueio/desbloqueio, amizade, revogação e restauração de acesso, logout e troca de sessão. Nenhum refresh manual para convergência da UI. Usar autoridade canônica, não contadores paralelos; garantir limpeza de dados antigos, cancelamento de listeners e teste em duas sessões. Validar a recuperação após bloqueios prolongados e o comportamento quando a aplicação está em primeiro/segundo plano. O requisito não implica que notificações push possam ser recolhidas após entrega pelo sistema operacional.
