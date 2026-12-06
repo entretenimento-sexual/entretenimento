@@ -49,6 +49,49 @@ necessária por evidência confiável ou risco fundamentado. Preservar
 contestação e restauração segura. Beta real não é exceção às obrigações
 de proteção de menores. Não criar autoridade etária paralela por módulo.
 
+## Autoridade canônica e gestão integrada
+
+**Diretriz transversal do proprietário — 06/12/2026.** Manter uma única
+fonte de verdade por domínio de negócio e uma única autoridade de escrita
+para cada decisão, reutilizando contratos e serviços existentes. O painel
+administrativo deve operar sobre as mesmas autoridades do produto, não
+manter estados, cadastros, filas ou decisões paralelas. Antes de criar
+coleção, campo de autoridade, serviço, callable, listener ou tela de gestão,
+identificar a fonte atual, seus produtores, consumidores e limites de
+responsabilidade; justificar qualquer extensão por lacuna demonstrada.
+
+Na PREP-02, preservar age_eligibility_records como autoridade de evidência
+etária; users/{uid}.ageEligibility é projeção sanitizada, não fonte
+concorrente. Account Access/lifecycle governa a autorização de uso da conta,
+respeitando as exigências de admissão, restrições e decisões canônicas.
+Reutilizar o fluxo administrativo de moderação e os casos existentes para
+decisão e contestação; denúncia, revisão, decisão, restrição e auditoria
+têm funções distintas, não autoridades duplicadas. Não exigir do gestor
+uma ação por módulo para aplicar ou retirar uma restrição global. A decisão
+autorizada deve produzir a transição canônica e suas projeções coordenadas,
+com atualização reativa dos consumidores e validação de backend/Rules,
+preservando restrições independentes, consentimento e proteção de menores.
+
+A unicidade é semântica por domínio, não obrigação de uma coleção física
+única. Projeções, índices, caches e registros históricos podem existir
+quando derivados, identificados como tais, com sincronização, isolamento de
+sessão e revogação verificáveis; não podem autorizar autonomamente, aceitar
+escritas concorrentes de negócio ou sobrepor a autoridade. Diagnósticos e
+auditoria não são fontes de decisão. Restrições devem ter propriedade
+inequívoca, sem confundir alteração comum de perfil ou financeira com
+bloqueio novo; remover apenas a restrição resolvida, sem redefinir outras
+autoridades. A interface deve mostrar causa acionável, estado atual e ação
+admitida, com privilégios mínimos e privacidade, evitando retrabalho de
+gestão. Casos excepcionais não justificam revisão manual universal.
+
+Preservar nomes de métodos, Observables compartilhados, acessibilidade,
+reatividade e tratamento centralizado de erros. Não replicar consultas
+externas ou listeners por componente sem necessidade comprovada. Exigir
+testes de consistência, concorrência, idempotência, revogação/restauração,
+ausência de liberações indevidas e ausência de etapas administrativas
+redundantes. Nenhuma mudança de infraestrutura ou de política de acesso
+fica autorizada apenas por esta diretriz.
+
 ## Branch policy
 
 All interventions, corrections and certification must be on `main`. Do not create or use parallel intervention or homologation branches. Preserve existing quality and security checks.
