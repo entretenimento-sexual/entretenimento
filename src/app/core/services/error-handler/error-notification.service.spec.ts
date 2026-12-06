@@ -118,6 +118,14 @@ describe('ErrorNotificationService', () => {
     expect(alertSpy).not.toHaveBeenCalled();
   });
 
+  it('não imprime detalhes livres mesmo com diagnóstico local habilitado', () => {
+    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined);
+    service.showError('Falha segura.', 'secret-detail private@example.test token=secret-token');
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('secret');
+    expect(JSON.stringify(debug.mock.calls)).not.toContain('private@example.test');
+    expect(snackBar.open).toHaveBeenCalledWith('Falha segura.', 'Fechar', expect.any(Object));
+  });
+
   it('showInfo abre snackbar com classe informativa', () => {
     service.showInfo('Atualização disponível.', 2222);
 

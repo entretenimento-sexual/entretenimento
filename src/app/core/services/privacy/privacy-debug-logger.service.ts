@@ -119,8 +119,8 @@ console[level](prefix, message, safeExtra ?? '');
 
     if (value instanceof Error) {
       return {
-        name: value.name,
-        message: this.maskSensitiveString(value.message),
+        name: value instanceof TypeError ? 'TypeError' : value instanceof SyntaxError ? 'SyntaxError' : 'Error',
+        message: '[redacted]',
       };
     }
 
@@ -172,6 +172,13 @@ console[level](prefix, message, safeExtra ?? '');
     }
 
     return text
+      // Nunca manter URLs assinadas, fragments, credenciais ou parâmetros livres.
+      .replace(/https?:\/\/[^\s<>"']+/gi, '[redacted-url]')
+      .replace(/([?#])[^\s<>"']+/g, '$1[redacted]')
+      .replace(/\bBearer\s+[^\s,;]+/gi, 'Bearer [redacted]')
+      .replace(/\b(?:token|password|secret|authorization|cookie|api[-_]?key|signature|oobcode)\s*[:=]\s*[^\s,;&]+/gi,
+        '[redacted-credential]')
+      .replace(/\b[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b/g, '[redacted-token]')
       .split(/([:/?&=|,\s]+)/)
       .map((token) => this.maskToken(token))
       .join('');
@@ -179,6 +186,14 @@ console[level](prefix, message, safeExtra ?? '');
 
   private sanitizeField(key: string, value: unknown): unknown {
     const normalizedKey = key.trim().toLowerCase();
+    const compactKey = normalizedKey.replace(/[^a-z0-9]/g, '');
+
+    // Credenciais, conteúdo privado e dados pessoais não são diagnóstico.
+    // Nem o opt-in de identificadores autoriza imprimir esses campos.
+    if (/token|password|passwd|secret|authorization|cookie|apikey|privatekey|credential|signature|oobcode/.test(compactKey) ||
+        /^(body|payload|content|text|message|description|bio|stack|details|original|preferences|sexualpreferences|sexualorientation|orientation|birthdate|dateofbirth|dob|location|latitude|longitude|lat|lng|phone|phonenumber|address|cpf|document|documentnumber|fullname)$/.test(compactKey)) {
+      return value == null ? null : '[redacted]';
+    }
 
     if (
       normalizedKey === 'uid' ||

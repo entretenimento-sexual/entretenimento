@@ -16,8 +16,7 @@
 // Segurança:
 // - `details` permanece na assinatura apenas por compatibilidade;
 // - `details` nunca é exibido em alerta, modal ou snackbar;
-// - detalhes técnicos podem ser enviados ao console somente em ambiente de
-//   desenvolvimento com debug habilitado;
+// - detalhes técnicos livres nunca são enviados ao console;
 // - ações de modal aceitam somente rotas internas validadas pela política canônica;
 // - a interface recebe apenas mensagens previamente definidas como seguras.
 // -----------------------------------------------------------------------------
@@ -497,10 +496,8 @@ export class ErrorNotificationService {
   }
 
   /**
-   * Mantém capacidade de diagnóstico apenas para desenvolvimento controlado.
-   *
-   * Nenhum detalhe técnico é apresentado ao usuário. Em produção, nem mesmo o
-   * console recebe esse conteúdo por este serviço.
+   * O diagnóstico técnico pertence ao GlobalErrorHandlerService.
+   * Mantém apenas um marcador local sem imprimir details.
    */
   private logTechnicalDetailsForDeveloper(details?: string): void {
     if (
@@ -512,8 +509,7 @@ export class ErrorNotificationService {
     }
 
     console.debug(
-      '[ErrorNotificationService][debug] Detalhe técnico ocultado da interface:',
-      details
+      '[ErrorNotificationService][debug] Detalhe técnico omitido por privacidade.'
     );
   }
 }

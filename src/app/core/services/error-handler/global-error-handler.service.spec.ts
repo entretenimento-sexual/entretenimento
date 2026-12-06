@@ -57,6 +57,43 @@ describe('GlobalErrorHandlerService — diagnostic boundary', () => {
     });
   });
 
+  it('reconstrói o evento externo sem escopo, URL, breadcrumbs, stack ou texto livre', () => {
+    const event = {
+      event_id: 'a'.repeat(32),
+      message: 'secret-message',
+      request: { url: 'https://private.test/path?token=secret-token' },
+      user: { id: 'secret-user' },
+      breadcrumbs: [{ message: 'secret-chat' }],
+      exception: { values: [{ value: 'secret-stack' }] },
+      contexts: { private: { detail: 'secret-context' } },
+      tags: { secret: 'secret-tag' },
+      extra: {
+        sanitized: { name: 'TypeError', message: 'secret-original', code: 'unavailable',
+          status: 503, token: 'secret-extra' },
+        payload: 'secret-payload',
+      },
+    };
+    const result = service['buildExternalErrorEvent'](event);
+    expect(result).toMatchObject({
+      event_id: 'a'.repeat(32),
+      message: '[TypeError] Application failure',
+      extra: { sanitized: { name: 'TypeError', message: 'Application failure', code: 'unavailable' } },
+      fingerprint: ['TypeError', 'unavailable', 'no-status'],
+    });
+    expect(JSON.stringify(result)).not.toContain('secret');
+    expect(result?.extra.sanitized.status).toBeUndefined();
+    expect(service['buildExternalErrorEvent']({ extra: { sanitized: { name: 'private-name' } } })).toBeNull();
+    expect(service['buildExternalErrorEvent']({})).toBeNull();
+  });
+
+  it('mantém somente código e status conhecidos no canal técnico do notifier', () => {
+    const error = Object.assign(new Error('secret-message'), {
+      details: 'secret-detail', original: new Error('secret-original'), code: 'functions/unavailable',
+    });
+    expect(service['extractDetails'](error)).toBe('unavailable');
+    expect(service['extractDetails'](new Error('secret-message'))).toBe('Error');
+  });
+
   it('preserva código canônico reconhecido sem exportar o erro original', () => {
     const failure = Object.assign(new Error('private@example.test'), {
       name: 'ApplicationError', code: 'firestore/permission-denied',

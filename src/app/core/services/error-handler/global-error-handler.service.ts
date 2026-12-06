@@ -71,13 +71,6 @@ export class GlobalErrorHandlerService implements ErrorHandler {
 
     this.sendToExternalLoggingService(error);
 
-    if (!environment.production && environment.enableDebugTools) {
-      const original = (error as any)?.original;
-      const meta = (error as any)?.meta;
-
-      if (original) console.error('[GlobalErrorHandler] original error →', original);
-      if (meta) console.warn('[GlobalErrorHandler] meta →', meta);
-    }
   }
 
   /**
@@ -121,59 +114,19 @@ export class GlobalErrorHandlerService implements ErrorHandler {
   }
 
   /**
-   * Extrai detalhes apenas para o canal técnico do notifier. O
-   * ErrorNotificationService não exibe `details` na interface.
+   * Encaminha somente a categoria técnica canônica; nunca o payload original.
+   * ErrorNotificationService mantém details apenas por compatibilidade.
    */
   private extractDetails(error: Error | HttpErrorResponse): string {
-    const anyErr: any = error as any;
-
-    if (typeof anyErr?.details === 'string' && anyErr.details.trim()) {
-      return anyErr.details;
-    }
-    if (typeof anyErr?.code === 'string' && anyErr.code.trim()) {
-      return anyErr.code;
-    }
-
-    if (error instanceof HttpErrorResponse) {
-      if (
-        typeof error.error?.message === 'string' &&
-        error.error.message.trim()
-      ) {
-        return error.error.message;
-      }
-      if (typeof error.message === 'string' && error.message.trim()) {
-        return error.message;
-      }
-      return `HTTP ${error.status}`;
-    }
-
-    if (
-      typeof anyErr?.original?.message === 'string' &&
-      anyErr.original.message.trim()
-    ) {
-      return anyErr.original.message;
-    }
-    if (
-      typeof anyErr?.message === 'string' &&
-      anyErr.message.trim()
-    ) {
-      return anyErr.message;
-    }
-
-    return '';
+    const safe = this.sanitizeError(error);
+    return safe.code ?? (safe.status !== undefined ? `HTTP ${safe.status}` : safe.name);
   }
 
   /**
-   * Em produção não imprime objeto bruto. Em desenvolvimento com debug ativo,
-   * preserva o erro completo para diagnóstico local.
+   * Nenhum ambiente imprime o erro bruto; produção não imprime diagnóstico.
    */
   private logError(error: Error | HttpErrorResponse): void {
     if (environment.production) {
-      return;
-    }
-
-    if (environment.enableDebugTools) {
-      console.error('Erro capturado pelo GlobalErrorHandler:', error);
       return;
     }
 
@@ -219,10 +172,18 @@ export class GlobalErrorHandlerService implements ErrorHandler {
         Sentry.init({
           dsn,
           environment: environment.env,
-          tracesSampleRate: Math.max(
-            0,
-            Math.min(Number(sentry.tracesSampleRate ?? 0), 1)
-          ),
+          // Apenas os eventos explícitos deste handler; não coletar navegação,
+          // sessão, console, requisições, replay ou exceções automáticas.
+          defaultIntegrations: false,
+          sendDefaultPii: false,
+          maxBreadcrumbs: 0,
+          tracesSampleRate: 0,
+          sendClientReports: false,
+          beforeSendTransaction: () => null,
+          beforeSend: (event, hint) => {
+            hint.attachments = [];
+            return this.buildExternalErrorEvent(event);
+          },
         });
         this.sentryInitialized = true;
       }
@@ -241,6 +202,42 @@ export class GlobalErrorHandlerService implements ErrorHandler {
     } catch {
       // Falha do monitoramento nunca deve quebrar a UX.
     }
+  }
+
+  /**
+   * Última fronteira de saída: reconstrói o evento, sem preservar campos
+   * acrescentados por SDK, escopo, navegador ou outros consumidores.
+   */
+  private buildExternalErrorEvent(event: { event_id?: string; extra?: Record<string, unknown> }) {
+    const raw = event.extra?.['sanitized'] as Partial<SanitizedErrorLog> | null | undefined;
+    if (!raw || !['HttpErrorResponse', 'TypeError', 'SyntaxError', 'RangeError',
+      'ApplicationError', 'FirebaseError', 'Error'].includes(raw.name ?? '')) return null;
+
+    const name = raw.name!;
+    const code = typeof raw.code === 'string' && SAFE_DIAGNOSTIC_CODES.has(raw.code)
+      ? raw.code : undefined;
+    const status = name === 'HttpErrorResponse' && typeof raw.status === 'number' &&
+      Number.isInteger(raw.status) && raw.status >= 0 && raw.status <= 599 ? raw.status : undefined;
+    const safe: SanitizedErrorLog = {
+      name,
+      message: name === 'HttpErrorResponse' ? 'HTTP transport failure' : 'Application failure',
+      ...(code ? { code } : {}),
+      ...(status !== undefined ? { status } : {}),
+    };
+    return {
+      ...(typeof event.event_id === 'string' && /^[a-f0-9]{32}$/i.test(event.event_id)
+        ? { event_id: event.event_id } : {}),
+      level: 'error' as const,
+      environment: environment.env,
+      message: `[${safe.name}] ${safe.message}`,
+      tags: {
+        app_env: environment.env,
+        ...(code ? { error_code: code } : {}),
+        ...(status !== undefined ? { http_status: String(status) } : {}),
+      },
+      extra: { sanitized: safe },
+      fingerprint: [safe.name, code ?? 'no-code', String(status ?? 'no-status')],
+    };
   }
 
   /**
