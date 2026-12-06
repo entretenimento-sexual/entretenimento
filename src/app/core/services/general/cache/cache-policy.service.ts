@@ -15,6 +15,13 @@ export interface ResolvedCachePolicy {
 
 const MINUTE = 60_000;
 
+/** Fronteira obrigatória de privacidade, não substituível pelo consumidor. */
+export function isMemoryOnlyCacheKey(key: string): boolean {
+  const normalized = String(key ?? '').trim();
+  return normalized === 'currentUser' || normalized === 'currentUserUid' ||
+    normalized.startsWith('user:') || normalized.startsWith('preferences:');
+}
+
 /**
  * Políticas padrão conservadoras.
  *
@@ -28,11 +35,11 @@ export const DEFAULT_CACHE_POLICIES: ReadonlyArray<CachePolicyDefinition> = [
   { match: 'prefix', value: 'notFound:', ttlMs: 30_000, persist: false },
   { match: 'prefix', value: 'validation:', ttlMs: 2 * MINUTE, persist: false },
   { match: 'prefix', value: 'search:', ttlMs: 5 * MINUTE, persist: false },
-  { match: 'prefix', value: 'preferences:', ttlMs: null, persist: true },
+  { match: 'prefix', value: 'preferences:', ttlMs: null, persist: false },
   { match: 'prefix', value: 'friendSettings:', ttlMs: null, persist: true },
   { match: 'prefix', value: 'socialLinks:', ttlMs: null, persist: true },
   { match: 'prefix', value: 'discovery:', ttlMs: null, persist: true },
-  { match: 'prefix', value: 'user:', ttlMs: null, persist: true },
+  { match: 'prefix', value: 'user:', ttlMs: null, persist: false },
 ];
 
 export const CACHE_POLICIES = new InjectionToken<ReadonlyArray<CachePolicyDefinition>>(
@@ -45,7 +52,8 @@ export const CACHE_POLICIES = new InjectionToken<ReadonlyArray<CachePolicyDefini
 
 /**
  * Resolve padrões por chave sem retirar o controle do consumidor.
- * TTL e persistência informados na chamada sempre têm precedência.
+ * TTL e persistência informados na chamada têm precedência, exceto nas
+ * chaves obrigatoriamente limitadas à memória pela fronteira de privacidade.
  */
 @Injectable({ providedIn: 'root' })
 export class CachePolicyService {
@@ -64,7 +72,8 @@ export class CachePolicyService {
     );
 
     const ttlMs = this.resolveTtl(explicitTtl, matched?.ttlMs ?? null);
-    const persist = explicitPersist ?? matched?.persist ?? true;
+    const persist = !isMemoryOnlyCacheKey(normalizedKey) &&
+      (explicitPersist ?? matched?.persist ?? true);
 
     return {
       ttlMs,

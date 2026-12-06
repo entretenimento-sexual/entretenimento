@@ -125,6 +125,26 @@ describe('CacheService', () => {
     expect(setPersistentEntry).not.toHaveBeenCalled();
   });
 
+  it.each(['user:user-1', 'preferences:user-1'])(
+    'mantém %s em memória e ignora valores legados em IndexedDB', async (key) => {
+      // Ausência de cache runtime não pode chamar o adaptador persistente.
+      await expect(firstValueFrom(service.get(key))).resolves.toBeNull();
+      expect(getPersistentEntry).not.toHaveBeenCalled();
+
+      service.set(key, { privateValue: 'initial' }, 60_000, { persist: true });
+      service.update(key, { privateValue: 'updated' }, 60_000, { persist: true });
+      expect(setPersistentEntry).not.toHaveBeenCalled();
+      await expect(firstValueFrom(service.get(key))).resolves.toEqual({ privateValue: 'updated' });
+
+      await firstValueFrom(service.clearSensitiveSessionCache$());
+      expect(purgeSensitiveSessionEntries).toHaveBeenCalledWith(
+        expect.any(Array), expect.arrayContaining(['user:', 'preferences:'])
+      );
+      await expect(firstValueFrom(service.get(key))).resolves.toBeNull();
+      expect(getPersistentEntry).not.toHaveBeenCalled();
+    }
+  );
+
   it('retorna null quando memória e IndexedDB não possuem a chave', async () => {
     await expect(
       firstValueFrom(service.get('cache:missing'))

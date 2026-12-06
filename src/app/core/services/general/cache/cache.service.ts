@@ -39,6 +39,7 @@ import {
 import { CachePersistenceService } from './cache-persistence.service';
 import {
   CachePolicyService,
+  isMemoryOnlyCacheKey,
   type ResolvedCachePolicy,
 } from './cache-policy.service';
 
@@ -141,9 +142,7 @@ export class CacheService {
     const normalizedKey = this.normalizeKey(key);
     if (!normalizedKey) return;
 
-    const policy = this.cachePolicy.resolve(
-      normalizedKey, ttl, HOT_KEYS.has(normalizedKey) ? false : opts?.persist
-    );
+    const policy = this.cachePolicy.resolve(normalizedKey, ttl, opts?.persist);
     const expiration = this.expirationFromTtl(policy.ttlMs);
     const previous = this.cache.get(normalizedKey);
 
@@ -186,7 +185,7 @@ export class CacheService {
     if (!normalizedUid) return;
 
     const userKey = this.userKey(normalizedUid);
-    this.set(userKey, user, ttl, { persist: true });
+    this.set(userKey, user, ttl, { persist: false });
     this.set('currentUserUid', normalizedUid, undefined, { persist: false });
 
     this.logKey(userKey, `setUser → ${userKey} + currentUserUid`);
@@ -219,9 +218,7 @@ export class CacheService {
       return;
     }
 
-    const policy = this.cachePolicy.resolve(
-      normalizedKey, ttl, HOT_KEYS.has(normalizedKey) ? false : opts?.persist
-    );
+    const policy = this.cachePolicy.resolve(normalizedKey, ttl, opts?.persist);
     const expiration = this.resolveUpdateExpiration(ttl, policy, current.expiration);
 
     if (
@@ -266,8 +263,8 @@ export class CacheService {
       return of(memoryValue.value);
     }
 
-    // A ausência de um snapshot runtime não autoriza reidratação do disco.
-    if (HOT_KEYS.has(normalizedKey)) {
+    // Perfil e preferências privadas nunca são reidratados do disco.
+    if (isMemoryOnlyCacheKey(normalizedKey)) {
       this.metrics.increment('misses');
       return of(null);
     }
@@ -837,7 +834,7 @@ export class CacheService {
     if (!userData?.uid) return;
 
     const key = this.userKey(userData.uid);
-    this.set(key, userData, this.defaultTTL, { persist: true });
+    this.set(key, userData, this.defaultTTL, { persist: false });
     this.set('currentUser', userData, undefined, { persist: false });
     this.set('currentUserUid', userData.uid, undefined, { persist: false });
 
