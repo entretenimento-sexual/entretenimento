@@ -16,23 +16,12 @@ function cleanId(value: unknown): string {
   return /^[A-Za-z0-9_-]{1,180}$/.test(normalized) ? normalized : '';
 }
 
-function cleanReason(value: unknown): MediaReportSafetyReason | null {
-  const normalized = String(value ?? '').trim().toLowerCase();
-
-  return [
-    'spam',
-    'fake_profile',
-    'harassment',
-    'hate_or_abuse',
-    'sexual_boundary',
-    'illegal_content',
-    'privacy',
-    'minor_exposure_safety',
-    'minor_content_safety',
-    'other',
-  ].includes(normalized)
-    ? normalized as MediaReportSafetyReason
-    : null;
+// The shared evidence policy is also the allowlist for this review boundary.
+// Unknown reasons cannot pass Set membership; no second reason catalog.
+export function resolveModerationLegalReviewReason(value: unknown): MediaReportSafetyReason | null {
+  if (typeof value !== 'string') return null;
+  const normalized = value.trim().toLowerCase() as MediaReportSafetyReason;
+  return shouldPreserveMediaEvidence(normalized) ? normalized : null;
 }
 
 function isSupportedTargetType(value: unknown): boolean {
@@ -71,14 +60,13 @@ export const queueHighRiskModerationLegalReview = onDocumentUpdated(
       .trim()
       .toUpperCase();
     const targetType = String(after.targetType ?? '').trim().toLowerCase();
-    const reason = cleanReason(after.reviewSafetyReason ?? after.reason);
+    const reason = resolveModerationLegalReviewReason(after.reviewSafetyReason ?? after.reason);
 
     if (
       status !== 'resolved' ||
       moderationAction !== 'REMOVE' ||
       !isSupportedTargetType(targetType) ||
-      !reason ||
-      !shouldPreserveMediaEvidence(reason)
+      !reason
     ) {
       return;
     }
