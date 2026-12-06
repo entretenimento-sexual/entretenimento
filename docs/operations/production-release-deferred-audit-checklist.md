@@ -6,6 +6,10 @@
 > pagos apenas para iniciar antecipadamente a certificação de 30 dias.
 > Revisar este documento no planejamento do futuro lançamento.
 
+## Estado da preparação institucional — 05/12/2026
+
+A PREP-01 está tecnicamente encerrada no escopo provisório, conforme [homologação transversal PREP-01.5](platform-institutional-identity.md#prep-015--homologação-transversal-e-encerramento-técnico-05122026-horário-de-brasília). Todos os itens de pré-deploy abaixo continuam pendentes até aprovação e evidência próprias; a marca e os contatos não estão aprovados nem ativos. A divergência de denominação nos três documentos jurídicos versionados deve ser resolvida com revisão e avaliação do aceite antes da release. Não habilitar produção, comprar domínio ou ativar serviços pagos com base no encerramento técnico.
+
 ## Onde se aplica
 
 | Ambiente | Projeto Firebase | Situação verificada em 03/11/2026 |

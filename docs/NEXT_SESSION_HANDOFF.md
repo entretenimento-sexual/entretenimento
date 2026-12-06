@@ -90,4 +90,6 @@ Nas telas críticas:
 
 ## Estado de trabalho
 
+**Atualização 05/12/2026:** PREP-01 (identidade institucional, visual e comunicação) encerrada no escopo técnico provisório; Quality Gate 47588748754 e sete validações visuais aprovados no commit 447779c4. Evidências e limites em [PREP-01.5](operations/platform-institutional-identity.md). Próxima prioridade exclusiva: PREP-02, segurança, privacidade e proteção de menores (P0), somente main e emulador. WebKit oficial continua pendente; nenhuma autorização de release, ativação V2 ou gasto. Marca definitiva, domínio, contatos e revisão jurídica permanecem no checklist pré-deploy.
+
 O projeto está na fase de limpeza transversal de interface, acessibilidade, feedback de rede, retenção de conta e operação administrativa. O trabalho deve continuar em blocos pequenos, validados e sem merges, PRs ou deploy automático.
