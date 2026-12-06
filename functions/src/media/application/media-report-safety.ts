@@ -50,7 +50,7 @@ export const MEDIA_REPORT_QUARANTINE_THRESHOLDS = Object.freeze({
 });
 const EVIDENCE_PRESERVATION_REASONS = new Set<MediaReportSafetyReason>([
   ...CRITICAL_MINOR_MEDIA_REASONS,
-  'illegal_content',
+  ...HIGH_SEVERITY_REASONS,
   'sexual_boundary',
 ]);
 

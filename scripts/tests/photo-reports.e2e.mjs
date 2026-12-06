@@ -118,7 +118,7 @@ function createClientApp(name) {
   return { app, auth, firestore, storage, functions };
 }
 
-async function run() {
+async function run(severeReason = 'illegal_content', verifyRejectedConsent = false) {
   assert.match(PROJECT_ID, /^demo-/);
 
   const runId = randomUUID();
@@ -292,11 +292,12 @@ async function run() {
       'deleteProfilePhoto'
     );
 
+    const firstReason = verifyRejectedConsent ? 'non_consensual_sexual_content' : 'privacy';
     const normalReport = await reportAsA({
       ownerUid,
       photoId,
-      reason: 'privacy',
-      details: 'Denúncia comum usada para validar manutenção da foto.',
+      reason: firstReason,
+      details: 'Denúncia sintética usada para validar manutenção da foto.',
     });
     const normalReportRef = adminDb.doc(
       `moderation_reports/${normalReport.data.reportId}`
@@ -313,8 +314,23 @@ async function run() {
       resolution: 'Usuário comum não pode revisar denúncia.',
     });
 
-    const afterNormalReport = await readDocumentData(publicPhotoRef);
-    assert.equal(afterNormalReport?.moderationStatus, 'APPROVED');
+    const rejectedEvidenceRef = adminDb.doc(`moderation_evidence/${normalReport.data.reportId}`);
+    const rejectedEvidencePath = `system/moderation-evidence/${normalReport.data.reportId}/photo`;
+    if (verifyRejectedConsent) {
+      evidenceStoragePath = rejectedEvidencePath;
+      await waitFor('quarentena e preservação de denúncia de não consentimento', async () => ({
+        report: await readDocumentData(normalReportRef),
+        photo: await readDocumentData(publicPhotoRef),
+        evidence: await readDocumentData(rejectedEvidenceRef),
+        exists: await fileExists(bucket.file(rejectedEvidencePath)),
+      }), state => state.report?.evidencePreservationStatus === 'PRESERVED' &&
+        state.report?.contentQuarantined === true &&
+        state.photo?.moderationStatus === 'HIDDEN' &&
+        state.evidence?.accessPolicy === 'BACKEND_ONLY' && state.exists);
+    } else {
+      const afterNormalReport = await readDocumentData(publicPhotoRef);
+      assert.equal(afterNormalReport?.moderationStatus, 'APPROVED');
+    }
 
     await reviewAsAdmin({
       reportId: normalReport.data.reportId,
@@ -335,10 +351,20 @@ async function run() {
         state.photo?.openReportsCount === 0
     );
 
+    if (verifyRejectedConsent) {
+      await waitFor('KEEP liberar evidência de não consentimento', async () => ({
+        report: await readDocumentData(normalReportRef),
+        evidence: await readDocumentData(rejectedEvidenceRef),
+        exists: await fileExists(bucket.file(rejectedEvidencePath)),
+      }), state => state.report?.evidencePreservationStatus === 'RELEASED' &&
+        state.evidence === null && state.exists === false);
+      console.log('PASS non-consensual photo report KEEP releases restricted evidence');
+    }
+
     const severeReport = await reportAsB({
       ownerUid,
       photoId,
-      reason: 'illegal_content',
+      reason: severeReason,
       details: 'Denúncia grave usada para validar quarentena e preservação.',
     });
     const reportId = severeReport.data.reportId;
@@ -365,6 +391,8 @@ async function run() {
         state.publication?.moderationStatus === 'FLAGGED' &&
         state.publication?.isPublished === true &&
         state.evidence?.mediaType === 'PHOTO' &&
+        state.evidence?.reason === severeReason &&
+        state.evidence?.accessPolicy === 'BACKEND_ONLY' &&
         state.evidence?.retentionStatus === 'LEGAL_REVIEW_REQUIRED' &&
         state.evidenceFileExists === true
     );
@@ -455,7 +483,7 @@ async function run() {
   }
 }
 
-run().catch((error) => {
+run().then(() => run('non_consensual_sexual_content', true)).catch((error) => {
   console.error('✖ fluxo integrado de denúncias de foto falhou');
   console.error(error);
   process.exitCode = 1;

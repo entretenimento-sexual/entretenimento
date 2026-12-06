@@ -65,6 +65,16 @@ describe('media-report-safety', () => {
     );
   });
 
+  it('preserva evidência restrita de não consentimento sem ampliar categorias comuns', () => {
+    assert.equal(shouldPreserveMediaEvidence('non_consensual_sexual_content'), true);
+    assert.equal(shouldPreserveMediaEvidence('illegal_content'), true);
+    assert.equal(shouldPreserveMediaEvidence('sexual_boundary'), true);
+    for (const reason of ['privacy', 'spam', 'fake_profile', 'harassment', 'hate_or_abuse', 'other'] as const) {
+      assert.equal(shouldPreserveMediaEvidence(reason), false);
+    }
+    assert.equal(isAdultConsensualSexualContentViolation(), false);
+  });
+
   it('não transforma conteúdo adulto comum em risco por ausência de sinal de menor', () => {
     assert.equal(shouldQuarantineMediaAfterReport('privacy', 1), false);
     assert.equal(shouldQuarantineMediaAfterReport('spam', 2), false);

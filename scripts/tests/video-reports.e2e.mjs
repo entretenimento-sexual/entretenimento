@@ -102,7 +102,7 @@ function createClientApp(name) {
   return { app, auth, functions };
 }
 
-async function run() {
+async function run(severeReason = 'illegal_content') {
   assert.match(PROJECT_ID, /^demo-/);
 
   const runId = randomUUID();
@@ -491,7 +491,7 @@ async function run() {
       targetType: 'video',
       ownerUid,
       videoId,
-      reason: 'illegal_content',
+      reason: severeReason,
       details: 'Denúncia grave usada para validar quarentena e remoção total.',
     });
     const reportId = videoReportB.data.reportId;
@@ -518,6 +518,8 @@ async function run() {
         state.report?.automationDecision === 'NONE' &&
         state.report?.evidencePreservationStatus === 'PRESERVED' &&
         state.evidence?.retentionStatus === 'LEGAL_REVIEW_REQUIRED' &&
+        state.evidence?.reason === severeReason &&
+        state.evidence?.accessPolicy === 'BACKEND_ONLY' &&
         state.evidence?.storagePath === evidenceStoragePath &&
         state.evidenceFileExists === true
     );
@@ -625,7 +627,7 @@ async function run() {
   }
 }
 
-run().catch((error) => {
+run().then(() => run('non_consensual_sexual_content')).catch((error) => {
   console.error('✖ fluxo integrado de denúncias de vídeo falhou');
   console.error(error);
   process.exitCode = 1;
