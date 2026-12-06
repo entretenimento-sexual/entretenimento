@@ -74,9 +74,11 @@
 /* ============================== */
 html {
   /* Marca / Ação */
+  /* BEGIN GENERATED INSTITUTIONAL ACTION PALETTE: light */
   --primary-color: #ff4f4f;
   --primary-hover: #ff3333;
   --on-primary-color: #111418;
+  /* END GENERATED INSTITUTIONAL ACTION PALETTE: light */
   --secondary-color: #444444;
 
   /* Base (CLARO mesmo) */
@@ -147,9 +149,11 @@ html {
 /* ============================== */
 html.dark-mode {
   /* Marca / Ação (tom mais suave no escuro) */
+  /* BEGIN GENERATED INSTITUTIONAL ACTION PALETTE: dark */
   --primary-color: #ff7070;
   --primary-hover: #ff8b8b;
   --on-primary-color: #111418;
+  /* END GENERATED INSTITUTIONAL ACTION PALETTE: dark */
   --secondary-color: #cccccc;
 
   /* Base (ESCURO de verdade) */

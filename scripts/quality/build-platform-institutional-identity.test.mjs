@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
-import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock, renderPrivatePush, replacePrivatePushBlock, writeProjectionIfChanged, singleQuotedLiteral } from './build-platform-institutional-identity.mjs';
+import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock, renderPrivatePush, replacePrivatePushBlock, writeProjectionIfChanged, singleQuotedLiteral, validateVisual, replaceActionPalette, replaceLogoFilter } from './build-platform-institutional-identity.mjs';
 
 const identity = JSON.parse(readFileSync(new URL('../../config/platform-institutional-identity.json', import.meta.url), 'utf8'));
 test('canonical provisional identity keeps the 18+ classification', () => {
@@ -98,4 +98,35 @@ test('Functions projection uses single quotes and preserves string semantics',()
     assert.equal(literal.at(-1),"'");
     assert.equal(runInNewContext(literal),value);
   }
+});
+
+test('institutional visual projections preserve the existing palette, favicon and logo filter',()=>{
+  const css=readFileSync(new URL('../../src/styles/variables.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const logo=readFileSync(new URL('../../src/app/header/logo/logo.component.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  assert.equal(css,replaceActionPalette(css,identity));
+  assert.equal(logo,replaceLogoFilter(logo,identity));
+  assert.match(renderIndex(identity),/<link rel="icon" href="favicon\.ico" \/>/);
+  assert.ok(renderIndex(identity).includes('content="'+identity.visual.browserTheme.dark+'" media="(prefers-color-scheme: dark)"'));
+  assert.ok(css.includes('html.dark-mode.high-contrast'));
+  assert.ok(logo.includes('@media (prefers-reduced-motion: reduce)'));
+  assert.throws(()=>replaceActionPalette(css.replace('BEGIN GENERATED INSTITUTIONAL ACTION PALETTE: light','BROKEN'),identity));
+});
+test('visual contract rejects malformed colors, low contrast, remote assets and unsafe CSS',()=>{
+  assert.equal(validateVisual(identity.visual),identity.visual);
+  assert.throws(()=>validateVisual({...identity.visual,faviconPath:'https://example.test/icon.ico'}));
+  assert.throws(()=>validateVisual({...identity.visual,logoLightFilter:'url(https://example.test/a)'}));
+  assert.throws(()=>validateVisual({...identity.visual,browserTheme:{...identity.visual.browserTheme,dark:'red'}}));
+  assert.throws(()=>validateVisual({...identity.visual,actionPalette:{...identity.visual.actionPalette,light:{primary:'#ffffff',hover:'#ffffff',onPrimary:'#ffffff'}}}));
+});
+test('palette and logo changes regenerate only admitted blocks and preserve high contrast overrides',()=>{
+  const css=readFileSync(new URL('../../src/styles/variables.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const logo=readFileSync(new URL('../../src/app/header/logo/logo.component.css',import.meta.url),'utf8').replace(/\r\n/g,'\n');
+  const candidate={...identity,visual:{...identity.visual,logoLightFilter:'none',actionPalette:{...identity.visual.actionPalette,light:{primary:'#ff8888',hover:'#ff9999',onPrimary:'#111418'}}}};
+  const next=replaceActionPalette(css,candidate);
+  assert.ok(next.includes('--primary-color: #ff8888;'));
+  assert.equal(next.slice(next.indexOf('html.high-contrast:not(.dark-mode)')),css.slice(css.indexOf('html.high-contrast:not(.dark-mode)')));
+  assert.equal(replaceActionPalette(next,candidate),next);
+  assert.equal(replaceLogoFilter(logo,candidate).replace('  filter: none;\n  /* END GENERATED','  filter: invert(1);\n  /* END GENERATED'),logo);
+  const index=readFileSync(new URL('../../src/index.html',import.meta.url),'utf8');
+  assert.throws(()=>replaceIndexBlock(index+'\n<link rel="icon" href="other.ico">',identity));
 });

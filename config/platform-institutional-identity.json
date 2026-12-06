@@ -27,5 +27,25 @@
       "title": "Entretenimento",
       "body": "Você tem uma nova notificação."
     }
+  },
+  "visual": {
+    "faviconPath": "favicon.ico",
+    "browserTheme": {
+      "light": "#ffffff",
+      "dark": "#0e141b"
+    },
+    "actionPalette": {
+      "light": {
+        "primary": "#ff4f4f",
+        "hover": "#ff3333",
+        "onPrimary": "#111418"
+      },
+      "dark": {
+        "primary": "#ff7070",
+        "hover": "#ff8b8b",
+        "onPrimary": "#111418"
+      }
+    },
+    "logoLightFilter": "invert(1)"
   }
 }

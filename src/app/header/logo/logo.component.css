@@ -4,7 +4,9 @@
   width: auto;
   max-width: 200px;
   height: auto;
+  /* BEGIN GENERATED INSTITUTIONAL LOGO FILTER */
   filter: invert(1);
+  /* END GENERATED INSTITUTIONAL LOGO FILTER */
   transition: filter 160ms ease, opacity 160ms ease;
 }
 

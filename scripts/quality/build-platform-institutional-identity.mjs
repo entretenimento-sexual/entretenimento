@@ -7,7 +7,7 @@ const START = "  <!-- BEGIN GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 const END = "  <!-- END GENERATED PLATFORM INSTITUTIONAL IDENTITY -->";
 
 export function validateIdentity(identity){
-  const required=["schemaVersion","brandStatus","displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath","communication"];
+  const required=["schemaVersion","brandStatus","displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription","canonicalUrl","canonicalUrlStatus","locale","minimumAge","logoPath","communication","visual"];
   if(!identity||typeof identity!=="object"||Array.isArray(identity)||Object.keys(identity).sort().join("|")!==required.sort().join("|"))throw new Error("Invalid institutional identity schema");
   if(identity.schemaVersion!==1||identity.brandStatus!=="PROVISIONAL"||identity.canonicalUrlStatus!=="UNVERIFIED_LEGACY")throw new Error("Only the provisional development contract is authorized");
   for(const key of ["displayName","titleSuffix","descriptionSuffix","keywords","socialDescription","twitterDescription"]){
@@ -24,6 +24,7 @@ export function validateIdentity(identity){
   if(typeof identity.canonicalUrl!=="string"||!/^https:\/\/(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/$/.test(identity.canonicalUrl))throw new Error("Canonical URL must be an HTTPS DNS origin with trailing slash");
   if(typeof identity.logoPath!=="string"||!/^assets\/[a-zA-Z0-9][a-zA-Z0-9._/-]*\.(png|svg|webp|jpg|jpeg)$/.test(identity.logoPath)||identity.logoPath.split("/").some(p=>p===".."||p==="."||!p))throw new Error("Invalid local logo path");
   validateCommunication(identity.communication);
+  validateVisual(identity.visual);
   return identity;
 }
 
@@ -38,12 +39,55 @@ export function validateCommunication(value) {
   }
   return value;
 }
+function rgbLuminance(hex){const channels=hex.slice(1).match(/.{2}/g).map(c=>parseInt(c,16)/255).map(c=>c<=0.04045?c/12.92:((c+0.055)/1.055)**2.4);return channels[0]*0.2126+channels[1]*0.7152+channels[2]*0.0722;}
+function contrastRatio(a,b){const x=rgbLuminance(a),y=rgbLuminance(b);return (Math.max(x,y)+0.05)/(Math.min(x,y)+0.05);}
+export function validateVisual(value){
+  const exact=(v,keys)=>v&&typeof v==="object"&&!Array.isArray(v)&&Object.keys(v).sort().join("|")===keys.slice().sort().join("|");
+  const color=v=>typeof v==="string"&&/^#[0-9a-f]{6}$/.test(v);
+  if(!exact(value,["faviconPath","browserTheme","actionPalette","logoLightFilter"]))throw new Error("Invalid institutional visual schema");
+  // The existing Angular asset contract publishes this file at the root.
+  if(value.faviconPath!=="favicon.ico")throw new Error("Favicon must use the existing published root asset");
+  if(!exact(value.browserTheme,["light","dark"])||!Object.values(value.browserTheme).every(color))throw new Error("Invalid browser theme colors");
+  if(!exact(value.actionPalette,["light","dark"]))throw new Error("Invalid action palette");
+  for(const mode of ["light","dark"]){
+    const palette=value.actionPalette[mode];
+    if(!exact(palette,["primary","hover","onPrimary"])||!Object.values(palette).every(color))throw new Error("Invalid action colors for "+mode);
+    for(const key of ["primary","hover"]){
+      if(contrastRatio(palette[key],palette.onPrimary)<4.5)throw new Error("Insufficient action text contrast for "+mode+"/"+key);
+    }
+  }
+  if(!["invert(1)","none"].includes(value.logoLightFilter))throw new Error("Invalid light-theme logo filter");
+  return value;
+}
+function paletteBlock(mode,palette){
+  return ["  /* BEGIN GENERATED INSTITUTIONAL ACTION PALETTE: "+mode+" */","  --primary-color: "+palette.primary+";","  --primary-hover: "+palette.hover+";","  --on-primary-color: "+palette.onPrimary+";","  /* END GENERATED INSTITUTIONAL ACTION PALETTE: "+mode+" */"].join("\n");
+}
+function replaceVisualBlock(source,start,end,expected){
+  const value=source.replace(/\r\n/g,"\n");
+  if(value.split(start).length!==2||value.split(end).length!==2||value.indexOf(start)>=value.indexOf(end))throw new Error("Visual identity block missing or duplicated: "+start);
+  return value.slice(0,value.indexOf(start))+expected+value.slice(value.indexOf(end)+end.length);
+}
+export function replaceActionPalette(source,identity){
+  validateVisual(identity.visual);
+  let value=source;
+  for(const mode of ["light","dark"]){
+    const start="  /* BEGIN GENERATED INSTITUTIONAL ACTION PALETTE: "+mode+" */";
+    const end="  /* END GENERATED INSTITUTIONAL ACTION PALETTE: "+mode+" */";
+    value=replaceVisualBlock(value,start,end,paletteBlock(mode,identity.visual.actionPalette[mode]));
+  }
+  return value;
+}
+export function replaceLogoFilter(source,identity){
+  validateVisual(identity.visual);
+  const start="  /* BEGIN GENERATED INSTITUTIONAL LOGO FILTER */",end="  /* END GENERATED INSTITUTIONAL LOGO FILTER */";
+  return replaceVisualBlock(source,start,end,[start,"  filter: "+identity.visual.logoLightFilter+";",end].join("\n"));
+}
 function htmlEscape(s){return String(s).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;").replaceAll("'","&#39;");}
 export function renderIndex(identity){
   validateIdentity(identity);
   const title=htmlEscape(identity.displayName+" — "+identity.titleSuffix);
   const attr=(name,value,property="name")=>'  <meta '+property+'="'+name+'" content="'+htmlEscape(value)+'" />';
-  return [START,"  <title>"+title+"</title>",'  <link rel="canonical" href="'+htmlEscape(identity.canonicalUrl)+'" />',attr("description",identity.displayName+" "+identity.descriptionSuffix),attr("keywords",identity.keywords),attr("robots","index,follow"),attr("rating","adult"),attr("restricted-to",identity.minimumAge),attr("og:locale",identity.locale,"property"),attr("og:site_name",identity.displayName,"property"),attr("og:title",identity.displayName+" — "+identity.titleSuffix,"property"),attr("og:description",identity.socialDescription,"property"),attr("og:type","website","property"),attr("og:url",identity.canonicalUrl,"property"),attr("twitter:card","summary_large_image"),attr("twitter:title",identity.displayName+" — "+identity.titleSuffix),attr("twitter:description",identity.twitterDescription),END].join("\n");
+  return [START,"  <title>"+title+"</title>",'  <link rel="canonical" href="'+htmlEscape(identity.canonicalUrl)+'" />',attr("description",identity.displayName+" "+identity.descriptionSuffix),attr("keywords",identity.keywords),attr("robots","index,follow"),attr("rating","adult"),attr("restricted-to",identity.minimumAge),attr("og:locale",identity.locale,"property"),attr("og:site_name",identity.displayName,"property"),attr("og:title",identity.displayName+" — "+identity.titleSuffix,"property"),attr("og:description",identity.socialDescription,"property"),attr("og:type","website","property"),attr("og:url",identity.canonicalUrl,"property"),attr("twitter:card","summary_large_image"),attr("twitter:title",identity.displayName+" — "+identity.titleSuffix),attr("twitter:description",identity.twitterDescription),'  <link rel="icon" href="'+htmlEscape(identity.visual.faviconPath)+'" />','  <meta name="theme-color" content="'+identity.visual.browserTheme.light+'" media="(prefers-color-scheme: light)" />','  <meta name="theme-color" content="'+identity.visual.browserTheme.dark+'" media="(prefers-color-scheme: dark)" />',END].join("\n");
 }
 export function renderAngular(identity){
   validateIdentity(identity);
@@ -63,7 +107,7 @@ export function replaceIndexBlock(index,identity){
   if(value.split(START).length!==2||value.split(END).length!==2||value.indexOf(START)>=value.indexOf(END))throw new Error("Institutional identity block missing or duplicated");
   const start=value.indexOf(START),end=value.indexOf(END)+END.length;
   const outside=value.slice(0,start)+value.slice(end);
-  if(/<title\b|<link\b[^>]*\brel=["']canonical["']|<meta\b[^>]*\b(?:name|property)=["'](?:description|keywords|robots|rating|restricted-to|og:[^"']+|twitter:[^"']+)["']/i.test(outside))throw new Error("Duplicate institutional metadata outside the generated block");
+  if(/<title\b|<link\b[^>]*\brel=["'](?:canonical|icon)["']|<meta\b[^>]*\b(?:name|property)=["'](?:description|keywords|robots|rating|restricted-to|theme-color|og:[^"']+|twitter:[^"']+)["']/i.test(outside))throw new Error("Duplicate institutional metadata outside the generated block");
   return value.slice(0,start)+renderIndex(identity)+value.slice(end);
 }
 
@@ -103,6 +147,7 @@ async function main() {
   const check = args[0] === '--check';
   const identity = validateIdentity(JSON.parse(await readFile(resolve(ROOT, 'config/platform-institutional-identity.json'), 'utf8')));
   await access(resolve(ROOT, 'src', identity.logoPath));
+  await access(resolve(ROOT, 'src', identity.visual.faviconPath));
   const indexPath = resolve(ROOT, 'src/index.html');
   const angularPath = resolve(ROOT, 'src/app/core/domain/platform-identity/platform-institutional-identity.generated.ts');
   const functionsPath=resolve(ROOT,'functions/src/notifications/platform-private-push-content.generated.ts');
@@ -111,11 +156,17 @@ async function main() {
   const angular=await readFile(angularPath,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
   const functions=await readFile(functionsPath,'utf8').catch(error=>{if(error.code==='ENOENT')return '';throw error;});
   const worker=await readFile(workerPath,'utf8');
+  const palettePath=resolve(ROOT,'src/styles/variables.css');
+  const logoStylePath=resolve(ROOT,'src/app/header/logo/logo.component.css');
+  const palette=await readFile(palettePath,'utf8');
+  const logoStyle=await readFile(logoStylePath,'utf8');
   const projections=[
     [indexPath,index,replaceIndexBlock(index,identity)],
     [angularPath,angular,renderAngular(identity)],
     [functionsPath,functions,renderPrivatePush(identity)],
-    [workerPath,worker,replacePrivatePushBlock(worker,identity)]
+    [workerPath,worker,replacePrivatePushBlock(worker,identity)],
+    [palettePath,palette,replaceActionPalette(palette,identity)],
+    [logoStylePath,logoStyle,replaceLogoFilter(logoStyle,identity)]
   ];
   if(check){
     if(projections.some(([,current,next])=>current.replace(/\r\n/g,"\n")!==next)){
