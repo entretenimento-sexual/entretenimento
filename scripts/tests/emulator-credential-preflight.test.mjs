@@ -133,3 +133,19 @@ test('age E2E starts all required emulators and isolates credentials before spaw
   }
   assert.equal(config.emulators.storage.port, 19199);
 });
+
+test('age E2E isolates the real provider trigger before legacy profile and media cases', () => {
+  const runner = fs.readFileSync(new URL('./run-profile-age-reverification-e2e.mjs', import.meta.url), 'utf8');
+  const scenario = fs.readFileSync(new URL('./profile-age-reverification.e2e.mjs', import.meta.url), 'utf8');
+  const workflow = fs.readFileSync(new URL('../../.github/workflows/media-e2e.yml', import.meta.url), 'utf8');
+  assert.ok(runner.indexOf('--provider-conflict-only') < runner.indexOf('profile-age-reverification-media.e2e.mjs'));
+  assert.match(runner, /for \(const testCommand of testCommands\)/);
+  assert.match(runner, /child\.once\('close'/);
+  assert.match(runner, /if \(code !== 0\)/);
+  assert.match(scenario, /const WAIT_TIMEOUT_MS = 20_000;/);
+  assert.ok(scenario.indexOf('if (PROVIDER_CONFLICT_ONLY)') < scenario.indexOf('const reportAsReporter ='));
+  assert.match(scenario, /await assertionRef\.create\(assertion\)/);
+  assert.match(scenario, /providerConflictAccessRestored, true/);
+  assert.match(scenario, /providerConflictAccessRestored, false/);
+  assert.match(workflow, /npm run test:compliance:age:e2e/);
+});

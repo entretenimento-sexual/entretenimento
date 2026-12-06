@@ -31,6 +31,7 @@ const AUTH_PORT = 19099;
 const FIRESTORE_PORT = 18080;
 const FUNCTIONS_PORT = 15001;
 const WAIT_TIMEOUT_MS = 20_000;
+const PROVIDER_CONFLICT_ONLY = process.argv.includes('--provider-conflict-only');
 const WAIT_INTERVAL_MS = 150;
 
 process.env.GCLOUD_PROJECT = PROJECT_ID;
@@ -216,6 +217,105 @@ async function run() {
       }),
     ]);
 
+    if (PROVIDER_CONFLICT_ONLY) {
+      // Exercise the real provider trigger and existing review callable in the
+      // isolated emulator on the independent reporter account.
+      const providerUid = reporterUid;
+      const providerUserRef = db.doc(`users/${providerUid}`);
+      const providerRecordRef = db.doc(`age_eligibility_records/${providerUid}`);
+      const now = Date.now();
+      await providerRecordRef.set({
+        uid: providerUid, status: 'VERIFIED_ADULT', policyVersion: 1,
+        source: 'INITIAL_VERIFICATION', method: 'EXTERNAL_PROVIDER',
+        verifiedAtMs: now - 1000, decidedAtMs: now - 1000, expiresAtMs: null,
+      });
+      const assertionRef = db.collection('age_verification_provider_assertions').doc();
+      const assertion = {
+        uid: providerUid, provider: 'synthetic-test-provider', result: 'DENIED_UNDERAGE',
+        assuranceLevel: 'HIGH', verifiedAtMs: now, expiresAtMs: null,
+        providerReferenceHash: 'a'.repeat(64),
+      };
+      console.log('[age-provider:e2e] creating first synthetic assertion');
+      await assertionRef.create(assertion);
+      const processed = await waitFor(
+        'provider conflict processed',
+        async () => {
+          const state = await readData(assertionRef);
+          // A different terminal result is a functional failure, not a timeout.
+          if (state?.processingStatus && state.processingStatus !== 'REVIEW_REQUIRED') {
+            assert.fail('Unexpected first assertion processing status: ' + state.processingStatus);
+          }
+          return { processingStatus: state?.processingStatus ?? null,
+            reviewReportId: state?.reviewReportId ?? null };
+        },
+        (state) => state?.processingStatus === 'REVIEW_REQUIRED'
+      );
+      const reportId = processed.reviewReportId;
+      assert.ok(reportId);
+      assert.equal((await readData(providerRecordRef)).caseId, reportId);
+      const providerReportRef = db.doc(`moderation_reports/${reportId}`);
+      const providerReport = await readData(providerReportRef);
+      assert.equal(providerReport.reason, 'age_verification_request');
+      assert.equal(providerReport.targetOwnerUid, providerUid);
+      assert.equal(providerReport.status, 'open');
+      const restricted = await readData(providerUserRef);
+      assert.equal(restricted.interactionBlocked, true);
+      assert.equal(restricted.publicVisibility, 'hidden');
+      const laterRef = db.collection('age_verification_provider_assertions').doc();
+      await laterRef.create({ ...assertion, result: 'VERIFIED_ADULT', verifiedAtMs: Date.now() });
+      await waitFor('pending conflict remains', () => readData(laterRef),
+        (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING');
+      assert.equal((await readData(providerRecordRef)).caseId, reportId);
+      // First prove the positive path without independent account changes.
+      const resolvePayload = {
+        reportId, decision: 'VERIFY',
+        resolution: 'Evidência sintética confiável confirmou maioridade.',
+        evidenceMethod: 'PROVIDER_ESCALATION',
+        evidenceReference: 'synthetic-provider-reference',
+      };
+      await expectCallableFailure(httpsCallable(reporterClient.functions, 'reviewInitialAgeVerification'), resolvePayload);
+      const resolveProvider = httpsCallable(moderatorClient.functions, 'reviewInitialAgeVerification');
+      await resolveProvider(resolvePayload);
+      assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
+      const restoredReport = await readData(providerReportRef);
+      assert.equal(restoredReport.status, 'resolved');
+      assert.equal(restoredReport.providerConflictAccessRestored, true);
+      const restoredUser = await readData(providerUserRef);
+      assert.equal(restoredUser.interactionBlocked, false);
+      assert.equal(restoredUser.publicVisibility, 'visible');
+      assert.equal(restoredUser.ageReverificationRestrictedAt, null);
+      await expectCallableFailure(resolveProvider, resolvePayload);
+      console.log('✔ maioridade confirmada remove a restrição do próprio conflito');
+
+      // A new conflict after restoration must not remove a later independent
+      // administrative lock even if adult evidence is accepted.
+      const lockedAssertionRef = db.collection('age_verification_provider_assertions').doc();
+      await lockedAssertionRef.create({ ...assertion, verifiedAtMs: Date.now() });
+      const lockedProcessed = await waitFor(
+        'second provider conflict', () => readData(lockedAssertionRef),
+        (state) => state?.processingStatus === 'REVIEW_REQUIRED'
+      );
+      const lockedReportId = lockedProcessed.reviewReportId;
+      assert.ok(lockedReportId);
+      assert.notEqual(lockedReportId, reportId);
+      assert.equal((await readData(providerRecordRef)).caseId, lockedReportId);
+      await providerUserRef.update({ accountLocked: true, loginAllowed: false });
+      const lockedPayload = { ...resolvePayload, reportId: lockedReportId };
+      await resolveProvider(lockedPayload);
+      assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
+      const resolved = await readData(db.doc(`moderation_reports/${lockedReportId}`));
+      assert.equal(resolved.status, 'resolved');
+      assert.equal(resolved.providerConflictAccessRestored, false);
+      const stillRestricted = await readData(providerUserRef);
+      assert.equal(stillRestricted.accountLocked, true);
+      assert.equal(stillRestricted.loginAllowed, false);
+      assert.equal(stillRestricted.interactionBlocked, true);
+      await expectCallableFailure(resolveProvider, lockedPayload);
+      console.log('✔ trigger real abre caso, preserva revisão e não restaura bloqueio independente');
+      console.log('[age-provider:e2e] PASS: conflict, pending review, restoration and independent lock');
+      return;
+    }
+
     const reportAsReporter = httpsCallable(
       reporterClient.functions,
       'reportProfileMinorSafety'
@@ -389,91 +489,6 @@ async function run() {
         state.report?.moderationAction === 'REMOVE' &&
         state.publicProfile === null
     );
-
-    // Exercise the real provider trigger and existing review callable in the
-    // isolated emulator on the independent reporter account.
-    const providerUid = reporterUid;
-    const providerUserRef = db.doc(`users/${providerUid}`);
-    const providerRecordRef = db.doc(`age_eligibility_records/${providerUid}`);
-    const now = Date.now();
-    await providerRecordRef.set({
-      uid: providerUid, status: 'VERIFIED_ADULT', policyVersion: 1,
-      source: 'INITIAL_VERIFICATION', method: 'EXTERNAL_PROVIDER',
-      verifiedAtMs: now - 1000, decidedAtMs: now - 1000, expiresAtMs: null,
-    });
-    const assertionRef = db.collection('age_verification_provider_assertions').doc();
-    const assertion = {
-      uid: providerUid, provider: 'synthetic-test-provider', result: 'DENIED_UNDERAGE',
-      assuranceLevel: 'HIGH', verifiedAtMs: now, expiresAtMs: null,
-      providerReferenceHash: 'a'.repeat(64),
-    };
-    await assertionRef.create(assertion);
-    const processed = await waitFor(
-      'provider conflict processed', () => readData(assertionRef),
-      (state) => state?.processingStatus === 'REVIEW_REQUIRED'
-    );
-    const reportId = processed.reviewReportId;
-    assert.ok(reportId);
-    assert.equal((await readData(providerRecordRef)).caseId, reportId);
-    const providerReportRef = db.doc(`moderation_reports/${reportId}`);
-    const providerReport = await readData(providerReportRef);
-    assert.equal(providerReport.reason, 'age_verification_request');
-    assert.equal(providerReport.targetOwnerUid, providerUid);
-    assert.equal(providerReport.status, 'open');
-    const restricted = await readData(providerUserRef);
-    assert.equal(restricted.interactionBlocked, true);
-    assert.equal(restricted.publicVisibility, 'hidden');
-    const laterRef = db.collection('age_verification_provider_assertions').doc();
-    await laterRef.create({ ...assertion, result: 'VERIFIED_ADULT', verifiedAtMs: Date.now() });
-    await waitFor('pending conflict remains', () => readData(laterRef),
-      (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING');
-    assert.equal((await readData(providerRecordRef)).caseId, reportId);
-    // First prove the positive path without independent account changes.
-    const resolvePayload = {
-      reportId, decision: 'VERIFY',
-      resolution: 'Evidência sintética confiável confirmou maioridade.',
-      evidenceMethod: 'PROVIDER_ESCALATION',
-      evidenceReference: 'synthetic-provider-reference',
-    };
-    await expectCallableFailure(httpsCallable(reporterClient.functions, 'reviewInitialAgeVerification'), resolvePayload);
-    const resolveProvider = httpsCallable(moderatorClient.functions, 'reviewInitialAgeVerification');
-    await resolveProvider(resolvePayload);
-    assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
-    const restoredReport = await readData(providerReportRef);
-    assert.equal(restoredReport.status, 'resolved');
-    assert.equal(restoredReport.providerConflictAccessRestored, true);
-    const restoredUser = await readData(providerUserRef);
-    assert.equal(restoredUser.interactionBlocked, false);
-    assert.equal(restoredUser.publicVisibility, 'visible');
-    assert.equal(restoredUser.ageReverificationRestrictedAt, null);
-    await expectCallableFailure(resolveProvider, resolvePayload);
-    console.log('✔ maioridade confirmada remove a restrição do próprio conflito');
-
-    // A new conflict after restoration must not remove a later independent
-    // administrative lock even if adult evidence is accepted.
-    const lockedAssertionRef = db.collection('age_verification_provider_assertions').doc();
-    await lockedAssertionRef.create({ ...assertion, verifiedAtMs: Date.now() });
-    const lockedProcessed = await waitFor(
-      'second provider conflict', () => readData(lockedAssertionRef),
-      (state) => state?.processingStatus === 'REVIEW_REQUIRED'
-    );
-    const lockedReportId = lockedProcessed.reviewReportId;
-    assert.ok(lockedReportId);
-    assert.notEqual(lockedReportId, reportId);
-    assert.equal((await readData(providerRecordRef)).caseId, lockedReportId);
-    await providerUserRef.update({ accountLocked: true, loginAllowed: false });
-    const lockedPayload = { ...resolvePayload, reportId: lockedReportId };
-    await resolveProvider(lockedPayload);
-    assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
-    const resolved = await readData(db.doc(`moderation_reports/${lockedReportId}`));
-    assert.equal(resolved.status, 'resolved');
-    assert.equal(resolved.providerConflictAccessRestored, false);
-    const stillRestricted = await readData(providerUserRef);
-    assert.equal(stillRestricted.accountLocked, true);
-    assert.equal(stillRestricted.loginAllowed, false);
-    assert.equal(stillRestricted.interactionBlocked, true);
-    await expectCallableFailure(resolveProvider, lockedPayload);
-    console.log('✔ trigger real abre caso, preserva revisão e não restaura bloqueio independente');
 
     console.log('✔ autodenúncia, duplicidade e decisão por usuário comum bloqueadas');
     console.log('✔ denúncia isolada não restringiu a conta');

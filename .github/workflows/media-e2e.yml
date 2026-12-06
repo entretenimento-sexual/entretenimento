@@ -211,3 +211,54 @@ jobs:
           path: logs/
           if-no-files-found: error
           retention-days: 14
+
+  age-reverification-e2e:
+    name: Age conflict and account recovery E2E
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v6
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Node.js with npm cache
+        uses: actions/setup-node@v6
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+
+      - name: Prepare logs
+        run: mkdir -p logs
+
+      - name: Install application dependencies
+        run: npm ci
+
+      - name: Install Functions dependencies
+        run: npm --prefix functions ci
+
+      - name: Run age reverification E2E
+        shell: bash
+        run: |
+          set -o pipefail
+          npm run test:compliance:age:e2e 2>&1 | tee logs/age-reverification-e2e.log
+
+      - name: Upload age verification logs
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: age-reverification-e2e-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            logs/
+            firebase-debug.log
+            firestore-debug.log
+          if-no-files-found: warn
+          retention-days: 14

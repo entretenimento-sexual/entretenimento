@@ -22,10 +22,13 @@ const firebaseCli = path.resolve(
   'bin',
   'firebase.js'
 );
-const testCommand = [
-  'node scripts/tests/profile-age-reverification.e2e.mjs',
-  'node scripts/tests/profile-age-reverification-media.e2e.mjs',
-].join(' && ');
+const testCommands = [
+  'node scripts/tests/profile-age-reverification.e2e.mjs --provider-conflict-only',
+  [
+    'node scripts/tests/profile-age-reverification.e2e.mjs',
+    'node scripts/tests/profile-age-reverification-media.e2e.mjs',
+  ].join(' && '),
+];
 
 function pathEnvironmentKey(environment) {
   return (
@@ -272,7 +275,7 @@ function resolveNodeRuntime(baseEnvironment) {
   );
 }
 
-function run() {
+async function run() {
   const javaEnvironment = resolveJavaEnvironment(process.env);
   const nodeRuntime = resolveNodeRuntime(javaEnvironment);
   // Isolate Firebase CLI login/config and Windows ADC lookup for this
@@ -309,51 +312,48 @@ function run() {
       `${FUNCTIONS_DISCOVERY_TIMEOUT_SECONDS}s.`
   );
 
-  const child = spawn(
-    nodeRuntime.executable,
-    [
-      firebaseCli,
-      'emulators:exec',
-      '--config',
-      'firebase.media-e2e.json',
-      '--only',
-      'auth,firestore,storage,functions',
-      '--project',
-      PROJECT_ID,
-      testCommand,
-    ],
-    {
-      cwd: process.cwd(),
-      env: emulatorEnvironment,
-      stdio: 'inherit',
-    }
-  );
-
-  child.on('error', (error) => {
-    console.error(
-      'Não foi possível iniciar o E2E de revalidação de idade.',
-      error
+  // A new emulator suite per command prevents the asynchronous trigger
+  // workload of the legacy cases from delaying provider-event delivery.
+  // Wait for process close and fail closed on any nonzero exit.
+  for (const testCommand of testCommands) {
+    console.log('[compliance:age:e2e] Sessão isolada: ' + testCommand);
+    const child = spawn(
+      nodeRuntime.executable,
+      [
+        firebaseCli,
+        'emulators:exec',
+        '--config',
+        'firebase.media-e2e.json',
+        '--only',
+        'auth,firestore,storage,functions',
+        '--project',
+        PROJECT_ID,
+        testCommand,
+      ],
+      {
+        cwd: process.cwd(),
+        env: emulatorEnvironment,
+        stdio: 'inherit',
+      }
     );
-    process.exitCode = 1;
-  });
-
-  child.on('exit', (code, signal) => {
-    if (signal) {
-      console.error(`E2E de revalidação de idade interrompido por ${signal}.`);
-      process.exitCode = 1;
+    const code = await new Promise((resolve, reject) => {
+      child.once('error', reject);
+      child.once('close', (exitCode, signal) => {
+        if (signal) {
+          reject(new Error('E2E de revalidação interrompido por ' + signal));
+        } else {
+          resolve(exitCode ?? 1);
+        }
+      });
+    });
+    if (code !== 0) {
+      process.exitCode = code;
       return;
     }
-
-    process.exitCode = code ?? 1;
-  });
+  }
 }
 
-try {
-  run();
-} catch (error) {
-  console.error(
-    '[compliance:age:e2e] Falha ao preparar os runtimes compatíveis.',
-    error
-  );
+run().catch((error) => {
+  console.error('[compliance:age:e2e] Falha na execução isolada.', error);
   process.exitCode = 1;
-}
+});
