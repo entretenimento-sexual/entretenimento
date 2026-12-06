@@ -232,7 +232,10 @@ export const reviewInitialAgeVerification = onCall<
         {
           status: 'resolved',
           ageVerificationReviewStatus: finalStatus,
-          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess, providerConflictRecoveryChecks } : {}),
+          ...(isProviderConflict ? {
+            providerConflictAccessRestored: restoredAccess,
+            providerConflictRecoveryChecks,
+          } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,
@@ -251,7 +254,10 @@ export const reviewInitialAgeVerification = onCall<
           reportId,
           decision,
           nextStatus: finalStatus,
-          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess, providerConflictRecoveryChecks } : {}),
+          ...(isProviderConflict ? {
+            providerConflictAccessRestored: restoredAccess,
+            providerConflictRecoveryChecks,
+          } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,

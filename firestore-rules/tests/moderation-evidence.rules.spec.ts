@@ -135,6 +135,67 @@ describe('Firestore Rules / moderation evidence', () => {
     );
   });
 
+  it('exige Callable para possível menoridade, preservando denúncias comuns de perfil', async () => {
+    const db = testEnv.authenticatedContext(USER_UID).firestore();
+    const payload = {
+      reporterUid: USER_UID,
+      targetType: 'profile',
+      targetId: 'owner-1',
+      targetOwnerUid: 'owner-1',
+      targetAuthorUid: 'owner-1',
+      details: null,
+      status: 'open',
+      moderationAction: null,
+      source: 'web',
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
+
+    await assertFails(setDoc(doc(db, 'moderation_reports', 'direct-minor-report'), {
+      ...payload,
+      reason: 'minor_safety',
+    }));
+    await assertSucceeds(setDoc(doc(db, 'moderation_reports', 'direct-spam-report'), {
+      ...payload,
+      reason: 'spam',
+    }));
+  });
+
+  it('permite triagem etária administrativa, mas exige Callable para decisão final', async () => {
+    const path = 'moderation_reports/profile-minor-review';
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await setDoc(doc(context.firestore(), path), {
+        reporterUid: USER_UID,
+        targetType: 'profile',
+        targetId: 'owner-1',
+        targetOwnerUid: 'owner-1',
+        reason: 'minor_safety',
+        status: 'open',
+        moderationAction: null,
+        source: 'web',
+      });
+    });
+
+    const adminDb = testEnv.authenticatedContext(ADMIN_UID, {
+      admin: true,
+      role: 'admin',
+    }).firestore();
+    const ref = doc(adminDb, path);
+    const patch = {
+      reviewedBy: ADMIN_UID,
+      reviewedAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+      resolution: 'Revisão administrativa.',
+    };
+
+    await assertSucceeds(updateDoc(ref, { ...patch, status: 'reviewing' }));
+    await assertFails(updateDoc(ref, {
+      ...patch, status: 'reviewing', moderationAction: 'KEEP',
+    }));
+    await assertFails(updateDoc(ref, { ...patch, status: 'rejected' }));
+    await assertFails(updateDoc(ref, { ...patch, status: 'resolved' }));
+  });
+
   it('nega criação direta de denúncia do Mural pelo cliente', async () => {
     const db = testEnv.authenticatedContext(USER_UID).firestore();
 

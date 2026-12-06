@@ -7,6 +7,7 @@
 // - usuário autenticado pode criar denúncia própria apenas para alvos legados;
 // - foto, vídeo, conteúdo comunitário e suas respostas exigem Callable com
 //   validação do alvo, rate limit e política de preservação quando aplicável;
+// - denúncia de perfil por possível menoridade exige Callable (inclusive decisão final);
 // - usuário comum não lê a fila de denúncias;
 // - admin pode ler/listar e assumir uma denúncia como reviewing;
 // - decisões finais KEEP/REMOVE de mídia/conteúdo comunitário passam pelo backend;
@@ -65,7 +66,9 @@ match /moderation_reports/{reportId} {
   }
 
   function isCallableOnlyTarget() {
-    return request.resource.data.targetType in [
+    return (request.resource.data.targetType == "profile"
+      && request.resource.data.reason == "minor_safety")
+      || request.resource.data.targetType in [
       "photo",
       "video",
       "video_comment",
@@ -77,7 +80,9 @@ match /moderation_reports/{reportId} {
   }
 
   function isExistingCallableOnlyTarget() {
-    return resource.data.targetType in [
+    return (resource.data.targetType == "profile"
+      && resource.data.reason == "minor_safety")
+      || resource.data.targetType in [
       "photo",
       "video",
       "video_comment",
