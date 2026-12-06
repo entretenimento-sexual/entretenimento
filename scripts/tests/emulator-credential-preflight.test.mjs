@@ -116,3 +116,20 @@ test('credential preflight never changes existing ADC data', () => temporary(roo
   assert.throws(() => assertEmulatorCredentialsIsolated({ env: { APPDATA: root }, platform: 'win32' }));
   assert.equal(fs.readFileSync(filename, 'utf8'), before);
 }));
+
+test('age E2E starts all required emulators and isolates credentials before spawning', () => {
+  const runner = fs.readFileSync(new URL('./run-profile-age-reverification-e2e.mjs', import.meta.url), 'utf8');
+  const config = JSON.parse(fs.readFileSync(new URL('../../firebase.media-e2e.json', import.meta.url), 'utf8'));
+  assert.match(runner, /'auth,firestore,storage,functions'/);
+  assert.match(runner, /const PROJECT_ID = 'demo-entretenimento-media-e2e'/);
+  assert.match(runner, /isolateWindowsFirebaseCliEnvironment\(nodeRuntime\.environment, isolatedDirectory\)/);
+  assert.ok(runner.indexOf('assertEmulatorCredentialsIsolated({ env: credentialEnvironment })') <
+    runner.indexOf('const child = spawn('));
+  assert.match(runner, /\.\.\.credentialEnvironment/);
+  assert.doesNotMatch(runner, /--import|--export-on-exit/);
+  for (const name of ['auth', 'firestore', 'storage', 'functions']) {
+    assert.equal(config.emulators[name].host, '127.0.0.1');
+    assert.ok(Number.isInteger(config.emulators[name].port));
+  }
+  assert.equal(config.emulators.storage.port, 19199);
+});

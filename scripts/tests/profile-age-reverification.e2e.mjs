@@ -428,9 +428,7 @@ async function run() {
     await waitFor('pending conflict remains', () => readData(laterRef),
       (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING');
     assert.equal((await readData(providerRecordRef)).caseId, reportId);
-    // An independent administrative lock introduced after the conflict must
-    // survive a valid adult review. The case closes; the account stays blocked.
-    await providerUserRef.update({ accountLocked: true, loginAllowed: false });
+    // First prove the positive path without independent account changes.
     const resolvePayload = {
       reportId, decision: 'VERIFY',
       resolution: 'Evidência sintética confiável confirmou maioridade.',
@@ -441,14 +439,40 @@ async function run() {
     const resolveProvider = httpsCallable(moderatorClient.functions, 'reviewInitialAgeVerification');
     await resolveProvider(resolvePayload);
     assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
-    const resolved = await readData(providerReportRef);
+    const restoredReport = await readData(providerReportRef);
+    assert.equal(restoredReport.status, 'resolved');
+    assert.equal(restoredReport.providerConflictAccessRestored, true);
+    const restoredUser = await readData(providerUserRef);
+    assert.equal(restoredUser.interactionBlocked, false);
+    assert.equal(restoredUser.publicVisibility, 'visible');
+    assert.equal(restoredUser.ageReverificationRestrictedAt, null);
+    await expectCallableFailure(resolveProvider, resolvePayload);
+    console.log('✔ maioridade confirmada remove a restrição do próprio conflito');
+
+    // A new conflict after restoration must not remove a later independent
+    // administrative lock even if adult evidence is accepted.
+    const lockedAssertionRef = db.collection('age_verification_provider_assertions').doc();
+    await lockedAssertionRef.create({ ...assertion, verifiedAtMs: Date.now() });
+    const lockedProcessed = await waitFor(
+      'second provider conflict', () => readData(lockedAssertionRef),
+      (state) => state?.processingStatus === 'REVIEW_REQUIRED'
+    );
+    const lockedReportId = lockedProcessed.reviewReportId;
+    assert.ok(lockedReportId);
+    assert.notEqual(lockedReportId, reportId);
+    assert.equal((await readData(providerRecordRef)).caseId, lockedReportId);
+    await providerUserRef.update({ accountLocked: true, loginAllowed: false });
+    const lockedPayload = { ...resolvePayload, reportId: lockedReportId };
+    await resolveProvider(lockedPayload);
+    assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
+    const resolved = await readData(db.doc(`moderation_reports/${lockedReportId}`));
     assert.equal(resolved.status, 'resolved');
     assert.equal(resolved.providerConflictAccessRestored, false);
     const stillRestricted = await readData(providerUserRef);
     assert.equal(stillRestricted.accountLocked, true);
     assert.equal(stillRestricted.loginAllowed, false);
     assert.equal(stillRestricted.interactionBlocked, true);
-    await expectCallableFailure(resolveProvider, resolvePayload);
+    await expectCallableFailure(resolveProvider, lockedPayload);
     console.log('✔ trigger real abre caso, preserva revisão e não restaura bloqueio independente');
 
     console.log('✔ autodenúncia, duplicidade e decisão por usuário comum bloqueadas');

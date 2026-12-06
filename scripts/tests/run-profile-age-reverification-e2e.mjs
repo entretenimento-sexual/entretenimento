@@ -8,6 +8,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { assertEmulatorCredentialsIsolated, isolateWindowsFirebaseCliEnvironment } from '../dev/emulator-credential-preflight.mjs';
 
 const PROJECT_ID = 'demo-entretenimento-media-e2e';
 const STORAGE_BUCKET = `${PROJECT_ID}.appspot.com`;
@@ -274,8 +275,31 @@ function resolveNodeRuntime(baseEnvironment) {
 function run() {
   const javaEnvironment = resolveJavaEnvironment(process.env);
   const nodeRuntime = resolveNodeRuntime(javaEnvironment);
+  // Isolate Firebase CLI login/config and Windows ADC lookup for this
+  // subprocess only. Never erase existing credentials or developer data.
+  const isolatedDirectory = fs.mkdtempSync(path.join(os.tmpdir(), 'entretenimento-age-e2e-'));
+  process.once('exit', () => {
+    try {
+      fs.rmSync(isolatedDirectory, { recursive: true, force: true });
+    } catch {
+      console.warn('[compliance:age:e2e] Não foi possível limpar o diretório temporário.');
+    }
+  });
+  const credentialEnvironment = process.platform === 'win32'
+    ? isolateWindowsFirebaseCliEnvironment(nodeRuntime.environment, isolatedDirectory)
+    : {
+      ...nodeRuntime.environment,
+      XDG_CONFIG_HOME: path.join(isolatedDirectory, '.config'),
+      CLOUDSDK_CONFIG: path.join(isolatedDirectory, 'gcloud-config'),
+    };
+  assertEmulatorCredentialsIsolated({ env: credentialEnvironment });
+  console.log('[compliance:age:e2e] Preflight de credenciais e configuração isolada OK.');
   const emulatorEnvironment = {
-    ...nodeRuntime.environment,
+    ...credentialEnvironment,
+    GCLOUD_PROJECT: PROJECT_ID,
+    GCP_PROJECT: PROJECT_ID,
+    GOOGLE_CLOUD_PROJECT: PROJECT_ID,
+    FIREBASE_PROJECT_ID: PROJECT_ID,
     FUNCTIONS_DISCOVERY_TIMEOUT: String(FUNCTIONS_DISCOVERY_TIMEOUT_SECONDS),
     FIREBASE_STORAGE_BUCKET: STORAGE_BUCKET,
   };
@@ -293,7 +317,7 @@ function run() {
       '--config',
       'firebase.media-e2e.json',
       '--only',
-      'auth,firestore,functions',
+      'auth,firestore,storage,functions',
       '--project',
       PROJECT_ID,
       testCommand,
