@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { evaluateModerationAutomation } from './moderation-automation.policy';
+import {
+  countIndependentOpenCriticalReporters,
+  evaluateModerationAutomation,
+} from './moderation-automation.policy';
 
 const base = {
   openReports: 0,
@@ -44,6 +47,7 @@ describe('moderation-automation.policy', () => {
   it('gera hold reversível após denúncias críticas independentes suficientes', () => {
     const decision = evaluateModerationAutomation({
       mode: 'SHADOW',
+      openCriticalUniqueReporters: 3,
       signals: {
         ...base,
         openCriticalReports: 3,
@@ -54,6 +58,44 @@ describe('moderation-automation.policy', () => {
     assert.equal(decision.action, 'TEMPORARY_INTERACTION_HOLD');
     assert.equal(decision.reason, 'critical_report_volume');
     assert.equal(decision.enforce, false);
+  });
+
+  it('não usa denunciantes históricos ou não críticos para hold crítico', () => {
+    for (const openCriticalUniqueReporters of [undefined, 0, 1, 2]) {
+      const decision = evaluateModerationAutomation({
+        mode: 'ENFORCE',
+        signals: { ...base, openCriticalReports: 30, uniqueReporters: 50 },
+        openCriticalUniqueReporters,
+      });
+      assert.equal(decision.action, 'PRIORITIZE_REVIEW');
+      assert.equal(decision.enforce, false);
+    }
+  });
+
+  it('conta apenas UIDs distintos em denúncias críticas abertas e qualificadas da janela', () => {
+    const valid = {
+      reporterUid: 'reporter-1',
+      targetAuthorUid: 'target',
+      status: 'open',
+      automationCriticalSignal: true,
+      automationWindowId: 'window',
+    };
+    const reports = [
+      valid, { ...valid, status: 'reviewing' },
+      { ...valid, reporterUid: 'reporter-2', status: 'reviewing' },
+      { ...valid, reporterUid: 'rejected', status: 'rejected' },
+      { ...valid, reporterUid: 'resolved', status: 'resolved' },
+      { ...valid, reporterUid: 'ordinary', automationCriticalSignal: false },
+      { ...valid, reporterUid: 'legacy', automationCriticalSignal: undefined },
+      { ...valid, reporterUid: 'old', automationWindowId: 'old' },
+      { ...valid, reporterUid: 'other', targetAuthorUid: 'other-target' },
+      { ...valid, reporterUid: 'target' },
+      { ...valid, reporterUid: null },
+    ];
+    assert.equal(countIndependentOpenCriticalReporters(reports, 'target', 'window'), 2);
+    assert.equal(countIndependentOpenCriticalReporters([
+      ...reports, { ...valid, reporterUid: 'reporter-3' },
+    ], 'target', 'window'), 3);
   });
 
   it('pode sugerir hold por múltiplos alvos e denunciantes independentes', () => {

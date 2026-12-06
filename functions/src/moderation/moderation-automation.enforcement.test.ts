@@ -10,6 +10,7 @@ describe('moderation automation enforcement invariants', () => {
   it('não transforma denúncias brutas em suspensão', () => {
     const decision = evaluateModerationAutomation({
       mode: 'ENFORCE',
+      openCriticalUniqueReporters: 100,
       signals: {
         openReports: 500,
         openCriticalReports: 100,

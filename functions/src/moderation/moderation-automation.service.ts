@@ -4,6 +4,7 @@ import { resolveNicknameNormalized } from '../public_index/nickname-key.policy';
 import { createHash } from 'node:crypto';
 
 import * as logger from 'firebase-functions/logger';
+import type { DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 
 import {
   UserDoc,
@@ -12,6 +13,7 @@ import {
 import { db, FieldValue, Timestamp } from '../firebaseApp';
 import {
   DEFAULT_MODERATION_AUTOMATION_THRESHOLDS,
+  countIndependentOpenCriticalReporters,
   evaluateModerationAutomation,
   type ModerationAutomationDecision,
   type ModerationAutomationMode,
@@ -20,6 +22,7 @@ import {
 
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1_000;
 const INTERACTION_HOLD_MS = 24 * 60 * 60 * 1_000;
+const CRITICAL_OPEN_EVIDENCE_LIMIT = 64;
 
 export interface ModerationOpenSignalInput {
   reportId: string;
@@ -121,90 +124,90 @@ function priorityFor(
   return decision.action === 'NONE' ? 'NORMAL' : 'HIGH';
 }
 
-async function applyTemporaryInteractionHold(input: {
+function applyTemporaryInteractionHold(input: {
   targetUid: string;
   reportId: string;
   decision: ModerationAutomationDecision;
   nowMs: number;
-}): Promise<void> {
-  const userRef = db.collection('users').doc(input.targetUid);
+  transaction: Transaction;
+  userSnapshot: DocumentSnapshot;
+}): boolean {
+  const { transaction, userSnapshot } = input;
+  if (!userSnapshot.exists) return false;
+  const userRef = userSnapshot.ref;
   const notificationRef = db
     .collection('notifications')
     .doc(`moderation_auto_hold_${input.targetUid}_${input.reportId}`);
 
-  await db.runTransaction(async (transaction) => {
-    const userSnapshot = await transaction.get(userRef);
-    if (!userSnapshot.exists) return;
-
-    const user = (userSnapshot.data() ?? {}) as UserDoc & {
-      moderationAutomationHold?: {
-        active?: boolean;
-        expiresAtMs?: number | null;
-      };
+  const user = (userSnapshot.data() ?? {}) as UserDoc & {
+    moderationAutomationHold?: {
+      active?: boolean;
+      expiresAtMs?: number | null;
     };
+  };
 
-    if (
-      String(user.accountStatus ?? 'active') !== 'active' ||
-      user.suspended === true
-    ) {
-      return;
-    }
+  if (
+    String(user.accountStatus ?? 'active') !== 'active' ||
+    user.suspended === true
+  ) {
+    return false;
+  }
 
-    const currentExpiry = Number(
-      user.moderationAutomationHold?.expiresAtMs ?? 0
-    );
-    const expiresAtMs = Math.max(
-      Number.isFinite(currentExpiry) ? currentExpiry : 0,
-      input.nowMs + INTERACTION_HOLD_MS
-    );
+  const currentExpiry = Number(
+    user.moderationAutomationHold?.expiresAtMs ?? 0
+  );
+  const expiresAtMs = Math.max(
+    Number.isFinite(currentExpiry) ? currentExpiry : 0,
+    input.nowMs + INTERACTION_HOLD_MS
+  );
 
-    transaction.set(
-      userRef,
-      {
-        moderationAutomationHold: {
-          active: true,
-          source: 'automation',
-          reason: input.decision.reason,
-          triggerReportId: input.reportId,
-          appliedAtMs: input.nowMs,
-          expiresAtMs,
-          expiresAt: Timestamp.fromMillis(expiresAtMs),
-        },
-        updatedAt: FieldValue.serverTimestamp(),
+  transaction.set(
+    userRef,
+    {
+      moderationAutomationHold: {
+        active: true,
+        source: 'automation',
+        reason: input.decision.reason,
+        triggerReportId: input.reportId,
+        appliedAtMs: input.nowMs,
+        expiresAtMs,
+        expiresAt: Timestamp.fromMillis(expiresAtMs),
       },
-      { merge: true }
-    );
+      updatedAt: FieldValue.serverTimestamp(),
+    },
+    { merge: true }
+  );
 
-    transaction.set(
-      notificationRef,
-      {
-        userId: input.targetUid,
-        type: 'compliance.action.taken',
-        title: 'Interações temporariamente limitadas',
-        body:
-          'Algumas interações foram temporariamente limitadas enquanto sinais de segurança são revisados.',
-        route: '/conta/status',
-        actionRequired: true,
-        readAt: null,
-        createdAt: input.nowMs,
-        updatedAt: input.nowMs,
-      },
-      { merge: true }
-    );
-
-    createLifecycleAudit(transaction, {
-      uid: input.targetUid,
-      actorUid: 'system:moderation-automation',
-      action: 'moderation_automation_interaction_hold',
-      accountStatus: 'active',
-      source: 'automation',
-      triggerReportId: input.reportId,
-      reason: input.decision.reason,
-      expiresAtMs,
+  transaction.set(
+    notificationRef,
+    {
+      userId: input.targetUid,
+      type: 'compliance.action.taken',
+      title: 'Interações temporariamente limitadas',
+      body:
+        'Algumas interações foram temporariamente limitadas enquanto sinais de segurança são revisados.',
+      route: '/conta/status',
+      actionRequired: true,
+      readAt: null,
       createdAt: input.nowMs,
       updatedAt: input.nowMs,
-    });
+    },
+    { merge: true }
+  );
+
+  createLifecycleAudit(transaction, {
+    uid: input.targetUid,
+    actorUid: 'system:moderation-automation',
+    action: 'moderation_automation_interaction_hold',
+    accountStatus: 'active',
+    source: 'automation',
+    triggerReportId: input.reportId,
+    reason: input.decision.reason,
+    expiresAtMs,
+    createdAt: input.nowMs,
+    updatedAt: input.nowMs,
   });
+  return true;
 }
 
 async function applyConfirmedAutomaticSuspension(input: {
@@ -340,11 +343,13 @@ export async function recordModerationOpenSignal(
       stateSnapshot,
       reporterSnapshot,
       targetSnapshot,
+      reportSnapshot,
     ] = await Promise.all([
       transaction.get(eventRef),
       transaction.get(stateRef),
       transaction.get(reporterRef),
       transaction.get(targetRef),
+      transaction.get(reportRef),
     ]);
 
     const existing = normalizeSignals(
@@ -353,11 +358,13 @@ export async function recordModerationOpenSignal(
         : undefined
     );
 
-    if (eventSnapshot.exists) {
-      return {
-        created: false,
-        decision: evaluateModerationAutomation({ mode, signals: existing }),
-      };
+    const report = reportSnapshot.data();
+    if (
+      eventSnapshot.exists || !report ||
+      (report.status !== 'open' && report.status !== 'reviewing') ||
+      report.targetAuthorUid !== targetUid || report.reporterUid !== reporterUid
+    ) {
+      return evaluateModerationAutomation({ mode, signals: existing });
     }
 
     const next: ModerationAutomationSignals = {
@@ -371,7 +378,35 @@ export async function recordModerationOpenSignal(
         existing.quarantinedDistinctTargets +
         (input.quarantined && !targetSnapshot.exists ? 1 : 0),
     };
-    const decision = evaluateModerationAutomation({ mode, signals: next });
+    // Historical aggregates are a prefilter, not proof of independent reports.
+    let openCriticalUniqueReporters = 0;
+    if (
+      input.critical &&
+      next.openCriticalReports >= DEFAULT_MODERATION_AUTOMATION_THRESHOLDS.holdCriticalReports
+    ) {
+      const evidence = await transaction.get(db.collection('moderation_reports')
+        .where('targetAuthorUid', '==', targetUid)
+        .where('automationWindowId', '==', window.windowId)
+        .where('automationCriticalSignal', '==', true)
+        .where('status', 'in', ['open', 'reviewing'])
+        .limit(CRITICAL_OPEN_EVIDENCE_LIMIT));
+      openCriticalUniqueReporters = countIndependentOpenCriticalReporters([
+        ...evidence.docs.map(snapshot => snapshot.data()),
+        {
+          ...report,
+          automationCriticalSignal: true,
+          automationWindowId: window.windowId,
+        },
+      ], targetUid, window.windowId);
+    }
+    const decision = evaluateModerationAutomation({ mode, signals: next, openCriticalUniqueReporters });
+    // Profile reports must not enforce an unrelated historical quarantine signal.
+    const enforceReversibleHold = decision.reason === 'critical_report_volume'
+      ? decision.enforce || input.allowReversibleEnforcement === true
+      : decision.enforce && input.allowReversibleEnforcement !== true;
+    const holdUserSnapshot = decision.action === 'TEMPORARY_INTERACTION_HOLD' && enforceReversibleHold
+      ? await transaction.get(db.collection('users').doc(targetUid))
+      : null;
 
     transaction.set(stateRef, {
       targetUid,
@@ -410,7 +445,15 @@ export async function recordModerationOpenSignal(
       createdAtMs: nowMs,
     });
 
+    const holdApplied = holdUserSnapshot ? applyTemporaryInteractionHold({
+      transaction, userSnapshot: holdUserSnapshot, targetUid, reportId, decision, nowMs,
+    }) : false;
     transaction.set(reportRef, {
+      automationCriticalSignal: input.critical,
+      ...(holdApplied ? {
+        automationReversibleEnforcementApplied: true,
+        automationReversibleEnforcementAppliedAtMs: nowMs,
+      } : {}),
       automationPriority: priorityFor(decision, input.critical),
       automationDecision: decision.action,
       automationReason: decision.reason,
@@ -419,32 +462,10 @@ export async function recordModerationOpenSignal(
       automationEvaluatedAtMs: nowMs,
     }, { merge: true });
 
-    return { created: true, decision };
+    return decision;
   });
 
-  const enforceReversibleHold =
-    result.decision.enforce ||
-    input.allowReversibleEnforcement === true;
-
-  if (
-    result.created &&
-    result.decision.action === 'TEMPORARY_INTERACTION_HOLD' &&
-    enforceReversibleHold
-  ) {
-    await applyTemporaryInteractionHold({
-      targetUid,
-      reportId,
-      decision: result.decision,
-      nowMs,
-    });
-
-    await db.collection('moderation_reports').doc(reportId).set({
-      automationReversibleEnforcementApplied: true,
-      automationReversibleEnforcementAppliedAtMs: nowMs,
-    }, { merge: true });
-  }
-
-  return result.decision;
+  return result;
 }
 
 export async function recordModerationReviewSignal(
@@ -561,10 +582,10 @@ export async function recordModerationReviewSignal(
 
     const next: ModerationAutomationSignals = {
       ...existing,
-      openReports: Math.max(0, existing.openReports - 1),
+      openReports: Math.max(0, existing.openReports - (openEventSnapshot.exists ? 1 : 0)),
       openCriticalReports: Math.max(
         0,
-        existing.openCriticalReports - (critical ? 1 : 0)
+        existing.openCriticalReports - (openEventSnapshot.exists && critical ? 1 : 0)
       ),
       confirmedViolations:
         existing.confirmedViolations + (input.confirmed ? 1 : 0),

@@ -435,6 +435,33 @@
       "density": "SPARSE_ALL"
     },
     {
+      "collectionGroup": "moderation_reports",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "targetAuthorUid",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "automationWindowId",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "automationCriticalSignal",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "status",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "__name__",
+          "order": "ASCENDING"
+        }
+      ],
+      "density": "SPARSE_ALL"
+    },
+    {
       "collectionGroup": "regional_hot_places",
       "queryScope": "COLLECTION",
       "fields": [

@@ -68,9 +68,41 @@ function count(value: unknown): number {
     : 0;
 }
 
+export interface CriticalOpenReportEvidence {
+  reporterUid?: unknown;
+  targetAuthorUid?: unknown;
+  status?: unknown;
+  automationCriticalSignal?: unknown;
+  automationWindowId?: unknown;
+}
+
+/** Count backend-qualified, currently open critical reports in this window. */
+export function countIndependentOpenCriticalReporters(
+  reports: readonly CriticalOpenReportEvidence[],
+  targetUid: string,
+  windowId: string
+): number {
+  const reporters = new Set<string>();
+  for (const report of reports) {
+    const reporterUid = report.reporterUid;
+    if (
+      report.automationCriticalSignal !== true ||
+      report.automationWindowId !== windowId ||
+      report.targetAuthorUid !== targetUid ||
+      (report.status !== 'open' && report.status !== 'reviewing') ||
+      typeof reporterUid !== 'string' ||
+      !/^[A-Za-z0-9:_-]{1,180}$/.test(reporterUid) ||
+      reporterUid === targetUid
+    ) continue;
+    reporters.add(reporterUid);
+  }
+  return reporters.size;
+}
+
 export function evaluateModerationAutomation(input: {
   mode: ModerationAutomationMode;
   signals: ModerationAutomationSignals;
+  openCriticalUniqueReporters?: number;
   thresholds?: ModerationAutomationThresholds;
 }): Readonly<ModerationAutomationDecision> {
   const thresholds =
@@ -109,7 +141,7 @@ export function evaluateModerationAutomation(input: {
 
   if (
     signals.openCriticalReports >= thresholds.holdCriticalReports &&
-    signals.uniqueReporters >= thresholds.holdCriticalUniqueReporters
+    count(input.openCriticalUniqueReporters) >= thresholds.holdCriticalUniqueReporters
   ) {
     return Object.freeze({
       action: 'TEMPORARY_INTERACTION_HOLD',

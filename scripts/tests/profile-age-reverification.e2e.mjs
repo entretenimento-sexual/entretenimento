@@ -130,6 +130,58 @@ async function readData(reference) {
   return snapshot.exists ? snapshot.data() : null;
 }
 
+async function assertIndependentCriticalReports(db, adminAuth, moderatorClient, runId) {
+  const clients = [0, 1, 2].map(index => createClientApp(`age-independent-${index}-${runId}`));
+  const target = await adminAuth.createUser({
+    email: `age-hold-target-${runId}@example.test`,
+    emailVerified: true,
+  });
+  const targetRef = db.doc(`users/${target.uid}`);
+  try {
+    await targetRef.set(userDocument(target.uid, `hold-${runId.slice(0, 20)}`), { merge: true });
+    await Promise.all(clients.map(async (client, index) => {
+      await createUserWithEmailAndPassword(client.auth,
+        `age-independent-${index}-${runId}@example.test`, `Reporter-${runId}-Aa1!`);
+    }));
+    const report = async index => {
+      const response = await httpsCallable(clients[index].functions, 'reportProfileMinorSafety')({
+        targetUid: target.uid,
+        details: 'Indício sintético para validar a independência das denúncias.',
+      });
+      return db.doc(`moderation_reports/${response.data.reportId}`);
+    };
+    const first = await report(0);
+    const firstData = await readData(first);
+    assert.equal(firstData.automationCriticalSignal, true);
+    assert.equal((await readData(targetRef)).moderationAutomationHold?.active === true, false);
+    await httpsCallable(moderatorClient.functions, 'reviewProfileMinorSafetyReport')({
+      reportId: first.id, resolution: 'Denúncia sintética rejeitada após análise.',
+    });
+    assert.equal((await readData(first)).status, 'rejected');
+    // Simulate stale historical counters after the canonical case has closed.
+    const stateRef = db.doc(`moderation_automation_state/${target.uid}_${firstData.automationWindowId}`);
+    await stateRef.update({ openCriticalReports: 1, openReports: 1 });
+    await report(1);
+    const third = await report(2);
+    assert.equal((await readData(third)).automationReason, 'critical_report');
+    assert.equal((await readData(targetRef)).moderationAutomationHold?.active === true, false);
+    const reopened = await report(0);
+    const result = await readData(reopened);
+    const user = await readData(targetRef);
+    assert.equal(result.automationReversibleEnforcementApplied, true);
+    assert.equal(user.moderationAutomationHold?.active, true);
+    assert.equal(user.accountStatus, 'active');
+    assert.equal(user.suspended, false);
+    console.log('[age-reports:e2e] PASS: historical rejected report excluded; three open distinct UIDs enforce hold');
+  } finally {
+    await Promise.allSettled(clients.map(async client => {
+      if (client.auth.currentUser) await deleteUser(client.auth.currentUser).catch(() => undefined);
+      await deleteClientApp(client.app);
+    }));
+    await adminAuth.deleteUser(target.uid).catch(() => undefined);
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
@@ -535,6 +587,7 @@ async function run() {
     console.log('✔ maioridade confirmada restaurou perfil e interações');
     console.log('✔ declaração abaixo de 18 anos não pôde ser aprovada como adulta');
     console.log('✔ menoridade confirmada suspendeu a conta após decisão administrativa');
+    await assertIndependentCriticalReports(db, adminAuth, moderatorClient, runId);
   } finally {
     const cleanupTasks = [];
 
