@@ -172,6 +172,18 @@ describe('Firestore Rules / users compliance', () => {
     );
   });
 
+  it('nega aceite jurídico direto pelo titular, inclusive atualização parcial e remoção', async () => {
+    await seedUserAsAdmin();
+    const ref = doc(authenticatedDb(), 'users', USER_UID);
+    await assertFails(updateDoc(ref, { acceptedTerms: {
+      accepted: true, version: 'v3', termsDocumentVersion: '2026-09-29.1',
+      privacyNoticeVersion: '2026-09-29.1', acknowledgedPrivacyNotice: true,
+      date: Date.now(),
+    } }));
+    await assertFails(updateDoc(ref, { 'acceptedTerms.accepted': true }));
+    await assertFails(updateDoc(ref, { acceptedTerms: deleteField() }));
+  });
+
   it('nega alteração cliente-side do legado, marcador e revalidação', async () => {
     await seedUserAsAdmin();
     const db = authenticatedDb();

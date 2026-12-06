@@ -126,10 +126,14 @@ export class TermsAcceptanceService {
         }
         if (expectedUid) this.assertActiveSession(expectedUid);
 
+        const isCurrentSession = this.captureSession(uid);
         return defer(() => from(user.getIdToken())).pipe(
-          map(() => uid),
+          map(() => {
+            this.assertCapturedSession(isCurrentSession);
+            return uid;
+          }),
           catchError((error) => {
-            this.reportError(error, 'validateAuthSession', { uid });
+            if (isCurrentSession()) this.reportError(error, 'validateAuthSession', { uid });
             return throwError(() => error);
           })
         );
@@ -162,64 +166,83 @@ export class TermsAcceptanceService {
     };
 
     return defer(() => {
-      this.assertActiveSession(safeUid);
-      return from(this.acceptTermsCallable(payload));
-    }).pipe(
-      timeout({ first: this.ACTION_TIMEOUT_MS }),
-      map((response) => {
-        this.assertActiveSession(safeUid);
-        const result = response.data;
+      const isCurrentSession = this.captureSession(safeUid);
+      return defer(() => from(this.acceptTermsCallable(payload))).pipe(
+        timeout({ first: this.ACTION_TIMEOUT_MS }),
+        map((response) => {
+          this.assertCapturedSession(isCurrentSession);
+          const result = response.data;
 
-        if (
-          result?.ok !== true ||
-          result.version !== TERMS_ACCEPTANCE_VERSION ||
-          result.termsDocumentVersion !== TERMS_DOCUMENT_VERSION ||
-          result.privacyNoticeVersion !== PRIVACY_NOTICE_VERSION ||
-          !Number.isFinite(result.acceptedAtMs)
-        ) {
-          throw new Error(
-            'A confirmação dos documentos legais retornou dados inválidos.'
-          );
-        }
+          if (
+            result?.ok !== true ||
+            result.version !== TERMS_ACCEPTANCE_VERSION ||
+            result.termsDocumentVersion !== TERMS_DOCUMENT_VERSION ||
+            result.privacyNoticeVersion !== PRIVACY_NOTICE_VERSION ||
+            !Number.isFinite(result.acceptedAtMs)
+          ) {
+            throw new Error(
+              'A confirmação dos documentos legais retornou dados inválidos.'
+            );
+          }
 
-        const record: IUserTermsAcceptance = {
-          accepted: true,
-          date: result.acceptedAtMs,
-          version: result.version,
-          termsDocumentVersion: result.termsDocumentVersion,
-          privacyNoticeVersion: result.privacyNoticeVersion,
-          acknowledgedPrivacyNotice: true,
-          acceptanceContext: result.acceptanceContext,
-          previousVersion: result.previousVersion,
-          acceptedAt: result.acceptedAtMs,
-          updatedAt: result.acceptedAtMs,
-          source: 'web',
-        };
+          const record: IUserTermsAcceptance = {
+            accepted: true,
+            date: result.acceptedAtMs,
+            version: result.version,
+            termsDocumentVersion: result.termsDocumentVersion,
+            privacyNoticeVersion: result.privacyNoticeVersion,
+            acknowledgedPrivacyNotice: true,
+            acceptanceContext: result.acceptanceContext,
+            previousVersion: result.previousVersion,
+            acceptedAt: result.acceptedAtMs,
+            updatedAt: result.acceptedAtMs,
+            source: 'web',
+          };
 
-        if (this.currentUserStore.getSnapshot()?.uid === safeUid) {
-          this.currentUserStore.patch({ acceptedTerms: record });
-        }
-        if (signupAdultDeclaration && result.signupAdultDeclarationRecorded === true) {
-          this.clearPendingSignupAcceptance(safeUid);
-        }
+          if (this.currentUserStore.getSnapshot()?.uid === safeUid) {
+            this.currentUserStore.patch({ acceptedTerms: record });
+          }
+          if (signupAdultDeclaration && result.signupAdultDeclarationRecorded === true) {
+            this.clearPendingSignupAcceptance(safeUid);
+          }
 
-        return {
-          uid: safeUid,
-          record,
-          ...(result.signupAdultDeclarationRecorded === true
-            ? { signupAdultDeclarationRecorded: true as const }
-            : {}),
-        };
-      }),
-      catchError((error) => {
-        if (isTermsVersionMismatch(error)) {
-          this.clearPendingSignupAcceptance(safeUid);
-        } else {
-          this.reportError(error, 'acceptForUser', { uid: safeUid });
-        }
-        return throwError(() => error);
-      })
-    );
+          return {
+            uid: safeUid,
+            record,
+            ...(result.signupAdultDeclarationRecorded === true
+              ? { signupAdultDeclarationRecorded: true as const }
+              : {}),
+          };
+        }),
+        catchError((error) => {
+          // A resposta de uma sessão encerrada não pode limpar o rascunho atual.
+          this.assertCapturedSession(isCurrentSession);
+          if (isTermsVersionMismatch(error)) {
+            this.clearPendingSignupAcceptance(safeUid);
+          } else {
+            this.reportError(error, 'acceptForUser', { uid: safeUid });
+          }
+          return throwError(() => error);
+        })
+      );
+    });
+  }
+
+  private captureSession(uid: string): () => boolean {
+    this.assertActiveSession(uid);
+    const user = this.session.currentAuthUser;
+    const termination = this.session.terminationVersionSnapshot;
+    return () => !this.session.isTerminatingSnapshot &&
+      this.session.currentAuthUser === user && user?.uid === uid &&
+      this.session.terminationVersionSnapshot === termination;
+  }
+
+  private assertCapturedSession(isCurrentSession: () => boolean): void {
+    if (!isCurrentSession()) {
+      throw Object.assign(new Error('A conta ativa mudou durante o aceite dos termos.'), {
+        code: 'auth/session-changed',
+      });
+    }
   }
 
   private assertActiveSession(uid: string): void {
