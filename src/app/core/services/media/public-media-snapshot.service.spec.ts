@@ -135,6 +135,31 @@ describe('PublicMediaSnapshotService', () => {
     expect(options).toEqual({ persist: true });
   });
 
+  it('limita fotos a campos de publicação e elimina campos extras ou objetos aninhados', async () => {
+    const source = {
+      ...projection('photo-1', 'owner-1'),
+      ownerNickname: 'private-nickname',
+      ownerPhotoURL: 'https://signed.example.test/private-avatar',
+      ownerOrientation: 'private-orientation',
+      ownerIdentityFromPublicProfile: true,
+      privatePath: 'private-path',
+      arbitrary: { token: 'private-token' },
+      caption: { nested: 'private-caption' },
+      scoreBreakdown: { rankingScore: 1, qualityScore: 2, engagementScore: 3,
+        safetyScore: null, token: 'private-score-token' },
+    };
+    const { service, set, hydratePublicPhotoUrls$ } = setup([source]);
+    service.write('top-photos', [source as unknown as IPublicPhotoProjection]);
+    const item = set.mock.calls[0][1][0];
+    expect(item).toEqual({
+      ...projection('photo-1', 'owner-1'),
+      scoreBreakdown: { rankingScore: 1, qualityScore: 2, engagementScore: 3, safetyScore: null },
+    });
+    expect(JSON.stringify(item)).not.toContain('private-');
+    await firstValueFrom(service.read$('top-photos'));
+    expect(hydratePublicPhotoUrls$).toHaveBeenCalledWith([item]);
+  });
+
   it('rehidrata preview de vídeo sem restaurar playback persistido', async () => {
     const cached = [videoProjection('video-1', 'owner-1')];
     const { service, get, hydratePublicVideoPreviews$ } = setup(cached);
@@ -172,6 +197,10 @@ describe('PublicMediaSnapshotService', () => {
       accessExpiresAt: 123,
       playbackToken: 'secret',
       retentionToken: 'secret-retention',
+      owner: { nickname: 'private-nickname', photoURL: 'https://signed.example.test/private-avatar',
+        orientation: 'private-orientation' },
+      ownerPhotoURL: 'https://signed.example.test/private-fallback',
+      ownerIdentityFromPublicProfile: true,
     } as unknown as IPublicVideoItem;
 
     service.write('latest-videos', [source]);
@@ -185,6 +214,9 @@ describe('PublicMediaSnapshotService', () => {
     expect(item).not.toHaveProperty('accessExpiresAt');
     expect(item).not.toHaveProperty('playbackToken');
     expect(item).not.toHaveProperty('retentionToken');
+    expect(item).not.toHaveProperty('ownerIdentityFromPublicProfile');
+    expect(item.owner).toBeNull();
+    expect(JSON.stringify(item)).not.toContain('private-');
   });
 
   it('separa snapshots orgânicos persistentes por UID e limpa a sessão anterior', async () => {

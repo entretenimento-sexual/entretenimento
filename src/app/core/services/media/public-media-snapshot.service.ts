@@ -58,6 +58,21 @@ const PUBLIC_MEDIA_SNAPSHOT_TTL_MS = 5 * 60 * 1000;
 const MAX_PUBLIC_MEDIA_SNAPSHOT_ITEMS = 48;
 const PUBLIC_MEDIA_SNAPSHOT_PREFIX = 'media:public:snapshot:';
 
+// Persist only scalar publication fields, never a spread of a hydrated item.
+// Identity is enriched from public_profiles by the existing access services.
+const PHOTO_SNAPSHOT_SCALAR_FIELDS = [
+  'alt', 'caption', 'mediaType', 'assetAccess', 'createdAt', 'publishedAt',
+  'assetVersion', 'updatedAt', 'visibility', 'isCover', 'orderIndex',
+  'commentsEnabled', 'commentsPolicy', 'commentsCount', 'reactionsEnabled',
+  'reactionsCount', 'moderationStatus', 'reportsCount', 'score', 'likesCount',
+  'engagementScore', 'viewsCount', 'uniqueViewersCount', 'lastViewedAt', 'viewScore',
+] as const satisfies readonly (keyof IPublicPhotoProjection)[];
+
+function isSnapshotScalar(value: unknown): boolean {
+  return value === null || typeof value === 'string' || typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value));
+}
+
 @Injectable({ providedIn: 'root' })
 export class PublicMediaSnapshotService {
   private readonly destroyRef = inject(DestroyRef);
@@ -268,15 +283,38 @@ export class PublicMediaSnapshotService {
 
       unique.set(
         `${ownerUid}:${id}`,
-        {
-          ...(sanitized as unknown as IPublicPhotoProjection),
-          id,
-          ownerUid,
-        }
+        this.buildPhotoSnapshot(sanitized, id, ownerUid)
       );
     }
 
     return [...unique.values()];
+  }
+
+  private buildPhotoSnapshot(
+    candidate: Record<string, unknown>, id: string, ownerUid: string
+  ): IPublicPhotoProjection {
+    const result: Record<string, unknown> = { id, ownerUid };
+    for (const key of PHOTO_SNAPSHOT_SCALAR_FIELDS) {
+      const value = candidate[key];
+      if (isSnapshotScalar(value)) result[key] = value;
+    }
+
+    const breakdown = candidate['scoreBreakdown'];
+    if (breakdown && typeof breakdown === 'object' && !Array.isArray(breakdown)) {
+      const source = breakdown as Record<string, unknown>;
+      const score: Record<string, number | null> = {};
+      for (const key of ['rankingScore', 'qualityScore', 'engagementScore', 'safetyScore']) {
+        const value = source[key];
+        if (typeof value === 'number' && Number.isFinite(value)) score[key] = value;
+        else if (key === 'safetyScore' && value === null) score[key] = null;
+      }
+      if (Object.keys(score).length === 4) result['scoreBreakdown'] = score;
+    }
+    const official = normalizeOfficialMediaContextProjection(candidate['officialMediaContext']);
+    if (official) result['officialMediaContext'] = official;
+    // Future purpose labels are not active snapshot contracts; they remain
+    // available through the canonical fresh projection rather than disk.
+    return result as unknown as IPublicPhotoProjection;
   }
 
   private stripEphemeralAccess(
@@ -294,6 +332,11 @@ export class PublicMediaSnapshotService {
       'playbackToken',
       'retentionToken',
       'retentionTokenExpiresAt',
+      // Never persist a duplicate of the author identity or a runtime marker.
+      // In particular photoURL may itself be a tokenized URL.
+      'owner', 'ownerIdentityFromPublicProfile', 'ownerNickname',
+      'ownerPhotoURL', 'ownerGender', 'ownerOrientation', 'ownerMunicipio',
+      'ownerEstado', 'nickname', 'photoURL',
     ]) {
       delete projection[key];
     }

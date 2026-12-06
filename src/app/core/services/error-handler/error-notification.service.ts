@@ -496,7 +496,7 @@ export class ErrorNotificationService {
   }
 
   /**
-   * O diagnóstico técnico pertence ao GlobalErrorHandlerService.
+   * O diagnóstico técnico pertence ao tratamento central de erros.
    * Mantém apenas um marcador local sem imprimir details.
    */
   private logTechnicalDetailsForDeveloper(details?: string): void {
