@@ -32,6 +32,60 @@ A PREP-02 deve preservar maioridade, consentimento, privacidade e moderação
 sem descaracterizar a finalidade adulta. Não aprovar fornecedor, migrar
 infraestrutura ou assumir compromisso comercial nesta fase.
 
+## Política de maioridade com mínima fricção
+
+**Diretriz expressa do proprietário, inclusive para a beta.** Nunca impor
+revisão manual universal. A comprovação interativa confiável de maioridade
+deve concentrar-se na admissão inicial, com fluxo automatizado, discreto e
+minimização de dados. Uma pessoa adulta não regride biologicamente à
+menoridade. Distinguir o fato etário comprovado da validade, autenticidade,
+vínculo e revogabilidade da credencial de acesso.
+
+- Não solicitar documento, selfie, declaração, confirmação de idade ou
+  contato com provedor externo repetidamente em logins, navegação ou ações
+  sociais sem justificativa material. Não criar verificações por módulo.
+  Preservar Account Access/lifecycle, autoridade canônica e estado reativo.
+- Validar de forma transparente e confiável a autorização nos acessos
+  protegidos, sem presumir que um marcador persistente ou autodeclaração
+  atende sozinho ao requisito jurídico. Credenciais reutilizáveis vinculadas
+  à conta/sessão, quando admissíveis, são preferíveis; revalidar quando
+  houver perda de validade, comprometimento, revogação, indício fundamentado
+  ou outra exigência aplicável. Não confundir essa validação com nova coleta
+  de evidência pessoal.
+- Denúncia isolada sem fundamento não provoca bloqueio automático.
+  Para automação baseada em denúncias, exigir múltiplas manifestações
+  independentes e qualificadas, com deduplicação e proteção contra abuso
+  coordenado; não fixar limiar arbitrário nem considerar volume suficiente
+  por si só. Evidência confiável de menoridade, fraude ou risco fundamentado
+  deve produzir a restrição necessária mesmo sem pluralidade de denúncias.
+  Denúncias, indícios e confirmação são estados distintos.
+- Revisão humana excepcional, por autoridade competente e evidência
+  confiável, com comunicação discreta, contestação acessível e recuperação
+  célere. Não bloquear restauração legítima por atualização ordinária do
+  perfil; provar a titularidade da restrição e preservar bloqueios
+  independentes. Aperfeiçoar a solução conservadora da PREP-02.1-B antes
+  da homologação, sem relaxar a segurança.
+- Beta interna em emulador com fixtures sintéticas: preservar rapidez do
+  desenvolvimento, sem compra de provedor ou ativação de serviços reais.
+  Beta com usuários reais: manter as proteções legais e contratuais exigidas
+  para conteúdo adulto, sem exceção por ser beta ou ter acesso por convite.
+  Não liberar conteúdo proibido a menores com mera autodeclaração.
+- Aceite pré-deploy: comprovar admissão confiável, autorização a cada acesso
+  protegido, ausência de verificações interativas redundantes, ausência de
+  bloqueio por denúncia isolada infundada ou duplicada, intervenção perante
+  risco fundamentado, contestação e restauração preservando outras
+  restrições. Medir fricção de cadastro, consultas redundantes e custos,
+  sem enfraquecer os critérios de segurança.
+
+Base jurídica a revisar no pré-deploy: Lei 15.211/2025, art. 9º, § 1º
+(verificação confiável a cada acesso; autodeclaração insuficiente), e
+Decreto 12.880/2026, inclusive orientações vigentes da ANPD.
+https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2025/lei/l15211.htm
+https://www.planalto.gov.br/ccivil_03/_ato2023-2026/2026/decreto/d12880.htm
+A aceitação de uma implementação específica de credenciais reutilizáveis
+deverá ser comprovada, não presumida. Não autoriza deploy nem seleção de
+fornecedor, mudança de modo de admissão ou flexibilização de controles.
+
 ## Requisito transversal do Chat (24/11/2026)
 
 Reatividade de ponta a ponta é critério obrigatório de aceite: lista e thread, prévias, mensagens, exclusões, reações, recibos, badges individuais e globais, contadores de não lidas, notificações internas e push (sujeitas a entrega do sistema), mudanças de perfil, bloqueio/desbloqueio, amizade, revogação e restauração de acesso, logout e troca de sessão. Nenhum refresh manual para convergência da UI. Usar autoridade canônica, não contadores paralelos; garantir limpeza de dados antigos, cancelamento de listeners e teste em duas sessões. Validar a recuperação após bloqueios prolongados e o comportamento quando a aplicação está em primeiro/segundo plano. O requisito não implica que notificações push possam ser recolhidas após entrega pelo sistema operacional.

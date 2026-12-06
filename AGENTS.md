@@ -37,6 +37,18 @@ operador, sem mascarar a atividade, violar termos, omitir dados obrigatórios
 ou reduzir controles de maioridade, consentimento e moderação. Nenhuma
 contratação, migração, despesa ou implantação é autorizada por esta diretriz.
 
+## Maioridade e experiência do usuário
+
+Aplicar a [política de maioridade com mínima fricção](./docs/production-preparation-phase.md#política-de-maioridade-com-mínima-fricção):
+nunca impor revisão manual universal, privilegiar comprovação confiável na
+admissão e autorização transparente nos acessos protegidos. Não perturbar
+usuário adulto regularmente admitido com novas comprovações rotineiras.
+Denúncias isoladas infundadas não bloqueiam automaticamente; automação por
+denúncias exige pluralidade independente e qualificada, sem impedir ação
+necessária por evidência confiável ou risco fundamentado. Preservar
+contestação e restauração segura. Beta real não é exceção às obrigações
+de proteção de menores. Não criar autoridade etária paralela por módulo.
+
 ## Branch policy
 
 All interventions, corrections and certification must be on `main`. Do not create or use parallel intervention or homologation branches. Preserve existing quality and security checks.

@@ -92,6 +92,22 @@ No desenvolvimento, preservar a arquitetura atual, usar emuladores e
 dados sintéticos. Esta diretriz não autoriza compras, alteração de fornecedor,
 deploy, migração, habilitação de cobrança ou alteração no Firebase real.
 
+## Homologação de maioridade sem fricção desnecessária
+
+- [ ] Aplicar a [política de maioridade com mínima fricção](../production-preparation-phase.md#política-de-maioridade-com-mínima-fricção)
+  na seleção do provedor e no GO/NO-GO, inclusive beta com usuários reais.
+- [ ] Homologar comprovação confiável automatizada na admissão e mecanismo
+  de autorização transparente a cada acesso protegido, compatível com
+  regras vigentes, sem autodeclaração isolada nem revisão manual universal.
+- [ ] Demonstrar minimização de dados, validade/revogação de credenciais,
+  ausência de novas comprovações rotineiras, tratamento de fraude e risco
+  fundamentado, proteção contra denúncias coordenadas e contestação célere.
+  Não liberar conteúdo adulto em beta real antes da comprovação de
+  conformidade; testes internos sintéticos permanecem no emulador.
+- [ ] Aprovar expressamente a solução, seus custos, a compatibilidade
+  contratual com o segmento adulto e os requisitos legais de operação.
+  Não presumir conformidade por possuir um estado VERIFIED_ADULT persistido.
+
 ## Onde se aplica
 
 | Ambiente | Projeto Firebase | Situação verificada em 03/11/2026 |
