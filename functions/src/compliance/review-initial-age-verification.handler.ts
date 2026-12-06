@@ -164,9 +164,20 @@ export const reviewInitialAgeVerification = onCall<
       const candidateRestore = buildAgeReviewRestorePatch({
         reviewedAt, reviewedBy: adminUid, ownsSuspension: false,
       });
+      const publicProjectionEligible = isUserEligibleForPublicProjection({ ...user, ...candidateRestore });
+      // Keep the fail-closed restoration policy. Record only boolean checks
+      // in the private case and audit, not identity data or evidence contents.
+      const providerConflictRecoveryChecks = {
+        ownsInitialRestriction: providerConflict?.ownsInitialRestriction === true,
+        unchangedSinceRestriction,
+        restrictionTimestampMatches: typeof providerConflict?.restrictedAt === 'number' &&
+          providerConflict.restrictedAt === user.ageReverificationRestrictedAt,
+        ownsRestriction,
+        lifecycleRestorable: restoration.canRestore && !restoration.ownsSuspension,
+        publicProjectionEligible,
+      };
       const restoredAccess = decision === 'VERIFY' && ownsRestriction &&
-        restoration.canRestore && !restoration.ownsSuspension &&
-        isUserEligibleForPublicProjection({ ...user, ...candidateRestore });
+        restoration.canRestore && !restoration.ownsSuspension && publicProjectionEligible;
       const lifecyclePatch = finalStatus === 'DENIED_UNDERAGE'
         ? isProviderConflict && !ownsRestriction
           ? buildProviderAgeConflictRestrictionPatch({
@@ -210,7 +221,7 @@ export const reviewInitialAgeVerification = onCall<
         {
           status: 'resolved',
           ageVerificationReviewStatus: finalStatus,
-          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess } : {}),
+          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess, providerConflictRecoveryChecks } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,
@@ -229,7 +240,7 @@ export const reviewInitialAgeVerification = onCall<
           reportId,
           decision,
           nextStatus: finalStatus,
-          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess } : {}),
+          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess, providerConflictRecoveryChecks } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,

@@ -149,3 +149,14 @@ test('age E2E isolates the real provider trigger before legacy profile and media
   assert.match(scenario, /providerConflictAccessRestored, false/);
   assert.match(workflow, /npm run test:compliance:age:e2e/);
 });
+
+test('age provider scenario waits for real fixture readiness and retains positive recovery assertion', () => {
+  const scenario = fs.readFileSync(new URL('./profile-age-reverification.e2e.mjs', import.meta.url), 'utf8');
+  assert.match(scenario, /const WAIT_TIMEOUT_MS = 20_000;/);
+  assert.match(scenario, /const PROVIDER_EVENT_TIMEOUT_MS = 60_000;/);
+  assert.ok(scenario.indexOf("await waitFor('provider fixture ready'") < scenario.indexOf('await assertionRef.create(assertion)'));
+  assert.match(scenario, /billingProjectionVersion === 1/);
+  assert.match(scenario, /providerConflictAccessRestored, true/);
+  assert.match(scenario, /providerConflictAccessRestored, false/);
+  assert.match(scenario, /providerConflictRecoveryChecks/);
+});

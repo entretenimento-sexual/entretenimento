@@ -31,6 +31,9 @@ const AUTH_PORT = 19099;
 const FIRESTORE_PORT = 18080;
 const FUNCTIONS_PORT = 15001;
 const WAIT_TIMEOUT_MS = 20_000;
+// Event delivery includes cold starts and emulator scheduling, not just logic.
+// Separate bounded transport/fixture deadline from the existing 20s domain waits.
+const PROVIDER_EVENT_TIMEOUT_MS = 60_000;
 const PROVIDER_CONFLICT_ONLY = process.argv.includes('--provider-conflict-only');
 const WAIT_INTERVAL_MS = 150;
 
@@ -43,8 +46,8 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-async function waitFor(label, readValue, predicate) {
-  const deadline = Date.now() + WAIT_TIMEOUT_MS;
+async function waitFor(label, readValue, predicate, timeoutMs = WAIT_TIMEOUT_MS) {
+  const deadline = Date.now() + timeoutMs;
   let lastValue;
 
   while (Date.now() < deadline) {
@@ -175,10 +178,12 @@ async function run() {
 
     await Promise.all([
       adminAuth.updateUser(targetUid, { emailVerified: true }),
+      ...(PROVIDER_CONFLICT_ONLY ? [adminAuth.updateUser(reporterUid, { emailVerified: true })] : []),
       adminAuth.setCustomUserClaims(moderatorUid, { admin: true }),
     ]);
     await Promise.all([
       credentials[0].user.getIdToken(true),
+      ...(PROVIDER_CONFLICT_ONLY ? [credentials[1].user.getIdToken(true)] : []),
       credentials[2].user.getIdToken(true),
     ]);
 
@@ -193,7 +198,7 @@ async function run() {
         nicknameNormalized: nicknameKey,
       }, { merge: true }),
       db.doc(`users/${reporterUid}`).set(
-        userDocument(reporterUid, `Reporter ${runId}`),
+        userDocument(reporterUid, `Reporter ${runId.slice(0, 24)}`),
         { merge: true }
       ),
       db.doc(`users/${moderatorUid}`).set(
@@ -223,6 +228,26 @@ async function run() {
       const providerUid = reporterUid;
       const providerUserRef = db.doc(`users/${providerUid}`);
       const providerRecordRef = db.doc(`age_eligibility_records/${providerUid}`);
+      // Do not start a conflict against a partially initialized account.
+      // These fields are produced by the existing Auth and billing triggers;
+      // wait for actual readiness instead of forcing them or sleeping blindly.
+      await waitFor('provider fixture ready', async () => {
+        const user = await readData(providerUserRef);
+        return {
+          hasProfileId: typeof user?.profileId === 'string' && user.profileId.length > 0,
+          billingReady: user?.billingProjectionVersion === 1 &&
+            user?.subscriptionStatus === 'inactive' && user?.isSubscriber === false,
+          adultAccountReady: user?.accountStatus === 'active' &&
+            user?.profileCompleted === true && user?.emailVerified === true &&
+            user?.loginAllowed === true && user?.publicVisibility === 'visible' &&
+            user?.interactionBlocked === false && user?.accountLocked !== true &&
+            user?.suspended !== true && user?.ageReverificationRestrictedAt == null &&
+            user?.acceptedTerms?.accepted === true &&
+            /^[a-z0-9._-]{3,40}$/.test(user?.nicknameNormalized ?? ''),
+        };
+      }, state => state.hasProfileId && state.billingReady && state.adultAccountReady,
+      PROVIDER_EVENT_TIMEOUT_MS);
+      console.log('[age-provider:e2e] initialized adult fixture ready');
       const now = Date.now();
       await providerRecordRef.set({
         uid: providerUid, status: 'VERIFIED_ADULT', policyVersion: 1,
@@ -236,6 +261,7 @@ async function run() {
         providerReferenceHash: 'a'.repeat(64),
       };
       console.log('[age-provider:e2e] creating first synthetic assertion');
+      const firstEventStarted = Date.now();
       await assertionRef.create(assertion);
       const processed = await waitFor(
         'provider conflict processed',
@@ -248,8 +274,10 @@ async function run() {
           return { processingStatus: state?.processingStatus ?? null,
             reviewReportId: state?.reviewReportId ?? null };
         },
-        (state) => state?.processingStatus === 'REVIEW_REQUIRED'
+        (state) => state?.processingStatus === 'REVIEW_REQUIRED',
+        PROVIDER_EVENT_TIMEOUT_MS
       );
+      console.log('[age-provider:e2e] first event delivery and processing ms=' + (Date.now() - firstEventStarted));
       const reportId = processed.reviewReportId;
       assert.ok(reportId);
       assert.equal((await readData(providerRecordRef)).caseId, reportId);
@@ -258,13 +286,14 @@ async function run() {
       assert.equal(providerReport.reason, 'age_verification_request');
       assert.equal(providerReport.targetOwnerUid, providerUid);
       assert.equal(providerReport.status, 'open');
+      assert.equal(providerReport.providerConflict?.ownsInitialRestriction, true, 'Fixture must own the new age restriction');
       const restricted = await readData(providerUserRef);
       assert.equal(restricted.interactionBlocked, true);
       assert.equal(restricted.publicVisibility, 'hidden');
       const laterRef = db.collection('age_verification_provider_assertions').doc();
       await laterRef.create({ ...assertion, result: 'VERIFIED_ADULT', verifiedAtMs: Date.now() });
       await waitFor('pending conflict remains', () => readData(laterRef),
-        (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING');
+        (state) => state?.processingStatus === 'REVIEW_ALREADY_PENDING', PROVIDER_EVENT_TIMEOUT_MS);
       assert.equal((await readData(providerRecordRef)).caseId, reportId);
       // First prove the positive path without independent account changes.
       const resolvePayload = {
@@ -279,7 +308,8 @@ async function run() {
       assert.equal((await readData(providerRecordRef)).status, 'VERIFIED_ADULT');
       const restoredReport = await readData(providerReportRef);
       assert.equal(restoredReport.status, 'resolved');
-      assert.equal(restoredReport.providerConflictAccessRestored, true);
+      assert.equal(restoredReport.providerConflictAccessRestored, true,
+        'Recovery checks: ' + JSON.stringify(restoredReport.providerConflictRecoveryChecks ?? null));
       const restoredUser = await readData(providerUserRef);
       assert.equal(restoredUser.interactionBlocked, false);
       assert.equal(restoredUser.publicVisibility, 'visible');
@@ -293,7 +323,8 @@ async function run() {
       await lockedAssertionRef.create({ ...assertion, verifiedAtMs: Date.now() });
       const lockedProcessed = await waitFor(
         'second provider conflict', () => readData(lockedAssertionRef),
-        (state) => state?.processingStatus === 'REVIEW_REQUIRED'
+        (state) => state?.processingStatus === 'REVIEW_REQUIRED',
+        PROVIDER_EVENT_TIMEOUT_MS
       );
       const lockedReportId = lockedProcessed.reviewReportId;
       assert.ok(lockedReportId);
