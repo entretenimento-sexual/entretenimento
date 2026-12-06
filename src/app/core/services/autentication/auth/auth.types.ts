@@ -19,7 +19,8 @@ export function isPublicLegalDocument(url: string | null): boolean {
   const path = normalizePath(url).replace(/;[^/]*|\/$/g, '');
   return path === '/termos-e-condicoes' ||
     path === '/politica-de-privacidade' ||
-    path === '/politica-de-cookies';
+    path === '/politica-de-cookies' ||
+    path === '/solicitar-retirada-de-conteudo';
 }
 
 /**

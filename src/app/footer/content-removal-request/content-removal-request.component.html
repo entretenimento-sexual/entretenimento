@@ -1,0 +1,26 @@
+<main class="removal-page" aria-labelledby="removal-title">
+  <h1 id="removal-title">Solicitar retirada de conteúdo</h1>
+  <p>Se uma foto ou um vídeo íntimo que identifica você foi divulgado sem sua autorização, você pode buscar a retirada do conteúdo. Não é necessário criar uma conta nem acessar a publicação para entrar em contato pelo canal institucional de denúncias.</p>
+
+  <section aria-labelledby="removal-how">
+    <h2 id="removal-how">Como identificar o conteúdo</h2>
+    <ul>
+      <li>Informe a referência ou o endereço da publicação, se já tiver essa informação.</li>
+      <li>Descreva brevemente a situação e por que solicita a retirada.</li>
+      <li>Indique um meio seguro para receber uma resposta.</li>
+    </ul>
+    <p>Não envie imagens íntimas, senhas ou documentos nesta etapa. Não é necessário abrir, baixar ou redistribuir o conteúdo para pedir ajuda.</p>
+  </section>
+
+  <section aria-labelledby="removal-contact-title">
+    <h2 id="removal-contact-title">Canal de denúncias</h2>
+    @if (reportsContact; as contact) {
+      <p>Use o contato institucional de denúncias para encaminhar a solicitação. O envio abre seu aplicativo de e-mail; não confirma recebimento nem decisão de moderação.</p>
+      <a class="app-action app-action--primary" [href]="contact.href">Entrar em contato com denúncias</a>
+    } @else {
+      <p role="status" data-testid="removal-channel-unavailable">O canal institucional de denúncias ainda não está disponível. Esta página não recebe nem registra solicitações.</p>
+    }
+    <p>Esta página não exibe publicações nem confirma se determinado conteúdo existe.</p>
+  </section>
+  <a routerLink="/politica-de-privacidade">Consultar Política de Privacidade</a>
+</main>

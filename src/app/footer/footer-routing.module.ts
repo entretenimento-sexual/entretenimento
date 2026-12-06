@@ -6,6 +6,13 @@ import { RouterModule, Routes } from '@angular/router';
 
 const routes: Routes = [
   {
+    path: 'solicitar-retirada-de-conteudo',
+    title: 'Solicitar retirada de conteúdo',
+    loadComponent: () =>
+      import('./content-removal-request/content-removal-request.component')
+        .then((m) => m.ContentRemovalRequestComponent),
+  },
+  {
     path: 'termos',
     redirectTo: 'termos-e-condicoes',
     pathMatch: 'full',
