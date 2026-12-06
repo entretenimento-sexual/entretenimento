@@ -3,8 +3,9 @@ import { readFileSync } from 'node:fs';
 import { mkdtemp, readFile, writeFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { runInNewContext } from 'node:vm';
 import { test } from 'node:test';
-import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock, renderPrivatePush, replacePrivatePushBlock, writeProjectionIfChanged } from './build-platform-institutional-identity.mjs';
+import { validateIdentity, renderIndex, renderAngular, replaceIndexBlock, renderPrivatePush, replacePrivatePushBlock, writeProjectionIfChanged, singleQuotedLiteral } from './build-platform-institutional-identity.mjs';
 
 const identity = JSON.parse(readFileSync(new URL('../../config/platform-institutional-identity.json', import.meta.url), 'utf8'));
 test('canonical provisional identity keeps the 18+ classification', () => {
@@ -85,4 +86,16 @@ test('unchanged CRLF projections are not rewritten and changed projections prese
     assert.equal(await writeProjectionIfChanged(path,original,'first\nchanged\n'),true);
     assert.equal(await readFile(path,'utf8'),'first\r\nchanged\r\n');
   }finally{await rm(dir,{recursive:true,force:true});}
+});
+
+test('Functions projection uses single quotes and preserves string semantics',()=>{
+  const output=renderPrivatePush(identity);
+  assert.ok(output.includes("export const PRIVATE_PUSH_TITLE = 'Entretenimento';"));
+  assert.ok(output.includes("export const PRIVATE_PUSH_BODY = 'Você tem uma nova notificação.';"));
+  for(const value of ["d'água", 'a"b', 'a\\"b', "a\\'b", 'a\nb', 'a\u2028b', 'a\u2029b']){
+    const literal=singleQuotedLiteral(value);
+    assert.equal(literal[0],"'");
+    assert.equal(literal.at(-1),"'");
+    assert.equal(runInNewContext(literal),value);
+  }
 });

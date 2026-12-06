@@ -67,11 +67,17 @@ export function replaceIndexBlock(index,identity){
   return value.slice(0,start)+renderIndex(identity)+value.slice(end);
 }
 
+// TypeScript projections must satisfy the Functions singlequote rule.
+// JSON escaping handles controls and backslashes; also escape apostrophes
+// for the single-quoted JS literal while keeping double quotes harmless.
+export function singleQuotedLiteral(value) {
+  return "'" + JSON.stringify(value).slice(1,-1).replace(/\\"/g,'"').replace(/'/g,"\\'").replace(/\u2028/g,"\\u2028").replace(/\u2029/g,"\\u2029") + "'";
+}
 export function renderPrivatePush(identity) {
   validateIdentity(identity);
   const {title,body}=identity.communication.privatePush;
-  return "// GENERATED from config/platform-institutional-identity.json. Do not edit.\n// Run npm run institution:identity:build.\n\n"+"export const PRIVATE_PUSH_TITLE = "+JSON.stringify(title)+";\n"+
-    "export const PRIVATE_PUSH_BODY = "+JSON.stringify(body)+";\n";
+  return "// GENERATED from config/platform-institutional-identity.json. Do not edit.\n// Run npm run institution:identity:build.\n\n"+"export const PRIVATE_PUSH_TITLE = "+singleQuotedLiteral(title)+";\n"+
+    "export const PRIVATE_PUSH_BODY = "+singleQuotedLiteral(body)+";\n";
 }
 export function replacePrivatePushBlock(worker,identity) {
   validateIdentity(identity);
