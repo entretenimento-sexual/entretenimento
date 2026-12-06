@@ -90,6 +90,44 @@ describe('LocalDraftService', () => {
     expect(localStorage.getItem(prefix + 'other:user-1')).toBe(JSON.stringify(legacy));
   });
 
+  it('mantém edição de perfil exclusivamente em memória e não lê legado', () => {
+    const key = 'profile-edit:user-1';
+    const diskKey = 'entretenimento:draft:v1:' + key;
+    service.syncProfileEditSession('user-1');
+    localStorage.setItem(diskKey, JSON.stringify({
+      version: 1, savedAt: Date.now(), expiresAt: Date.now() + 60_000,
+      value: { descricao: 'legado' },
+    }));
+    expect(service.load(key)).toBeNull();
+    expect(service.save(key, { orientation: 'private', descricao: 'draft' })).toBe(true);
+    expect(service.load(key)).toEqual({ orientation: 'private', descricao: 'draft' });
+    expect(JSON.parse(localStorage.getItem(diskKey)!).value).toEqual({ descricao: 'legado' });
+    service.syncProfileEditSession('user-2');
+    expect(localStorage.getItem(diskKey)).toBeNull();
+    expect(service.load(key)).toBeNull();
+    expect(service.save(key, { descricao: 'stale' })).toBe(false);
+    service.syncProfileEditSession('user-1');
+    expect(service.load(key)).toBeNull();
+  });
+
+  it('invalida geração mesmo no retorno A→B→A e preserva rascunho no mesmo UID', () => {
+    const key = 'profile-edit:user-1';
+    service.syncProfileEditSession('user-1');
+    const epoch = service.captureProfileEditSession(key);
+    expect(epoch).not.toBeNull();
+    service.save(key, { descricao: 'private' });
+    expect(localStorage.getItem('entretenimento:draft:v1:' + key)).toBeNull();
+    service.syncProfileEditSession('user-1');
+    expect(service.isProfileEditSessionCurrent(key, epoch)).toBe(true);
+    expect(service.load(key)).toEqual({ descricao: 'private' });
+    service.syncProfileEditSession('user-2');
+    service.syncProfileEditSession('user-1');
+    expect(service.isProfileEditSessionCurrent(key, epoch)).toBe(false);
+    expect(service.load(key)).toBeNull();
+    service.syncProfileEditSession(null);
+    expect(service.captureProfileEditSession(key)).toBeNull();
+  });
+
   it('remove explicitamente o rascunho', () => {
     service.save('onboarding:user-1', { gender: 'homem' });
     service.remove('onboarding:user-1');

@@ -23,6 +23,7 @@ export class ProfileEditDraftFacade {
   private readonly destroyRef = inject(DestroyRef);
   private draftReady = false;
   private draftKey = '';
+  private draftEpoch: number | null = null;
 
   constructor(
     private readonly localDraft: LocalDraftService
@@ -34,11 +35,20 @@ export class ProfileEditDraftFacade {
     isSaving: () => boolean
   ): void {
     this.draftKey = `profile-edit:${String(uid ?? '').trim()}`;
+    this.draftEpoch = this.localDraft.captureProfileEditSession(this.draftKey);
+    this.draftReady = false;
+    const boundKey = this.draftKey;
+    const boundEpoch = this.draftEpoch;
 
     form.valueChanges
       .pipe(
         debounceTime(500),
-        tap(() => this.persist(form, isSaving())),
+        tap(() => {
+          if (boundKey === this.draftKey && boundEpoch === this.draftEpoch &&
+              this.localDraft.isProfileEditSessionCurrent(boundKey, boundEpoch)) {
+            this.persist(form, isSaving());
+          }
+        }),
         takeUntilDestroyed(this.destroyRef)
       )
       .subscribe();
@@ -46,6 +56,10 @@ export class ProfileEditDraftFacade {
 
   restore(form: FormGroup): void {
     if (this.draftReady || !this.draftKey) return;
+    if (!this.localDraft.isProfileEditSessionCurrent(this.draftKey, this.draftEpoch)) {
+      this.draftReady = true;
+      return;
+    }
 
     form.markAsPristine();
     const draft = this.localDraft.load<ProfileDraft>(this.draftKey);
@@ -72,7 +86,8 @@ export class ProfileEditDraftFacade {
   }
 
   persist(form: FormGroup, isSaving: boolean): void {
-    if (!this.hasUnsavedChanges(form, isSaving)) return;
+    if (!this.hasUnsavedChanges(form, isSaving) ||
+        !this.localDraft.isProfileEditSessionCurrent(this.draftKey, this.draftEpoch)) return;
 
     const rawValue = form.getRawValue();
     const draft: ProfileDraft = {};
@@ -93,7 +108,8 @@ export class ProfileEditDraftFacade {
   }
 
   private remove(): void {
-    if (!this.draftKey) return;
+    if (!this.draftKey ||
+        !this.localDraft.isProfileEditSessionCurrent(this.draftKey, this.draftEpoch)) return;
     this.localDraft.remove(this.draftKey);
   }
 }

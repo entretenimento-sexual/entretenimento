@@ -24,6 +24,8 @@ describe('ProfileEditDraftFacade', () => {
     load: ReturnType<typeof vi.fn>;
     save: ReturnType<typeof vi.fn>;
     remove: ReturnType<typeof vi.fn>;
+    captureProfileEditSession?: ReturnType<typeof vi.fn>;
+    isProfileEditSessionCurrent?: ReturnType<typeof vi.fn>;
   }) {
     TestBed.resetTestingModule();
     TestBed.configureTestingModule({
@@ -31,7 +33,11 @@ describe('ProfileEditDraftFacade', () => {
         ProfileEditDraftFacade,
         {
           provide: LocalDraftService,
-          useValue: draftService,
+          useValue: {
+            captureProfileEditSession: vi.fn(() => 1),
+            isProfileEditSessionCurrent: vi.fn(() => true),
+            ...draftService,
+          },
         },
       ],
     });
@@ -116,6 +122,32 @@ describe('ProfileEditDraftFacade', () => {
       await vi.advanceTimersByTimeAsync(500);
 
       expect(save).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('não grava nem remove rascunho de nova sessão por callback atrasado', async () => {
+    vi.useFakeTimers();
+    try {
+      const save = vi.fn();
+      const remove = vi.fn();
+      const isCurrent = vi.fn(() => true);
+      const facade = setup({
+        load: vi.fn(() => null), save, remove,
+        isProfileEditSessionCurrent: isCurrent,
+      });
+      const form = createForm();
+      facade.bind(form, 'u1', () => false);
+      facade.restore(form);
+      form.get('descricao')?.setValue('Texto de uma sessão anterior');
+      form.markAsDirty();
+      isCurrent.mockReturnValue(false);
+      await vi.advanceTimersByTimeAsync(500);
+      facade.persist(form, false);
+      facade.clearAfterSave(form);
+      expect(save).not.toHaveBeenCalled();
+      expect(remove).not.toHaveBeenCalled();
     } finally {
       vi.useRealTimers();
     }

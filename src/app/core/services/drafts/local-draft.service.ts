@@ -2,7 +2,7 @@
 // -----------------------------------------------------------------------------
 // LOCAL DRAFT SERVICE
 // -----------------------------------------------------------------------------
-// Armazena apenas rascunhos temporários e não sensíveis no navegador.
+// Rascunhos temporários: edição íntima de perfil exclusivamente em memória.
 // - expiração obrigatória;
 // - limite de tamanho;
 // - serialização restrita a valores JSON simples;
@@ -34,6 +34,7 @@ type SafeJsonValue =
 
 const STORAGE_PREFIX = 'entretenimento:draft:v1:';
 const PROFILE_COMPLETION_PREFIX = 'profile-completion:';
+const PROFILE_EDIT_PREFIX = 'profile-edit:';
 const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
 const MAX_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 const MAX_SERIALIZED_BYTES = 32 * 1024;
@@ -43,6 +44,50 @@ export class LocalDraftService {
   private readonly changesSubject =
     new BehaviorSubject<LocalDraftChange | null>(null);
   private readonly memoryFallback = new Map<string, string>();
+  private profileEditUid: string | null = null;
+  private profileEditEpoch = 0;
+
+  constructor() {
+    this.purgeLegacyProfileEditDrafts();
+  }
+
+  /** Chamado exclusivamente na transição canônica de sessão, antes do NgRx. */
+  syncProfileEditSession(uid: string | null): void {
+    if (this.profileEditUid === uid) return;
+    this.profileEditUid = uid;
+    this.profileEditEpoch++;
+    for (const key of this.memoryFallback.keys()) {
+      if (key.startsWith(STORAGE_PREFIX + PROFILE_EDIT_PREFIX)) {
+        this.memoryFallback.delete(key);
+      }
+    }
+    this.purgeLegacyProfileEditDrafts();
+  }
+
+  captureProfileEditSession(key: string): number | null {
+    return this.isActiveProfileEditKey(this.normalizeKey(key)) ? this.profileEditEpoch : null;
+  }
+
+  isProfileEditSessionCurrent(key: string, epoch: number | null): boolean {
+    return epoch !== null && epoch === this.captureProfileEditSession(key);
+  }
+
+  private isActiveProfileEditKey(key: string): boolean {
+    return this.profileEditUid !== null && key === PROFILE_EDIT_PREFIX + this.profileEditUid;
+  }
+
+  private purgeLegacyProfileEditDrafts(): void {
+    const prefix = STORAGE_PREFIX + PROFILE_EDIT_PREFIX;
+    try {
+      // Não ler nem migrar conteúdo íntimo de versões antigas.
+      for (let index = localStorage.length - 1; index >= 0; index--) {
+        const key = localStorage.key(index);
+        if (key?.startsWith(prefix)) localStorage.removeItem(key);
+      }
+    } catch {
+      // Storage indisponível não impede edição; os valores legados nunca são lidos.
+    }
+  }
 
   readonly changes$: Observable<LocalDraftChange | null> =
     this.changesSubject.asObservable();
@@ -53,6 +98,10 @@ export class LocalDraftService {
     ttlMs = DEFAULT_TTL_MS
   ): boolean {
     const normalizedKey = this.normalizeKey(key);
+    const profileEdit = normalizedKey.startsWith(PROFILE_EDIT_PREFIX);
+    if (profileEdit && !this.isActiveProfileEditKey(normalizedKey)) {
+      return false;
+    }
     const safeValue = this.toSafeJsonValue(value);
 
     if (!normalizedKey || !this.isSafeRecord(safeValue)) {
@@ -76,7 +125,12 @@ export class LocalDraftService {
     }
 
     try {
-      this.write(this.storageKey(normalizedKey), serialized);
+      if (profileEdit) {
+        // Nunca gravar conteúdo íntimo no LocalStorage, nem como fallback.
+        this.memoryFallback.set(this.storageKey(normalizedKey), serialized);
+      } else {
+        this.write(this.storageKey(normalizedKey), serialized);
+      }
       this.emit(normalizedKey, 'saved');
       return true;
     } catch {
@@ -90,7 +144,9 @@ export class LocalDraftService {
     if (!normalizedKey) return null;
 
     const storageKey = this.storageKey(normalizedKey);
-    const serialized = this.read(storageKey);
+    const profileEdit = normalizedKey.startsWith(PROFILE_EDIT_PREFIX);
+    if (profileEdit && !this.isActiveProfileEditKey(normalizedKey)) return null;
+    const serialized = profileEdit ? this.memoryFallback.get(storageKey) : this.read(storageKey);
     if (!serialized) return null;
 
     try {
@@ -146,6 +202,8 @@ export class LocalDraftService {
   ): void {
     const normalizedKey = this.normalizeKey(key);
     if (!normalizedKey) return;
+    if (normalizedKey.startsWith(PROFILE_EDIT_PREFIX) &&
+        !this.isActiveProfileEditKey(normalizedKey)) return;
 
     try {
       this.delete(this.storageKey(normalizedKey));

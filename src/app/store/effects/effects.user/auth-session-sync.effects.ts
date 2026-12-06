@@ -19,6 +19,7 @@ import { AuthSessionService } from 'src/app/core/services/autentication/auth/aut
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
 import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy-debug-logger.service';
 import { CacheService } from 'src/app/core/services/general/cache/cache.service';
+import { LocalDraftService } from 'src/app/core/services/drafts/local-draft.service';
 import { authSessionChanged } from 'src/app/store/actions/actions.user/auth.actions';
 import {
   observeUserChanges,
@@ -33,7 +34,8 @@ export class AuthSessionSyncEffects {
     private readonly authSession: AuthSessionService,
     private readonly globalErrorHandler: GlobalErrorHandlerService,
     private readonly privacyDebug: PrivacyDebugLoggerService,
-    private readonly cache: CacheService
+    private readonly cache: CacheService,
+    private readonly localDraft: LocalDraftService
   ) {}
 
   /**
@@ -48,6 +50,7 @@ export class AuthSessionSyncEffects {
   private purgeAuxiliarySessionCache(uid: string | null): void {
     if (this.previousOperationalUid === uid) return;
     this.previousOperationalUid = uid;
+    this.localDraft.syncProfileEditSession(uid);
 
     this.cache.clearSensitiveSessionCache$().pipe(take(1)).subscribe({
       error: (error: unknown) => {
