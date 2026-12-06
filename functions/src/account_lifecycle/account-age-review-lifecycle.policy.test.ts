@@ -5,6 +5,7 @@ import { evaluateCanonicalOwnerLifecycle } from '../media/application/owner-life
 
 import {
   buildAgeReviewRestrictionPatch,
+  buildProviderAgeConflictRestrictionPatch,
   buildAgeReviewRestorePatch,
   resolveAgeReviewRestoration,
   buildConfirmedUnderageSuspensionPatch,
@@ -20,6 +21,49 @@ describe('account age review lifecycle policy', () => {
         ageReverificationRestrictedAt: 123,
       }
     );
+  });
+
+  it('materializa conflito do provider sem sobrescrever bloqueios independentes', () => {
+    const account = {
+      accountStatus: 'active',
+      profileCompleted: true,
+      suspended: false,
+      loginAllowed: true,
+      interactionBlocked: false,
+      publicVisibility: 'visible',
+      acceptedTerms: {
+        accepted: true, version: 'v3',
+        termsDocumentVersion: '2026-09-29.1',
+        privacyNoticeVersion: '2026-09-29.1',
+        acknowledgedPrivacyNotice: true,
+      },
+    };
+    assert.doesNotThrow(() => assertPlatformAccountAccessData(account));
+    assert.equal(evaluateCanonicalOwnerLifecycle(account).allowed, true);
+    const patch = buildProviderAgeConflictRestrictionPatch({
+      restrictedAt: 200, previousRestrictedAt: null,
+    });
+    assert.throws(() => assertPlatformAccountAccessData({ ...account, ...patch }));
+    assert.equal(evaluateCanonicalOwnerLifecycle({ ...account, ...patch }).allowed, false);
+    const independent = {
+      ...account,
+      accountStatus: 'moderation_suspended',
+      loginAllowed: false,
+      accountLocked: true,
+      ageReverificationRestrictedAt: 100,
+      ageReverificationSuspensionCaseId: 'independent-case',
+    };
+    const restricted = {
+      ...independent,
+      ...buildProviderAgeConflictRestrictionPatch({
+        restrictedAt: 200, previousRestrictedAt: independent.ageReverificationRestrictedAt,
+      }),
+    };
+    assert.equal(restricted.accountStatus, 'moderation_suspended');
+    assert.equal(restricted.loginAllowed, false);
+    assert.equal(restricted.accountLocked, true);
+    assert.equal(restricted.ageReverificationRestrictedAt, 100);
+    assert.equal(restricted.ageReverificationSuspensionCaseId, 'independent-case');
   });
 
   it('restaura apenas a restrição da revalidação quando ela não é dona da suspensão', () => {

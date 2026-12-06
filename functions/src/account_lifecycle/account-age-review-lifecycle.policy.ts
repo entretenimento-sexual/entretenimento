@@ -18,6 +18,23 @@ export function buildAgeReviewRestrictionPatch(input: {
 }
 
 /**
+ * Conflicting provider evidence must restrict product access without resetting
+ * existing suspension, lock, login or deletion state. Preserve an existing
+ * restriction's timestamp rather than changing its ownership.
+ */
+export function buildProviderAgeConflictRestrictionPatch(input: {
+  restrictedAt: number;
+  previousRestrictedAt: unknown;
+}): Readonly<Record<string, unknown>> {
+  const previous = input.previousRestrictedAt;
+  return buildAgeReviewRestrictionPatch({
+    restrictedAt: typeof previous === 'number' && Number.isFinite(previous) && previous > 0
+      ? previous
+      : input.restrictedAt,
+  });
+}
+
+/**
  * Restore only a restriction demonstrably owned by this age-review case.
  * Independent lifecycle locks and active automation holds take precedence.
  * Historical records without the ownership marker remain restricted.

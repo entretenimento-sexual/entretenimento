@@ -3,6 +3,7 @@ import { describe, it } from 'node:test';
 
 import {
   normalizeProviderAgeAssertion,
+  isCurrentProviderAdultAssertion,
   resolveProviderAssertionCanonicalStatus,
 } from './age-verification-provider-assertion.policy';
 
@@ -81,5 +82,34 @@ describe('age-verification-provider-assertion.policy', () => {
       }),
       'REVIEW_REQUIRED'
     );
+  });
+
+  it('não permite que resultado automático substitua revisão pendente', () => {
+    for (const assertionResult of ['VERIFIED_ADULT', 'DENIED_UNDERAGE'] as const) {
+      assert.equal(resolveProviderAssertionCanonicalStatus({
+        currentStatus: 'REVIEW_REQUIRED',
+        assertionResult,
+      }), 'REVIEW_REQUIRED');
+    }
+  });
+
+  it('rejeita prova adulta futura ou expirada no instante da decisão', () => {
+    const raw = {
+      uid: 'user-1',
+      provider: 'trusted-provider',
+      result: 'VERIFIED_ADULT',
+      assuranceLevel: 'HIGH',
+      verifiedAtMs: NOW - 1_000,
+      expiresAtMs: NOW + 1_000,
+      providerReferenceHash: HASH,
+    };
+    const assertion = normalizeProviderAgeAssertion({ assertionId: 'assertion-1', raw, nowMs: NOW });
+    assert.ok(assertion);
+    assert.equal(isCurrentProviderAdultAssertion(assertion, NOW), true);
+    assert.equal(isCurrentProviderAdultAssertion(assertion, NOW + 1_000), false);
+    assert.equal(isCurrentProviderAdultAssertion(assertion, NOW - 2_000), false);
+    assert.equal(isCurrentProviderAdultAssertion({
+      ...assertion, result: 'DENIED_UNDERAGE',
+    }, NOW + 1_000), true);
   });
 });

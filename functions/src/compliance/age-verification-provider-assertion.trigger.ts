@@ -4,6 +4,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 
 import {
   buildConfirmedUnderageSuspensionPatch,
+  buildProviderAgeConflictRestrictionPatch,
 } from '../account_lifecycle/account-age-review-lifecycle.policy';
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db, FieldValue } from '../firebaseApp';
@@ -18,6 +19,7 @@ import {
 } from './age-eligibility.service';
 import {
   normalizeProviderAgeAssertion,
+  isCurrentProviderAdultAssertion,
   resolveProviderAssertionCanonicalStatus,
 } from './age-verification-provider-assertion.policy';
 
@@ -81,8 +83,12 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
         }
       }
 
-      if (processingStatus === 'USER_NOT_FOUND') {
-        return 'USER_NOT_FOUND' as const;
+      if (
+        processingStatus === 'USER_NOT_FOUND' ||
+        processingStatus === 'REJECTED_STALE' ||
+        processingStatus === 'REVIEW_ALREADY_PENDING'
+      ) {
+        return processingStatus;
       }
 
       if (!userSnapshot.exists) {
@@ -93,15 +99,36 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
         return 'USER_NOT_FOUND' as const;
       }
 
+      const decidedAtMs = Date.now();
+      // The idempotency checks above precede freshness checks: a retry must
+      // never relabel an already processed assertion as expired.
+      if (!isCurrentProviderAdultAssertion(assertion, decidedAtMs)) {
+        transaction.set(snapshot.ref, {
+          processingStatus: 'REJECTED_STALE',
+          processedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return 'REJECTED_STALE' as const;
+      }
+
       const current = evaluateCanonicalAgeEligibility({
         uid: assertion.uid,
         rawRecord: recordSnapshot.exists ? recordSnapshot.data() : null,
+        nowMs: decidedAtMs,
       });
+      // An automated result cannot replace the case already awaiting review.
+      // Preserve the existing canonical record and all lifecycle restrictions.
+      if (current.status === 'REVIEW_REQUIRED') {
+        transaction.set(snapshot.ref, {
+          processingStatus: 'REVIEW_ALREADY_PENDING',
+          canonicalStatus: 'REVIEW_REQUIRED',
+          processedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return 'REVIEW_ALREADY_PENDING' as const;
+      }
       const nextStatus = resolveProviderAssertionCanonicalStatus({
         currentStatus: current.status,
         assertionResult: assertion.result,
       });
-      const decidedAtMs = Date.now();
       const projection = writeCanonicalAgeEligibilityInTransaction(
         transaction,
         {
@@ -130,7 +157,12 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
             reviewedBy: `provider:${assertion.provider}`,
             caseId: assertion.assertionId,
           })
-          : {};
+          : nextStatus === 'REVIEW_REQUIRED'
+            ? buildProviderAgeConflictRestrictionPatch({
+              restrictedAt: decidedAtMs,
+              previousRestrictedAt: userSnapshot.data()?.['ageReverificationRestrictedAt'],
+            })
+            : {};
 
       transaction.set(userRef, {
         ageEligibility: projection,

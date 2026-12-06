@@ -607,6 +607,34 @@ describe('Firestore Rules / public media account and content visibility', () => 
     await assertFails(getDoc(dbRefVideo(db)));
   });
 
+  it.each(['owner', 'viewer'] as const)(
+    'revoga perfil e mídia após conflito etário materializado no lifecycle do %s',
+    async (role) => {
+      const db = viewerDb();
+      await assertSucceeds(getDoc(doc(db, 'public_profiles', OWNER_UID)));
+      await assertSucceeds(getDoc(doc(db, 'public_profiles', OWNER_UID, 'public_photos', PHOTO_ID)));
+      await assertSucceeds(getDoc(dbRefVideo(db)));
+
+      // Mirror the atomic provider-conflict transition. The existing Rules
+      // must not rely on stale public projections or the previous admission.
+      await testEnv.withSecurityRulesDisabled(async (context) => {
+        const adminDb = context.firestore();
+        const uid = role === 'owner' ? OWNER_UID : VIEWER_UID;
+        await Promise.all([
+          updateDoc(doc(adminDb, 'age_eligibility_records', uid), {
+            status: 'REVIEW_REQUIRED',
+          }),
+          updateDoc(doc(adminDb, 'users', uid), {
+            publicVisibility: 'hidden',
+            interactionBlocked: true,
+            ageReverificationRestrictedAt: Date.now(),
+          }),
+        ]);
+      });
+      await assertPublicSurfaceDeepLinksFail();
+    }
+  );
+
   it('mantém mídia em quarentena fora de deep link para foto e vídeo', async () => {
     const db = viewerDb();
 

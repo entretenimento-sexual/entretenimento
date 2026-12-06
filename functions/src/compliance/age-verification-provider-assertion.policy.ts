@@ -107,6 +107,19 @@ export function normalizeProviderAgeAssertion(input: {
   };
 }
 
+/**
+ * An affirmative result must be current at the transaction boundary.
+ * Negative evidence is not silently discarded because its assurance expired.
+ */
+export function isCurrentProviderAdultAssertion(
+  assertion: Readonly<ProviderAgeAssertion>,
+  nowMs: number
+): boolean {
+  return assertion.result !== 'VERIFIED_ADULT' ||
+    (assertion.verifiedAtMs <= nowMs &&
+      (assertion.expiresAtMs === null || assertion.expiresAtMs > nowMs));
+}
+
 export function resolveProviderAssertionCanonicalStatus(input: {
   currentStatus: unknown;
   assertionResult: ProviderAgeAssertionResult;
@@ -114,6 +127,8 @@ export function resolveProviderAssertionCanonicalStatus(input: {
   const currentStatus = String(input.currentStatus ?? '')
     .trim()
     .toUpperCase();
+
+  if (currentStatus === 'REVIEW_REQUIRED') return 'REVIEW_REQUIRED';
 
   if (
     currentStatus === 'VERIFIED_ADULT' &&
