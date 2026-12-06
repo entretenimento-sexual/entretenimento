@@ -6,6 +6,8 @@ import { evaluateCanonicalOwnerLifecycle } from '../media/application/owner-life
 import {
   buildAgeReviewRestrictionPatch,
   buildProviderAgeConflictRestrictionPatch,
+  canOwnProviderAgeConflictRestriction,
+  canRestoreProviderAgeConflictRestriction,
   buildAgeReviewRestorePatch,
   resolveAgeReviewRestoration,
   buildConfirmedUnderageSuspensionPatch,
@@ -64,6 +66,31 @@ describe('account age review lifecycle policy', () => {
     assert.equal(restricted.accountLocked, true);
     assert.equal(restricted.ageReverificationRestrictedAt, 100);
     assert.equal(restricted.ageReverificationSuspensionCaseId, 'independent-case');
+  });
+
+  it('requer prova positiva de propriedade e ausência de escrita posterior para restaurar conflito', () => {
+    const active = {
+      accountStatus: 'active', profileCompleted: true, publicVisibility: 'visible',
+      interactionBlocked: false, loginAllowed: true,
+    };
+    assert.equal(canOwnProviderAgeConflictRestriction(active), true);
+    for (const restriction of [
+      { accountLocked: true }, { interactionBlocked: true }, { loginAllowed: false },
+      { publicVisibility: 'hidden' }, { suspended: true }, { profileCompleted: false },
+      { deletionRequestedAt: 123 }, { deletedAt: 123 },
+      { ageReverificationRestrictedAt: 100 }, { ageReverificationSuspensionCaseId: 'other' },
+      { moderationAutomationHold: { active: true } },
+    ]) {
+      assert.equal(canOwnProviderAgeConflictRestriction({ ...active, ...restriction }), false);
+    }
+    const proof = {
+      ownsInitialRestriction: true, unchangedSinceRestriction: true,
+      restrictedAt: 200, currentRestrictedAt: 200,
+    };
+    assert.equal(canRestoreProviderAgeConflictRestriction(proof), true);
+    assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, unchangedSinceRestriction: false }), false);
+    assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, ownsInitialRestriction: false }), false);
+    assert.equal(canRestoreProviderAgeConflictRestriction({ ...proof, currentRestrictedAt: 201 }), false);
   });
 
   it('restaura apenas a restrição da revalidação quando ela não é dona da suspensão', () => {

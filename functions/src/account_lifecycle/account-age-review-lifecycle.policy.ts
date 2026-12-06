@@ -35,6 +35,53 @@ export function buildProviderAgeConflictRestrictionPatch(input: {
 }
 
 /**
+ * The provider may own a new restriction only on a previously unrestricted
+ * completed account. The review must also prove that no later user write
+ * occurred; identical flags alone cannot prove ownership.
+ */
+export function canOwnProviderAgeConflictRestriction(account: {
+  accountStatus?: unknown;
+  profileCompleted?: unknown;
+  publicVisibility?: unknown;
+  interactionBlocked?: unknown;
+  suspended?: unknown;
+  accountLocked?: unknown;
+  loginAllowed?: unknown;
+  ageReverificationRestrictedAt?: unknown;
+  ageReverificationSuspensionCaseId?: unknown;
+  deletionRequestedAt?: unknown;
+  deletedAt?: unknown;
+  moderationAutomationHold?: { active?: unknown } | null;
+}): boolean {
+  return account.accountStatus === 'active' &&
+    account.profileCompleted === true &&
+    account.publicVisibility === 'visible' &&
+    account.interactionBlocked === false &&
+    account.suspended !== true &&
+    account.accountLocked !== true &&
+    account.loginAllowed === true &&
+    account.ageReverificationRestrictedAt == null &&
+    account.ageReverificationSuspensionCaseId == null &&
+    account.deletionRequestedAt == null &&
+    account.deletedAt == null &&
+    account.moderationAutomationHold?.active !== true;
+}
+
+export function canRestoreProviderAgeConflictRestriction(input: {
+  ownsInitialRestriction: unknown;
+  unchangedSinceRestriction: boolean;
+  restrictedAt: unknown;
+  currentRestrictedAt: unknown;
+}): boolean {
+  return input.ownsInitialRestriction === true &&
+    input.unchangedSinceRestriction &&
+    typeof input.restrictedAt === 'number' &&
+    Number.isSafeInteger(input.restrictedAt) &&
+    input.restrictedAt > 0 &&
+    input.currentRestrictedAt === input.restrictedAt;
+}
+
+/**
  * Restore only a restriction demonstrably owned by this age-review case.
  * Independent lifecycle locks and active automation holds take precedence.
  * Historical records without the ownership marker remain restricted.

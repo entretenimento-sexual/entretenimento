@@ -162,6 +162,11 @@ match /moderation_reports/{reportId} {
       && allowedAdminUpdateKeys()
       && validStatus()
       && validMediaAdminReviewTransition()
+      && (resource.data.reason != "age_verification_request"
+        || resource.data.source != "system"
+        || (resource.data.status in ["open", "reviewing"]
+          && request.resource.data.status == "reviewing"
+          && !request.resource.data.diff(resource.data).affectedKeys().hasAny(["moderationAction"])))
       && optString("moderationAction")
       && optString("reviewedBy")
       && optTimestamp("reviewedAt")

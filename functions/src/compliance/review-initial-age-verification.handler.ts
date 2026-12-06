@@ -9,9 +9,16 @@
 
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
-import { buildConfirmedUnderageSuspensionPatch } from '../account_lifecycle/account-age-review-lifecycle.policy';
+import {
+  buildAgeReviewRestorePatch,
+  buildConfirmedUnderageSuspensionPatch,
+  buildProviderAgeConflictRestrictionPatch,
+  canRestoreProviderAgeConflictRestriction,
+  resolveAgeReviewRestoration,
+} from '../account_lifecycle/account-age-review-lifecycle.policy';
+import { isUserEligibleForPublicProjection, type UserDoc } from '../account_lifecycle/_shared';
 import { FUNCTIONS_REGION } from '../config/functions-region';
-import { db, FieldValue } from '../firebaseApp';
+import { db, FieldValue, Timestamp } from '../firebaseApp';
 import {
   safeNotifyInitialAgeEligibilityOutcome,
 } from '../moderation/moderation-safety-notification.service';
@@ -135,6 +142,44 @@ export const reviewInitialAgeVerification = onCall<
         );
       }
 
+      const user = userSnapshot.data() as UserDoc;
+      const providerConflict = report['providerConflict'] as {
+        restrictedAt?: unknown;
+        ownsInitialRestriction?: unknown;
+      } | undefined;
+      const isProviderConflict = current.method === 'EXTERNAL_PROVIDER';
+      if (isProviderConflict && (report['source'] !== 'system' || !providerConflict)) {
+        throw new HttpsError('failed-precondition', 'Caso de conflito etário inválido.');
+      }
+      const conflictCreatedAt = report['createdAt'];
+      const unchangedSinceRestriction = conflictCreatedAt instanceof Timestamp &&
+        userSnapshot.updateTime?.isEqual(conflictCreatedAt) === true;
+      const ownsRestriction = isProviderConflict && canRestoreProviderAgeConflictRestriction({
+        ownsInitialRestriction: providerConflict?.ownsInitialRestriction,
+        unchangedSinceRestriction,
+        restrictedAt: providerConflict?.restrictedAt,
+        currentRestrictedAt: user.ageReverificationRestrictedAt,
+      });
+      const restoration = resolveAgeReviewRestoration({ caseId: reportId, account: user });
+      const candidateRestore = buildAgeReviewRestorePatch({
+        reviewedAt, reviewedBy: adminUid, ownsSuspension: false,
+      });
+      const restoredAccess = decision === 'VERIFY' && ownsRestriction &&
+        restoration.canRestore && !restoration.ownsSuspension &&
+        isUserEligibleForPublicProjection({ ...user, ...candidateRestore });
+      const lifecyclePatch = finalStatus === 'DENIED_UNDERAGE'
+        ? isProviderConflict && !ownsRestriction
+          ? buildProviderAgeConflictRestrictionPatch({
+            restrictedAt: reviewedAt, previousRestrictedAt: user.ageReverificationRestrictedAt,
+          })
+          : buildConfirmedUnderageSuspensionPatch({
+            reviewedAt,
+            reviewedBy: adminUid,
+            reason: 'Revisão inicial confirmou menoridade.',
+            caseId: reportId,
+          })
+        : restoredAccess ? candidateRestore : {};
+
       const projection = writeCanonicalAgeEligibilityInTransaction(
         transaction,
         {
@@ -154,16 +199,7 @@ export const reviewInitialAgeVerification = onCall<
         userRef,
         {
           ageEligibility: projection,
-          // Bloqueio transacional imediato para decisão de menoridade por staff.
-          // Nunca tratar REJECT como uma simples falha cosmética de verificação.
-          ...(finalStatus === 'DENIED_UNDERAGE'
-            ? buildConfirmedUnderageSuspensionPatch({
-              reviewedAt,
-              reviewedBy: adminUid,
-              reason: 'Revisão inicial confirmou menoridade.',
-              caseId: reportId,
-            })
-            : {}),
+          ...lifecyclePatch,
           updatedAt: timestamp,
         },
         { merge: true }
@@ -174,6 +210,7 @@ export const reviewInitialAgeVerification = onCall<
         {
           status: 'resolved',
           ageVerificationReviewStatus: finalStatus,
+          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,
@@ -192,6 +229,7 @@ export const reviewInitialAgeVerification = onCall<
           reportId,
           decision,
           nextStatus: finalStatus,
+          ...(isProviderConflict ? { providerConflictAccessRestored: restoredAccess } : {}),
           evidenceMethod: evidence.method,
           evidenceReferenceHash: evidence.referenceHash,
           resolution,

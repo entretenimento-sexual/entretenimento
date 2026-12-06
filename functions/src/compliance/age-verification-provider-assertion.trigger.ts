@@ -5,6 +5,7 @@ import { onDocumentCreated } from 'firebase-functions/v2/firestore';
 import {
   buildConfirmedUnderageSuspensionPatch,
   buildProviderAgeConflictRestrictionPatch,
+  canOwnProviderAgeConflictRestriction,
 } from '../account_lifecycle/account-age-review-lifecycle.policy';
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db, FieldValue } from '../firebaseApp';
@@ -51,6 +52,9 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
       return;
     }
 
+    // Reserve a backend-generated report ID once per invocation; transaction
+    // retries reuse it and processed assertions never open a second case.
+    const conflictReportRef = db.collection('moderation_reports').doc();
     const processedStatus = await db.runTransaction(async (transaction) => {
       const userRef = db.collection('users').doc(assertion.uid);
       const recordRef = db
@@ -129,6 +133,9 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
         currentStatus: current.status,
         assertionResult: assertion.result,
       });
+      const user = userSnapshot.data() ?? {};
+      const isConflict = nextStatus === 'REVIEW_REQUIRED';
+      const caseId = isConflict ? conflictReportRef.id : assertion.assertionId;
       const projection = writeCanonicalAgeEligibilityInTransaction(
         transaction,
         {
@@ -136,7 +143,7 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
           status: nextStatus,
           source: 'INITIAL_VERIFICATION',
           method: 'EXTERNAL_PROVIDER',
-          caseId: assertion.assertionId,
+          caseId,
           verifiedAtMs:
             nextStatus === 'VERIFIED_ADULT'
               ? assertion.verifiedAtMs
@@ -164,6 +171,31 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
             })
             : {};
 
+      if (isConflict) {
+        const timestamp = FieldValue.serverTimestamp();
+        transaction.create(conflictReportRef, {
+          reporterUid: assertion.uid,
+          targetType: 'profile',
+          targetId: assertion.uid,
+          targetOwnerUid: assertion.uid,
+          targetAuthorUid: assertion.uid,
+          reason: 'age_verification_request',
+          details: 'Evidências de maioridade conflitantes; revisão confiável obrigatória.',
+          route: '/adulto/verificar-idade',
+          status: 'open',
+          moderationAction: null,
+          source: 'system',
+          createdAt: timestamp,
+          updatedAt: timestamp,
+          requestedAtMs: decidedAtMs,
+          providerConflict: {
+            assertionId: assertion.assertionId,
+            restrictedAt: decidedAtMs,
+            ownsInitialRestriction: canOwnProviderAgeConflictRestriction(user),
+          },
+        });
+      }
+
       transaction.set(userRef, {
         ageEligibility: projection,
         ...lifecyclePatch,
@@ -176,6 +208,7 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
             ? 'REVIEW_REQUIRED'
             : 'PROCESSED',
         canonicalStatus: nextStatus,
+        ...(isConflict ? { reviewReportId: caseId } : {}),
         processedAt: FieldValue.serverTimestamp(),
       }, { merge: true });
 
@@ -191,6 +224,7 @@ export const processAgeVerificationProviderAssertion = onDocumentCreated(
         assuranceLevel: assertion.assuranceLevel,
         assertionId: assertion.assertionId,
         canonicalStatus: nextStatus,
+        ...(isConflict ? { reviewReportId: caseId } : {}),
         providerReferenceHash: assertion.providerReferenceHash,
         createdAt: FieldValue.serverTimestamp(),
         createdAtMs: decidedAtMs,

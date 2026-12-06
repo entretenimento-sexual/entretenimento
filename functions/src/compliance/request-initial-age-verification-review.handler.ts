@@ -125,6 +125,23 @@ export const requestInitialAgeVerificationReview = onCall(
         );
       }
 
+      // Provider conflicts already have an administrative case. Never replace
+      // its canonical pointer with the ordinary self-request report.
+      if (current.status === 'REVIEW_REQUIRED' && current.method === 'EXTERNAL_PROVIDER') {
+        const existing = current.caseId
+          ? await transaction.get(db.collection('moderation_reports').doc(current.caseId))
+          : null;
+        const data = existing?.data();
+        if (existing?.exists && data?.['source'] === 'system' &&
+          data['reason'] === 'age_verification_request' && data['targetOwnerUid'] === uid &&
+          (data['status'] === 'open' || data['status'] === 'reviewing') &&
+          data['providerConflict']) {
+          return { reportId: existing.id, status: 'REVIEW_REQUIRED' as const, notify: false };
+        }
+        throw new HttpsError('failed-precondition',
+          'A revisão etária existente precisa de acompanhamento da equipe de conformidade.');
+      }
+
       const existingReportStatus = String(
         reportSnapshot.data()?.['status'] ?? ''
       ).trim().toLowerCase();

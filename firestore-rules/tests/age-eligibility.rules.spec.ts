@@ -10,6 +10,8 @@ import {
   doc,
   getDoc,
   setDoc,
+  updateDoc,
+  serverTimestamp,
 } from 'firebase/firestore';
 import {
   afterAll,
@@ -84,5 +86,19 @@ describe('Firestore Rules / age eligibility records', () => {
         policyVersion: 999,
       })
     );
+  });
+
+  it('nega encerramento de caso etário de sistema diretamente pelo cliente administrativo', async () => {
+    await testEnv.withSecurityRulesDisabled(async (context) => {
+      await setDoc(doc(context.firestore(), 'moderation_reports', 'provider-conflict'), {
+        reporterUid: USER_UID, targetOwnerUid: USER_UID, targetId: USER_UID,
+        targetType: 'profile', reason: 'age_verification_request',
+        source: 'system', status: 'open', moderationAction: null,
+      });
+    });
+    const db = testEnv.authenticatedContext('admin-age-review', { admin: true }).firestore();
+    await assertFails(updateDoc(doc(db, 'moderation_reports', 'provider-conflict'), {
+      status: 'resolved', updatedAt: serverTimestamp(),
+    }));
   });
 });
