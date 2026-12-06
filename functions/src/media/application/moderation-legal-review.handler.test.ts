@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { resolveModerationLegalReviewReason } from './moderation-legal-review.handler';
+import { resolveModerationLegalReviewCandidate, resolveModerationLegalReviewReason } from './moderation-legal-review.handler';
 
 test('legal review reason follows the shared restricted evidence policy', () => {
   for (const reason of [
@@ -16,4 +16,29 @@ test('legal review reason follows the shared restricted evidence policy', () => 
     'other', 'minor_safety', 'unknown', '', null, undefined, ['illegal_content']]) {
     assert.equal(resolveModerationLegalReviewReason(reason), null);
   }
+});
+
+test('initialization requires current eligible REMOVE and no existing review', () => {
+  const report = {
+    status: 'resolved', moderationAction: 'REMOVE', targetType: 'photo',
+    reason: 'non_consensual_sexual_content',
+  };
+  assert.deepEqual(resolveModerationLegalReviewCandidate(report, false, true), {
+    targetType: 'photo', reason: 'non_consensual_sexual_content',
+  });
+  assert.equal(resolveModerationLegalReviewCandidate(report, true, true), null);
+  assert.equal(resolveModerationLegalReviewCandidate(report, false, false), null);
+  assert.equal(resolveModerationLegalReviewCandidate(undefined, false, true), null);
+  for (const legalReviewStatus of ['PENDING_LEGAL_REVIEW', 'COMPLETED', 'REJECTED', 'UNKNOWN']) {
+    assert.equal(resolveModerationLegalReviewCandidate({ ...report, legalReviewStatus }, false, true), null);
+  }
+  for (const patch of [
+    { moderationAction: 'KEEP' }, { status: 'pending' }, { reason: 'spam' },
+    { targetType: 'profile' },
+  ]) {
+    assert.equal(resolveModerationLegalReviewCandidate({ ...report, ...patch }, false, true), null);
+  }
+  assert.deepEqual(resolveModerationLegalReviewCandidate({
+    ...report, targetType: 'video', reviewSafetyReason: 'illegal_content',
+  }, false, true), { targetType: 'video', reason: 'illegal_content' });
 });

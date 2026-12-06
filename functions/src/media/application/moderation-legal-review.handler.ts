@@ -30,6 +30,27 @@ function isSupportedTargetType(value: unknown): boolean {
   );
 }
 
+// A case and its report marker are initialized together, once. Any existing
+// review marker is protected, including legacy or unknown states.
+export function resolveModerationLegalReviewCandidate(
+  report: Record<string, unknown> | undefined,
+  caseExists: boolean,
+  isCurrentEvent: boolean
+): { targetType: string; reason: MediaReportSafetyReason } | null {
+  if (!report || caseExists || !isCurrentEvent ||
+      String(report.legalReviewStatus ?? '').trim()) return null;
+
+  const status = String(report.status ?? '').trim().toLowerCase();
+  const moderationAction = String(report.moderationAction ?? '').trim().toUpperCase();
+  const targetType = String(report.targetType ?? '').trim().toLowerCase();
+  const reason = resolveModerationLegalReviewReason(report.reviewSafetyReason ?? report.reason);
+
+  if (status !== 'resolved' || moderationAction !== 'REMOVE' ||
+      !isSupportedTargetType(targetType) || !reason) return null;
+
+  return { targetType, reason };
+}
+
 /**
  * Abre uma etapa jurídico/compliance somente depois de a moderação confirmar
  * REMOVE em categoria de alto risco.
@@ -50,86 +71,61 @@ export const queueHighRiskModerationLegalReview = onDocumentUpdated(
   async (event): Promise<void> => {
     const reportId = cleanId(event.params.reportId);
     const after = event.data?.after.data();
+    const eventUpdateTime = event.data?.after.updateTime;
 
-    if (!reportId || !after) {
-      return;
-    }
-
-    const status = String(after.status ?? '').trim().toLowerCase();
-    const moderationAction = String(after.moderationAction ?? '')
-      .trim()
-      .toUpperCase();
-    const targetType = String(after.targetType ?? '').trim().toLowerCase();
-    const reason = resolveModerationLegalReviewReason(after.reviewSafetyReason ?? after.reason);
-
-    if (
-      status !== 'resolved' ||
-      moderationAction !== 'REMOVE' ||
-      !isSupportedTargetType(targetType) ||
-      !reason
-    ) {
-      return;
-    }
+    if (!reportId || !eventUpdateTime ||
+        !resolveModerationLegalReviewCandidate(after, false, true)) return;
 
     const caseRef = db.collection(MODERATION_LEGAL_REVIEW_COLLECTION).doc(reportId);
     const reportRef = db.collection('moderation_reports').doc(reportId);
-    const existingCaseSnap = await caseRef.get();
-    const targetOwnerUid = cleanId(after.targetOwnerUid);
-    const targetId = cleanId(after.targetId);
-    const parentTargetId = cleanId(after.parentTargetId) || null;
-    const evidencePreservationStatus = String(
-      after.evidencePreservationStatus ?? 'PENDING'
-    )
-      .trim()
-      .toUpperCase();
-    const timestamp = FieldValue.serverTimestamp();
 
-    await caseRef.set(
-      {
-        reportId,
-        targetType,
-        targetId,
-        parentTargetId,
-        targetOwnerUid,
-        reason,
-        moderationDecision: 'REMOVE',
-        moderationResolution: String(after.resolution ?? '')
-          .trim()
-          .slice(0, 900) || null,
-        evidencePreservationStatus,
-        contentQuarantined: after.contentQuarantined === true,
-        status: 'PENDING_LEGAL_REVIEW',
-        legalReviewReason: 'HIGH_RISK_CONFIRMED_MODERATION',
-        authorityDisclosureStatus: 'NOT_EVALUATED',
-        automaticDisclosure: false,
-        accessPolicy: 'BACKEND_ONLY',
-        ...(!existingCaseSnap.exists ? { createdAt: timestamp } : {}),
-        updatedAt: timestamp,
-      },
-      { merge: true }
-    );
+    try {
+      await db.runTransaction(async transaction => {
+        // Read both authoritative documents before writing. Firestore retries
+        // the transaction on concurrent modifications, including case creation.
+        const reportSnap = await transaction.get(reportRef);
+        if (!reportSnap.exists ||
+            !reportSnap.updateTime?.isEqual(eventUpdateTime)) return;
+        const report = reportSnap.data();
+        const caseSnap = await transaction.get(caseRef);
+        const candidate = resolveModerationLegalReviewCandidate(report, caseSnap.exists, true);
+        if (!report || !candidate) return;
 
-    if (
-      String(after.legalReviewStatus ?? '').trim().toUpperCase() !==
-      'PENDING_LEGAL_REVIEW'
-    ) {
-      try {
-        await reportRef.set(
-          {
-            legalReviewStatus: 'PENDING_LEGAL_REVIEW',
-            legalReviewUpdatedAt: timestamp,
-          },
-          { merge: true }
-        );
-      } catch (error) {
-        logger.error('[queueHighRiskModerationLegalReview] Falha ao marcar report.', {
+        const { targetType, reason } = candidate;
+        const timestamp = FieldValue.serverTimestamp();
+        transaction.create(caseRef, {
           reportId,
-          error: error instanceof Error
-            ? error.message.slice(0, 500)
-            : String(error ?? '').slice(0, 500),
+          targetType,
+          targetId: cleanId(report.targetId),
+          parentTargetId: cleanId(report.parentTargetId) || null,
+          targetOwnerUid: cleanId(report.targetOwnerUid),
+          reason,
+          moderationDecision: 'REMOVE',
+          moderationResolution: String(report.resolution ?? '').trim().slice(0, 900) || null,
+          evidencePreservationStatus: String(report.evidencePreservationStatus ?? 'PENDING')
+            .trim().toUpperCase(),
+          contentQuarantined: report.contentQuarantined === true,
+          status: 'PENDING_LEGAL_REVIEW',
+          legalReviewReason: 'HIGH_RISK_CONFIRMED_MODERATION',
+          authorityDisclosureStatus: 'NOT_EVALUATED',
+          automaticDisclosure: false,
+          accessPolicy: 'BACKEND_ONLY',
+          createdAt: timestamp,
+          updatedAt: timestamp,
         });
-        throw error;
-      }
+        transaction.update(reportRef, {
+          legalReviewStatus: 'PENDING_LEGAL_REVIEW',
+          legalReviewUpdatedAt: timestamp,
+        });
+      });
+    } catch (error) {
+      logger.error('[queueHighRiskModerationLegalReview] Falha ao inicializar revisão.', {
+        reportId,
+        error: error instanceof Error
+          ? error.message.slice(0, 500)
+          : String(error ?? '').slice(0, 500),
+      });
+      throw error;
     }
   }
 );
