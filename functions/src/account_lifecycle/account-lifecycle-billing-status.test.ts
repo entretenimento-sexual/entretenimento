@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 
 import {
+  isCurrentAccountLifecycleBillingObligation,
   resolveAccountLifecycleSubscriptionRenewalStatus,
 } from './account-lifecycle-billing.service';
 
@@ -93,4 +94,35 @@ test('sem contrato recorrente retorna none', () => {
     }),
     'none'
   );
+});
+
+test('reconciliação só pode gravar resultado da obrigação pendente original', () => {
+  const expected = {
+    billingCancellationPending: true,
+    billingCancellationRequestedAt: 123,
+    billingCancellationReason: 'account-self-suspension',
+  };
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, expected), true);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, undefined), false);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, {}), false);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, {
+    ...expected, billingCancellationPending: false,
+  }), false);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, {
+    ...expected, billingCancellationRequestedAt: 124,
+  }), false);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, {
+    ...expected, billingCancellationReason: 'account-deletion',
+  }), false);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(expected, {
+    ...expected, nickname: 'Outro nome',
+  }), true);
+});
+
+test('obrigação legada pendente não substitui marcador novo de cancelamento', () => {
+  const legacy = { billingCancellationPending: true };
+  assert.equal(isCurrentAccountLifecycleBillingObligation(legacy, legacy), true);
+  assert.equal(isCurrentAccountLifecycleBillingObligation(legacy, {
+    ...legacy, billingCancellationRequestedAt: 123,
+  }), false);
 });

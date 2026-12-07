@@ -129,6 +129,17 @@ export async function getAccountLifecycleSubscriptionRenewalStatus(
   }
 }
 
+/** Uma resposta só pode concluir a obrigação que iniciou a operação. */
+export function isCurrentAccountLifecycleBillingObligation(
+  expected: UserDoc,
+  current: UserDoc | undefined
+): boolean {
+  return expected.billingCancellationPending === true &&
+    current?.billingCancellationPending === true &&
+    current.billingCancellationRequestedAt === expected.billingCancellationRequestedAt &&
+    current.billingCancellationReason === expected.billingCancellationReason;
+}
+
 export async function reconcileAccountLifecycleBillingCancellation(input: {
   uid: string;
   fallbackReason?: string;
@@ -153,6 +164,23 @@ export async function reconcileAccountLifecycleBillingCancellation(input: {
       ?? 'account-lifecycle'
   ).trim().slice(0, 120) || 'account-lifecycle';
   const now = Date.now();
+  const persistOutcome = async (patch: {
+    billingCancellationPending: boolean;
+    billingCancellationLastAttemptAt: number;
+    billingCancellationLastErrorCode: string | null;
+  }): Promise<boolean> => db.runTransaction(async (tx) => {
+    const current = await tx.get(userRef);
+    if (!current.exists || !userSnapshot.createTime?.isEqual(current.createTime!) ||
+        !isCurrentAccountLifecycleBillingObligation(user, current.data() as UserDoc | undefined)) return false;
+
+    // Marcadores legados sem timestamp não identificam uma nova obrigação.
+    // Nesse caso, exigir também a versão documental original.
+    if (typeof user.billingCancellationRequestedAt !== 'number' &&
+        !userSnapshot.updateTime?.isEqual(current.updateTime!)) return false;
+
+    tx.update(userRef, patch);
+    return true;
+  });
 
   try {
     const stateSnapshot = await db
@@ -164,14 +192,18 @@ export async function reconcileAccountLifecycleBillingCancellation(input: {
     ).trim();
 
     if (!currentContractId) {
-      await userRef.set(
-        {
-          billingCancellationPending: false,
-          billingCancellationLastAttemptAt: now,
-          billingCancellationLastErrorCode: null,
-        },
-        { merge: true }
-      );
+      const persisted = await persistOutcome({
+        billingCancellationPending: false,
+        billingCancellationLastAttemptAt: now,
+        billingCancellationLastErrorCode: null,
+      });
+      if (!persisted) {
+        return {
+          recurringConfigured: false,
+          cancellationRequested: false,
+          providerCancellationStatus: 'pending',
+        };
+      }
 
       return {
         recurringConfigured: false,
@@ -211,29 +243,23 @@ export async function reconcileAccountLifecycleBillingCancellation(input: {
       providerCancellationStatus = 'pending';
     }
 
-    await userRef.set(
-      {
-        billingCancellationPending: false,
-        billingCancellationLastAttemptAt: now,
-        billingCancellationLastErrorCode: null,
-      },
-      { merge: true }
-    );
+    const persisted = await persistOutcome({
+      billingCancellationPending: false,
+      billingCancellationLastAttemptAt: now,
+      billingCancellationLastErrorCode: null,
+    });
 
     return {
       recurringConfigured: true,
       cancellationRequested: true,
-      providerCancellationStatus,
+      providerCancellationStatus: persisted ? providerCancellationStatus : 'pending',
     };
   } catch (error: unknown) {
-    await userRef.set(
-      {
-        billingCancellationPending: true,
-        billingCancellationLastAttemptAt: now,
-        billingCancellationLastErrorCode: safeErrorCode(error),
-      },
-      { merge: true }
-    ).catch(() => undefined);
+    await persistOutcome({
+      billingCancellationPending: true,
+      billingCancellationLastAttemptAt: now,
+      billingCancellationLastErrorCode: safeErrorCode(error),
+    }).catch(() => undefined);
 
     return {
       recurringConfigured: true,
