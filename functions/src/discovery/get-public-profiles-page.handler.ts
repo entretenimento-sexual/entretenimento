@@ -13,6 +13,7 @@ import { warn } from 'firebase-functions/logger';
 
 import {
   assertInteractionAccess,
+  assertPlatformAccountAccessData,
 } from '../account_lifecycle/interaction-access.policy';
 import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
 import { evaluateProfileCompatibility } from './profile-compatibility.server';
@@ -465,14 +466,19 @@ export function filterDiscoveryCardsByViewerBlocks(
   return cards.filter((card) => !blockedUids.has(cleanUid(card['uid'])));
 }
 
-async function enforceDiscoveryOwnerLifecycle(
+async function readDiscoveryExposureBatch(
   page: DiscoveryPageResponse,
   viewerUid: string
-): Promise<DiscoveryPageResponse> {
+): Promise<{
+  page: DiscoveryPageResponse;
+  owners: ReadonlyMap<string, Record<string, unknown> | null>;
+}> {
   const uids = Array.from(new Set(page.items
     .map((card) => cleanUid(card['uid']))
     .filter(Boolean)));
-  if (!uids.length) return { ...page, items: [] };
+  if (!uids.length) {
+    return { page: { ...page, items: [] }, owners: new Map() };
+  }
 
   // Bounded candidate scan: never issue an unbounded getAll.
   const owners = new Map<string, Record<string, unknown> | null>();
@@ -510,23 +516,42 @@ async function enforceDiscoveryOwnerLifecycle(
   }
 
   const visible = filterDiscoveryCardsByViewerBlocks(eligible, blockedUids);
-  if (!visible.length) return { ...page, items: [] };
+  return { page: { ...page, items: visible }, owners };
+}
 
-  // Usar o documento privado do visitante exclusivamente na Function:
-  // nenhum valor de preferência é materializado no payload público.
-  const viewerSnapshot = await db.doc(`users/${viewerUid}`).get();
-  const viewer = viewerSnapshot.exists
-    ? viewerSnapshot.data() as Record<string, unknown>
-    : null;
-  // A conta pode ocultar o próprio perfil e continuar consultando conforme
-  // assertInteractionAccess(). Visibilidade pública do visitante não é gate de leitura.
-  if (!viewer) {
-    return { ...page, items: [] };
-  }
+async function readDiscoveryViewer(
+  viewerUid: string
+): Promise<Record<string, unknown> | null> {
+  const snapshot = await db.doc(`users/${viewerUid}`).get();
+  return snapshot.exists ? snapshot.data() ?? null : null;
+}
 
+/** One fresh viewer read for the selected page, not one per scanned batch. */
+export async function finalizeDiscoveryViewerCompatibility(
+  cards: readonly Record<string, unknown>[],
+  viewerUid: string,
+  owners: ReadonlyMap<string, Record<string, unknown> | null>,
+  loadViewer: (uid: string) => Promise<Record<string, unknown> | null> = readDiscoveryViewer
+): Promise<Record<string, unknown>[]> {
+  if (!cards.length) return [];
+  // The initial callable gate still runs before quota and candidate reads.
+  // Revalidate the same canonical lifecycle/terms policy at finalization.
+  const viewer = await loadViewer(viewerUid);
+  assertPlatformAccountAccessData(viewer);
+  if (!viewer) return [];
+  return attachViewerCompatibilityToPublicCards(cards, viewerUid, viewer, owners);
+}
+
+async function enforceDiscoveryOwnerLifecycle(
+  page: DiscoveryPageResponse,
+  viewerUid: string
+): Promise<DiscoveryPageResponse> {
+  const exposed = await readDiscoveryExposureBatch(page, viewerUid);
   return {
-    ...page,
-    items: attachViewerCompatibilityToPublicCards(visible, viewerUid, viewer, owners),
+    ...exposed.page,
+    items: await finalizeDiscoveryViewerCompatibility(
+      exposed.page.items, viewerUid, exposed.owners
+    ),
   };
 }
 
@@ -835,7 +860,7 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
     const considerIntimateInterests = mode === 'all'
       && request.data?.suggestByIntimateInterests === true
       && Object.values(filters).every((value) => value === null);
-    const suggestionCandidates: string[] = [];
+    const selectedOwners = new Map<string, Record<string, unknown> | null>();
 
     while (
       items.length < pageSize
@@ -896,23 +921,19 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         if (scanned >= maxScanned) break;
       }
 
-      const visibleBatch = await enforceDiscoveryOwnerLifecycle({
+      const visibleBatch = await readDiscoveryExposureBatch({
         items: candidates.map((entry) => entry.card),
         nextCursor: null, reachedEnd: true,
         fetchedAt: nowMs, scanned,
       }, viewerUid);
-      const visibleByUid = new Map(visibleBatch.items.map((item) => [item['uid'], item]));
+      const visibleByUid = new Map(visibleBatch.page.items.map((item) => [item['uid'], item]));
       const selected = selectVisibleDiscoveryBatch(
         candidates, visibleByUid, pageSize - items.length
       );
       items.push(...selected.items);
-      if (considerIntimateInterests) {
-        for (const item of selected.items) {
-          const uid = cleanUid(item['uid']);
-          if (uid && uid !== viewerUid && item['viewerCompatibilityAllowed'] === true) {
-            suggestionCandidates.push(uid);
-          }
-        }
+      for (const item of selected.items) {
+        const uid = cleanUid(item['uid']);
+        if (uid) selectedOwners.set(uid, visibleBatch.owners.get(uid) ?? null);
       }
       const pageFull = selected.filledAt !== null;
       cursor = selected.filledAt ?? batchCursor;
@@ -921,6 +942,14 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       }
     }
 
+    const finalizedItems = await finalizeDiscoveryViewerCompatibility(
+      items, viewerUid, selectedOwners
+    );
+    const suggestionCandidates = considerIntimateInterests
+      ? finalizedItems.filter((item) => item['viewerCompatibilityAllowed'] === true)
+        .map((item) => cleanUid(item['uid']))
+        .filter((uid) => uid && uid !== viewerUid)
+      : [];
     const suggestedOrder = await getIntimateInterestOrder(viewerUid, suggestionCandidates)
       .catch(() => {
         warn('[discovery] Falha ao consultar afinidade opcional.');
@@ -928,7 +957,7 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       });
 
     return {
-      items,
+      items: finalizedItems,
       ...(suggestedOrder ? { suggestedOrder } : {}),
       nextCursor: reachedEnd ? null : cursor,
       reachedEnd,

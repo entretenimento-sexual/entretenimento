@@ -6,6 +6,7 @@ import {
   discoveryReadRateLimitCost,
   serializePublicProfileForDiscovery,
   attachViewerCompatibilityToPublicCards,
+  finalizeDiscoveryViewerCompatibility,
   filterDiscoveryCardsByOwnerLifecycle,
   filterDiscoveryCardsByViewerBlocks,
   selectVisibleDiscoveryBatch,
@@ -277,6 +278,73 @@ describe('get-public-profiles-page boundary', () => {
     const partial = selectVisibleDiscoveryBatch(candidates, new Map([['owner-8', { uid: 'owner-8' }]]), 2);
     assert.equal(partial.filledAt, null);
     assert.deepEqual(partial.items.map((item) => item['uid']), ['owner-8']);
+  });
+
+  it('finaliza cartões de vários lotes com uma única leitura atual do visitante', async () => {
+    const validViewer = {
+      accountStatus: 'active',
+      profileCompleted: true,
+      acceptedTerms: {
+        accepted: true,
+        version: 'v3',
+        termsDocumentVersion: '2026-09-29.1',
+        privacyNoticeVersion: '2026-09-29.1',
+        acknowledgedPrivacyNotice: true,
+      },
+      normalizedGender: 'man',
+      normalizedOrientation: 'heterosexual',
+      discoveryPreferences: { genderInterests: ['women'] },
+      publicVisibility: 'hidden',
+    };
+    const cards = ['owner-3', 'owner-5', 'owner-8'].map(uid => ({ uid }));
+    const owners = new Map(cards.map(card => [card.uid, {
+      normalizedGender: 'woman',
+      normalizedOrientation: 'heterosexual',
+      discoveryPreferences: { genderInterests: ['men'] },
+    }]));
+    let reads = 0;
+    const loadViewer = async (uid: string) => {
+      assert.equal(uid, 'viewer');
+      reads++;
+      return validViewer;
+    };
+    const result = await finalizeDiscoveryViewerCompatibility(
+      cards, 'viewer', owners, loadViewer
+    );
+    assert.equal(reads, 1);
+    assert.deepEqual(result.map(card => card['uid']), cards.map(card => card.uid));
+    assert.ok(result.every(card => card['viewerCompatibilityAllowed'] === true));
+    assert.ok(result.every(card => !Object.hasOwn(card, 'discoveryPreferences')));
+    assert.deepEqual(
+      await finalizeDiscoveryViewerCompatibility([], 'viewer', owners, loadViewer), []
+    );
+    assert.equal(reads, 1);
+  });
+
+  it('nega resposta se o visitante for revogado durante a varredura', async () => {
+    const validViewer = {
+      accountStatus: 'active',
+      profileCompleted: true,
+      acceptedTerms: {
+        accepted: true,
+        version: 'v3',
+        termsDocumentVersion: '2026-09-29.1',
+        privacyNoticeVersion: '2026-09-29.1',
+        acknowledgedPrivacyNotice: true,
+      },
+    };
+    const cards = [{ uid: 'owner' }];
+    const owners = new Map();
+    for (const viewer of [
+      null,
+      { ...validViewer, suspended: true },
+      { ...validViewer, interactionBlocked: true },
+      { ...validViewer, acceptedTerms: null },
+    ]) {
+      await assert.rejects(finalizeDiscoveryViewerCompatibility(
+        cards, 'viewer', owners, async () => viewer
+      ));
+    }
   });
 
   it('dimensiona a quota de leitura proporcionalmente ao custo da consulta', () => {
