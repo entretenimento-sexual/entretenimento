@@ -184,56 +184,66 @@ export class PublicVideoAccessService {
     const sessionScope = this.currentSessionScope();
     const identityKey = buildPublicVideoKey(projection.ownerUid, projection.id);
     const requestRevision = this.currentInvalidationRevision(identityKey);
-    const refreshKey = `${sessionScope}:${identityKey}`;
-    const inFlight = this.inFlightRefreshes.get(refreshKey);
-
-    if (inFlight) {
-      return inFlight;
-    }
-
-    this.accessCache.delete(this.buildCacheKey(projection, sessionScope));
-
+    const refreshKey = this.buildCacheKey(projection, sessionScope);
     const isCurrent = () => sessionScope === this.currentSessionScope() &&
       requestRevision === this.currentInvalidationRevision(identityKey);
-    const refresh$: Observable<IPublicVideoItem | null> = defer(() => isCurrent()
-      ? this.requestAccessUrls$([projection], 'PLAYBACK')
-      : of({ items: [] } as PublicVideoAccessResponse)
-    ).pipe(
-      map((response) => {
-        // A promise de uma callable pode concluir depois de logout/troca A→B.
-        // Nunca entregar nem armazenar a credencial da sessão anterior.
-        if (
-          sessionScope !== this.currentSessionScope() ||
-          requestRevision !== this.currentInvalidationRevision(identityKey)
-        ) {
-          return null;
-        }
+    let shared$: Observable<IPublicVideoItem | null> | undefined;
 
-        const now = Date.now();
-        const access = (response.items ?? []).find((item) =>
-          buildPublicVideoKey(item.ownerUid, item.videoId) === identityKey
-        );
+    // Register only on subscription; an unused Observable must not retain a map entry.
+    return defer(() => {
+      if (!isCurrent()) return of(null);
+      if (shared$) return shared$;
+      const inFlight = this.inFlightRefreshes.get(refreshKey);
+      if (inFlight) {
+        shared$ = inFlight;
+        return shared$;
+      }
+      this.accessCache.delete(refreshKey);
+      const refresh$: Observable<IPublicVideoItem | null> = defer(() => isCurrent()
+        ? this.requestAccessUrls$([projection], 'PLAYBACK')
+        : of({ items: [] } as PublicVideoAccessResponse)
+      ).pipe(
+        map((response) => {
+          // A promise de uma callable pode concluir depois de logout/troca A→B.
+          // Nunca entregar nem armazenar a credencial da sessão anterior.
+          if (
+            sessionScope !== this.currentSessionScope() ||
+            requestRevision !== this.currentInvalidationRevision(identityKey)
+          ) {
+            return null;
+          }
+  
+          const now = Date.now();
+          const access = (response.items ?? []).find((item) =>
+            buildPublicVideoKey(item.ownerUid, item.videoId) === identityKey
+          );
+  
+          if (!access || !isPublicVideoAccessUsable(projection, access, now)) {
+            return null;
+          }
+  
+          this.setAccessCache(projection, access, sessionScope);
+          return hydratePublicVideoItem(projection, access, now);
+        }),
+        finalize(() => {
+          if (this.inFlightRefreshes.get(refreshKey) === refresh$) {
+            this.inFlightRefreshes.delete(refreshKey);
+          }
+        }),
+        shareReplay({ bufferSize: 1, refCount: false })
+      );
 
-        if (!access || !isPublicVideoAccessUsable(projection, access, now)) {
-          return null;
-        }
-
-        this.setAccessCache(projection, access, sessionScope);
-        return hydratePublicVideoItem(projection, access, now);
-      }),
-      finalize(() => {
-        if (this.inFlightRefreshes.get(refreshKey) === refresh$) {
-          this.inFlightRefreshes.delete(refreshKey);
-        }
-      }),
-      shareReplay({ bufferSize: 1, refCount: false }),
-      // Replay is downstream of the shared response: check again for each
-      // subscriber, including one that holds an already completed refresh.
-      map(item => isCurrent() ? item : null)
+      shared$ = refresh$;
+      this.inFlightRefreshes.set(refreshKey, refresh$);
+      return refresh$;
+    }).pipe(
+      // Replay is downstream of the shared response: check each subscriber.
+      map(item => isCurrent() && item &&
+        isPublicVideoAccessUsable(projection, {
+          ownerUid: item.ownerUid, videoId: item.id, url: item.url,
+          posterUrl: item.posterUrl, expiresAt: item.accessExpiresAt,
+        }, Date.now()) ? item : null)
     );
-
-    this.inFlightRefreshes.set(refreshKey, refresh$);
-    return refresh$;
   }
 
   invalidatePublicVideoAccess(
@@ -266,7 +276,9 @@ export class PublicVideoAccessService {
     }
 
     // The next refresh must not share an obsolete in-flight request.
-    this.inFlightRefreshes.delete(`${sessionScope}:${identityKey}`);
+    for (const key of this.inFlightRefreshes.keys()) {
+      if (key.startsWith(prefix)) this.inFlightRefreshes.delete(key);
+    }
   }
 
   private currentInvalidationRevision(identityKey: string): number {

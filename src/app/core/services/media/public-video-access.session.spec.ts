@@ -518,6 +518,37 @@ describe('PublicVideoAccessService / session lifecycle', () => {
     expect(results.at(-1)).toMatchObject({ url: 'https://example.test/fresh' });
   });
 
+  it('coalesce somente a mesma versão e não registra refresh sem assinatura', () => {
+    const { service, internal, projection, access } = createInvalidationFixture();
+    const first = { ...projection('video-a'), assetVersion: 100 };
+    const second = { ...first, assetVersion: 200 };
+    const old = new Subject<{ items: IPublicVideoAccess[] }>();
+    const current = new Subject<{ items: IPublicVideoAccess[] }>();
+    const request = vi.fn().mockReturnValueOnce(old).mockReturnValueOnce(current);
+    internal.requestAccessUrls$ = request;
+    const deferred$ = service.refreshPublicVideoUrl$(first);
+    expect(internal.inFlightRefreshes.size).toBe(0);
+    const received: unknown[] = [];
+    deferred$.subscribe(item => received.push(item));
+    service.refreshPublicVideoUrl$(first).subscribe(item => received.push(item));
+    service.refreshPublicVideoUrl$(second).subscribe(item => received.push(item));
+    expect(request).toHaveBeenCalledTimes(2);
+    expect(internal.inFlightRefreshes.size).toBe(2);
+    old.next({ items: [access(first.id, 'first')] });
+    old.complete();
+    expect(received).toEqual([
+      expect.objectContaining({ assetVersion: 100 }),
+      expect.objectContaining({ assetVersion: 100 }),
+    ]);
+    expect(internal.inFlightRefreshes.size).toBe(1);
+    service.invalidatePublicVideoAccess(first);
+    expect(internal.inFlightRefreshes.size).toBe(0);
+    current.next({ items: [access(second.id, 'second')] });
+    current.complete();
+    expect(received.at(-1)).toBeNull();
+    expect(internal.accessCache.size).toBe(0);
+  });
+
   it('invalida todas as versões mesmo se a projeção foi moderada', () => {
     const { service, internal, projection, access } = createInvalidationFixture();
     const candidate = projection('video-a');
