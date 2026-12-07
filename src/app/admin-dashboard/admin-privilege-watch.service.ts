@@ -6,17 +6,26 @@ import { Observable } from 'rxjs';
 /** Encapsula o listener remoto para permitir testes determinísticos de sessão. */
 export function adminPrivilegeSnapshotAllows(
   value: Record<string, unknown> | null,
-  fromCache: boolean
+  fromCache: boolean,
+  hasPendingWrites = false
 ): boolean {
-  return !fromCache && !!value
+  return !fromCache && !hasPendingWrites && !!value
     && (value['accountStatus'] == null || value['accountStatus'] === 'active')
     && value['suspended'] !== true
     && value['accountLocked'] !== true
     && value['interactionBlocked'] !== true
     && value['loginAllowed'] !== false
+    && value['deletionRequestedAt'] == null
+    && value['ageReverificationRestrictedAt'] == null
     && (value['role'] === 'admin'
       || value['admin'] === true
-      || value['superadmin'] === true);
+      || value['superadmin'] === true
+      || hasAdminRole(value['roles'])
+      || hasAdminRole(value['staffRoles']));
+}
+
+function hasAdminRole(value: unknown): boolean {
+  return Array.isArray(value) && value.some((role) => role === 'admin' || role === 'superadmin');
 }
 
 @Injectable({ providedIn: 'root' })
@@ -30,7 +39,9 @@ export class AdminPrivilegeWatchService {
         { includeMetadataChanges: true },
         (snapshot) => {
           const value = snapshot.exists() ? snapshot.data() : null;
-          subscriber.next(adminPrivilegeSnapshotAllows(value, snapshot.metadata.fromCache));
+          subscriber.next(adminPrivilegeSnapshotAllows(
+            value, snapshot.metadata.fromCache, snapshot.metadata.hasPendingWrites
+          ));
         },
         (error) => subscriber.error(error)
       )

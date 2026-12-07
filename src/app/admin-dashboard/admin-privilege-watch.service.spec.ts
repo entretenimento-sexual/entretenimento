@@ -8,6 +8,25 @@ describe('AdminPrivilegeWatchService / estado canônico', () => {
     expect(adminPrivilegeSnapshotAllows(admin, true)).toBe(false);
   });
 
+  it('nega projeção local pendente mesmo com snapshot não proveniente de cache', () => {
+    expect(adminPrivilegeSnapshotAllows(admin, false, true)).toBe(false);
+  });
+
+  it('reconhece os mesmos papéis administrativos das Rules', () => {
+    for (const field of ['roles', 'staffRoles']) {
+      for (const role of ['admin', 'superadmin']) {
+        expect(adminPrivilegeSnapshotAllows({ accountStatus: 'active', [field]: [role] }, false)).toBe(true);
+      }
+      expect(adminPrivilegeSnapshotAllows({ accountStatus: 'active', [field]: ['moderator'] }, false)).toBe(false);
+    }
+  });
+
+  it('nega restrições independentes mesmo com privilégio administrativo', () => {
+    for (const restriction of [{ deletionRequestedAt: 123 }, { ageReverificationRestrictedAt: 123 }]) {
+      expect(adminPrivilegeSnapshotAllows({ ...admin, ...restriction }, false)).toBe(false);
+    }
+  });
+
   it('nega revogação, exclusão e suspensão', () => {
     expect(adminPrivilegeSnapshotAllows({ role: 'free', accountStatus: 'active' }, false)).toBe(false);
     expect(adminPrivilegeSnapshotAllows(null, false)).toBe(false);
