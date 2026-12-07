@@ -718,6 +718,46 @@ describe('LogoutService global session lifecycle', () => {
     expect(authSession.endTermination).toHaveBeenCalledTimes(1);
   });
 
+  it.each(['user-b', 'user-a'])(
+    'hard signout não limpa estado da nova sessão %s após cache assíncrono',
+    async (uid) => {
+      const t = createHarness();
+      const cleanup = new Subject<void>();
+      t.cache.clearSensitiveSessionCache$.mockReturnValueOnce(cleanup);
+      const done = firstValueFrom(t.service.hardSignOutToWelcome$('auth-invalid'), {
+        defaultValue: 'interrompido',
+      });
+      expect(t.cache.clearSensitiveSessionCache$).toHaveBeenCalledOnce();
+
+      t.auth.currentUser = { uid };
+      t.authSession.authUser$.next(t.auth.currentUser);
+      cleanup.next();
+      cleanup.complete();
+
+      expect(await done).toBe('interrompido');
+      expect(t.currentUserStore.clear).not.toHaveBeenCalled();
+      expect(t.appBlock.clear).not.toHaveBeenCalled();
+      expect(t.router.navigate).not.toHaveBeenCalled();
+      expect(t.authSession.isTerminatingSnapshot).toBe(false);
+    }
+  );
+
+  it('hard signout não inicia limpeza autenticada após troca de conta na preparação', async () => {
+    const t = createHarness();
+    t.applicationError.report.mockImplementationOnce(() => {
+      t.auth.currentUser = { uid: 'user-b' };
+      t.authSession.authUser$.next(t.auth.currentUser);
+    });
+    await firstValueFrom(t.service.hardSignOutToWelcome$('auth-invalid'), {
+      defaultValue: 'interrompido',
+    });
+    expect(t.presence.stop$).not.toHaveBeenCalled();
+    expect(t.pushNotifications.deactivate$).not.toHaveBeenCalled();
+    expect(t.executeSignOut).not.toHaveBeenCalled();
+    expect(t.cache.clearSensitiveSessionCache$).not.toHaveBeenCalled();
+    expect(t.authSession.isTerminatingSnapshot).toBe(false);
+  });
+
   it('não apresenta aviso de hard signout durante o fluxo de registro', async () => {
     const { service, router, applicationError } = createHarness();
     router.url = '/register/welcome';

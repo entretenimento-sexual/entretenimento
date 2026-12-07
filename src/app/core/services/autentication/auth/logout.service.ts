@@ -296,12 +296,14 @@ export class LogoutService {
           },
         });
       }
-      return this.stopGeolocationBestEffort$();
+      return this.auth.currentUser === user ? this.stopGeolocationBestEffort$() : of(void 0);
     }).pipe(
-      switchMap(() => forkJoin([this.stopPresenceBestEffort$(), this.deactivatePushBestEffort$()])),
+      switchMap(() => this.auth.currentUser === user
+        ? forkJoin([this.stopPresenceBestEffort$(), this.deactivatePushBestEffort$()])
+        : of(void 0)),
       switchMap(() => this.auth.currentUser === user ? this.executeSignOut$('best-effort') : of(void 0)),
       switchMap(() => !this.auth.currentUser || this.auth.currentUser === user
-        ? this.clearLocalSessionDataBestEffort$()
+        ? this.clearLocalSessionDataBestEffort$(false, user)
         : EMPTY),
       switchMap(() => !this.auth.currentUser || this.auth.currentUser === user
         ? this.navigateToWelcomeBestEffort$(reason)
@@ -546,7 +548,10 @@ export class LogoutService {
    * navegação/signOut. IndexedDB também é limitado para não prender a UI após
    * o Firebase Auth já ter sido encerrado.
    */
-  private clearLocalSessionDataBestEffort$(onlyWhenSignedOut = false): Observable<void> {
+  private clearLocalSessionDataBestEffort$(
+    onlyWhenSignedOut = false,
+    outgoingUser: Auth['currentUser'] = null
+  ): Observable<void> {
     return defer(() => this.cache.clearSensitiveSessionCache$()).pipe(
       take(1),
       defaultIfEmpty(void 0),
@@ -561,7 +566,9 @@ export class LogoutService {
         return of(void 0);
       }),
       map(() => {
-        if (!onlyWhenSignedOut || !this.auth.currentUser) {
+        // A limpeza assíncrona pode terminar depois de uma troca de conta.
+        // Compare o objeto Firebase User, inclusive em novo login do mesmo UID.
+        if (!this.auth.currentUser || (!onlyWhenSignedOut && this.auth.currentUser === outgoingUser)) {
           this.appBlock.clear();
           this.currentUserStore.clear();
         }
