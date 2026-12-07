@@ -1,4 +1,8 @@
 import { createHash } from 'node:crypto';
+import {
+  PHOTO_REPORT_QUARANTINE_REASON,
+  resolvePhotoQuarantinedAssetVersion,
+} from './photo-report-quarantine-release.policy';
 
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
@@ -58,6 +62,8 @@ interface PublicPhotoDocument {
   ownerUid?: string;
   visibility?: string;
   moderationStatus?: string;
+  assetVersion?: unknown;
+  publishedAt?: unknown;
   reportsCount?: number;
   openReportsCount?: number;
   confirmedReportsCount?: number;
@@ -67,6 +73,9 @@ interface PublicPhotoDocument {
 interface PhotoPublicationDocument {
   isPublished?: boolean;
   visibility?: string;
+  moderationStatus?: string;
+  assetVersion?: unknown;
+  publishedAt?: unknown;
   publishedStoragePath?: string;
 }
 
@@ -89,8 +98,6 @@ const ALLOWED_REASONS = new Set<PhotoReportReason>([
   'minor_content_safety',
   'other',
 ]);
-const QUARANTINE_REASON =
-  'Conteúdo temporariamente indisponível durante análise de segurança.';
 
 function cleanId(value: unknown): string {
   const normalized = String(value ?? '').trim();
@@ -206,6 +213,7 @@ export const reportPhotoContent = onCall<ReportPhotoContentRequest>(
           photo.ownerUid !== ownerUid ||
           photo.moderationStatus !== 'APPROVED' ||
           publication.isPublished !== true ||
+          publication.moderationStatus !== 'APPROVED' ||
           !visibility ||
           publicationVisibility !== visibility
         ) {
@@ -253,6 +261,9 @@ export const reportPhotoContent = onCall<ReportPhotoContentRequest>(
           status: 'open',
           moderationAction: null,
           contentQuarantined: quarantine,
+          ...(quarantine ? {
+            quarantinedAssetVersion: resolvePhotoQuarantinedAssetVersion(photo, publication),
+          } : {}),
           safetySeverity: mediaSafetySeverity(reason),
           criticalMinorSafety,
           evidencePreservationStatus: evidenceRequired
@@ -277,7 +288,8 @@ export const reportPhotoContent = onCall<ReportPhotoContentRequest>(
           ...(quarantine
             ? {
               moderationStatus: 'HIDDEN',
-              moderationReason: QUARANTINE_REASON,
+              moderationReason: PHOTO_REPORT_QUARANTINE_REASON,
+              activePhotoQuarantineReportId: reportId,
             }
             : {}),
           updatedAt: Date.now(),
@@ -290,7 +302,8 @@ export const reportPhotoContent = onCall<ReportPhotoContentRequest>(
               isPublished: true,
               visibility,
               moderationStatus: 'FLAGGED',
-              moderationReason: QUARANTINE_REASON,
+              moderationReason: PHOTO_REPORT_QUARANTINE_REASON,
+              activePhotoQuarantineReportId: reportId,
               ...(contentSafetyAssessment
                 ? { contentSafetyAssessment }
                 : {}),

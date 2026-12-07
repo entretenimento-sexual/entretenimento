@@ -38,6 +38,7 @@ import {
   REQUIRE_PUBLIC_MEDIA_APP_CHECK,
 } from './public-media-callable-security';
 import { refreshPublicProfileMediaMetrics } from './public-profile-media-metrics';
+import { canReleasePhotoReportQuarantine } from './photo-report-quarantine-release.policy';
 
 export type PhotoContentReportDecision = 'KEEP' | 'REMOVE';
 type ModeratedPhotoVisibility = 'PUBLIC' | 'FRIENDS';
@@ -57,6 +58,7 @@ interface ModerationReportDocument {
   reason?: string;
   status?: string;
   contentQuarantined?: boolean;
+  quarantinedAssetVersion?: unknown;
   evidencePreservationStatus?: string;
 }
 
@@ -68,8 +70,15 @@ interface PhotoScoreBreakdown {
 }
 
 interface PublicPhotoDocument {
+  id?: string;
   ownerUid?: string;
   visibility?: string;
+  moderationStatus?: string;
+  moderationReason?: string | null;
+  preventiveReviewReportId?: string;
+  activePhotoQuarantineReportId?: string;
+  assetVersion?: unknown;
+  publishedAt?: unknown;
   reportsCount?: number;
   openReportsCount?: number;
   confirmedReportsCount?: number;
@@ -78,6 +87,14 @@ interface PublicPhotoDocument {
 }
 
 interface PhotoPublicationDocument {
+  ownerUid?: string;
+  photoId?: string;
+  moderationStatus?: string;
+  moderationReason?: string | null;
+  preventiveReviewReportId?: string;
+  activePhotoQuarantineReportId?: string;
+  assetVersion?: unknown;
+  publishedAt?: unknown;
   isPublished?: boolean;
   isCover?: boolean;
   requestedIsCover?: boolean;
@@ -307,6 +324,20 @@ export const reviewPhotoContentReport = onCall<ReviewPhotoContentReportRequest>(
           hasPhoto: photoSnap.exists,
           hasPublication: publicationSnap.exists,
         });
+        const releaseQuarantine = decision === 'KEEP' &&
+          canReleasePhotoReportQuarantine({ reportId, ownerUid, photoId, report, photo, publication });
+        if (decision === 'KEEP' && (isPreventiveReview || report.contentQuarantined === true) &&
+            !releaseQuarantine) {
+          throw new HttpsError(
+            'failed-precondition',
+            'A revisão não corresponde à quarentena vigente da foto.'
+          );
+        }
+        const quarantineLinkField = isPreventiveReview
+          ? 'preventiveReviewReportId' : 'activePhotoQuarantineReportId';
+        const mayClearSafetyAssessment = releaseQuarantine ||
+          (report.contentQuarantined !== true &&
+            photo?.moderationStatus === 'APPROVED' && publication?.moderationStatus === 'APPROVED');
         const safetyState = buildMediaReportSafetyState(
           photo ?? {},
           decision === 'KEEP' ? 'KEEP' : 'REMOVE'
@@ -330,7 +361,7 @@ export const reviewPhotoContentReport = onCall<ReviewPhotoContentReportRequest>(
           FirebaseFirestore.QuerySnapshot<FirebaseFirestore.DocumentData> |
           null = null;
 
-        if (decision === 'KEEP' && isPreventiveReview && approvedCover) {
+        if (releaseQuarantine && isPreventiveReview && approvedCover) {
           otherPublishedPhotos = await transaction.get(
             db
               .collection(`users/${ownerUid}/photo_publications`)
@@ -345,25 +376,25 @@ export const reviewPhotoContentReport = onCall<ReviewPhotoContentReportRequest>(
 
           transaction.update(photoRef, {
             ...safetyState,
-            ...(contentSafetyAssessment
+            ...(mayClearSafetyAssessment && contentSafetyAssessment
               ? { contentSafetyAssessment }
               : {}),
             scoreBreakdown: withSafetyScore(
               photo.scoreBreakdown,
               safetyState.safetyScore
             ),
-            ...(report.contentQuarantined === true
+            ...(releaseQuarantine
               ? {
                 moderationStatus: 'APPROVED',
                 moderationReason: null,
                 isCover: approvedCover,
-                preventiveReviewReportId: FieldValue.delete(),
+                [quarantineLinkField]: FieldValue.delete(),
               }
               : {}),
             updatedAt: now,
           });
 
-          if (report.contentQuarantined === true && publicationSnap.exists) {
+          if (releaseQuarantine && publicationSnap.exists) {
             if (!visibility) {
               throw new HttpsError(
                 'failed-precondition',
@@ -417,8 +448,10 @@ export const reviewPhotoContentReport = onCall<ReviewPhotoContentReportRequest>(
                 ),
                 lastModeratedAt: FieldValue.serverTimestamp(),
                 moderatedBy: adminUid,
-                preventiveReviewReportId: FieldValue.delete(),
-                reviewEvidenceRetention: 'RELEASED_AFTER_REVIEW',
+                [quarantineLinkField]: FieldValue.delete(),
+                ...(isPreventiveReview ? {
+                  reviewEvidenceRetention: 'RELEASED_AFTER_REVIEW',
+                } : {}),
                 updatedAt: FieldValue.serverTimestamp(),
               },
               { merge: true }

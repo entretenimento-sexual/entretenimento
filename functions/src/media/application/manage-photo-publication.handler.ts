@@ -390,6 +390,7 @@ export const publishPhoto = onCall<PublishPhotoRequest>(
         caption,
         createdAt: normalizeCreatedAt(privatePhoto.createdAt),
         publishedAt: now,
+        assetVersion: now,
         updatedAt: now,
         visibility,
         isCover: false,

@@ -332,6 +332,21 @@ async function run(severeReason = 'illegal_content', verifyRejectedConsent = fal
       assert.equal(afterNormalReport?.moderationStatus, 'APPROVED');
     }
 
+    if (verifyRejectedConsent) {
+      const original = await readDocumentData(publicPhotoRef);
+      assert.equal(original.activePhotoQuarantineReportId, normalReport.data.reportId);
+      await publicPhotoRef.update({ activePhotoQuarantineReportId: 'independent-hold' });
+      await expectCallableFailure(reviewAsAdmin, {
+        reportId: normalReport.data.reportId,
+        decision: 'KEEP',
+        resolution: 'Revisão obsoleta não deve liberar quarentena independente.',
+      });
+      assert.equal((await readDocumentData(publicPhotoRef)).moderationStatus, 'HIDDEN');
+      assert.equal((await readDocumentData(normalReportRef)).status, 'open');
+      assert.equal(await fileExists(bucket.file(rejectedEvidencePath)), true);
+      await publicPhotoRef.update({ activePhotoQuarantineReportId: normalReport.data.reportId });
+    }
+
     await reviewAsAdmin({
       reportId: normalReport.data.reportId,
       decision: 'KEEP',
