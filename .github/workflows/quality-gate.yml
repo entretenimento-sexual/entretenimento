@@ -367,7 +367,7 @@ jobs:
           if [ "${{ steps.functions_test.outcome }}" = "success" ]; then
             node node_modules/firebase-tools/lib/bin/firebase.js emulators:exec \
               --config firebase.rules-test.json --only firestore --project demo-entretenimento-purge-queue \
-              'node --test functions/lib/account_lifecycle/account-deletion-purge-queue.emulator.test.js' \
+              'node --test --test-concurrency=1 functions/lib/account_lifecycle/account-deletion-purge-queue.emulator.test.js functions/lib/account_lifecycle/account-lifecycle-billing-outcome.emulator.test.js' \
               2>&1 | tee -a logs/firestore-rules-tests.log
           fi
 

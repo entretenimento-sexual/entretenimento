@@ -140,6 +140,36 @@ export function isCurrentAccountLifecycleBillingObligation(
     current.billingCancellationReason === expected.billingCancellationReason;
 }
 
+type BillingCancellationOutcomePatch = {
+  billingCancellationPending: boolean;
+  billingCancellationLastAttemptAt: number;
+  billingCancellationLastErrorCode: string | null;
+};
+
+/** Persiste apenas o resultado pertencente à obrigação e ao documento originais. */
+export async function persistAccountLifecycleBillingOutcome(
+  userSnapshot: FirebaseFirestore.DocumentSnapshot,
+  patch: BillingCancellationOutcomePatch
+): Promise<boolean> {
+  const user = userSnapshot.data() as UserDoc | undefined;
+  if (!user || user.billingCancellationPending !== true) return false;
+
+  return db.runTransaction(async (tx) => {
+    const current = await tx.get(userSnapshot.ref);
+    if (!current.exists || !current.createTime ||
+        !userSnapshot.createTime?.isEqual(current.createTime) ||
+        !isCurrentAccountLifecycleBillingObligation(user, current.data() as UserDoc | undefined)) return false;
+
+    // Marcadores legados sem timestamp não identificam uma nova obrigação.
+    // Nesse caso, exigir também a versão documental original.
+    if (typeof user.billingCancellationRequestedAt !== 'number' &&
+        (!current.updateTime || !userSnapshot.updateTime?.isEqual(current.updateTime))) return false;
+
+    tx.update(userSnapshot.ref, patch);
+    return true;
+  });
+}
+
 export async function reconcileAccountLifecycleBillingCancellation(input: {
   uid: string;
   fallbackReason?: string;
@@ -164,23 +194,8 @@ export async function reconcileAccountLifecycleBillingCancellation(input: {
       ?? 'account-lifecycle'
   ).trim().slice(0, 120) || 'account-lifecycle';
   const now = Date.now();
-  const persistOutcome = async (patch: {
-    billingCancellationPending: boolean;
-    billingCancellationLastAttemptAt: number;
-    billingCancellationLastErrorCode: string | null;
-  }): Promise<boolean> => db.runTransaction(async (tx) => {
-    const current = await tx.get(userRef);
-    if (!current.exists || !userSnapshot.createTime?.isEqual(current.createTime!) ||
-        !isCurrentAccountLifecycleBillingObligation(user, current.data() as UserDoc | undefined)) return false;
-
-    // Marcadores legados sem timestamp não identificam uma nova obrigação.
-    // Nesse caso, exigir também a versão documental original.
-    if (typeof user.billingCancellationRequestedAt !== 'number' &&
-        !userSnapshot.updateTime?.isEqual(current.updateTime!)) return false;
-
-    tx.update(userRef, patch);
-    return true;
-  });
+  const persistOutcome = (patch: BillingCancellationOutcomePatch) =>
+    persistAccountLifecycleBillingOutcome(userSnapshot, patch);
 
   try {
     const stateSnapshot = await db
