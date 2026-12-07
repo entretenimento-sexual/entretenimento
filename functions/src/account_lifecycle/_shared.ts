@@ -108,6 +108,30 @@ export type UserDoc = {
   superadmin?: boolean | null;
 };
 
+/** Preserve stronger suspension evidence even when the nominal status is stale. */
+export function resolveDeletionRestoreStatus(input: {
+  accountStatus?: unknown;
+  suspended?: unknown;
+  suspensionSource?: unknown;
+}): RestorableAccountStatus {
+  if (input.accountStatus === 'moderation_suspended' ||
+      input.suspensionSource === 'moderator' ||
+      input.suspensionSource === 'automation') return 'moderation_suspended';
+  if (input.accountStatus === 'self_suspended' || input.suspensionSource === 'self') {
+    return 'self_suspended';
+  }
+  return input.suspended === true ? 'moderation_suspended' : 'active';
+}
+
+export function resolveDeletionRestoreSuspensionSource(
+  status: RestorableAccountStatus,
+  source: UserDoc['suspensionSource']
+): UserDoc['suspensionSource'] {
+  if (status === 'active') return null;
+  if (status === 'self_suspended') return 'self';
+  return source === 'automation' ? 'automation' : 'moderator';
+}
+
 export function assertRecentAuthentication(
   authToken: Record<string, unknown> | undefined,
   maxAgeSeconds = RECENT_AUTH_MAX_AGE_SECONDS

@@ -10,6 +10,8 @@ import {
   isUserEligibleForPublicProjection,
   normalizeOptionalReason,
   normalizeRequiredReason,
+  resolveDeletionRestoreStatus,
+  resolveDeletionRestoreSuspensionSource,
   type UserDoc,
 } from './_shared';
 import { resolveNicknameNormalized } from '../public_index/nickname-key.policy';
@@ -162,6 +164,33 @@ describe('account lifecycle shared guards', () => {
     ]) {
       assert.equal(canRestorePublicProfileProjection({ ...suspended, ...restricted }), false);
     }
+  });
+
+  it('preserva suspensão anterior mesmo quando o status nominal está inconsistente', () => {
+    assert.equal(resolveDeletionRestoreStatus({ accountStatus: 'active', suspended: true }),
+      'moderation_suspended');
+    assert.equal(resolveDeletionRestoreStatus({
+      accountStatus: 'active', suspended: true, suspensionSource: 'self',
+    }), 'self_suspended');
+    assert.equal(resolveDeletionRestoreStatus({
+      accountStatus: 'self_suspended', suspensionSource: 'moderator',
+    }), 'moderation_suspended');
+    assert.equal(resolveDeletionRestoreStatus({
+      accountStatus: 'moderation_suspended', suspensionSource: 'self',
+    }), 'moderation_suspended');
+    assert.equal(resolveDeletionRestoreStatus({
+      accountStatus: 'active', suspensionSource: 'automation',
+    }), 'moderation_suspended');
+    assert.equal(resolveDeletionRestoreStatus({ accountStatus: 'active', suspended: false }), 'active');
+    assert.equal(resolveDeletionRestoreStatus({}), 'active');
+  });
+
+  it('normaliza a autoridade da suspensão restaurada sem converter moderação em autosuspensão', () => {
+    assert.equal(resolveDeletionRestoreSuspensionSource('moderation_suspended', 'self'), 'moderator');
+    assert.equal(resolveDeletionRestoreSuspensionSource('moderation_suspended', undefined), 'moderator');
+    assert.equal(resolveDeletionRestoreSuspensionSource('moderation_suspended', 'automation'), 'automation');
+    assert.equal(resolveDeletionRestoreSuspensionSource('self_suspended', 'self'), 'self');
+    assert.equal(resolveDeletionRestoreSuspensionSource('active', null), null);
   });
 
   it('normaliza apelido para índice seguro', () => {

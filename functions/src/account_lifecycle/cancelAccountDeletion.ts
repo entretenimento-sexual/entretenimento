@@ -17,6 +17,8 @@ import {
 import {
   ACCOUNT_LIFECYCLE_REGION,
   RestorableAccountStatus,
+  resolveDeletionRestoreStatus,
+  resolveDeletionRestoreSuspensionSource,
   UserDoc,
   assertRecentAuthentication,
   buildPublicProfileSeed,
@@ -38,12 +40,6 @@ interface AccountLifecycleCommandResult {
   message: string;
 }
 
-function normalizeRestoreStatus(value: unknown): RestorableAccountStatus {
-  return value === 'self_suspended' || value === 'moderation_suspended'
-    ? value
-    : 'active';
-}
-
 export const cancelAccountDeletion = onCall<SelfAccountLifecycleRequest>(
   { region: ACCOUNT_LIFECYCLE_REGION },
   async (request): Promise<AccountLifecycleCommandResult> => {
@@ -63,8 +59,6 @@ export const cancelAccountDeletion = onCall<SelfAccountLifecycleRequest>(
       subjectUid: uid,
       appContext: request.app,
     });
-
-    const now = Date.now();
 
     const { publicationDeferred, ...restored } = await db.runTransaction(
       async (
@@ -98,8 +92,9 @@ export const cancelAccountDeletion = onCall<SelfAccountLifecycleRequest>(
           );
         }
 
-        const undoUntil = Number(user.deletionUndoUntil ?? 0);
-        if (!undoUntil || now > undoUntil) {
+        const now = Date.now();
+        const undoUntil = user.deletionUndoUntil;
+        if (typeof undoUntil !== 'number' || !Number.isSafeInteger(undoUntil) || now >= undoUntil) {
           throw new HttpsError(
             'failed-precondition',
             'A janela de arrependimento já expirou.',
@@ -107,9 +102,18 @@ export const cancelAccountDeletion = onCall<SelfAccountLifecycleRequest>(
           );
         }
 
-        const accountStatus = normalizeRestoreStatus(
-          user.deletionRestoreStatus
-        );
+        const savedStatus = resolveDeletionRestoreStatus({
+          accountStatus: user.deletionRestoreStatus,
+          suspended: user.deletionRestoreSuspended,
+          suspensionSource: user.deletionRestoreSuspensionSource,
+        });
+        const liveStatus = resolveDeletionRestoreStatus(user);
+        const useLiveSuspension = liveStatus === 'moderation_suspended' ||
+          (liveStatus === 'self_suspended' && savedStatus === 'active');
+        const accountStatus = useLiveSuspension ? liveStatus : savedStatus;
+        const recordedSource = useLiveSuspension
+          ? user.suspensionSource
+          : user.deletionRestoreSuspensionSource;
         const suspended = accountStatus !== 'active';
         const nicknameIndex = await readNicknameIndex(db, tx, resolveNicknameNormalized(user));
         const hasPublicationEligibility = !suspended &&
@@ -120,14 +124,11 @@ export const cancelAccountDeletion = onCall<SelfAccountLifecycleRequest>(
         const publicVisibility = canPublish ? 'visible' : 'hidden';
         const interactionBlocked = suspended || !canPublish;
         const suspensionReason = suspended
-          ? user.deletionRestoreSuspensionReason ?? null
+          ? (useLiveSuspension ? user.suspensionReason : user.deletionRestoreSuspensionReason) ?? null
           : null;
-        const suspensionSource = suspended
-          ? user.deletionRestoreSuspensionSource ??
-            (accountStatus === 'self_suspended' ? 'self' : 'moderator')
-          : null;
-        const suspensionEndsAt = suspended
-          ? user.deletionRestoreSuspensionEndsAt ?? null
+        const suspensionSource = resolveDeletionRestoreSuspensionSource(accountStatus, recordedSource) ?? null;
+        const suspensionEndsAt = suspended && suspensionSource === recordedSource
+          ? (useLiveSuspension ? user.suspensionEndsAt : user.deletionRestoreSuspensionEndsAt) ?? null
           : null;
 
         tx.set(

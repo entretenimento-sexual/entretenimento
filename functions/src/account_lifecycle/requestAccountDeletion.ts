@@ -10,7 +10,8 @@ import {
 import { db } from '../firebaseApp';
 import {
   ACCOUNT_LIFECYCLE_REGION,
-  RestorableAccountStatus,
+  resolveDeletionRestoreStatus,
+  resolveDeletionRestoreSuspensionSource,
   UserDoc,
   assertRecentAuthentication,
   createLifecycleAudit,
@@ -46,12 +47,6 @@ interface DeletionSchedule {
 }
 
 const DEFAULT_UNDO_WINDOW_MS = 24 * 60 * 60 * 1_000;
-
-function normalizeRestorableStatus(value: unknown): RestorableAccountStatus {
-  return value === 'self_suspended' || value === 'moderation_suspended'
-    ? value
-    : 'active';
-}
 
 export const requestAccountDeletion = onCall<SelfAccountLifecycleRequest>(
   { region: ACCOUNT_LIFECYCLE_REGION, secrets: [ASAAS_API_KEY] },
@@ -145,7 +140,8 @@ export const requestAccountDeletion = onCall<SelfAccountLifecycleRequest>(
           ownedResourceDecision
         );
 
-        const restoreStatus = normalizeRestorableStatus(currentStatus);
+        const restoreStatus = resolveDeletionRestoreStatus(user);
+        const restoreSource = resolveDeletionRestoreSuspensionSource(restoreStatus, user.suspensionSource);
         const deletionUndoUntil = now + DEFAULT_UNDO_WINDOW_MS;
         const purgeAfter = deletionUndoUntil;
         const nicknameIndex = await readNicknameIndex(db, tx, resolveNicknameNormalized(user));
@@ -162,8 +158,11 @@ export const requestAccountDeletion = onCall<SelfAccountLifecycleRequest>(
             deletionRestoreSuspended:
               user.suspended === true || restoreStatus !== 'active',
             deletionRestoreSuspensionReason: user.suspensionReason ?? null,
-            deletionRestoreSuspensionSource: user.suspensionSource ?? null,
-            deletionRestoreSuspensionEndsAt: user.suspensionEndsAt ?? null,
+            deletionRestoreSuspensionSource: restoreSource,
+            // Não transforme uma suspensão administrativa contraditória em temporária.
+            deletionRestoreSuspensionEndsAt: restoreSource === user.suspensionSource
+              ? user.suspensionEndsAt ?? null
+              : null,
 
             suspended: false,
             suspensionReason: null,
