@@ -111,3 +111,33 @@ export async function reserveAccountDeletionPurgeBatch(now: number): Promise<{
 
   return { candidates, scanned, skipped: scanned - candidates.length, resumed, exhausted };
 }
+
+/** Revalida a autoridade da execução antes de qualquer gravação pós-claim. */
+export async function requireAccountDeletionPurgeLease(
+  tx: FirebaseFirestore.Transaction,
+  uid: string,
+  executionId: string,
+  allowHeldAccount = false
+): Promise<{
+  userRef: FirebaseFirestore.DocumentReference;
+  tombstoneRef: FirebaseFirestore.DocumentReference;
+}> {
+  const userRef = db.collection('users').doc(uid);
+  const tombstoneRef = db.collection('deleted_accounts_audit').doc(uid);
+  const [user, tombstone] = await Promise.all([tx.get(userRef), tx.get(tombstoneRef)]);
+  const now = Date.now();
+  if (!executionId || !user.exists || !tombstone.exists ||
+      user.get('accountStatus') !== 'deleted' || tombstone.get('status') !== 'deleted' ||
+      user.get('purgeLeaseOwner') !== executionId || tombstone.get('purgeLeaseOwner') !== executionId ||
+      typeof user.get('purgeLeaseUntil') !== 'number' || user.get('purgeLeaseUntil') <= now ||
+      typeof tombstone.get('purgeLeaseUntil') !== 'number' || tombstone.get('purgeLeaseUntil') <= now ||
+      !Number.isSafeInteger(user.get('purgeLeaseUntil')) ||
+      !Number.isSafeInteger(tombstone.get('purgeLeaseUntil'))) {
+    throw Object.assign(new Error('Purge lease ownership lost.'), { code: 'purge/lease-lost' });
+  }
+  if (!allowHeldAccount && (user.get('legalHold') === true || user.get('billingHold') === true ||
+      tombstone.get('legalHold') === true || tombstone.get('billingHold') === true)) {
+    throw Object.assign(new Error('Purge retention hold active.'), { code: 'purge/retention-hold' });
+  }
+  return { userRef, tombstoneRef };
+}

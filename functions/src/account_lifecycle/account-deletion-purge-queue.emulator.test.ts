@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 
-import { reserveAccountDeletionPurgeBatch } from './account-deletion-purge-queue.firestore';
+import {
+  requireAccountDeletionPurgeLease,
+  reserveAccountDeletionPurgeBatch,
+} from './account-deletion-purge-queue.firestore';
 import { db } from '../firebaseApp';
 
 assert.equal(process.env.GCLOUD_PROJECT, 'demo-entretenimento-purge-queue');
@@ -58,4 +61,47 @@ test('a fila avança após páginas de retenções, retries e leases e retoma o 
   const laterBatch = await reserveAccountDeletionPurgeBatch(now + 2);
   assert.ok(laterBatch);
   assert.deepEqual(laterBatch.candidates.map(doc => doc.id), ['eligible', 'later']);
+});
+
+test('purge writes require the same current lease on user and audit and respect retention', async () => {
+  const uid = 'purge-lease-fence-test';
+  const userRef = db.collection('users').doc(uid);
+  const auditRef = db.collection('deleted_accounts_audit').doc(uid);
+  const lease = { purgeLeaseOwner: 'run-a', purgeLeaseUntil: Date.now() + 60_000 };
+  const write = (allowHeldAccount = false) => db.runTransaction(async (tx) => {
+    const refs = await requireAccountDeletionPurgeLease(tx, uid, 'run-a', allowHeldAccount);
+    tx.update(refs.userRef, { purgePhase: 'data_cleanup' });
+    tx.update(refs.tombstoneRef, { purgePhase: 'data_cleanup' });
+  });
+  try {
+    await userRef.set({ accountStatus: 'deleted', ...lease });
+    await auditRef.set({ status: 'deleted', ...lease });
+    await write();
+    assert.equal((await auditRef.get()).get('purgePhase'), 'data_cleanup');
+
+    await auditRef.update({ purgeLeaseOwner: 'run-b' });
+    await assert.rejects(write(), { code: 'purge/lease-lost' });
+    await auditRef.update(lease);
+    await userRef.update({ purgeLeaseUntil: Date.now() - 1 });
+    await assert.rejects(write(), { code: 'purge/lease-lost' });
+    await userRef.update({ ...lease, legalHold: true });
+    await assert.rejects(write(), { code: 'purge/retention-hold' });
+    await write(true);
+    await userRef.update({ legalHold: false });
+    await auditRef.update({ billingHold: true });
+    await assert.rejects(write(), { code: 'purge/retention-hold' });
+    await auditRef.update({ billingHold: false });
+    await userRef.delete();
+    await assert.rejects(write(), { code: 'purge/lease-lost' });
+    await assert.rejects(write(true), { code: 'purge/lease-lost' });
+    assert.equal((await userRef.get()).exists, false);
+    await userRef.set({ accountStatus: 'active', ...lease });
+    await assert.rejects(write(), { code: 'purge/lease-lost' });
+    await userRef.update({ accountStatus: 'deleted' });
+    await auditRef.delete();
+    await assert.rejects(write(), { code: 'purge/lease-lost' });
+    assert.equal((await auditRef.get()).exists, false);
+  } finally {
+    await Promise.all([userRef.delete(), auditRef.delete()]);
+  }
 });

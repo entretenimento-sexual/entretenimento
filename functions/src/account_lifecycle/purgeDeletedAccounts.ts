@@ -34,6 +34,7 @@ import {
 } from './account-deletion-purge.policy';
 import {
   isPurgeCandidate,
+  requireAccountDeletionPurgeLease,
   reserveAccountDeletionPurgeBatch,
 } from './account-deletion-purge-queue.firestore';
 import {
@@ -137,7 +138,7 @@ export const purgeDeletedAccounts = onSchedule(
           now
         );
 
-        const authResult = await deleteAuthUser(candidate, now);
+        const authResult = await deleteAuthUser(candidate, executionId, now);
         if (!authResult.success) {
           await schedulePurgeRetry({
             candidate,
@@ -330,7 +331,7 @@ async function claimDeletion(
     const attemptCount = normalizePurgeAttemptCount(
       currentUser.purgeAttemptCount
     ) + 1;
-    const leaseUntil = now + ACCOUNT_DELETION_PURGE_LEASE_MS;
+    const leaseUntil = Date.now() + ACCOUNT_DELETION_PURGE_LEASE_MS;
     const operationalPatch = {
       purgeAttemptCount: attemptCount,
       purgeLastAttemptAt: now,
@@ -432,22 +433,11 @@ async function markPurgePhase(
   now: number
 ): Promise<void> {
   await db.runTransaction(async (tx: FirebaseFirestore.Transaction) => {
-    const userRef = db.collection('users').doc(uid);
-    const tombstoneRef = db.collection('deleted_accounts_audit').doc(uid);
-    const userSnapshot = await tx.get(userRef);
-
-    if (userSnapshot.exists) {
-      const user = (userSnapshot.data() ?? {}) as PurgeUserDoc;
-      if (String(user.purgeLeaseOwner ?? '') !== executionId) {
-        throw Object.assign(new Error('Purge lease ownership lost.'), {
-          code: 'purge/lease-lost',
-        });
-      }
-      tx.update(userRef, {
-        purgePhase: phase,
-        purgeLastAttemptAt: now,
-      });
-    }
+    const { userRef, tombstoneRef } = await requireAccountDeletionPurgeLease(tx, uid, executionId);
+    tx.update(userRef, {
+      purgePhase: phase,
+      purgeLastAttemptAt: now,
+    });
 
     tx.set(
       tombstoneRef,
@@ -463,46 +453,42 @@ async function markPurgePhase(
 
 async function deleteAuthUser(
   candidate: PurgeCandidate,
+  executionId: string,
   now: number
 ): Promise<AuthDeletionResult> {
+  let result: AuthDeletionResult = { success: true };
   try {
     await auth.deleteUser(candidate.uid);
   } catch (error: unknown) {
-    const sanitized = sanitizePurgeError(error);
-
-    if (sanitized.code !== 'auth/user-not-found') {
-      await db
-        .collection('deleted_accounts_audit')
-        .doc(candidate.uid)
-        .set(
-          {
-            authDeletionStatus: 'failed',
-            authDeletionErrorCode: sanitized.code,
-            authDeletionErrorCategory: sanitized.category,
-            authDeletionLastAttemptAt: now,
-            updatedAt: now,
-          },
-          { merge: true }
-        );
-      return { success: false, error };
+    if (sanitizePurgeError(error).code !== 'auth/user-not-found') {
+      result = { success: false, error };
     }
   }
 
-  await db
-    .collection('deleted_accounts_audit')
-    .doc(candidate.uid)
-    .set(
-      {
+  // A chamada ao Auth não pode ser desfeita; o resultado não pode sobrescrever
+  // o registro de outra execução. Retenção nova impede a próxima fase.
+  await db.runTransaction(async (tx) => {
+    const { tombstoneRef } = await requireAccountDeletionPurgeLease(tx, candidate.uid, executionId, true);
+    if (result.success) {
+      tx.update(tombstoneRef, {
         authDeletionStatus: 'success',
         authDeletionErrorCode: FieldValue.delete(),
         authDeletionErrorCategory: FieldValue.delete(),
         authDeletedAt: now,
         updatedAt: now,
-      },
-      { merge: true }
-    );
-
-  return { success: true };
+      });
+    } else {
+      const sanitized = sanitizePurgeError(result.error);
+      tx.update(tombstoneRef, {
+        authDeletionStatus: 'failed',
+        authDeletionErrorCode: sanitized.code,
+        authDeletionErrorCategory: sanitized.category,
+        authDeletionLastAttemptAt: now,
+        updatedAt: now,
+      });
+    }
+  });
+  return result;
 }
 
 async function persistDataDeletionPlan(input: {
@@ -513,58 +499,52 @@ async function persistDataDeletionPlan(input: {
   now: number;
 }): Promise<void> {
   const { candidate, executionId, plan, execution, now } = input;
-  const batch = db.batch();
-  const userRef = db.collection('users').doc(candidate.uid);
-  const tombstoneRef = db
-    .collection('deleted_accounts_audit')
-    .doc(candidate.uid);
-  const executionAuditRef = db
-    .collection('account_data_deletion_audit')
-    .doc();
+  const executionAuditRef = db.collection('account_data_deletion_audit').doc();
+  await db.runTransaction(async (tx) => {
+    const { userRef, tombstoneRef } = await requireAccountDeletionPurgeLease(tx, candidate.uid, executionId);
+    tx.set(
+      tombstoneRef,
+      {
+        purgePhase: 'data_cleanup',
+        dataRetentionPolicyVersion: plan.policyVersion,
+        dataDeletionStatus: plan.status,
+        dataDeletionCompletedDomains: plan.completedDomains,
+        dataDeletionBlockers: plan.blockingDomains,
+        dataDeletionPlan: plan.steps,
+        dataDeletionDomainProgress: execution.results,
+        dataDeletionLastPlannedAt: now,
+        updatedAt: now,
+      },
+      { merge: true }
+    );
 
-  batch.set(
-    tombstoneRef,
-    {
+    tx.update(userRef, {
       purgePhase: 'data_cleanup',
-      dataRetentionPolicyVersion: plan.policyVersion,
-      dataDeletionStatus: plan.status,
-      dataDeletionCompletedDomains: plan.completedDomains,
-      dataDeletionBlockers: plan.blockingDomains,
-      dataDeletionPlan: plan.steps,
-      dataDeletionDomainProgress: execution.results,
-      dataDeletionLastPlannedAt: now,
-      updatedAt: now,
-    },
-    { merge: true }
-  );
+      purgeLastAttemptAt: now,
+      purgeBlockedReason:
+        plan.status === 'blocked'
+          ? 'data-cleanup-incomplete'
+          : FieldValue.delete(),
+      purgeBlockedDomains:
+        plan.status === 'blocked'
+          ? plan.blockingDomains
+          : FieldValue.delete(),
+    });
 
-  batch.update(userRef, {
-    purgePhase: 'data_cleanup',
-    purgeLastAttemptAt: now,
-    purgeBlockedReason:
-      plan.status === 'blocked'
-        ? 'data-cleanup-incomplete'
-        : FieldValue.delete(),
-    purgeBlockedDomains:
-      plan.status === 'blocked'
-        ? plan.blockingDomains
-        : FieldValue.delete(),
+    tx.set(executionAuditRef, {
+      uid: candidate.uid,
+      candidateReference: candidate.reference,
+      executionId,
+      policyVersion: plan.policyVersion,
+      planStatus: plan.status,
+      completedDomains: plan.completedDomains,
+      blockingDomains: plan.blockingDomains,
+      domainResults: execution.results,
+      createdAt: now,
+      source: 'scheduled-account-purge',
+    });
+
   });
-
-  batch.set(executionAuditRef, {
-    uid: candidate.uid,
-    candidateReference: candidate.reference,
-    executionId,
-    policyVersion: plan.policyVersion,
-    planStatus: plan.status,
-    completedDomains: plan.completedDomains,
-    blockingDomains: plan.blockingDomains,
-    domainResults: execution.results,
-    createdAt: now,
-    source: 'scheduled-account-purge',
-  });
-
-  await batch.commit();
 }
 
 async function finalizePrivateUserDeletion(
@@ -574,41 +554,8 @@ async function finalizePrivateUserDeletion(
   now: number
 ): Promise<FinalizeDeletionResult> {
   return db.runTransaction(async (tx: FirebaseFirestore.Transaction) => {
-    const userRef = db.collection('users').doc(candidate.uid);
-    const tombstoneRef = db
-      .collection('deleted_accounts_audit')
-      .doc(candidate.uid);
-    const currentSnapshot = await tx.get(userRef);
-
-    if (!currentSnapshot.exists) {
-      tx.set(
-        tombstoneRef,
-        {
-          purgePhase: 'completed',
-          purgeLeaseOwner: FieldValue.delete(),
-          purgeLeaseUntil: FieldValue.delete(),
-          purgeNextAttemptAt: FieldValue.delete(),
-          firestoreDeletionStatus: 'success',
-          firestoreDeletedAt: now,
-          dataDeletionStatus: 'ready',
-          dataDeletionBlockers: [],
-          updatedAt: now,
-        },
-        { merge: true }
-      );
-      return 'success';
-    }
-
-    const currentUser = (currentSnapshot.data() ?? {}) as PurgeUserDoc;
-    if (
-      String(currentUser.accountStatus ?? '') !== 'deleted' ||
-      currentUser.legalHold === true ||
-      currentUser.billingHold === true ||
-      String(currentUser.purgeLeaseOwner ?? '') !== executionId ||
-      !canFinalizePrivateUserDeletion(plan)
-    ) {
-      return 'retry';
-    }
+    if (!canFinalizePrivateUserDeletion(plan)) return 'retry';
+    const { userRef, tombstoneRef } = await requireAccountDeletionPurgeLease(tx, candidate.uid, executionId);
 
     createLifecycleAudit(tx, {
       uid: candidate.uid,
@@ -668,38 +615,22 @@ async function schedulePurgeRetry(input: {
     : 'retry_scheduled';
 
   await db.runTransaction(async (tx: FirebaseFirestore.Transaction) => {
-    const userRef = db.collection('users').doc(candidate.uid);
-    const tombstoneRef = db
-      .collection('deleted_accounts_audit')
-      .doc(candidate.uid);
-    const userSnapshot = await tx.get(userRef);
-
-    if (userSnapshot.exists) {
-      const user = (userSnapshot.data() ?? {}) as PurgeUserDoc;
-      const leaseOwner = String(user.purgeLeaseOwner ?? '');
-
-      if (leaseOwner && leaseOwner !== executionId) {
-        throw Object.assign(new Error('Purge lease ownership lost.'), {
-          code: 'purge/lease-lost',
-        });
-      }
-
-      tx.update(userRef, {
-        purgePhase: retryPhase,
-        purgeNextAttemptAt: retry.retryAt,
-        purgeLeaseOwner: FieldValue.delete(),
-        purgeLeaseUntil: FieldValue.delete(),
-        purgeLastErrorCode: sanitized.code,
-        purgeLastErrorCategory: sanitized.category,
-        purgeLastErrorPhase: phase,
-        purgeBlockedReason:
-          phase === 'blocked'
-            ? 'data-cleanup-incomplete'
-            : 'retry-scheduled',
-        purgeBlockedDomains: blockingDomains,
-        purgeLastAttemptAt: now,
-      });
-    }
+    const { userRef, tombstoneRef } = await requireAccountDeletionPurgeLease(tx, candidate.uid, executionId, true);
+    tx.update(userRef, {
+      purgePhase: retryPhase,
+      purgeNextAttemptAt: retry.retryAt,
+      purgeLeaseOwner: FieldValue.delete(),
+      purgeLeaseUntil: FieldValue.delete(),
+      purgeLastErrorCode: sanitized.code,
+      purgeLastErrorCategory: sanitized.category,
+      purgeLastErrorPhase: phase,
+      purgeBlockedReason:
+        phase === 'blocked'
+          ? 'data-cleanup-incomplete'
+          : 'retry-scheduled',
+      purgeBlockedDomains: blockingDomains,
+      purgeLastAttemptAt: now,
+    });
 
     tx.set(
       tombstoneRef,
