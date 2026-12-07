@@ -1,7 +1,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
-import { resolveModerationLegalReviewCandidate, resolveModerationLegalReviewReason } from './moderation-legal-review.handler';
+import {
+  resolveModerationLegalReviewCandidate,
+  resolveModerationLegalReviewReason,
+} from './moderation-legal-review.handler';
 
 test('legal review reason follows the shared restricted evidence policy', () => {
   for (const reason of [
