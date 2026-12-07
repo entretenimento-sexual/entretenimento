@@ -172,14 +172,20 @@ const adminGuardSource = fs.readFileSync(
 );
 for (const required of [
   'getDocFromServer',
-  "doc(firestore, 'users', uid)",
-  "account['accountStatus']",
-  "account['role'] === 'admin'",
-  "account['suspended'] !== true",
+  "doc(firestore, 'users', actor.uid)",
+  "token?.claims['admin'] !== true",
+  'auth.currentUser !== actor',
+  'auth.currentUser === actor && adminPrivilegeSnapshotAllows(',
+  'snapshot.exists() ? snapshot.data() : null',
+  'snapshot.metadata.fromCache',
+  'snapshot.metadata.hasPendingWrites',
 ]) {
   if (!adminGuardSource.includes(required)) {
     credentialViolations.push('Guard admin não verifica privilégio atual: ' + required);
   }
+}
+if (!/import\s*{\s*adminPrivilegeSnapshotAllows\s*}\s*from\s*['"][^'"]*admin-privilege-watch\.service['"]/.test(adminGuardSource)) {
+  credentialViolations.push('Guard admin deve consumir a política compartilhada de privilégio.');
 }
 
 // Dashboard e listener precisam preservar a revogação reativa.
@@ -201,17 +207,41 @@ for (const required of [
 }
 for (const required of [
   'onSnapshot(',
-  'snapshot.metadata.fromCache',
-  'adminPrivilegeSnapshotAllows(value, snapshot.metadata.fromCache)',
-  "value['role'] === 'admin'",
+  'includeMetadataChanges: true',
   'subscriber.error(error)',
 ]) {
   if (!adminPrivilegeWatchSource.includes(required)) {
     credentialViolations.push('Listener admin deve observar revogação: ' + required);
   }
 }
-if (!/return\s+!fromCache\s*&&\s*!!value/.test(adminPrivilegeWatchSource)) {
-  credentialViolations.push('Listener admin deve negar snapshots de cache.');
+if (!/subscriber\.next\(adminPrivilegeSnapshotAllows\(\s*value,\s*snapshot\.metadata\.fromCache,\s*snapshot\.metadata\.hasPendingWrites\s*\)\)/.test(adminPrivilegeWatchSource)) {
+  credentialViolations.push('Listener admin deve usar a política compartilhada com ambos os metadados.');
+}
+const adminPolicy = adminPrivilegeWatchSource.slice(
+  adminPrivilegeWatchSource.indexOf('export function adminPrivilegeSnapshotAllows'),
+  adminPrivilegeWatchSource.indexOf('@Injectable')
+);
+for (const required of [
+  "value['accountStatus'] === 'active'",
+  "value['suspended'] !== true",
+  "value['accountLocked'] !== true",
+  "value['interactionBlocked'] !== true",
+  "value['loginAllowed'] !== false",
+  "value['deletionRequestedAt'] == null",
+  "value['ageReverificationRestrictedAt'] == null",
+  "value['role'] === 'admin'",
+  "value['admin'] === true",
+  "value['superadmin'] === true",
+  "hasAdminRole(value['roles'])",
+  "hasAdminRole(value['staffRoles'])",
+  "role === 'admin' || role === 'superadmin'",
+]) {
+  if (!adminPolicy.includes(required)) {
+    credentialViolations.push('Política admin compartilhada deve preservar a condição: ' + required);
+  }
+}
+if (!/return\s+!fromCache\s*&&\s*!hasPendingWrites\s*&&\s*!!value/.test(adminPolicy)) {
+  credentialViolations.push('Política admin deve negar cache, escrita pendente e documento ausente.');
 }
 
 // Revogação de staff não pode depender exclusivamente de claims do JWT.
