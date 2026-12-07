@@ -1,3 +1,6 @@
+/** Bound revocation history per access namespace; overflow rotates the entire namespace. */
+export const PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES = 512;
+
 interface PublicMediaAssetVersionInput {
   readonly assetVersion?: unknown;
   readonly publishedAt?: unknown;

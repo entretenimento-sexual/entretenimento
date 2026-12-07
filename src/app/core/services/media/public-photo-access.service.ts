@@ -20,7 +20,10 @@ import { MediaApplicationErrorService } from './media-application-error.service'
 import {
   normalizeOfficialMediaContextProjection,
 } from './official-media-context.projection';
-import { buildPublicMediaAccessCacheKey } from './public-media-access-cache-key';
+import {
+  buildPublicMediaAccessCacheKey,
+  PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES,
+} from './public-media-access-cache-key';
 import { PublicPhotoOwnerEnrichmentService } from './public-photo-owner-enrichment.service';
 
 interface PublicPhotoAccessRequestItem {
@@ -112,9 +115,14 @@ export class PublicPhotoAccessService {
     const photoId = String(candidate?.id ?? '').trim();
     if (!ownerUid || !photoId) return;
 
-    this.invalidationRevisionByPhoto.set(
-      this.buildIdentityKey(ownerUid, photoId), ++this.invalidationSequence
-    );
+    const identityKey = this.buildIdentityKey(ownerUid, photoId);
+    // Never evict a single fence: a delayed request could otherwise see
+    // revision zero again. Rotate the entire access namespace on overflow.
+    if (!this.invalidationRevisionByPhoto.has(identityKey) &&
+        this.invalidationRevisionByPhoto.size >= PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES) {
+      this.invalidateSessionAccess();
+    }
+    this.invalidationRevisionByPhoto.set(identityKey, ++this.invalidationSequence);
     const prefix = `${this.currentSessionScope()}:public-photo-access:${ownerUid}:${photoId}:`;
     for (const key of this.accessCache.keys()) {
       if (key.startsWith(prefix)) this.accessCache.delete(key);
@@ -343,7 +351,7 @@ export class PublicPhotoAccessService {
 
   private currentSessionScope(): string {
     if (this.lastSessionUid === undefined) {
-      return 'session:pending';
+      return `session:pending:epoch:${this.sessionEpoch}`;
     }
 
     const uidScope = this.lastSessionUid

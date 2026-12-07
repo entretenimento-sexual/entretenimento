@@ -19,7 +19,10 @@ import {
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
-import { buildPublicMediaAccessCacheKey } from './public-media-access-cache-key';
+import {
+  buildPublicMediaAccessCacheKey,
+  PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES,
+} from './public-media-access-cache-key';
 import {
   buildPublicVideoKey,
   hydratePublicVideoItem,
@@ -245,9 +248,13 @@ export class PublicVideoAccessService {
     }
 
     const identityKey = buildPublicVideoKey(ownerUid, videoId);
-    this.invalidationRevisionByVideo.set(
-      identityKey, ++this.invalidationSequence
-    );
+    // Never evict a single fence: a delayed request could otherwise see
+    // revision zero again. Rotate the entire access namespace on overflow.
+    if (!this.invalidationRevisionByVideo.has(identityKey) &&
+        this.invalidationRevisionByVideo.size >= PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES) {
+      this.invalidateSessionAccess();
+    }
+    this.invalidationRevisionByVideo.set(identityKey, ++this.invalidationSequence);
 
     const sessionScope = this.currentSessionScope();
     // Remove all binary versions of this video in the current session.
@@ -499,7 +506,7 @@ export class PublicVideoAccessService {
 
   private currentSessionScope(): string {
     if (this.lastSessionUid === undefined) {
-      return 'session:pending';
+      return `session:pending:epoch:${this.sessionEpoch}`;
     }
 
     const uidScope = this.lastSessionUid

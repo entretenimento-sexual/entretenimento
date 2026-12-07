@@ -13,6 +13,7 @@ import {
   PublicPhotoAccessService,
 } from './public-photo-access.service';
 import { PublicPhotoOwnerEnrichmentService } from './public-photo-owner-enrichment.service';
+import { PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES } from './public-media-access-cache-key';
 
 interface TestAccessEntry {
   url: string;
@@ -276,6 +277,49 @@ describe('PublicPhotoAccessService cache boundary', () => {
     }] });
     pending.complete();
     expect(emitted).toEqual([[expect.objectContaining({ id: other.id })]]);
+  });
+
+  it('limita histórico de revogação sem revalidar assinatura pendente ou diferida', () => {
+    const { service, internals } = setup();
+    const candidate = projection();
+    const other = { ...candidate, id: 'photo-other' };
+    const oldKey = internals.buildCacheKey(other);
+    internals.setCachedAccess(oldKey, {
+      url: 'https://signed.example.test/other', expiresAt: Date.now() + 120_000,
+    });
+    const response = (marker: string) => ({ items: [{
+      ownerUid: candidate.ownerUid, photoId: candidate.id,
+      url: 'https://signed.example.test/' + marker, expiresAt: Date.now() + 120_000,
+    }] });
+    const pending = new Subject<ReturnType<typeof response>>();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    request.mockReturnValueOnce(pending);
+    const received: unknown[][] = [];
+    const old$ = service.hydratePublicPhotoUrls$([candidate]);
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => received.push(items));
+    service.invalidatePublicPhotoAccess(candidate);
+    for (let i = 1; i < PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES; i++) {
+      service.invalidatePublicPhotoAccess({ ...candidate, id: 'revoked-' + i });
+    }
+    const history = service as unknown as { invalidationRevisionByPhoto: Map<string, number> };
+    expect(history.invalidationRevisionByPhoto.size).toBe(PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES);
+    service.invalidatePublicPhotoAccess(candidate);
+    expect(internals.buildCacheKey(other)).toBe(oldKey);
+    service.invalidatePublicPhotoAccess({ ...candidate, id: 'overflow' });
+    expect(history.invalidationRevisionByPhoto.size).toBe(1);
+    expect(internals.accessCache.size).toBe(0);
+    expect(internals.buildCacheKey(other)).not.toBe(oldKey);
+    old$.subscribe(items => received.push(items));
+    pending.next(response('stale'));
+    pending.complete();
+    expect(received).toEqual([[], []]);
+    expect(internals.accessCache.size).toBe(0);
+    expect(request).toHaveBeenCalledTimes(1);
+    request.mockReturnValueOnce(of(response('fresh')));
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => received.push(items));
+    expect(received.at(-1)).toEqual([expect.objectContaining({
+      id: candidate.id, url: 'https://signed.example.test/fresh',
+    })]);
   });
 
   it('limpa o cache e muda o namespace quando troca o UID da sessão', () => {

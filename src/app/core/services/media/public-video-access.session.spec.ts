@@ -9,6 +9,7 @@ import { FirestoreContextService } from 'src/app/core/services/data-handling/fir
 import { MediaApplicationErrorService } from './media-application-error.service';
 import { PublicVideoAccessService } from './public-video-access.service';
 import { PublicVideoOwnerEnrichmentService } from './public-video-owner-enrichment.service';
+import { PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES } from './public-media-access-cache-key';
 
 describe('PublicVideoAccessService / session lifecycle', () => {
   let sessionChanges$: Subject<void>;
@@ -472,6 +473,49 @@ describe('PublicVideoAccessService / session lifecycle', () => {
       .toEqual([['video-b']]);
     expect(internal.accessCache.size).toBe(1);
     expect([...internal.accessCache.keys()][0]).toContain('video-b');
+  });
+
+  it('limita histórico de revogação e invalida refresh pendente, diferido e replay', () => {
+    const { service, internal, projection, access } = createInvalidationFixture();
+    const a = projection('video-a');
+    const b = projection('video-b');
+    const c = projection('video-c');
+    const pending = new Subject<{ items: IPublicVideoAccess[] }>();
+    const request = vi.fn()
+      .mockReturnValueOnce(of({ items: [access(a.id, 'old')] }))
+      .mockReturnValueOnce(pending);
+    internal.requestAccessUrls$ = request;
+    const old$ = service.refreshPublicVideoUrl$(a);
+    const results: unknown[] = [];
+    old$.subscribe(item => results.push(item));
+    expect(results[0]).toMatchObject({ url: 'https://example.test/old' });
+    const late: unknown[] = [];
+    service.refreshPublicVideoUrl$(b).subscribe(item => late.push(item));
+    const deferred$ = service.refreshPublicVideoUrl$(c);
+    const oldKey = internal.buildCacheKey(a);
+    service.invalidatePublicVideoAccess(a);
+    for (let i = 1; i < PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES; i++) {
+      service.invalidatePublicVideoAccess(projection('revoked-' + i));
+    }
+    const history = service as unknown as { invalidationRevisionByVideo: Map<string, number> };
+    expect(history.invalidationRevisionByVideo.size).toBe(PUBLIC_MEDIA_INVALIDATION_MAX_ENTRIES);
+    service.invalidatePublicVideoAccess(a);
+    expect(internal.buildCacheKey(a)).toBe(oldKey);
+    service.invalidatePublicVideoAccess(projection('overflow'));
+    expect(history.invalidationRevisionByVideo.size).toBe(1);
+    expect(internal.buildCacheKey(a)).not.toBe(oldKey);
+    expect(internal.accessCache.size).toBe(0);
+    expect(internal.inFlightRefreshes.size).toBe(0);
+    old$.subscribe(item => late.push(item));
+    deferred$.subscribe(item => late.push(item));
+    pending.next({ items: [access(b.id, 'late')] });
+    pending.complete();
+    expect(late).toEqual([null, null, null]);
+    expect(internal.accessCache.size).toBe(0);
+    expect(request).toHaveBeenCalledTimes(2);
+    request.mockReturnValueOnce(of({ items: [access(a.id, 'fresh')] }));
+    service.refreshPublicVideoUrl$(a).subscribe(item => results.push(item));
+    expect(results.at(-1)).toMatchObject({ url: 'https://example.test/fresh' });
   });
 
   it('invalida todas as versões mesmo se a projeção foi moderada', () => {
