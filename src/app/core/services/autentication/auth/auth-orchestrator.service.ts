@@ -92,6 +92,7 @@ export class AuthOrchestratorService {
   private watchersOn = false;
 
   private sessionUid: string | null = null;
+  private sessionUser: User | null = null;
   private sessionGeneration = 0;
   private postLoginUid: string | null = null;
 
@@ -226,8 +227,8 @@ export class AuthOrchestratorService {
       return;
     }
 
-    if (this.sessionUid !== ctx.uid) {
-      this.handleUidChange(ctx.uid);
+    if (this.sessionUid !== ctx.uid || this.sessionUser !== ctx.authUser) {
+      this.handleUidChange(ctx.uid, ctx.authUser);
     }
 
     this.refreshGraceWindow(ctx.authUser);
@@ -277,7 +278,7 @@ export class AuthOrchestratorService {
    * Regras:
    * - se ready mudou => contexto mudou
    * - se routerReady mudou => contexto mudou
-   * - se uid mudou => contexto mudou
+   * - se uid ou objeto User mudou => contexto mudou
    * - se blockedReason mudou => contexto mudou
    * - com uid presente, rota e estado do auth-flow também entram na comparação
    */
@@ -288,7 +289,7 @@ export class AuthOrchestratorService {
     if (!curr.ready) return true;
     if (!curr.routerReady) return true;
 
-    if (prev.uid !== curr.uid) return false;
+    if (prev.uid !== curr.uid || prev.authUser !== curr.authUser) return false;
     if (prev.blockedReason !== curr.blockedReason) return false;
     if (prev.accountStatus !== curr.accountStatus) return false;
     if (prev.lifecycleBlocked !== curr.lifecycleBlocked) return false;
@@ -371,6 +372,7 @@ export class AuthOrchestratorService {
    */
   private handleNoAuthUser(): void {
     this.sessionUid = null;
+    this.sessionUser = null;
     this.appBlock.clear();
     this.stopRuntimeSideEffects();
     this.resetTransientSessionState();
@@ -379,14 +381,17 @@ export class AuthOrchestratorService {
   }
 
   /**
-   * Troca de UID:
+   * Troca de identidade operacional (inclusive novo User com mesmo UID):
    * - zera bloqueio local do ciclo anterior
    * - reinicia watchers/efeitos que dependem do usuário
    * - preserva a responsabilidade do perfil runtime fora deste service
    */
-  private handleUidChange(uid: string): void {
+  private handleUidChange(uid: string, authUser = this.authSession.currentAuthUser): void {
     const previousUid = this.sessionUid;
+    const previousUser = this.sessionUser;
     this.sessionUid = uid;
+    this.sessionUser = authUser ?? null;
+    if (previousUser && previousUser !== this.sessionUser) this.sessionMonitor.stop();
     if (this.appBlock.invalidationSnapshot && this.appBlock.invalidationSnapshot.uid !== uid) {
       this.appBlock.forgetInvalidation();
     }
@@ -461,9 +466,14 @@ export class AuthOrchestratorService {
     this.clearMissingDocProbe();
 
     const delay = Math.max(this.freshUntil - Date.now(), 0) + 150;
+    const generation = this.sessionGeneration;
+    const termination = this.authSession.terminationVersionSnapshot;
 
     this.missingDocProbeId = setTimeout(() => {
+      if (generation !== this.sessionGeneration ||
+          termination !== this.authSession.terminationVersionSnapshot) return;
       this.missingDocProbeId = null;
+      if (!this.isCurrentSession(uid)) return;
 
       this.confirmAndSignOutIfMissing(uid, reason).catch((err) => {
         this.reportSilent(err, {
@@ -489,6 +499,7 @@ export class AuthOrchestratorService {
   ): Promise<void> {
     if (!this.isCurrentSession(uid)) return;
     const generation = this.sessionGeneration;
+    const termination = this.authSession.terminationVersionSnapshot;
     const allowAct = this.sawUserDocOnce || Date.now() > this.freshUntil;
 
     if (!allowAct) {
@@ -500,6 +511,7 @@ export class AuthOrchestratorService {
     if (
       !stillMissing ||
       this.sessionGeneration !== generation ||
+      termination !== this.authSession.terminationVersionSnapshot ||
       !this.isCurrentSession(uid)
     ) return;
 
@@ -508,6 +520,7 @@ export class AuthOrchestratorService {
 
   private isCurrentSession(uid: string): boolean {
     return this.sessionUid === uid &&
+      this.sessionUser === this.authSession.currentAuthUser &&
       this.authSession.currentAuthUser?.uid === uid &&
       !this.authSession.isTerminatingSnapshot;
   }
@@ -606,10 +619,14 @@ export class AuthOrchestratorService {
     const uid = ctx.uid;
     if (!uid || this.router.currentNavigation()) return;
     const redirectTo = ctx.navPath === '/conta/status' ? null : ctx.url;
+    const generation = this.sessionGeneration;
+    const termination = this.authSession.terminationVersionSnapshot;
 
     firstValueFrom(this.postAuthNavigation.resolveForCurrentSession$(uid, redirectTo))
       .then((target) => {
         if (this.router.url !== ctx.url || this.router.currentNavigation() ||
+            generation !== this.sessionGeneration ||
+            termination !== this.authSession.terminationVersionSnapshot ||
             !this.isCurrentSession(uid)) return;
         return this.router.navigateByUrl(target, { replaceUrl: true });
       })

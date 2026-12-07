@@ -41,6 +41,7 @@ describe('AuthOrchestratorService canonical errors', () => {
     const authSession = {
       currentAuthUser: { uid: 'user-a' },
       isTerminatingSnapshot: false,
+      terminationVersionSnapshot: 0,
     };
     const userRepo = { confirmUserDocMissing$: vi.fn() };
     const service = new AuthOrchestratorService(
@@ -227,6 +228,91 @@ describe('AuthOrchestratorService canonical errors', () => {
 
       expect(appBlock.set).not.toHaveBeenCalled();
     }
+  });
+
+  it('descarta resposta antiga mesmo antes da emissão do novo objeto User com mesmo UID', async () => {
+    const { service, authSession, userRepo, appBlock } = createHarness();
+    const result$ = new Subject<boolean>();
+    userRepo.confirmUserDocMissing$.mockReturnValue(result$);
+    const target = service as unknown as {
+      sawUserDocOnce: boolean;
+      handleUidChange(uid: string): void;
+      confirmAndSignOutIfMissing(uid: string, reason: 'deleted'): Promise<void>;
+    };
+    target.handleUidChange('user-a');
+    target.sawUserDocOnce = true;
+    const confirmation = target.confirmAndSignOutIfMissing('user-a', 'deleted');
+    expect(userRepo.confirmUserDocMissing$).toHaveBeenCalledOnce();
+
+    authSession.currentAuthUser = { uid: 'user-a' };
+    result$.next(true);
+    await confirmation;
+    expect(appBlock.set).not.toHaveBeenCalled();
+  });
+
+  it('descarta confirmação anterior a um encerramento revertido da mesma sessão', async () => {
+    const { service, authSession, userRepo, appBlock } = createHarness();
+    const result$ = new Subject<boolean>();
+    userRepo.confirmUserDocMissing$.mockReturnValue(result$);
+    const target = service as unknown as {
+      sawUserDocOnce: boolean;
+      handleUidChange(uid: string): void;
+      confirmAndSignOutIfMissing(uid: string, reason: 'deleted'): Promise<void>;
+    };
+    target.handleUidChange('user-a');
+    target.sawUserDocOnce = true;
+    const confirmation = target.confirmAndSignOutIfMissing('user-a', 'deleted');
+    expect(userRepo.confirmUserDocMissing$).toHaveBeenCalledOnce();
+
+    authSession.terminationVersionSnapshot++;
+    result$.next(true);
+    await confirmation;
+    expect(appBlock.set).not.toHaveBeenCalled();
+  });
+
+  it('reinicia efeitos e watchers quando o SDK substitui User sem alterar UID', () => {
+    const users = new BehaviorSubject({ uid: 'a', emailVerified: true });
+    const routes = new BehaviorSubject({
+      currentUrl: '/dashboard',
+      navPath: '/dashboard',
+      routerReady: true,
+      inRegistrationFlow: false,
+    });
+    const profiles = new BehaviorSubject({ uid: 'a', accountStatus: 'active', profileCompleted: true });
+    const watch$ = vi.fn(() => NEVER);
+    const run$ = vi.fn((_user: unknown) => NEVER);
+    const sessionMonitor = { start: vi.fn(), stop: vi.fn() };
+    const authSession = {
+      ready$: of(true), authUser$: users,
+      get currentAuthUser() { return users.value; },
+      isTerminatingSnapshot: false,
+    };
+    const service = new AuthOrchestratorService(
+      authSession as unknown as AuthSessionService,
+      { context$: routes } as unknown as AuthRouteContextService,
+      { watch$ } as unknown as AuthUserDocumentWatchService,
+      sessionMonitor as unknown as AuthSessionMonitorService,
+      { run$ } as unknown as AuthPostLoginEffectsService,
+      {} as UserRepositoryService,
+      { url: '/dashboard' } as never,
+      { report: vi.fn() } as unknown as ApplicationErrorService,
+      new AuthAppBlockService(),
+      { user$: profiles } as unknown as CurrentUserStoreService,
+      { log: vi.fn() } as unknown as PrivacyDebugLoggerService,
+      {} as never
+    );
+
+    service.start();
+    const previous = users.value;
+    expect(run$).toHaveBeenCalledExactlyOnceWith(previous);
+    users.next(previous);
+    expect(run$).toHaveBeenCalledOnce();
+    const next = { ...previous };
+    users.next(next);
+    expect(run$).toHaveBeenCalledTimes(2);
+    expect(run$.mock.calls[1]?.[0]).toBe(next);
+    expect(watch$).toHaveBeenCalledTimes(2);
+    expect(sessionMonitor.stop).toHaveBeenCalledTimes(1);
   });
 
   it('continua processando trocas de conta após falha em um contexto', () => {
