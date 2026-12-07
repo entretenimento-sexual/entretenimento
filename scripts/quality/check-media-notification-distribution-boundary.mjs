@@ -34,6 +34,8 @@ for (const fragment of [
   'canReceiveMediaDistributionNotification',
   'isCurrentMediaNotificationExposure',
   'isCurrentPublicMediaAssetExposure',
+  'resolveMediaNotificationPushBinding',
+  'canSendCurrentMediaDistributionPush',
 ]) requireIncludes(policy, fragment, 'policy drift');
 
 for (const fragment of [
@@ -41,6 +43,8 @@ for (const fragment of [
   'public_profiles/{ownerUid}/{mediaCollection}/{mediaId}',
   'notificationPreferences?.media',
   'transaction.create(notificationRef',
+  'mediaAssetVersion:',
+  'mediaVisibility:',
   'transaction.get(ownerRef)',
   'transaction.get(publicProfileRef)',
   'transaction.get(publicMediaRef)',
@@ -67,7 +71,16 @@ for (const fragment of [
   'canReceiveMediaDistributionNotification',
   'evaluateCanonicalOwnerLifecycle',
   'push de Media suprimido por bloqueio bilateral',
+  'resolveMediaNotificationPushBinding(notification)',
+  'canSendCurrentMediaDistributionPush({',
+  'reciprocalFriendship: ownerFriend.exists && recipientFriend.exists',
+  'validatesMediaExposureImmediatelyBeforeDelivery',
 ]) requireIncludes(push, fragment, 'push revalidation drift');
+
+if (push.indexOf('if (!canSendCurrentMediaDistributionPush({') < push.indexOf('if (targets.length === 0) return;') ||
+    push.indexOf('if (!canSendCurrentMediaDistributionPush({') > push.indexOf('getMessaging().sendEach(')) {
+  throw new Error('[media-notification-distribution] final exposure gate must precede external delivery after device validation');
+}
 
 requireIncludes(shadow, 'eligibleForNotifications: false', 'trend shadow must remain ineligible for notifications');
 requireIncludes(rules, 'match /media_notification_delivery_state/{userId}', 'cap state must remain backend-only');

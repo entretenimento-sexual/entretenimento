@@ -15,7 +15,9 @@ import {
 import {evaluateOperationalCostBudget} from '../shared/observability/operational-cost-budget.policy';
 import {
   canReceiveMediaDistributionNotification,
+  canSendCurrentMediaDistributionPush,
   isMediaDistributionNotificationType,
+  resolveMediaNotificationPushBinding,
 } from '../media/application/media-notification-distribution.policy';
 import {
   evaluateCanonicalOwnerLifecycle,
@@ -91,6 +93,9 @@ export const sendNotification = onDocumentCreated(
     const db = getFirestore();
     const isMediaDistributionPush =
       isMediaDistributionNotificationType(notificationType);
+    const mediaBinding = isMediaDistributionPush
+      ? resolveMediaNotificationPushBinding(notification)
+      : null;
     let mediaActorUid = '';
     let mediaActorUser: FirebaseFirestore.DocumentData | null = null;
 
@@ -142,7 +147,7 @@ export const sendNotification = onDocumentCreated(
     }
 
     if (isMediaDistributionPush) {
-      mediaActorUid = String(notification?.actorUid ?? '').trim();
+      mediaActorUid = mediaBinding?.ownerUid ?? '';
 
       if (!mediaActorUid || mediaActorUid === recipientId) {
         console.warn('[sendNotification] push de Media sem ator válido', {
@@ -377,6 +382,65 @@ export const sendNotification = onDocumentCreated(
       }
     }
 
+    if (isMediaDistributionPush) {
+      if (!mediaBinding) return;
+      try {
+        const {ownerUid, mediaId, mediaType} = mediaBinding;
+        const publicCollection = mediaType === 'photo' ? 'public_photos' : 'public_videos';
+        const publicationCollection = mediaType === 'photo' ? 'photo_publications' : 'video_publications';
+        const [actorBlockPath, recipientBlockPath] = buildBilateralBlockPaths(
+          ownerUid, recipientId
+        );
+        // One last bounded batch, after device and token ownership validation.
+        const [
+          owner, profile, media, publication, ownerFriend, recipientFriend,
+          actorBlock, recipientBlock, recipient, preferences,
+        ] = await db.getAll(
+          db.doc(`users/${ownerUid}`),
+          db.doc(`public_profiles/${ownerUid}`),
+          db.doc(`public_profiles/${ownerUid}/${publicCollection}/${mediaId}`),
+          db.doc(`users/${ownerUid}/${publicationCollection}/${mediaId}`),
+          db.doc(`users/${ownerUid}/friends/${recipientId}`),
+          db.doc(`users/${recipientId}/friends/${ownerUid}`),
+          db.doc(actorBlockPath),
+          db.doc(recipientBlockPath),
+          userRef,
+          db.doc(`preferences/${recipientId}`)
+        );
+        if (!canSendCurrentMediaDistributionPush({
+          binding: mediaBinding,
+          owner: owner.data(),
+          publicProfile: profile.data(),
+          publicMedia: media.data(),
+          publication: publication.data(),
+          recipientUid: recipientId,
+          recipient: recipient.data(),
+          reciprocalFriendship: ownerFriend.exists && recipientFriend.exists,
+          bilateralBlock: isBilateralBlockActive({
+            actorBlock: actorBlock.data() ?? null,
+            targetBlock: recipientBlock.data() ?? null,
+          }),
+          preferenceEnabled: isPushNotificationEnabledByPreference(
+            'media', preferences.data()?.notificationPreferences
+          ),
+          nowMs: Date.now(),
+        })) {
+          console.info('[sendNotification] push de Media suprimido por exposição vigente', {
+            notificationId,
+            notificationType,
+          });
+          return;
+        }
+      } catch (error) {
+        console.error('[sendNotification] falha na revalidação final de Media', {
+          notificationId,
+          notificationType,
+          errorCode: toSafeErrorCode(error),
+        });
+        return;
+      }
+    }
+
     // Stable opaque identity for replacement of duplicate visible Web alerts.
     const webPushEventId = createHash('sha256').update(notificationId).digest('hex');
     const pushContent = buildPrivatePushContent();
@@ -485,6 +549,7 @@ export const sendNotification = onDocumentCreated(
       usesNeutralExternalContent: true,
       targetsFreshRegistryOnly: true,
       validatesCanonicalTokenOwnership: true,
+      validatesMediaExposureImmediatelyBeforeDelivery: isMediaDistributionPush,
       validatesCommunityMembershipImmediatelyBeforeDelivery:
         preferenceKey === 'communities',
       hasExplicitDeliveryTtl: true,

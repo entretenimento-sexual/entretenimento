@@ -182,6 +182,70 @@ export function isCurrentMediaNotificationExposure(input: {
   });
 }
 
+export interface MediaNotificationPushBinding {
+  ownerUid: string;
+  mediaType: MediaDistributionType;
+  mediaId: string;
+  assetVersion: number;
+  visibility: 'PUBLIC' | 'FRIENDS';
+}
+
+/** Legacy notifications without an immutable exposure binding remain in-app only. */
+export function resolveMediaNotificationPushBinding(
+  notification: Record<string, unknown> | null | undefined
+): MediaNotificationPushBinding | null {
+  if (!notification) return null;
+  const ownerUid = String(notification['actorUid'] ?? '').trim();
+  const mediaId = String(notification['mediaId'] ?? '').trim();
+  const validId = (value: string) => /^[A-Za-z0-9_-]{1,128}$/.test(value);
+  const mediaType = notification['mediaType'];
+  const assetVersion = notification['mediaAssetVersion'];
+  const visibility = notification['mediaVisibility'];
+  if (!validId(ownerUid) || !validId(mediaId) ||
+      (mediaType !== 'photo' && mediaType !== 'video') ||
+      notification['type'] !== resolveMediaDistributionNotificationType(mediaType) ||
+      typeof assetVersion !== 'number' || !Number.isSafeInteger(assetVersion) ||
+      assetVersion <= 0 || (visibility !== 'PUBLIC' && visibility !== 'FRIENDS')) {
+    return null;
+  }
+  return { ownerUid, mediaId, mediaType, assetVersion, visibility };
+}
+
+export function canSendCurrentMediaDistributionPush(input: {
+  binding: MediaNotificationPushBinding;
+  recipientUid: string;
+  recipient: MediaNotificationRecipientUser | null | undefined;
+  reciprocalFriendship: boolean;
+  bilateralBlock: boolean;
+  preferenceEnabled: boolean;
+  owner: Record<string, unknown> | null | undefined;
+  publicProfile: Record<string, unknown> | null | undefined;
+  publicMedia: Record<string, unknown> | null | undefined;
+  publication: Record<string, unknown> | null | undefined;
+  nowMs: number;
+}): boolean {
+  const { binding, recipientUid, recipient } = input;
+  if (!input.reciprocalFriendship || input.bilateralBlock || !input.preferenceEnabled ||
+      !canReceiveMediaDistributionNotification(recipient, recipientUid, binding.ownerUid) ||
+      input.publicMedia?.['id'] !== binding.mediaId ||
+      input.publication?.[binding.mediaType === 'photo' ? 'photoId' : 'videoId'] !== binding.mediaId) {
+    return false;
+  }
+  return isCurrentMediaNotificationExposure({
+    eventProjection: {
+      ownerUid: binding.ownerUid,
+      assetVersion: binding.assetVersion,
+      visibility: binding.visibility,
+    },
+    ownerUid: binding.ownerUid,
+    owner: input.owner,
+    publicProfile: input.publicProfile,
+    publicMedia: input.publicMedia,
+    publication: input.publication,
+    nowMs: input.nowMs,
+  });
+}
+
 export function buildMediaDistributionNotificationId(input: {
   recipientUid: string;
   ownerUid: string;

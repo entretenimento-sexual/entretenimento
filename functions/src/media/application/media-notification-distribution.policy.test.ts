@@ -14,6 +14,8 @@ import {
   resolveMediaDistributionType,
   shouldDistributeApprovedMedia,
   isCurrentMediaNotificationExposure,
+  canSendCurrentMediaDistributionPush,
+  resolveMediaNotificationPushBinding,
 } from './media-notification-distribution.policy';
 
 describe('media notification distribution policy', () => {
@@ -83,6 +85,62 @@ describe('media notification distribution policy', () => {
     assert.equal(isCurrentMediaNotificationExposure({
       ...input, eventProjection: { ...publicMedia, visibility: 'PUBLIC' },
     }), false);
+  });
+
+  it('requires a versioned, typed notification binding before external push', () => {
+    const notification = {
+      actorUid: 'owner', mediaId: 'photo-1', mediaType: 'photo',
+      type: 'media.photo.published', mediaAssetVersion: 1700000000000,
+      mediaVisibility: 'PUBLIC',
+    };
+    assert.deepEqual(resolveMediaNotificationPushBinding(notification), {
+      ownerUid: 'owner', mediaId: 'photo-1', mediaType: 'photo',
+      assetVersion: 1700000000000, visibility: 'PUBLIC',
+    });
+    for (const change of [
+      { mediaAssetVersion: undefined }, { mediaAssetVersion: NaN },
+      { mediaVisibility: undefined }, { mediaVisibility: 'PRIVATE' },
+      { type: 'media.video.published' }, { actorUid: 'bad/path' },
+    ]) {
+      assert.equal(resolveMediaNotificationPushBinding({ ...notification, ...change }), null);
+    }
+  });
+
+  it('suppresses external push after exposure, relationship or preference changes', () => {
+    const nowMs = 1700000000000;
+    const ownerUid = 'owner';
+    const mediaId = 'photo-1';
+    const media = { ownerUid, assetVersion: nowMs, visibility: 'PUBLIC',
+      moderationStatus: 'APPROVED' };
+    const binding = resolveMediaNotificationPushBinding({
+      actorUid: ownerUid, mediaId, mediaType: 'photo',
+      type: 'media.photo.published', mediaAssetVersion: nowMs, mediaVisibility: 'PUBLIC',
+    });
+    assert.ok(binding);
+    const input = {
+      binding, nowMs,
+      owner: { accountStatus: 'active' },
+      publicProfile: { uid: ownerUid },
+      publicMedia: { ...media, id: mediaId },
+      publication: { ...media, photoId: mediaId, isPublished: true },
+      recipientUid: 'recipient',
+      recipient: { uid: 'recipient', accountStatus: 'active', profileCompleted: true },
+      reciprocalFriendship: true, bilateralBlock: false, preferenceEnabled: true,
+    };
+    assert.equal(canSendCurrentMediaDistributionPush(input), true);
+    for (const change of [
+      { reciprocalFriendship: false }, { bilateralBlock: true },
+      { preferenceEnabled: false }, { recipient: { ...input.recipient, suspended: true } },
+      { owner: { accountStatus: 'suspended' } }, { publicProfile: null },
+      { publicMedia: null }, { publication: null },
+      { publicMedia: { ...input.publicMedia, moderationStatus: 'HIDDEN' } },
+      { publication: { ...input.publication, isPublished: false } },
+      { publication: { ...input.publication, assetVersion: nowMs + 1 } },
+      { publicMedia: { ...input.publicMedia, id: 'other' } },
+      { publicMedia: { ...input.publicMedia, visibility: 'FRIENDS' } },
+    ]) {
+      assert.equal(canSendCurrentMediaDistributionPush({ ...input, ...change }), false);
+    }
   });
 
   it('keeps notification ids stable for dedupe', () => {

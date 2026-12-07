@@ -287,6 +287,8 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
           type: notificationType,
           mediaType,
           mediaId,
+          mediaAssetVersion: after?.['assetVersion'] ?? after?.['publishedAt'],
+          mediaVisibility: after?.['visibility'],
           title: copy.title,
           body: copy.body,
           route: mediaRoute(ownerUid, mediaType),
