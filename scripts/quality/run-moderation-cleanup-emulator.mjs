@@ -77,6 +77,7 @@ try {
   const command = [
     'node --test --test-concurrency=1',
     'functions/lib/media/application/moderation-evidence-cleanup.emulator.test.js',
+    'functions/lib/media/application/moderation-legal-review.emulator.test.js',
   ].join(' ');
   const child = spawn(process.execPath, [
     cli, 'emulators:exec', '--only', 'firestore,storage',
