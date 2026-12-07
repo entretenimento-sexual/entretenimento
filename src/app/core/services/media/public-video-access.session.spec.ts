@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Functions } from '@angular/fire/functions';
-import { BehaviorSubject, Subject } from 'rxjs';
+import { BehaviorSubject, Subject, of } from 'rxjs';
 import type { IPublicVideoAccess, IPublicVideoProjection } from 'src/app/core/interfaces/media/i-public-video-item';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -349,6 +349,37 @@ describe('PublicVideoAccessService / session lifecycle', () => {
       expiresAt: Date.now() + 120_000,
     });
     return { service, internal, projection, access };
+  }
+
+  for (const mode of ['PREVIEW', 'PLAYBACK'] as const) {
+    it('descarta revogação anterior à hidratação do vídeo em ' + mode, () => {
+      const { service, internal, projection, access } = createInvalidationFixture();
+      const a = projection('video-a');
+      const b = projection('video-b');
+      const enrichment = new Subject<IPublicVideoProjection[]>();
+      const enrich = vi.fn(() => enrichment.asObservable());
+      TestBed.inject(PublicVideoOwnerEnrichmentService).enrich$ = enrich;
+      const request = vi.fn(() => of({ items: [access('video-b', 'valid')] }));
+      internal.requestAccessUrls$ = request;
+      const hydrate = (items: IPublicVideoProjection[]) => mode === 'PREVIEW'
+        ? service.hydratePublicVideoPreviews$(items)
+        : service.hydratePublicVideoUrls$(items);
+      const deferred$ = hydrate([a]);
+      const results: unknown[][] = [];
+      hydrate([a, b]).subscribe(items => results.push(items));
+
+      service.invalidatePublicVideoAccess(a);
+      deferred$.subscribe(items => results.push(items));
+      enrichment.next([a, b]);
+      enrichment.complete();
+
+      expect(enrich).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledTimes(1);
+      expect(request).toHaveBeenCalledWith([expect.objectContaining({ id: b.id })], mode);
+      expect(results).toEqual([[], [expect.objectContaining({ id: b.id })]]);
+      expect(internal.accessCache.size).toBe(1);
+      expect([...internal.accessCache.keys()][0]).toContain(b.id);
+    });
   }
 
   it('invalida refresh pendente e replay concluído em nova sessão com mesmo UID', () => {

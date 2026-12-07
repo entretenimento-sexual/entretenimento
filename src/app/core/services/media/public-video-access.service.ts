@@ -107,14 +107,7 @@ export class PublicVideoAccessService {
   hydratePublicVideoPreviews$(
     projections: readonly IPublicVideoProjection[]
   ): Observable<IPublicVideoItem[]> {
-    const sessionScope = this.currentSessionScope();
-    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
-      this.ownerEnrichment.enrich$(projections).pipe(
-        switchMap((enriched) => sessionScope === this.currentSessionScope()
-          ? this.hydrateAccess$(enriched, 'PREVIEW') : of([])),
-        map(items => sessionScope === this.currentSessionScope() ? items : [])
-      )
-    );
+    return this.hydrateWithOwnerEnrichment$(projections, 'PREVIEW');
   }
 
   /**
@@ -124,14 +117,52 @@ export class PublicVideoAccessService {
   hydratePublicVideoUrls$(
     projections: readonly IPublicVideoProjection[]
   ): Observable<IPublicVideoItem[]> {
+    return this.hydrateWithOwnerEnrichment$(projections, 'PLAYBACK');
+  }
+
+  private hydrateWithOwnerEnrichment$(
+    projections: readonly IPublicVideoProjection[],
+    mode: TPublicVideoAccessMode
+  ): Observable<IPublicVideoItem[]> {
     const sessionScope = this.currentSessionScope();
-    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
-      this.ownerEnrichment.enrich$(projections).pipe(
-        switchMap((enriched) => sessionScope === this.currentSessionScope()
-          ? this.hydrateAccess$(enriched, 'PLAYBACK') : of([])),
-        map(items => sessionScope === this.currentSessionScope() ? items : [])
-      )
-    );
+    // Fence deferred subscriptions and enrichment before either can authorize media.
+    const revisions = this.captureInvalidationRevisions(projections);
+    return defer(() => {
+      if (sessionScope !== this.currentSessionScope()) return of([]);
+      const current = projections.filter(item => this.isCurrentVideoRevision(item, revisions));
+      if (!current.length) return of([]);
+      return this.ownerEnrichment.enrich$(current).pipe(
+        switchMap(enriched => sessionScope === this.currentSessionScope()
+          ? this.hydrateAccess$(enriched, mode, revisions) : of([])),
+        map(items => sessionScope === this.currentSessionScope()
+          ? items.filter(item => this.isCurrentVideoRevision(item, revisions)) : [])
+      );
+    });
+  }
+
+  private captureInvalidationRevisions(
+    projections: readonly IPublicVideoProjection[]
+  ): ReadonlyMap<string, number> {
+    const revisions = new Map<string, number>();
+    for (const item of projections) {
+      const ownerUid = item.ownerUid?.trim();
+      const id = item.id?.trim();
+      if (!ownerUid || !id) continue;
+      const key = buildPublicVideoKey(ownerUid, id);
+      revisions.set(key, this.currentInvalidationRevision(key));
+    }
+    return revisions;
+  }
+
+  private isCurrentVideoRevision(
+    item: Pick<IPublicVideoProjection, 'ownerUid' | 'id'>,
+    revisions: ReadonlyMap<string, number>
+  ): boolean {
+    const ownerUid = item.ownerUid?.trim();
+    const id = item.id?.trim();
+    if (!ownerUid || !id) return false;
+    const key = buildPublicVideoKey(ownerUid, id);
+    return revisions.get(key) === this.currentInvalidationRevision(key);
   }
 
   /**
@@ -237,11 +268,13 @@ export class PublicVideoAccessService {
 
   private hydrateAccess$(
     projections: readonly IPublicVideoProjection[],
-    mode: TPublicVideoAccessMode
+    mode: TPublicVideoAccessMode,
+    revisions = this.captureInvalidationRevisions(projections)
   ): Observable<IPublicVideoItem[]> {
     const eligible = projections.flatMap((candidate) => {
       const projection = this.normalizeProjection(candidate);
-      return projection ? [projection] : [];
+      return projection && this.isCurrentVideoRevision(projection, revisions)
+        ? [projection] : [];
     });
 
     if (!eligible.length) {
@@ -251,12 +284,6 @@ export class PublicVideoAccessService {
     const sessionScope = this.currentSessionScope();
     const resolved = new Map<string, IPublicVideoAccess>();
     const pending: IPublicVideoProjection[] = [];
-    const revisions = new Map(
-      eligible.map((projection) => {
-        const identity = buildPublicVideoKey(projection.ownerUid, projection.id);
-        return [identity, this.currentInvalidationRevision(identity)] as const;
-      })
-    );
     const now = Date.now();
 
     for (const projection of eligible) {
@@ -320,9 +347,10 @@ export class PublicVideoAccessService {
             ) {
               continue;
             }
+            const responseNow = Date.now();
             const usable = projection && (mode === 'PLAYBACK'
-              ? isPublicVideoAccessUsable(projection, access, now)
-              : isPublicVideoPreviewAccessUsable(projection, access, now));
+              ? isPublicVideoAccessUsable(projection, access, responseNow)
+              : isPublicVideoPreviewAccessUsable(projection, access, responseNow));
 
             if (!projection || !usable) {
               continue;
