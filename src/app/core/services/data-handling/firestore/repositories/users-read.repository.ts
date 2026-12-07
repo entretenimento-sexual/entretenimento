@@ -18,7 +18,6 @@ import {
   Firestore,
   doc,
   onSnapshot,
-  docSnapshots,
   getDoc,
   getDocFromServer,
   type DocumentSnapshot,
@@ -97,23 +96,33 @@ export class UsersReadRepository {
   }
 
   private watchUserSnapshots$(id: string): Observable<DocumentSnapshot<IUserDados>> {
-    const cached = this.userWatchCache.get(id);
-    if (cached) return cached;
+    // Resolve the active entry on subscription, including retained Observables.
+    // Merely constructing a read must not retain a cache entry.
+    return defer(() => {
+      const cached = this.userWatchCache.get(id);
+      if (cached) return cached;
 
-    const stream$ = new Observable<DocumentSnapshot<IUserDados>>((subscriber) =>
+      const stream$ = defer(() => this.createUserSnapshotSource$(id)).pipe(
+        finalize(() => {
+          if (this.userWatchCache.get(id) === stream$) this.userWatchCache.delete(id);
+        }),
+        shareReplay({ bufferSize: 1, refCount: true })
+      );
+
+      this.userWatchCache.set(id, stream$);
+      return stream$;
+    });
+  }
+
+  private createUserSnapshotSource$(id: string): Observable<DocumentSnapshot<IUserDados>> {
+    return new Observable<DocumentSnapshot<IUserDados>>((subscriber) =>
       runInInjectionContext(this.injector, () => onSnapshot(
         this.userRef(id), { includeMetadataChanges: true }, {
           next: (snap) => subscriber.next(snap),
           error: (err) => subscriber.error(err),
         }
       ))
-    ).pipe(
-      finalize(() => this.userWatchCache.delete(id)),
-      shareReplay({ bufferSize: 1, refCount: true })
     );
-
-    this.userWatchCache.set(id, stream$);
-    return stream$;
   }
 
   getUser$(uid: string): Observable<IUserDados | null> {
@@ -163,8 +172,9 @@ export class UsersReadRepository {
     const id = this.norm(uid);
     if (!id) return of(false);
 
-    const ref = runInInjectionContext(this.injector, () => doc(this.db, 'users', id));
-    return runInInjectionContext(this.injector, () => docSnapshots(ref)).pipe(
+    // Reuse the live document snapshot, without invoking its data converter.
+    // Absence is still a hint; callers must confirm it on the server before action.
+    return this.watchUserSnapshots$(id).pipe(
       map(snap => !snap.exists()),
       catchError(err => {
         this.firestoreError.report(err, { context: 'UsersReadRepository.watchUserDocDeleted$' });

@@ -1,4 +1,4 @@
-import { of, Subject } from 'rxjs';
+import { Observable, of, Subject } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { IUserDados } from '@core/interfaces/iuser-dados';
@@ -111,5 +111,80 @@ describe('Verificação de ausência do perfil privado', () => {
     snapshots.error(offline);
     expect(error).toHaveBeenCalledWith(offline);
     expect(values).toEqual([null]);
+  });
+});
+
+describe('UsersReadRepository - compartilhamento de snapshots privados', () => {
+  it('compartilha hidratação e ausência, libera no último consumidor e reutiliza na remontagem', () => {
+    const repo = new UsersReadRepository({} as never, {} as never, {} as never);
+    const cache = (repo as unknown as { userWatchCache: Map<string, unknown> }).userWatchCache;
+    const snapshots = new Subject<DocumentSnapshot<IUserDados>>();
+    const close = vi.fn();
+    const load = vi.spyOn(repo as unknown as {
+      createUserSnapshotSource$: (uid: string) => Observable<DocumentSnapshot<IUserDados>>;
+    }, 'createUserSnapshotSource$').mockImplementation(() =>
+      new Observable(sink => {
+        const sub = snapshots.subscribe(sink);
+        return () => { close(); sub.unsubscribe(); };
+      })
+    );
+    const profile$ = repo.watchUser$('user-a', true);
+    const absent$ = repo.watchUserDocDeleted$('user-a');
+    expect(cache.size).toBe(0);
+    const profiles: Array<IUserDados | null> = [];
+    const absent: boolean[] = [];
+    const a = profile$.subscribe(value => profiles.push(value));
+    const b = absent$.subscribe(value => absent.push(value));
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(cache.size).toBe(1);
+    snapshots.next({
+      exists: () => true, data: () => user('user-a'),
+      metadata: { fromCache: false, hasPendingWrites: false },
+    } as unknown as DocumentSnapshot<IUserDados>);
+    snapshots.next({
+      exists: () => false, data: () => undefined,
+      metadata: { fromCache: false, hasPendingWrites: false },
+    } as unknown as DocumentSnapshot<IUserDados>);
+    expect(profiles).toEqual([user('user-a'), null]);
+    expect(absent).toEqual([false, true]);
+    a.unsubscribe();
+    expect(close).not.toHaveBeenCalled();
+    b.unsubscribe();
+    expect(close).toHaveBeenCalledOnce();
+    expect(cache.size).toBe(0);
+
+    const c = absent$.subscribe();
+    const d = repo.watchUser$('user-a', true).subscribe();
+    expect(load).toHaveBeenCalledTimes(2);
+    expect(cache.size).toBe(1);
+    c.unsubscribe();
+    d.unsubscribe();
+    expect(close).toHaveBeenCalledTimes(2);
+    expect(cache.size).toBe(0);
+  });
+
+  it('isola documentos distintos e libera a chave após erro', () => {
+    const report = vi.fn();
+    const repo = new UsersReadRepository({} as never, {} as never, { report } as never);
+    const sources = new Map(['user-a', 'user-b'].map(uid =>
+      [uid, new Subject<DocumentSnapshot<IUserDados>>()] as const));
+    const load = vi.spyOn(repo as unknown as {
+      createUserSnapshotSource$: (uid: string) => Observable<DocumentSnapshot<IUserDados>>;
+    }, 'createUserSnapshotSource$').mockImplementation(uid => sources.get(uid)!);
+    const a = repo.watchUserDocDeleted$('user-a').subscribe();
+    const b = repo.watchUserDocDeleted$('user-b').subscribe();
+    expect(load.mock.calls).toEqual([['user-a'], ['user-b']]);
+    const failure = new Error('permission-denied');
+    sources.get('user-a')!.error(failure);
+    expect(report).toHaveBeenCalledWith(failure, {
+      context: 'UsersReadRepository.watchUserDocDeleted$',
+    });
+    expect(a.closed).toBe(true);
+    expect(b.closed).toBe(false);
+    sources.set('user-a', new Subject<DocumentSnapshot<IUserDados>>());
+    const renewed = repo.watchUserDocDeleted$('user-a').subscribe();
+    expect(load.mock.calls).toEqual([['user-a'], ['user-b'], ['user-a']]);
+    renewed.unsubscribe();
+    b.unsubscribe();
   });
 });
