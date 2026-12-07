@@ -128,6 +128,70 @@ describe('PublicPhotoAccessService cache boundary', () => {
     expect(internals.accessCache.has('expired')).toBe(false);
   });
 
+  it('descarta resposta de autorização já expirada ou sem validade finita', () => {
+    const { service, internals } = setup();
+    const expired = projection();
+    const invalid = { ...expired, id: 'photo-invalid' };
+    const valid = { ...expired, id: 'photo-valid' };
+    const now = Date.now();
+    vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$)
+      .mockReturnValueOnce(of({
+        items: [
+          { ownerUid: expired.ownerUid, photoId: expired.id,
+            url: 'https://signed.example.test/expired', expiresAt: now },
+          { ownerUid: invalid.ownerUid, photoId: invalid.id,
+            url: 'https://signed.example.test/invalid', expiresAt: NaN },
+          { ownerUid: valid.ownerUid, photoId: valid.id,
+            url: 'https://signed.example.test/valid', expiresAt: now + 120_000 },
+        ],
+      }));
+    const emitted: unknown[][] = [];
+
+    service.hydratePublicPhotoUrls$([expired, invalid, valid])
+      .subscribe(items => emitted.push(items));
+
+    expect(emitted).toEqual([[expect.objectContaining({
+      id: valid.id, url: 'https://signed.example.test/valid',
+    })]]);
+    expect(internals.accessCache.has(internals.buildCacheKey(expired))).toBe(false);
+    expect(internals.accessCache.has(internals.buildCacheKey(invalid))).toBe(false);
+    expect(internals.accessCache.has(internals.buildCacheKey(valid))).toBe(true);
+  });
+
+  it('não materializa URL cacheada que expirou durante autorização do lote', () => {
+    const { service, internals } = setup();
+    const cached = projection();
+    const fresh = { ...cached, id: 'photo-fresh' };
+    const now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(now);
+    try {
+      internals.setCachedAccess(internals.buildCacheKey(cached), {
+        url: 'https://signed.example.test/cached', expiresAt: now + 60_000,
+      });
+      const pending = new Subject<{ items: {
+        ownerUid: string; photoId: string; url: string; expiresAt: number;
+      }[] }>();
+      vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$)
+        .mockReturnValueOnce(pending);
+      const emitted: unknown[][] = [];
+      service.hydratePublicPhotoUrls$([cached, fresh])
+        .subscribe(items => emitted.push(items));
+      expect(emitted).toEqual([]);
+      clock.mockReturnValue(now + 60_001);
+      pending.next({ items: [{
+        ownerUid: fresh.ownerUid, photoId: fresh.id,
+        url: 'https://signed.example.test/fresh', expiresAt: now + 120_000,
+      }] });
+      pending.complete();
+
+      expect(emitted).toEqual([[expect.objectContaining({
+        id: fresh.id, url: 'https://signed.example.test/fresh',
+      })]]);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
   it('limpa o cache e muda o namespace quando troca o UID da sessão', () => {
     const { uid$, internals } = setup('viewer-a');
     const candidate = projection();

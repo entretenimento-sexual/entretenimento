@@ -133,7 +133,7 @@ export class PublicPhotoAccessService {
     }
 
     const sessionScope = this.currentSessionScope();
-    const resolvedUrls = new Map<string, string>();
+    const resolvedAccess = new Map<string, PublicPhotoAccessCacheEntry>();
     const projectionByIdentity = new Map(
       eligible.map((projection) => [
         this.buildIdentityKey(projection.ownerUid, projection.id),
@@ -148,9 +148,9 @@ export class PublicPhotoAccessService {
       const cached = this.getCachedAccess(cacheKey, now);
 
       if (cached) {
-        resolvedUrls.set(
+        resolvedAccess.set(
           this.buildIdentityKey(projection.ownerUid, projection.id),
-          cached.url
+          cached
         );
         continue;
       }
@@ -159,7 +159,7 @@ export class PublicPhotoAccessService {
     }
 
     if (!pending.length) {
-      return of(this.materializeItems(eligible, resolvedUrls));
+      return of(this.materializeItems(eligible, resolvedAccess));
     }
 
     const requests = this.chunkItems(pending, MAX_ITEMS_PER_REQUEST).map(
@@ -180,22 +180,24 @@ export class PublicPhotoAccessService {
             );
             const projection = projectionByIdentity.get(identityKey);
 
-            if (!projection || !this.isHttpUrl(accessItem.url)) {
+            const access: PublicPhotoAccessCacheEntry = {
+              url: accessItem.url,
+              expiresAt: accessItem.expiresAt,
+            };
+
+            if (!projection || !this.isCurrentAccess(access, Date.now())) {
               continue;
             }
 
-            resolvedUrls.set(identityKey, accessItem.url);
+            resolvedAccess.set(identityKey, access);
             this.setCachedAccess(
               this.buildCacheKey(projection, sessionScope),
-              {
-                url: accessItem.url,
-                expiresAt: accessItem.expiresAt,
-              }
+              access
             );
           }
         }
 
-        return this.materializeItems(eligible, resolvedUrls);
+        return this.materializeItems(eligible, resolvedAccess);
       }),
       shareReplay({ bufferSize: 1, refCount: true })
     );
@@ -231,22 +233,33 @@ export class PublicPhotoAccessService {
 
   private materializeItems(
     projections: readonly IPublicPhotoProjection[],
-    resolvedUrls: ReadonlyMap<string, string>
+    resolvedAccess: ReadonlyMap<string, PublicPhotoAccessCacheEntry>
   ): IPublicPhotoItem[] {
+    const now = Date.now();
     return projections.flatMap((projection) => {
-      const url = resolvedUrls.get(
+      const access = resolvedAccess.get(
         this.buildIdentityKey(projection.ownerUid, projection.id)
       );
 
-      if (!url) {
+      // Cached entries may expire while another item in the batch is pending.
+      if (!access || !this.isCurrentAccess(access, now)) {
         return [];
       }
 
       return [{
         ...projection,
-        url,
+        url: access.url,
       }];
     });
+  }
+
+  private isCurrentAccess(
+    access: PublicPhotoAccessCacheEntry,
+    now: number
+  ): boolean {
+    return this.isHttpUrl(access.url) &&
+      Number.isFinite(access.expiresAt) &&
+      access.expiresAt > now;
   }
 
   private isEligibleProjection(
@@ -296,9 +309,7 @@ export class PublicPhotoAccessService {
 
     if (
       !cached ||
-      !this.isHttpUrl(cached.url) ||
-      !Number.isFinite(cached.expiresAt) ||
-      cached.expiresAt <= now + CACHE_EXPIRY_SAFETY_MS
+      !this.isCurrentAccess(cached, now + CACHE_EXPIRY_SAFETY_MS)
     ) {
       if (cached) {
         this.accessCache.delete(cacheKey);
