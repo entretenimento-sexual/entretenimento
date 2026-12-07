@@ -32,6 +32,8 @@ for (const fragment of [
   'buildMediaDistributionNotificationId',
   'evaluateMediaNotificationCaps',
   'canReceiveMediaDistributionNotification',
+  'isCurrentMediaNotificationExposure',
+  'isCurrentPublicMediaAssetExposure',
 ]) requireIncludes(policy, fragment, 'policy drift');
 
 for (const fragment of [
@@ -39,6 +41,11 @@ for (const fragment of [
   'public_profiles/{ownerUid}/{mediaCollection}/{mediaId}',
   'notificationPreferences?.media',
   'transaction.create(notificationRef',
+  'transaction.get(ownerRef)',
+  'transaction.get(publicProfileRef)',
+  'transaction.get(publicMediaRef)',
+  'transaction.get(publicationRef)',
+  'isCurrentMediaNotificationExposure({',
   'users/${ownerUid}/friends/${recipientUid}',
   'users/${recipientUid}/friends/${ownerUid}',
   'users/${ownerUid}/blocks/${recipientUid}',

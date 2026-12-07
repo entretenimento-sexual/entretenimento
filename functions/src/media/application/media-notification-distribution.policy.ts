@@ -14,6 +14,12 @@
 // -----------------------------------------------------------------------------
 
 import { createHash } from 'node:crypto';
+import { evaluateCanonicalOwnerLifecycle } from './owner-lifecycle-exposure.policy';
+import {
+  evaluatePublicMediaOwnerExposure,
+  isCurrentPublicMediaAssetExposure,
+} from './public-media-exposure.policy';
+import { canCreateFriendsOnlyPublication } from './subscriber-friends-audience.policy';
 
 export type MediaDistributionType = 'photo' | 'video';
 export type MediaDistributionNotificationType =
@@ -139,6 +145,41 @@ export function shouldDistributeApprovedMedia(input: {
   // real em estado distribuível dispara uma vez.
   return !beforeApproved
     || (beforeVisibility !== 'PUBLIC' && beforeVisibility !== 'FRIENDS');
+}
+
+/** Event data is only a trigger hint, never a delivery authorization. */
+export function isCurrentMediaNotificationExposure(input: {
+  eventProjection: Record<string, unknown> | null | undefined;
+  publicMedia: Record<string, unknown> | null | undefined;
+  publication: Record<string, unknown> | null | undefined;
+  owner: Record<string, unknown> | null | undefined;
+  publicProfile: Record<string, unknown> | null | undefined;
+  ownerUid: string;
+  nowMs: number;
+}): boolean {
+  const { eventProjection, publicMedia, publication, owner, ownerUid, nowMs } = input;
+  const ownerExposure = evaluatePublicMediaOwnerExposure({
+    publicProfile: input.publicProfile,
+    canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner, nowMs).allowed,
+    viewerBlocked: false, // Reciprocal friendship and bilateral blocks are checked by the caller.
+    nowMs,
+  });
+  if (!eventProjection || !publicMedia || !publication ||
+      eventProjection['ownerUid'] !== ownerUid || publicMedia['ownerUid'] !== ownerUid ||
+      publication['ownerUid'] !== ownerUid) return false;
+
+  const version = eventProjection['assetVersion'] ?? eventProjection['publishedAt'];
+  if (typeof version !== 'number' || !Number.isSafeInteger(version) || version <= 0 ||
+      version !== (publicMedia['assetVersion'] ?? publicMedia['publishedAt']) ||
+      version !== (publication['assetVersion'] ?? publication['publishedAt']) ||
+      eventProjection['visibility'] !== publicMedia['visibility']) return false;
+
+  const allowedVisibilities = canCreateFriendsOnlyPublication(owner, 'FRIENDS', nowMs)
+    ? ['PUBLIC', 'FRIENDS'] : ['PUBLIC'];
+  return isCurrentPublicMediaAssetExposure({
+    publicMedia, publication, ownerExposureAllowed: ownerExposure.allowed,
+    nowMs, allowedVisibilities,
+  });
 }
 
 export function buildMediaDistributionNotificationId(input: {

@@ -13,6 +13,7 @@ import {
   resolveMediaDistributionNotificationType,
   resolveMediaDistributionType,
   shouldDistributeApprovedMedia,
+  isCurrentMediaNotificationExposure,
 } from './media-notification-distribution.policy';
 
 describe('media notification distribution policy', () => {
@@ -33,6 +34,54 @@ describe('media notification distribution policy', () => {
       before: {moderationStatus: 'PENDING_REVIEW', visibility: 'PUBLIC'},
       after: {moderationStatus: 'FLAGGED', visibility: 'PUBLIC', mediaType: 'PHOTO'},
       mediaCollection: 'public_photos',
+    }), false);
+  });
+
+  it('requires current publication, projection and owner exposure before distribution', () => {
+    const ownerUid = 'owner';
+    const version = 1700000000000;
+    const media = { ownerUid, visibility: 'PUBLIC', moderationStatus: 'APPROVED',
+      assetVersion: version };
+    const input = {
+      ownerUid, nowMs: version,
+      eventProjection: media, publicMedia: media,
+      publication: { ...media, isPublished: true },
+      owner: { accountStatus: 'active' },
+      publicProfile: { uid: ownerUid },
+    };
+    assert.equal(isCurrentMediaNotificationExposure(input), true);
+    for (const change of [
+      { publicMedia: null },
+      { publication: null },
+      { publicProfile: null },
+      { owner: { accountStatus: 'suspended' } },
+      { owner: { accountStatus: 'active', publicVisibility: 'hidden' } },
+      { publicMedia: { ...media, moderationStatus: 'HIDDEN' } },
+      { publication: { ...input.publication, moderationStatus: 'FLAGGED' } },
+      { publication: { ...input.publication, isPublished: false } },
+      { publicMedia: { ...media, assetVersion: version + 1 } },
+      { publication: { ...input.publication, assetVersion: version + 1 } },
+      { publicMedia: { ...media, ownerUid: 'other' } },
+    ]) {
+      assert.equal(isCurrentMediaNotificationExposure({ ...input, ...change }), false);
+    }
+  });
+
+  it('rejects stale audience and expired friends-only entitlement', () => {
+    const ownerUid = 'owner';
+    const version = 1700000000000;
+    const publicMedia = { ownerUid, assetVersion: version,
+      visibility: 'FRIENDS', moderationStatus: 'APPROVED' };
+    const input = {
+      ownerUid, nowMs: version,
+      publicMedia, publication: { ...publicMedia, isPublished: true },
+      eventProjection: publicMedia,
+      owner: { accountStatus: 'active', isSubscriber: false },
+      publicProfile: { uid: ownerUid },
+    };
+    assert.equal(isCurrentMediaNotificationExposure(input), false);
+    assert.equal(isCurrentMediaNotificationExposure({
+      ...input, eventProjection: { ...publicMedia, visibility: 'PUBLIC' },
     }), false);
   });
 

@@ -19,6 +19,7 @@ import {
   buildMediaNotificationCopy,
   canReceiveMediaDistributionNotification,
   evaluateMediaNotificationCaps,
+  isCurrentMediaNotificationExposure,
   MEDIA_NOTIFICATION_MAX_RECIPIENTS_PER_PUBLICATION,
   resolveMediaDistributionNotificationType,
   resolveMediaDistributionType,
@@ -105,7 +106,13 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
 
     if (!ownerUid || !mediaId || !mediaType) return;
 
-    const ownerSnapshot = await db.collection('users').doc(ownerUid).get();
+    const ownerRef = db.collection('users').doc(ownerUid);
+    const publicProfileRef = db.collection('public_profiles').doc(ownerUid);
+    const publicMediaRef = publicProfileRef.collection(mediaCollection).doc(mediaId);
+    const publicationRef = ownerRef.collection(
+      mediaType === 'photo' ? 'photo_publications' : 'video_publications'
+    ).doc(mediaId);
+    const ownerSnapshot = await ownerRef.get();
     const ownerLifecycle = evaluateCanonicalOwnerLifecycle(
       ownerSnapshot.exists ? ownerSnapshot.data() : null
     );
@@ -139,6 +146,7 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
     let lifecycleSuppressed = 0;
     let relationshipSuppressed = 0;
     let capSuppressed = 0;
+    let exposureSuppressed = 0;
 
     for (const candidate of candidateSnapshot.docs) {
       const recipientUid = cleanId(
@@ -250,6 +258,27 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
           return 'CAP' as const;
         }
 
+        // Recheck canonical exposure in this same transaction, only for
+        // recipients that passed dedupe, preferences, relationships and caps.
+        const [currentOwner, currentProfile, currentMedia, currentPublication] =
+          await Promise.all([
+            transaction.get(ownerRef),
+            transaction.get(publicProfileRef),
+            transaction.get(publicMediaRef),
+            transaction.get(publicationRef),
+          ]);
+        if (!isCurrentMediaNotificationExposure({
+          eventProjection: after,
+          owner: currentOwner.data(),
+          publicProfile: currentProfile.data(),
+          publicMedia: currentMedia.data(),
+          publication: currentPublication.data(),
+          ownerUid,
+          nowMs: Date.now(),
+        })) {
+          return 'EXPOSURE' as const;
+        }
+
         const now = FieldValue.serverTimestamp();
 
         transaction.create(notificationRef, {
@@ -298,6 +327,9 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
       case 'CAP':
         capSuppressed += 1;
         break;
+      case 'EXPOSURE':
+        exposureSuppressed += 1;
+        break;
       }
     }
 
@@ -313,6 +345,7 @@ export const distributeApprovedMediaNotifications = onDocumentWritten(
       lifecycleSuppressed,
       relationshipSuppressed,
       capSuppressed,
+      exposureSuppressed,
       fanoutCap: MEDIA_NOTIFICATION_MAX_RECIPIENTS_PER_PUBLICATION,
       trendSignalUsed: false,
       rankingScoreUsed: false,
