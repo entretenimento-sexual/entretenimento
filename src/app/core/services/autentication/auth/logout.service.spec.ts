@@ -722,7 +722,7 @@ describe('LogoutService global session lifecycle', () => {
     'hard signout não limpa estado da nova sessão %s após cache assíncrono',
     async (uid) => {
       const t = createHarness();
-      const cleanup = new Subject<void>();
+      const cleanup = new Subject<undefined>();
       t.cache.clearSensitiveSessionCache$.mockReturnValueOnce(cleanup);
       const done = firstValueFrom(t.service.hardSignOutToWelcome$('auth-invalid'), {
         defaultValue: 'interrompido',
@@ -731,7 +731,7 @@ describe('LogoutService global session lifecycle', () => {
 
       t.auth.currentUser = { uid };
       t.authSession.authUser$.next(t.auth.currentUser);
-      cleanup.next();
+      cleanup.next(undefined);
       cleanup.complete();
 
       expect(await done).toBe('interrompido');
