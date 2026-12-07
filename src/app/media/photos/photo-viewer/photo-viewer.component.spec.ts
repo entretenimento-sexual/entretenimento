@@ -9,6 +9,7 @@ import { CurrentUserStoreService } from 'src/app/core/services/autentication/aut
 import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
 import { MediaPhotoCommentsService } from 'src/app/core/services/media/media-photo-comments.service';
 import { MediaPublicationService } from 'src/app/core/services/media/media-publication.service';
+import { PublicPhotoAccessService } from 'src/app/core/services/media/public-photo-access.service';
 import { PublicVideoPlaybackExposureService } from 'src/app/core/services/media/public-video-playback-exposure.service';
 import { MediaReactionsService } from 'src/app/core/services/media/media-reactions.service';
 import {
@@ -77,6 +78,7 @@ describe('PhotoViewerComponent mixed-owner safety', () => {
   let data: IPhotoViewerData;
 
   const dialogRef = { close: vi.fn() };
+  const publicPhotoAccess = { invalidatePublicPhotoAccess: vi.fn() };
   const mediaPublication = {
     recordPhotoView$: vi.fn(() => of(true)),
   };
@@ -135,6 +137,7 @@ describe('PhotoViewerComponent mixed-owner safety', () => {
           useValue: { user$: userSubject.asObservable() },
         },
         { provide: MediaPublicationService, useValue: mediaPublication },
+        { provide: PublicPhotoAccessService, useValue: publicPhotoAccess },
         { provide: PublicVideoPlaybackExposureService, useValue: {
           watchActivePhoto$: vi.fn(() => photoAccess$.asObservable()),
         } },
@@ -163,9 +166,20 @@ describe('PhotoViewerComponent mixed-owner safety', () => {
     photoAccess$.next(false);
     fixture.detectChanges();
     expect(dialogRef.close).toHaveBeenCalledTimes(1);
+    expect(publicPhotoAccess.invalidatePublicPhotoAccess).toHaveBeenCalledExactlyOnceWith({
+      ownerUid: 'owner-a', id: 'a-1',
+    });
     expect(errorNotifier.showWarning).toHaveBeenCalledWith(
       'Esta foto não está mais disponível para visualização.'
     );
+  });
+
+  it('invalida somente a identidade da foto ativa após navegação', () => {
+    fixture.componentInstance.next();
+    photoAccess$.next(false);
+    expect(publicPhotoAccess.invalidatePublicPhotoAccess).toHaveBeenCalledExactlyOnceWith({
+      ownerUid: 'owner-b', id: 'b-1',
+    });
   });
 
   it('mostra o autor ativo, CTA de perfil e motivo de descoberta', () => {

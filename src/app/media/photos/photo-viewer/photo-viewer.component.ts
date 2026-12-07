@@ -68,6 +68,7 @@ import { MediaPhotoCommentsService } from 'src/app/core/services/media/media-pho
 import { MediaPublicationService } from 'src/app/core/services/media/media-publication.service';
 import { MediaReactionsService } from 'src/app/core/services/media/media-reactions.service';
 import { PublicPhotoContinuationService } from 'src/app/core/services/media/public-photo-continuation.service';
+import { PublicPhotoAccessService } from 'src/app/core/services/media/public-photo-access.service';
 import { PublicVideoPlaybackExposureService } from 'src/app/core/services/media/public-video-playback-exposure.service';
 import type { TPhotoViewSource } from 'src/app/core/services/media/photo-view-tracking.service';
 import { PublicMediaBadgeComponent } from '../../shared/components/public-media-badge/public-media-badge.component';
@@ -177,6 +178,7 @@ export class PhotoViewerComponent {
   private readonly privacyDebug = inject(PrivacyDebugLoggerService);
   private readonly publicPhotoContinuation = inject(PublicPhotoContinuationService);
   private readonly mediaExposure = inject(PublicVideoPlaybackExposureService);
+  private readonly publicPhotoAccess = inject(PublicPhotoAccessService);
   private readonly destroyRef = inject(DestroyRef);
   private readonly changeDetector = inject(ChangeDetectorRef);
 
@@ -401,14 +403,15 @@ export class PhotoViewerComponent {
         }
         const key = this.photoKey(photo);
         return this.mediaExposure.watchActivePhoto$(ownerUid, photoId, viewerUid).pipe(
-          map((allowed) => ({ key, allowed })),
-          catchError(() => of({ key, allowed: false }))
+          map((allowed) => ({ key, allowed, ownerUid, photoId })),
+          catchError(() => of({ key, allowed: false, ownerUid, photoId }))
         );
       }),
       takeUntilDestroyed(this.destroyRef)
-    ).subscribe(({ key, allowed }) => {
+    ).subscribe(({ key, allowed, ownerUid, photoId }) => {
       if (!allowed && !this.photoRevoked && key === this.photoKey(this.current)) {
         this.photoRevoked = true;
+        this.publicPhotoAccess.invalidatePublicPhotoAccess({ ownerUid, id: photoId });
         this.cancelSwipeNavigation();
         this.dialogRef.close();
         this.errorNotifier.showWarning(

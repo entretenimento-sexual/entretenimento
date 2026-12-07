@@ -192,6 +192,92 @@ describe('PublicPhotoAccessService cache boundary', () => {
     }
   });
 
+  it('invalida todas as versões da foto sem afetar outro proprietário', () => {
+    const { service, internals } = setup();
+    const candidate = projection();
+    const version = { ...candidate, assetVersion: 2 };
+    const other = { ...candidate, ownerUid: 'owner-2' };
+    for (const item of [candidate, version, other]) {
+      internals.setCachedAccess(internals.buildCacheKey(item), {
+        url: 'https://signed.example.test/old', expiresAt: Date.now() + 120_000,
+      });
+    }
+
+    service.invalidatePublicPhotoAccess(candidate);
+
+    expect(internals.accessCache.size).toBe(1);
+    expect(internals.accessCache.has(internals.buildCacheKey(other))).toBe(true);
+  });
+
+  it('rejeita enriquecimento e assinatura iniciados antes da invalidação', () => {
+    const { service, internals } = setup();
+    const candidate = projection();
+    const other = { ...candidate, id: 'photo-2' };
+    const enrichment = vi.mocked(TestBed.inject(PublicPhotoOwnerEnrichmentService).enrich$);
+    const pendingEnrichment = new Subject<IPublicPhotoProjection[]>();
+    enrichment.mockReturnValueOnce(pendingEnrichment);
+    const emitted: unknown[][] = [];
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => emitted.push(items));
+
+    const pending = new Subject<{ items: {
+      ownerUid: string; photoId: string; url: string; expiresAt: number;
+    }[] }>();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    request.mockReturnValueOnce(pending);
+    service.hydratePublicPhotoUrls$([candidate, other])
+      .subscribe(items => emitted.push(items));
+    const deferred$ = service.hydratePublicPhotoUrls$([candidate]);
+
+    service.invalidatePublicPhotoAccess(candidate);
+    pendingEnrichment.next([candidate]);
+    pendingEnrichment.complete();
+    deferred$.subscribe(items => emitted.push(items));
+    pending.next({ items: [candidate, other].map(item => ({
+      ownerUid: item.ownerUid, photoId: item.id,
+      url: 'https://signed.example.test/' + item.id, expiresAt: Date.now() + 120_000,
+    })) });
+    pending.complete();
+
+    expect(emitted).toEqual([[], [], [expect.objectContaining({ id: other.id })]]);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(internals.accessCache.has(internals.buildCacheKey(candidate))).toBe(false);
+    expect(internals.accessCache.has(internals.buildCacheKey(other))).toBe(true);
+
+    request.mockReturnValueOnce(of({ items: [{
+      ownerUid: candidate.ownerUid, photoId: candidate.id,
+      url: 'https://signed.example.test/new', expiresAt: Date.now() + 120_000,
+    }] }));
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => emitted.push(items));
+    expect(emitted.at(-1)).toEqual([expect.objectContaining({
+      id: candidate.id, url: 'https://signed.example.test/new',
+    })]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('descarta foto cacheada invalidada enquanto outra autorização está pendente', () => {
+    const { service, internals } = setup();
+    const candidate = projection();
+    const other = { ...candidate, id: 'photo-2' };
+    internals.setCachedAccess(internals.buildCacheKey(candidate), {
+      url: 'https://signed.example.test/old', expiresAt: Date.now() + 120_000,
+    });
+    const pending = new Subject<{ items: {
+      ownerUid: string; photoId: string; url: string; expiresAt: number;
+    }[] }>();
+    vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$)
+      .mockReturnValueOnce(pending);
+    const emitted: unknown[][] = [];
+    service.hydratePublicPhotoUrls$([candidate, other])
+      .subscribe(items => emitted.push(items));
+    service.invalidatePublicPhotoAccess(candidate);
+    pending.next({ items: [{
+      ownerUid: other.ownerUid, photoId: other.id,
+      url: 'https://signed.example.test/other', expiresAt: Date.now() + 120_000,
+    }] });
+    pending.complete();
+    expect(emitted).toEqual([[expect.objectContaining({ id: other.id })]]);
+  });
+
   it('limpa o cache e muda o namespace quando troca o UID da sessão', () => {
     const { uid$, internals } = setup('viewer-a');
     const candidate = projection();

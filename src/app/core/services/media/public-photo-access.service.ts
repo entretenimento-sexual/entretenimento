@@ -69,6 +69,8 @@ export class PublicPhotoAccessService {
   private lastSessionUid: string | null | undefined = undefined;
   // UID sozinho não diferencia logout→login na mesma conta.
   private sessionEpoch = 0;
+  private readonly invalidationRevisionByPhoto = new Map<string, number>();
+  private invalidationSequence = 0;
 
   constructor(
     private readonly firestoreCtx: FirestoreContextService,
@@ -99,6 +101,36 @@ export class PublicPhotoAccessService {
   private invalidateSessionAccess(): void {
     this.sessionEpoch += 1;
     this.accessCache.clear();
+    this.invalidationRevisionByPhoto.clear();
+    this.invalidationSequence = 0;
+  }
+
+  invalidatePublicPhotoAccess(
+    candidate: Pick<IPublicPhotoProjection, 'ownerUid' | 'id'>
+  ): void {
+    const ownerUid = String(candidate?.ownerUid ?? '').trim();
+    const photoId = String(candidate?.id ?? '').trim();
+    if (!ownerUid || !photoId) return;
+
+    this.invalidationRevisionByPhoto.set(
+      this.buildIdentityKey(ownerUid, photoId), ++this.invalidationSequence
+    );
+    const prefix = `${this.currentSessionScope()}:public-photo-access:${ownerUid}:${photoId}:`;
+    for (const key of this.accessCache.keys()) {
+      if (key.startsWith(prefix)) this.accessCache.delete(key);
+    }
+  }
+
+  private currentInvalidationRevision(identityKey: string): number {
+    return this.invalidationRevisionByPhoto.get(identityKey) ?? 0;
+  }
+
+  private isCurrentPhotoRevision(
+    photo: Pick<IPublicPhotoProjection, 'ownerUid' | 'id'>,
+    revisions: ReadonlyMap<string, number>
+  ): boolean {
+    const key = this.buildIdentityKey(photo.ownerUid, photo.id);
+    return revisions.get(key) === this.currentInvalidationRevision(key);
   }
 
   hydratePublicPhotoUrls$(
@@ -112,20 +144,37 @@ export class PublicPhotoAccessService {
     }));
 
     const sessionScope = this.currentSessionScope();
-    return defer(() => sessionScope !== this.currentSessionScope() ? of([]) :
-      this.ownerEnrichment.enrich$(normalized).pipe(
+    // Capture before enrichment, including deferred subscriptions.
+    const revisions = new Map(normalized.filter(photo =>
+      !!photo.ownerUid?.trim() && !!photo.id?.trim()
+    ).map(photo => {
+      const key = this.buildIdentityKey(photo.ownerUid, photo.id);
+      return [key, this.currentInvalidationRevision(key)] as const;
+    }));
+    return defer(() => {
+      if (sessionScope !== this.currentSessionScope()) return of([]);
+      const current = normalized.filter(photo =>
+        !!photo.ownerUid?.trim() && !!photo.id?.trim() &&
+        this.isCurrentPhotoRevision(photo, revisions)
+      );
+      if (!current.length) return of([]);
+      return this.ownerEnrichment.enrich$(current).pipe(
         switchMap((enriched) => sessionScope === this.currentSessionScope()
-          ? this.hydrateAccess$(enriched) : of([])),
-        map(items => sessionScope === this.currentSessionScope() ? items : [])
-      )
-    );
+          ? this.hydrateAccess$(enriched, revisions) : of([])),
+        map(items => sessionScope === this.currentSessionScope()
+          ? items.filter(item => this.isCurrentPhotoRevision(item, revisions))
+          : [])
+      );
+    });
   }
 
   private hydrateAccess$(
-    projections: readonly IPublicPhotoProjection[]
+    projections: readonly IPublicPhotoProjection[],
+    revisions: ReadonlyMap<string, number>
   ): Observable<IPublicPhotoItem[]> {
     const eligible = projections.filter((projection) =>
-      this.isEligibleProjection(projection)
+      this.isEligibleProjection(projection) &&
+      this.isCurrentPhotoRevision(projection, revisions)
     );
 
     if (!eligible.length) {
@@ -159,7 +208,7 @@ export class PublicPhotoAccessService {
     }
 
     if (!pending.length) {
-      return of(this.materializeItems(eligible, resolvedAccess));
+      return of(this.materializeItems(eligible, resolvedAccess, revisions));
     }
 
     const requests = this.chunkItems(pending, MAX_ITEMS_PER_REQUEST).map(
@@ -185,7 +234,8 @@ export class PublicPhotoAccessService {
               expiresAt: accessItem.expiresAt,
             };
 
-            if (!projection || !this.isCurrentAccess(access, Date.now())) {
+            if (!projection || !this.isCurrentPhotoRevision(projection, revisions) ||
+                !this.isCurrentAccess(access, Date.now())) {
               continue;
             }
 
@@ -197,7 +247,7 @@ export class PublicPhotoAccessService {
           }
         }
 
-        return this.materializeItems(eligible, resolvedAccess);
+        return this.materializeItems(eligible, resolvedAccess, revisions);
       }),
       shareReplay({ bufferSize: 1, refCount: true })
     );
@@ -233,7 +283,8 @@ export class PublicPhotoAccessService {
 
   private materializeItems(
     projections: readonly IPublicPhotoProjection[],
-    resolvedAccess: ReadonlyMap<string, PublicPhotoAccessCacheEntry>
+    resolvedAccess: ReadonlyMap<string, PublicPhotoAccessCacheEntry>,
+    revisions: ReadonlyMap<string, number>
   ): IPublicPhotoItem[] {
     const now = Date.now();
     return projections.flatMap((projection) => {
@@ -242,7 +293,8 @@ export class PublicPhotoAccessService {
       );
 
       // Cached entries may expire while another item in the batch is pending.
-      if (!access || !this.isCurrentAccess(access, now)) {
+      if (!this.isCurrentPhotoRevision(projection, revisions) ||
+          !access || !this.isCurrentAccess(access, now)) {
         return [];
       }
 
