@@ -16,6 +16,7 @@ import {
   resolveInvalidPushRegistryDocumentIds,
   resolvePushDeliveryTargets,
   resolvePushDevicePlatform,
+  resolvePushDeviceUnregisterWrite,
   shouldDeliverPushTokenToRecipient,
   shouldPruneCurrentPushToken,
   shouldReleasePushTokenOwner,
@@ -295,4 +296,31 @@ test('cleanup condicional preserva token que já rotacionou', () => {
   assert.equal(shouldPruneCurrentPushToken(TOKEN, TOKEN), true);
   assert.equal(shouldPruneCurrentPushToken(TOKEN_B, TOKEN), false);
   assert.equal(shouldPruneCurrentPushToken(undefined, TOKEN), false);
+});
+
+
+test('desregistro repetido dispensa escrita apenas no estado final exato', () => {
+  const cancelled = [INSTALLATION_ID, INSTALLATION_ID_B];
+  assert.equal(resolvePushDeviceUnregisterWrite(undefined, []), 'none');
+  assert.equal(resolvePushDeviceUnregisterWrite(
+    { cancelledRegistrationIds: [...cancelled] }, cancelled
+  ), 'none');
+  assert.equal(resolvePushDeviceUnregisterWrite(undefined, cancelled), 'set');
+  assert.equal(resolvePushDeviceUnregisterWrite({}, []), 'delete');
+});
+
+test('desregistro preserva revogação de registro ativo e novos cancelamentos', () => {
+  const cancelled = [INSTALLATION_ID, INSTALLATION_ID_B];
+  const active = { cancelledRegistrationIds: cancelled, token: TOKEN, lastSeenAt: 1 };
+  assert.equal(resolvePushDeviceUnregisterWrite(active, cancelled), 'set');
+  assert.equal(resolvePushDeviceUnregisterWrite(active, []), 'delete');
+  assert.equal(resolvePushDeviceUnregisterWrite(
+    { cancelledRegistrationIds: [INSTALLATION_ID] }, cancelled
+  ), 'set');
+  assert.equal(resolvePushDeviceUnregisterWrite(
+    { cancelledRegistrationIds: [...cancelled].reverse() }, cancelled
+  ), 'set');
+  assert.equal(resolvePushDeviceUnregisterWrite(
+    { cancelledRegistrationIds: 'invalid' }, cancelled
+  ), 'set');
 });

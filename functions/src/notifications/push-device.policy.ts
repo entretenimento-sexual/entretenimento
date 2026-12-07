@@ -158,6 +158,27 @@ export function shouldReleasePushTokenOwner(
   return isCanonicalPushTokenOwner(value, uid, deviceId);
 }
 
+/** Skip only writes whose exact unregistered state is already committed. */
+export function resolvePushDeviceUnregisterWrite(
+  current: { cancelledRegistrationIds?: unknown } | undefined,
+  cancelled: readonly string[]
+): 'none' | 'set' | 'delete' {
+  if (cancelled.length === 0) return current ? 'delete' : 'none';
+
+  const previous = current?.cancelledRegistrationIds;
+  if (
+    current &&
+    Object.keys(current).length === 1 &&
+    Array.isArray(previous) &&
+    previous.length === cancelled.length &&
+    previous.every((id, index) => id === cancelled[index])
+  ) {
+    return 'none';
+  }
+
+  return 'set';
+}
+
 export function isPushTokenOwnedByUid(
   value: PushTokenOwnerCandidate | null | undefined,
   uid: string

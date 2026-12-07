@@ -13,6 +13,7 @@ import {
   PUSH_TOKEN_OWNERS_COLLECTION,
   PUSH_TOKEN_OWNER_SCHEMA_VERSION,
   resolvePushDevicePlatform,
+  resolvePushDeviceUnregisterWrite,
   shouldReleasePushTokenOwner,
 } from './push-device.policy';
 
@@ -287,10 +288,11 @@ export const unregisterPushDevice = onCall<PushDeviceRequest>(
         ...cancelledRegistrationIds,
       ])).slice(-MAX_CANCELLED_REGISTRATIONS);
 
-      if (cancelled.length > 0) {
+      const write = resolvePushDeviceUnregisterWrite(device, cancelled);
+      if (write === 'set') {
         // Sem lastSeenAt, o documento não é elegível para entrega nem para a quota.
         tx.set(deviceRef, { cancelledRegistrationIds: cancelled });
-      } else {
+      } else if (write === 'delete') {
         tx.delete(deviceRef);
       }
 
