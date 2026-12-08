@@ -128,12 +128,19 @@ describe('NotificationsPageComponent', () => {
     ) as HTMLButtonElement | null;
 
     expect(errorState).not.toBeNull();
-    expect(errorState?.getAttribute('role')).toBe('alert');
+    const errorHost = errorState?.closest('app-content-state');
+    const alert = errorHost?.querySelector('[role="alert"]');
+    expect(errorHost?.querySelectorAll('[role="alert"]')).toHaveLength(1);
+    expect(alert?.getAttribute('aria-atomic')).toBe('true');
+    expect(alert?.textContent).toContain('Não foi possível carregar as notificações');
+    expect(alert?.textContent).not.toContain('Nenhuma notificação');
+    expect(errorState?.contains(alert ?? null)).toBe(false);
     expect(errorState?.textContent).toContain(
       'Não foi possível carregar as notificações'
     );
     expect(errorState?.textContent).not.toContain('Nenhuma notificação');
     expect(retryButton).not.toBeNull();
+    expect(alert?.contains(retryButton)).toBe(false);
 
     retryButton?.click();
 

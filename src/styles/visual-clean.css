@@ -50,16 +50,16 @@ app-community-feed .community-post__identity .community-post__identity-line stro
 }
 
 app-community-feed .community-post__identity .community-post__identity-line time {
-  color: color-mix(in oklab, var(--text-color) 46%, transparent);
-  font-size: 0.63rem;
+  color: var(--secondary-color, #444444);
+  font-size: var(--font-size-help, 0.82rem);
   font-weight: 560;
   white-space: nowrap;
 }
 
 app-community-feed .community-post__identity .community-post__author-context {
   gap: 0;
-  color: color-mix(in oklab, var(--text-color) 56%, transparent);
-  font-size: 0.64rem;
+  color: var(--secondary-color, #444444);
+  font-size: var(--font-size-help, 0.82rem);
   line-height: 1.25;
 }
 
@@ -94,15 +94,15 @@ app-community-feed-comments .feed-comment__identity .feed-comment__identity-line
 }
 
 app-community-feed-comments .feed-comment__identity .feed-comment__identity-line time {
-  color: color-mix(in oklab, var(--text-color, #222) 46%, transparent);
-  font-size: 0.62rem;
+  color: var(--secondary-color, #444444);
+  font-size: var(--font-size-help, 0.82rem);
   white-space: nowrap;
 }
 
 app-community-feed-comments .feed-comment__identity .feed-comment__author-context {
   gap: 0;
-  color: color-mix(in oklab, var(--text-color, #222) 56%, transparent);
-  font-size: 0.63rem;
+  color: var(--secondary-color, #444444);
+  font-size: var(--font-size-help, 0.82rem);
 }
 
 app-community-feed-comments .feed-comment__identity .feed-comment__author-context > span {
@@ -208,8 +208,8 @@ app-community-feed-comments .feed-comments.feed-comments--quick-reply .feed-comm
   width: min(100%, 36rem);
   margin-top: 0.12rem;
   padding-inline-end: 3rem;
-  color: color-mix(in oklab, var(--text-color, #222) 46%, transparent);
-  font-size: 0.62rem;
+  color: var(--secondary-color, #444444);
+  font-size: var(--font-size-help, 0.82rem);
 }
 
 /* -----------------------------------------------------------------------------

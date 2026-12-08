@@ -1,14 +1,17 @@
+<!-- Regiões persistentes, fora dos cartões e do skeleton ocupado. -->
+@let stateAnnouncement = state === 'loading'
+  ? (message || title || 'Carregando conteúdo.')
+  : (title + ' ' + message).trim();
+<div class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">{{ role === 'status' ? stateAnnouncement : '' }}</div>
+<div class="visually-hidden" role="alert" aria-atomic="true">{{ role === 'alert' ? stateAnnouncement : '' }}</div>
+
 @if (state === 'loading') {
   <section
     class="content-state content-state--loading app-card app-card--flat"
     [class.content-state--compact]="compact"
-    role="status"
-    aria-live="polite"
     aria-busy="true"
-    aria-label="Carregando conteúdo"
+    aria-hidden="true"
   >
-    <span class="visually-hidden">{{ message || 'Carregando conteúdo.' }}</span>
-
     @switch (skeletonVariant) {
       @case ('media-grid') {
         <div class="content-state__skeleton content-state__skeleton--media-grid" aria-hidden="true">
@@ -49,7 +52,7 @@
     }
   </section>
 } @else if (state === 'empty' && minimal && !actionLabel) {
-  <div class="content-state__minimal" role="status" aria-live="polite" aria-atomic="true">
+  <div class="content-state__minimal">
     @if (title) { <p>{{ title }}</p> }
     @if (message) { <p>{{ message }}</p> }
   </div>
@@ -62,14 +65,11 @@
     [class.content-state--error]="state === 'error'"
     [class.content-state--offline]="state === 'offline'"
     [class.content-state--stale]="state === 'stale'"
-    [attr.role]="role"
-    [attr.aria-live]="liveMode"
-    aria-atomic="true"
   >
     <span class="content-state__icon" aria-hidden="true">{{ icon }}</span>
 
     <div class="content-state__copy">
-      <h3>{{ title }}</h3>
+      @if (title) { <h3>{{ title }}</h3> }
       @if (message) { <p>{{ message }}</p> }
     </div>
 
