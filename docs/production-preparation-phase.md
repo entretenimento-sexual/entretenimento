@@ -458,3 +458,30 @@ Unificar o contorno de campos Material com `--control-border-color`, o ícone de
 #### PREP-07.3D — Consolidação tipográfica, dimensional e de espaçamentos
 
 Consolidar os pesos semânticos de títulos, rótulos e ações nas primitives compartilhadas, consumir a escala de espaço em toolbar e textarea, aplicar os raios existentes em cartões vazios, menus, campos, sidebar recolhida e diálogos. A elevação modal mantém seu valor anterior nos temas convencionais e é desativada nos dois temas de alto contraste. Preservar dimensões de interação, layout, fontes, paleta institucional e exceções funcionais de navegação, mídia e administração; não converter indiscriminadamente toda constante CSS. Próxima e última intervenção da padronização visual: PREP-07.3E, auditoria de aceitação e registro do encerramento após Quality Gate e sete workflows visuais aprovados. WebKit/Safari, Android WebView e tecnologia assistiva real permanecem certificações separadas; manter NO-GO de produção. Sem novas branches, coleções, dependências, workflows ou deploy.
+
+#### PREP-07.3E — Auditoria de aceitação e encerramento da padronização visual
+
+**Encerrada no escopo aprovado em 08/12/2026.** Baseline de implementação certificada: `4234896ebd88d5fcd84125249e60ab72ba6cbe39`. A auditoria deste recorte não altera código, tokens, contratos ou configuração de execução.
+
+- Autoridade: `src/styles/variables.css` é a fonte canônica da família Roboto, escala tipográfica, pesos semânticos, superfícies, elevação, espaçamentos e densidade compartilhada. A configuração de estilos em `angular.json` carrega a fonte e os consumidores globais. Verificados `cards.css`, `global-forms.css`, `angular-material-bridge.css`, `visual-clean.css`, sidebar, estados compartilhados e seletor privado de Preferências; mantidas as asserções em `ui-canonical-boundary.architecture.spec.ts`.
+- Densidade: ação convencional 36px e campo 40px em desktop; `--tap-target` 44px aplicado às primitives de ação e campo em viewport reduzida ou ponteiro coarse. Preservados os mínimos administrativos, de navegação e de interesses privados. Variantes especializadas conservam dimensões próprias; em particular o segmento compacto de 30px fora de administração permanece uma exceção de implementação, não uma comprovação de alvo de toque de 44px. Fallbacks literais de alguns raios de cartão permanecem na folha de estilos, sem substituir os tokens carregados no build normal. Não inferir cobertura exaustiva de todos os seletores, nem conformidade integral de acessibilidade a partir deste recorte.
+- Temas e estados: quatro combinações claro/escuro/alto contraste com autoridade semântica de superfícies, texto, contorno, foco, tooltip e modal. Estados compartilhados mantêm regiões persistentes de anúncio, skeleton oculto da árvore de acessibilidade e ação canônica. A inspeção de código não substitui avaliação assistiva, carregamento de fontes ou ensaio em dispositivos reais.
+
+Evidência de certificação da baseline:
+
+| Workflow | Run | Conclusão |
+| --- | --- | --- |
+| Quality Gate | 48156030478 | success |
+| Registration Visual | 48156030591 | success |
+| Community Discovery Visual | 48156030564 | success |
+| Explore Social Visual | 48156030351 | success |
+| Preferences Visual | 48156030423 | success |
+| Community Mural Visual | 48156030508 | success |
+| Discovery Visual | 48156030539 | success |
+| Community Page Visual | 48156030602 | success |
+| Chat Integrated Browser | 48156030662 | failure — apenas WebKit (7/8) |
+| Pending Read Browser | 48156030600 | failure — apenas WebKit (4/5) |
+
+Quality Gate: 3.682/3.682 testes Angular (555 arquivos); suíte adicional 399/399 (48 arquivos). Sete validações visuais aprovadas; 16/16 jobs visuais aprovados. Chat WebKit: 21 erros de rede, 21 assinaturas não reconhecidas, zero falhas nativas de runtime; 181 mensagens recuperadas. Pending Read WebKit: 6 erros de rede, 8 assinaturas não reconhecidas, zero falhas nativas de runtime, `FUNCTIONAL_PASS`, dois cancelamentos sem tentativa de transporte e legado preservado. Comparado à baseline anterior a8e9a3f46, o padrão de reprovação é preexistente; o aumento de assinaturas em Pending Read não é ignorado nem tratado como aprovação do WebKit. Não foram identificadas novas regressões nos logs examinados, sem inferir ausência universal de defeitos.
+
+Decisão: PREP-07.3D homologada e PREP-07.3E encerrada quanto à padronização visual acordada. Não abrir novas subdivisões por refinamento meramente estético. Alterações futuras de aparência devem ocorrer prioritariamente na autoridade canônica, com testes proporcionais e exceções justificadas. Manter como pendências independentes WebKit/Safari real, Android WebView, tecnologia assistiva real e validação transversal de acessibilidade/responsividade em dispositivos reais. NO-GO de produção preservado. Nenhuma autorização de deploy ou lançamento. Nenhuma nova branch, coleção, dependência ou workflow. O commit documental de encerramento não modifica a baseline de código; o Quality Gate poderá executar novamente em razão do push sem filtro de caminhos, sem transferir indevidamente sua conclusão para um SHA ainda não testado.
