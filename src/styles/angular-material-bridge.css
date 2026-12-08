@@ -209,7 +209,7 @@ html.dark-mode .cdk-overlay-pane .mat-mdc-menu-panel.menu-requests-panel {
   --mat-sys-surface: var(--surface-color);
   --mat-sys-on-surface: var(--text-color);
   --mat-sys-primary: var(--primary-color);
-  --mat-sys-on-primary: #fff;
+  --mat-sys-on-primary: var(--on-primary-color);
   --mat-button-text-label-text-color: var(--primary-color);
 }
 

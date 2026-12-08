@@ -194,9 +194,9 @@ html.high-contrast .warning-snackbar {
 .app-control {
   width: 100%;
   min-height: var(--control-height, 44px);
-  border: 1px solid var(--surface-border);
-  border-radius: var(--control-radius, 12px);
-  background: color-mix(in oklab, var(--surface-color) 92%, var(--text-color) 5%);
+  border: 1px solid var(--control-border-color, var(--surface-border));
+  border-radius: var(--control-radius, 8px);
+  background: var(--input-background);
   color: var(--text-color);
   font: inherit;
 }
@@ -226,7 +226,7 @@ textarea.app-control {
 
 .app-field-help {
   margin: 0;
-  color: color-mix(in oklab, var(--text-color) 64%, transparent);
+  color: var(--secondary-color);
   font-size: var(--font-size-help, 0.82rem);
   line-height: 1.4;
 }

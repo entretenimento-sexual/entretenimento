@@ -10,6 +10,7 @@
 :root {
   --bs-body-bg: var(--background-color);
   --bs-body-color: var(--text-color);
+  --bs-body-font-family: var(--font-family-primary);
     /* largura de conteúdo (desktop gigante continua bonito sem esticar demais) */
       --content-max: 1120px;
       /* padrão */
@@ -33,7 +34,7 @@
       --tap-target-sm: 40px;
 
       /* tipografia base (sem “explodir” em telas grandes nem ficar miúda no mobile) */
-      --font-size-base: clamp(15px, 0.35vw + 14px, 16px);
+      --font-size-base: clamp(0.9375rem, 0.875rem + 0.35vw, 1rem);
       --line-height-base: 1.5;
 
       /* primitives semânticos globais de UI */
@@ -42,19 +43,20 @@
       --content-reading: 960px;
       --content-feed: 704px;
 
-      --control-height: 44px;
+      --control-height: 40px;
       --control-height-sm: 40px;
-      --control-radius: 12px;
+      --control-radius: 8px;
       --control-padding-inline: 12px;
+      --action-min-size: 36px;
 
       --surface-radius-sm: 12px;
       --surface-radius-md: 16px;
       --surface-radius-lg: 22px;
 
-      --app-card-radius: 18px;
-      --app-card-radius-compact: 14px;
-      --app-card-shadow: 0 10px 28px rgb(0 0 0 / 18%);
-      --app-card-shadow-hover: 0 14px 34px rgb(0 0 0 / 24%);
+      --app-card-radius: 14px;
+      --app-card-radius-compact: 12px;
+      --app-card-shadow: 0 4px 12px rgb(0 0 0 / 8%);
+      --app-card-shadow-hover: 0 6px 16px rgb(0 0 0 / 12%);
 
       --font-size-page-title: clamp(1.3rem, 1.18rem + 0.5vw, 1.65rem);
       --font-size-section-title: clamp(1rem, 0.94rem + 0.3vw, 1.2rem);
@@ -69,6 +71,14 @@
       --safe-right: env(safe-area-inset-right, 0px);
 }
 
+/* A densidade desktop não reduz os alvos em telas pequenas ou touch. */
+@media (max-width: 767.98px), (any-pointer: coarse) {
+  :root {
+    --action-min-size: var(--tap-target);
+    --control-height: var(--tap-target);
+  }
+}
+
 /* ============================== */
 /*            TEMA CLARO          */
 /* ============================== */
@@ -79,11 +89,10 @@ html {
   --primary-hover: #ff3333;
   --on-primary-color: #111418;
   /* END GENERATED INSTITUTIONAL ACTION PALETTE: light */
-  --secondary-color: #444444;
+  --secondary-color: #525b66;
 
-  /* Base (CLARO mesmo) */
-  --background-color: #ffffff;
-  /* bem claro pra diferenciar do dark */
+  /* Base clara: fundo neutro e superfícies de conteúdo distintas. */
+  --background-color: #f0f2f5;
   --text-color: #111418;
   /* quase preto, leitura forte */
   color-scheme: light;
@@ -96,14 +105,15 @@ html {
   --success-hover: #218838;
 
   /* Tipografia */
-  --font-family-primary: 'Roboto', sans-serif;
-  --font-family-secondary: 'Open Sans', sans-serif;
+  --font-family-primary: 'Roboto', system-ui, sans-serif;
+  --font-family-secondary: var(--font-family-primary);
 
   /* Sombra */
-  --box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15);
+  --box-shadow: 0 4px 16px rgba(0, 0, 0, 0.10);
 
   /* Inputs / Overlays */
-  --input-background: #ffffff;
+  --input-background: #f5f6f8;
+  --control-border-color: #737e8b;
   --tooltip-background: #212121;
   /* tooltip escuro no tema claro */
   --modal-background: #ffffff;
@@ -121,10 +131,10 @@ html {
 
   /* Superfícies (cards/seções) */
   --surface-color: #ffffff;
-  --surface-border: rgba(0, 0, 0, 0.08);
+  --surface-border: #dde1e6;
 
-  /* Header (aliases) */
-  --header-bg: var(--surface-color);
+  /* Superfície de navegação compartilhada pelo header e sidebar. */
+  --header-bg: #f8f9fb;
   --header-fg: var(--text-color);
   --header-hover-bg: rgba(0, 0, 0, 0.06);
 
@@ -165,12 +175,15 @@ html.dark-mode {
 
   /* Inputs / Overlays */
   --input-background: #161b22;
+  --control-border-color: #788492;
   /* sem “acinzentar” demais */
   --tooltip-background: #2e2e2e;
   --modal-background: #11161d;
 
   /* Sombra (sutil no dark) */
   --box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  --app-card-shadow: 0 4px 12px rgb(0 0 0 / 28%);
+  --app-card-shadow-hover: 0 6px 16px rgb(0 0 0 / 36%);
 
   /* Foco */
   --range-track-color: var(--range-track-color-dark);
@@ -210,6 +223,7 @@ html.high-contrast:not(.dark-mode) {
   --secondary-color: #000000;
 
   --input-background: #ffffff;
+  --control-border-color: currentColor;
   --tooltip-background: #000000;
 
   --box-shadow: none;
@@ -241,6 +255,7 @@ html.dark-mode.high-contrast {
   --secondary-color: #ffffff;
 
   --input-background: #000000;
+  --control-border-color: currentColor;
   --tooltip-background: #ffffff;
 
   --focus-ring: 3px solid #ffffff;

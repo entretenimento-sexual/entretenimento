@@ -2325,4 +2325,39 @@ describe('Canonical UI boundary', () => {
     expect(publicPhotos).not.toContain('subtitle="Explore as fotos aprovadas deste perfil."');
   });
 
+  it('consome a densidade responsiva e as cores de ação da fonte canônica', () => {
+    const tokens = source('src/styles/variables.css');
+    const cards = source('src/styles/cards.css');
+    const forms = source('src/styles/global-forms.css');
+    const bridge = source('src/styles/angular-material-bridge.css');
+    const action = cards.match(/\.app-action\s*\{[^}]*\}/u)?.[0] ?? '';
+    const primary = cards.match(/\.app-action--primary\s*\{[^}]*\}/u)?.[0] ?? '';
+
+    expect(tokens).toContain('--tap-target: 44px');
+    expect(tokens).toMatch(/@media\s*\(max-width: 767\.98px\),\s*\(any-pointer: coarse\)/u);
+    expect(tokens).toContain('--action-min-size: var(--tap-target)');
+    expect(tokens).toContain('--control-height: var(--tap-target)');
+    expect(action).toContain('min-height: var(--action-min-size');
+    expect(action).toContain('min-width: var(--action-min-size');
+    expect(action).toContain('white-space: normal');
+    expect(primary).toContain('color: var(--on-primary-color)');
+    expect(forms).toContain('background: var(--input-background)');
+    expect(bridge).toContain('--mat-sys-on-primary: var(--on-primary-color)');
+  });
+
+  it('preserva uma única família de texto e a superfície de navegação', () => {
+    const tokens = source('src/styles/variables.css');
+    const sidebar = source(
+      'src/app/shared/components-globais/universal-sidebar/universal-sidebar.component.css'
+    );
+    const index = source('src/index.html');
+
+    expect(tokens).toContain('--font-family-secondary: var(--font-family-primary)');
+    expect(tokens).toContain('--bs-body-font-family: var(--font-family-primary)');
+    expect(tokens).toMatch(/--font-size-base:\s*clamp\([^;]*rem[^;]*\)/u);
+    expect(index).toContain('Roboto:wght@300..900');
+    expect(sidebar).toContain('background: var(--header-bg)');
+    expect(sidebar).toContain('min-height: var(--action-min-size');
+  });
+
 });

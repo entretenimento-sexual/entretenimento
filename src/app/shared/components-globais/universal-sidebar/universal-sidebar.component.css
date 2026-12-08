@@ -50,7 +50,7 @@
   overscroll-behavior: contain;
   -webkit-overflow-scrolling: touch;
 
-  background: var(--surface-color);
+  background: var(--header-bg);
   border-right: 1px solid var(--surface-border);
 
   transition:
@@ -87,10 +87,10 @@
 }
 
 .universal-sidebar__action.app-action {
-  width: var(--tap-target-sm, 40px);
-  min-width: var(--tap-target-sm, 40px);
-  height: var(--tap-target-sm, 40px);
-  min-height: var(--tap-target-sm, 40px);
+  width: var(--action-min-size, var(--tap-target, 44px));
+  min-width: var(--action-min-size, var(--tap-target, 44px));
+  height: var(--action-min-size, var(--tap-target, 44px));
+  min-height: var(--action-min-size, var(--tap-target, 44px));
   padding: 0;
   flex: 0 0 auto;
 }
