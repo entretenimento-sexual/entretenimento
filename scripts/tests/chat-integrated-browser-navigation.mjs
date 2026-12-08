@@ -14,12 +14,74 @@ const VIEWPORTS = [
   [1024,768], [768,1024], [767,844], [390,844], [320,640], [1440,900],
 ];
 
+// Observe layout independently of the overflow assertion. A stable but overflowing
+// document must still fail; never wait for scrollWidth to become acceptable.
+export function observeNavigationGeometry() {
+  const targets = ['.auth-shell', '.auth-shell__body', '.auth-shell__content-area',
+    '.auth-shell__content', '#app-sidebar', 'app-navbar', 'app-mobile-bottom-nav'];
+  const measure = () => ({
+    viewportWidth: document.documentElement.clientWidth,
+    documentWidth: document.documentElement.scrollWidth,
+    boxes: Object.fromEntries(targets.map(selector => {
+      const el = document.querySelector(selector);
+      if (!el) return [selector, null];
+      const rect = el.getBoundingClientRect(), css = getComputedStyle(el);
+      return [selector, { left: rect.left, right: rect.right, top: rect.top,
+        bottom: rect.bottom, width: rect.width, height: rect.height,
+        marginLeft: css.marginLeft, transform: css.transform,
+        transitionProperty: css.transitionProperty, transitionDuration: css.transitionDuration,
+        transitionDelay: css.transitionDelay, scrollWidth: el.scrollWidth,
+        clientWidth: el.clientWidth }];
+    })),
+  });
+  const milliseconds = value => value.trim().endsWith('ms')
+    ? parseFloat(value) : parseFloat(value) * 1000;
+  const transitionBudget = snapshot => Math.max(0, ...Object.values(snapshot.boxes).filter(Boolean).flatMap(box => {
+    if (box.transitionProperty === 'none') return [0];
+    const durations = box.transitionDuration.split(',').map(milliseconds);
+    const delays = box.transitionDelay.split(',').map(milliseconds);
+    return durations.map((duration, index) => Math.max(0, duration + delays[index % delays.length]));
+  }).filter(Number.isFinite));
+  const started = performance.now();
+  const initial = measure();
+  const budget = transitionBudget(initial);
+  let previous = initial, peak = initial, frames = 0, stableFrames = 0;
+  return new Promise((resolve, reject) => {
+    let frame;
+    const timeout = setTimeout(() => {
+      cancelAnimationFrame(frame);
+      reject(new Error('Navigation geometry did not stabilize within 3000ms'));
+    }, 3000);
+    const finish = (callback, value) => {
+      clearTimeout(timeout);
+      callback(value);
+    };
+    const tick = () => {
+      try {
+        const current = measure();
+        frames++;
+        if (current.documentWidth - current.viewportWidth > peak.documentWidth - peak.viewportWidth) peak = current;
+        stableFrames = JSON.stringify(current) === JSON.stringify(previous) ? stableFrames + 1 : 0;
+        previous = current;
+        const elapsedMs = performance.now() - started;
+        if (elapsedMs >= budget && stableFrames >= 3) {
+          finish(resolve, { initial, peak, settled: current, frames, elapsedMs, transitionBudgetMs: budget });
+          return;
+        }
+        frame = requestAnimationFrame(tick);
+      } catch (error) { finish(reject, error); }
+    };
+    frame = requestAnimationFrame(tick);
+  });
+}
+
 // Use the mounted authenticated document and real DOM. Never change auth,
 // routes, browser capabilities, emulator data or application state directly.
 export async function certifyGlobalNavigation(page, artifactDirectory) {
   const originalViewport = page.viewportSize();
   const originalUrl = page.url();
   const samples = [];
+  const geometry = [];
   const sidebar = page.locator('#app-sidebar');
   const toggle = page.locator('.sidebar-nav-toggle');
   const dock = page.locator('app-mobile-bottom-nav');
@@ -55,6 +117,8 @@ export async function certifyGlobalNavigation(page, artifactDirectory) {
           (Math.abs(measured - Math.ceil(box.height)) <= 1 &&
            parseFloat(getComputedStyle(area).paddingBottom) >= box.height));
       }, { mobile, height }, { timeout: 10_000 });
+      const observation = await page.evaluate(observeNavigationGeometry);
+      geometry.push({ width, height, ...observation });
       const sample = await page.evaluate(({ width, height, mobile }) => {
         const root = document.querySelector('#app-sidebar');
         const nav = document.querySelector('app-mobile-bottom-nav');
@@ -85,7 +149,11 @@ export async function certifyGlobalNavigation(page, artifactDirectory) {
       samples.push(sample);
       const point = `${width}x${height}`;
       assert.equal(page.url(), originalUrl, `Resize changed URL: ${point}`);
-      assert.ok(sample.documentWidth <= sample.viewportWidth + 1, `Document overflow: ${point}`);
+      assert.ok(sample.documentWidth <= sample.viewportWidth + 1, `Document overflow after stabilization: ${point}`);
+      assert.ok(observation.settled.documentWidth <= observation.settled.viewportWidth + 1,
+        `Settled document overflow: ${point}`);
+      assert.ok(observation.peak.documentWidth <= observation.peak.viewportWidth + 1,
+        `Transient document overflow: ${point}`);
       assert.equal(sample.sidebarInert, mobile, `Sidebar keyboard isolation: ${point}`);
       if (!mobile) {
         assert.equal(sample.nav, null, `Unexpected desktop dock: ${point}`);
@@ -122,7 +190,7 @@ export async function certifyGlobalNavigation(page, artifactDirectory) {
     await page.screenshot({ path: resolve(artifactDirectory, 'global-navigation-failure.png'), timeout: 5000 }).catch(() => {});
     throw error;
   } finally {
-    writeFileSync(resolve(artifactDirectory, 'global-navigation-viewport-evidence.json'), JSON.stringify({ status, failure, samples }, null, 2));
+    writeFileSync(resolve(artifactDirectory, 'global-navigation-viewport-evidence.json'), JSON.stringify({ status, failure, samples, geometry }, null, 2));
     if (originalViewport) await page.setViewportSize(originalViewport);
   }
 }
