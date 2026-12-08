@@ -283,7 +283,7 @@
 .universal-sidebar--collapsed .universal-sidebar__link {
   justify-content: center;
   padding-inline: 0.4rem;
-  border-radius: 16px;
+  border-radius: var(--surface-radius-md, 16px);
 }
 
 .universal-sidebar--collapsed .universal-sidebar__icon {

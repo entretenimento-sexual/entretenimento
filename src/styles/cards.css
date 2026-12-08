@@ -81,7 +81,7 @@
   margin: 0;
   color: var(--text-color);
   font-size: var(--font-size-card-title, clamp(1rem, 0.94rem + 0.3vw, 1.2rem));
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
   line-height: 1.2;
   letter-spacing: -0.015em;
 }
@@ -131,7 +131,7 @@
   margin: 0;
   color: var(--text-color);
   font-size: var(--font-size-page-title, clamp(1.3rem, 1.18rem + 0.5vw, 1.65rem));
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
   line-height: 1.1;
   letter-spacing: -0.025em;
 }
@@ -170,7 +170,7 @@
   margin: 0;
   color: var(--text-color);
   font-size: var(--font-size-section-title, clamp(1rem, 0.94rem + 0.3vw, 1.2rem));
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
   line-height: 1.2;
   letter-spacing: -0.015em;
 }
@@ -242,7 +242,7 @@
 .app-disclosure__title {
   min-width: 0;
   color: var(--text-color);
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
   line-height: 1.2;
 }
 
@@ -395,9 +395,9 @@
   justify-content: space-between;
   gap: var(--space-3);
   min-width: 0;
-  padding: 10px;
+  padding: var(--space-2);
   border: 1px solid var(--surface-border);
-  border-radius: 16px;
+  border-radius: var(--surface-radius-md, 16px);
   background: color-mix(in oklab, var(--surface-color) 92%, transparent);
 }
 
@@ -413,7 +413,7 @@
 
 .app-toolbar__summary strong {
   color: var(--text-color);
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
 }
 
 .app-toolbar__controls {
@@ -470,7 +470,7 @@
   color: var(--text-color);
   font: inherit;
   font-size: var(--font-size-label, 0.875rem);
-  font-weight: 700;
+  font-weight: var(--font-weight-action, 700);
   line-height: 1.25;
   text-decoration: none;
   text-align: center;
@@ -533,7 +533,7 @@
   gap: var(--space-3);
   padding: var(--space-4);
   border: 1px solid var(--surface-border);
-  border-radius: 18px;
+  border-radius: var(--app-card-radius, 14px);
   background: color-mix(in oklab, var(--surface-color) 94%, transparent);
   box-shadow: var(--box-shadow);
 }
@@ -542,7 +542,7 @@
   margin: 0 0 4px;
   color: var(--text-color);
   font-size: 1.05rem;
-  font-weight: 850;
+  font-weight: var(--font-weight-title, 850);
   line-height: 1.2;
 }
 

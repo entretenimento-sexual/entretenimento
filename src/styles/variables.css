@@ -63,6 +63,9 @@
       --font-size-card-title: clamp(1rem, 0.94rem + 0.3vw, 1.2rem);
       --font-size-label: 0.875rem;
       --font-size-help: 0.82rem;
+      --font-weight-title: 850;
+      --font-weight-label: 800;
+      --font-weight-action: 700;
 
       /* safe-area (iOS/app webview) */
       --safe-top: env(safe-area-inset-top, 0px);
@@ -118,6 +121,7 @@ html {
   --tooltip-foreground: #ffffff;
   /* tooltip escuro no tema claro */
   --modal-background: #ffffff;
+  --modal-shadow: 0 22px 64px rgba(0, 0, 0, 0.46);
 
   /* Layout */
   --header-height: clamp(64px, 4.4vw, 72px);
@@ -227,6 +231,7 @@ html.high-contrast:not(.dark-mode) {
   --control-border-color: currentColor;
   --tooltip-background: #000000;
   --modal-background: var(--background-color);
+  --modal-shadow: none;
 
   --box-shadow: none;
 
@@ -261,6 +266,7 @@ html.dark-mode.high-contrast {
   --tooltip-background: #ffffff;
   --tooltip-foreground: #000000;
   --modal-background: var(--background-color);
+  --modal-shadow: none;
 
   --focus-ring: 3px solid #ffffff;
   --focus-offset: 3px;

@@ -2395,4 +2395,45 @@ describe('Canonical UI boundary', () => {
     expect(privateControl).toContain('min-height: max(var(--control-height, 44px), var(--tap-target, 44px))');
   });
 
+  it('centraliza pesos, espaçamentos e raios das primitives compartilhadas', () => {
+    const tokens = source('src/styles/variables.css');
+    const cards = source('src/styles/cards.css');
+    const forms = source('src/styles/global-forms.css');
+    const sidebar = source(
+      'src/app/shared/components-globais/universal-sidebar/universal-sidebar.component.css'
+    );
+    const toolbar = cards.match(/\.app-toolbar\s*\{[^}]*\}/u)?.[0] ?? '';
+    const emptyCard = cards.match(/\.app-empty-card\s*\{[^}]*\}/u)?.[0] ?? '';
+
+    expect(tokens).toContain('--font-weight-title: 850');
+    expect(tokens).toContain('--font-weight-label: 800');
+    expect(tokens).toContain('--font-weight-action: 700');
+    expect(cards).not.toMatch(/font-weight:\s*850\s*;/u);
+    expect(cards).toContain('font-weight: var(--font-weight-title, 850)');
+    expect(cards).toContain('font-weight: var(--font-weight-action, 700)');
+    expect(forms).toContain('font-weight: var(--font-weight-label, 800)');
+    expect(toolbar).toContain('padding: var(--space-2)');
+    expect(toolbar).toContain('border-radius: var(--surface-radius-md, 16px)');
+    expect(emptyCard).toContain('border-radius: var(--app-card-radius, 14px)');
+    expect(forms).toMatch(/textarea\.app-control\s*\{\s*padding-block: var\(--space-2\)/u);
+    expect(sidebar).toMatch(/\.universal-sidebar--collapsed \.universal-sidebar__link\s*\{[^}]*border-radius: var\(--surface-radius-md, 16px\)/u);
+  });
+
+  it('preserva as dimensões semânticas e a autoridade de elevação dos diálogos', () => {
+    const tokens = source('src/styles/variables.css');
+    const bridge = source('src/styles/angular-material-bridge.css');
+    const direct = bridge.match(/\.direct-message-dialog-panel \.mat-mdc-dialog-surface\s*\{[^}]*\}/u)?.[0] ?? '';
+    const lightContrast = tokens.match(/html\.high-contrast:not\(\.dark-mode\)\s*\{[^}]*\}/u)?.[0] ?? '';
+    const darkContrast = tokens.match(/html\.dark-mode\.high-contrast\s*\{[^}]*\}/u)?.[0] ?? '';
+
+    expect(direct).toContain('border-radius: var(--surface-radius-lg, 22px)');
+    expect(direct).toContain('box-shadow: var(--modal-shadow, var(--box-shadow))');
+    expect(bridge).toContain('--mdc-dialog-container-shape: var(--surface-radius-lg, 22px)');
+    expect(bridge).toMatch(/\.menu-requests-panel\s*\{[^}]*border-radius: var\(--surface-radius-sm, 12px\)/u);
+    expect(lightContrast).toContain('--modal-shadow: none');
+    expect(darkContrast).toContain('--modal-shadow: none');
+    expect(tokens).toContain('--tap-target: 44px');
+    expect(tokens).toContain('--control-height: var(--tap-target)');
+  });
+
 });

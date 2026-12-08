@@ -187,7 +187,7 @@ html.high-contrast .warning-snackbar {
   margin: 0;
   color: color-mix(in oklab, var(--text-color) 82%, transparent);
   font-size: var(--font-size-label, 0.875rem);
-  font-weight: 800;
+  font-weight: var(--font-weight-label, 800);
   line-height: 1.3;
 }
 
@@ -211,7 +211,7 @@ select.app-control {
 }
 
 textarea.app-control {
-  padding-block: 10px;
+  padding-block: var(--space-2);
 }
 
 .app-control:focus-visible {
@@ -247,7 +247,7 @@ textarea.app-control {
   min-height: var(--control-height, 44px);
   padding: 8px 10px;
   border: 1px solid color-mix(in oklab, var(--surface-border) 76%, transparent);
-  border-radius: var(--control-radius, 12px);
+  border-radius: var(--control-radius, 8px);
   background: transparent;
   color: color-mix(in oklab, var(--text-color) 86%, transparent);
   cursor: pointer;
