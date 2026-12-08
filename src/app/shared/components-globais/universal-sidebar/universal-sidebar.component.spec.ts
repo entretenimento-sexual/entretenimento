@@ -168,6 +168,49 @@ describe('UniversalSidebarComponent account group', () => {
     );
   });
 
+  it('retira a sidebar overlay fechada da interação e restaura na abertura', async () => {
+    await TestBed.configureTestingModule({
+      imports: [UniversalSidebarComponent, RouterTestingModule],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(UniversalSidebarComponent);
+    const vm = buildVm('/perfil', 'my-profile', false, ['account']);
+    fixture.componentRef.setInput('forceOverlay', true);
+    fixture.componentRef.setInput('vm', { ...vm, isMobile: true, isOpen: false });
+    fixture.detectChanges();
+
+    const sidebar = fixture.debugElement.query(By.css('#app-sidebar')).nativeElement as HTMLElement;
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(sidebar.getAttribute('aria-hidden')).toBe('true');
+
+    fixture.componentRef.setInput('vm', { ...vm, isMobile: true, isOpen: true });
+    fixture.detectChanges();
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(sidebar.hasAttribute('aria-hidden')).toBe(false);
+
+    fixture.componentRef.setInput('vm', { ...vm, isMobile: true, isOpen: false });
+    fixture.detectChanges();
+    expect(sidebar.hasAttribute('inert')).toBe(true);
+    expect(sidebar.getAttribute('aria-hidden')).toBe('true');
+  });
+
+  it('preserva a navegação desktop recolhida mesmo com isOpen falso', async () => {
+    await TestBed.configureTestingModule({
+      imports: [UniversalSidebarComponent, RouterTestingModule],
+    }).compileComponents();
+
+    const fixture = TestBed.createComponent(UniversalSidebarComponent);
+    fixture.componentRef.setInput('vm', {
+      ...buildVm('/perfil', 'my-profile', true), isOpen: false,
+    });
+    fixture.componentRef.setInput('forceOverlay', false);
+    fixture.detectChanges();
+
+    const sidebar = fixture.debugElement.query(By.css('#app-sidebar')).nativeElement as HTMLElement;
+    expect(sidebar.hasAttribute('inert')).toBe(false);
+    expect(sidebar.hasAttribute('aria-hidden')).toBe(false);
+  });
+
   it('renderiza badge em link comum da navegação', async () => {
     await TestBed.configureTestingModule({
       imports: [UniversalSidebarComponent, RouterTestingModule],

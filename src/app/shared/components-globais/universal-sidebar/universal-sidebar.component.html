@@ -16,6 +16,7 @@
   [class.universal-sidebar--collapsed]="isCollapsedMode"
   [class.universal-sidebar--locked]="lockCollapsed && isCollapsedMode"
   [attr.aria-hidden]="isOverlayMode && !vm.isOpen ? 'true' : null"
+  [attr.inert]="isOverlayMode && !vm.isOpen ? '' : null"
   aria-label="Navegação principal"
 >
   <div class="universal-sidebar__top">
