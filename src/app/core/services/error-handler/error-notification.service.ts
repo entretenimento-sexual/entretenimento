@@ -185,8 +185,9 @@ export class ErrorNotificationService {
    * Fecha a notificação atual e libera novamente as mensagens deduplicadas.
    */
   clearError(): void {
-    this.snackBar.dismiss();
+    // Libera antes de fechar: callbacks síncronos podem abrir outra mensagem.
     this.clearMessageReservations();
+    this.snackBar.dismiss();
   }
 
   /**
@@ -417,6 +418,8 @@ export class ErrorNotificationService {
     const messageKey = JSON.stringify([panelClass, message]);
     if (this.activeMessageKeys.has(messageKey) || !this.reserveMessage(messageKey)) return;
 
+    const reservationTimeoutId = this.recentMessages.get(messageKey);
+
     // The cooldown does not replace the actual presentation lifecycle.
     // A persistent or long-duration snackbar must not reopen while visible.
     const generation = this.presentationGeneration;
@@ -434,7 +437,8 @@ export class ErrorNotificationService {
         panelClass: [panelClass],
       });
       presentation.dismiss = () => snackRef.dismiss();
-      if (generation !== this.presentationGeneration) {
+      if (generation !== this.presentationGeneration ||
+          this.activeMessageKeys.get(messageKey) !== presentation) {
         presentation.dismiss();
         return;
       }
@@ -445,10 +449,10 @@ export class ErrorNotificationService {
       ).subscribe();
     } catch (error) {
       releasePresentation();
-      // A tentativa que não abriu a UI não deve consumir a reserva.
-      if (generation === this.presentationGeneration) {
-        const timeoutId = this.recentMessages.get(messageKey);
-        if (timeoutId !== undefined) clearTimeout(timeoutId);
+      // Uma tentativa antiga não pode consumir a reserva de outra apresentação.
+      if (reservationTimeoutId !== undefined &&
+          this.recentMessages.get(messageKey) === reservationTimeoutId) {
+        clearTimeout(reservationTimeoutId);
         this.recentMessages.delete(messageKey);
       }
       throw error;
@@ -464,7 +468,9 @@ export class ErrorNotificationService {
     }
 
     const timeoutId = setTimeout(() => {
-      this.recentMessages.delete(message);
+      if (this.recentMessages.get(message) === timeoutId) {
+        this.recentMessages.delete(message);
+      }
     }, this.defaultDuration);
 
     this.recentMessages.set(message, timeoutId);

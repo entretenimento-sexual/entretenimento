@@ -168,6 +168,59 @@ describe('ErrorNotificationService', () => {
     expect(snackBar.open).toHaveBeenCalledTimes(2);
   });
 
+  it('preserva a nova reserva criada durante o fechamento síncrono', () => {
+    service.showInfo('Mensagem repetível');
+    snackBar.dismiss.mockImplementationOnce(() => service.showInfo('Mensagem repetível'));
+
+    service.clearError();
+    service.showInfo('Mensagem repetível');
+
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('libera reservas mesmo se o fechamento global lançar uma exceção', () => {
+    service.showInfo('Mensagem repetível');
+    snackBar.dismiss.mockImplementationOnce(() => { throw new Error('falha ao fechar'); });
+
+    expect(() => service.clearError()).toThrow('falha ao fechar');
+    service.showInfo('Mensagem repetível');
+
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('descarta a abertura anterior que retorna após clearError', () => {
+    const oldDismiss = vi.fn();
+    const oldAfterDismissed = vi.fn(() => new Subject<void>());
+    const currentDismissed = new Subject<void>();
+    snackBar.open.mockImplementationOnce(() => {
+      service.clearError();
+      service.showPersistent('Atenção.');
+      return { dismiss: oldDismiss, afterDismissed: oldAfterDismissed };
+    }).mockReturnValueOnce({ afterDismissed: () => currentDismissed });
+
+    service.showPersistent('Atenção.');
+    expect(oldDismiss).toHaveBeenCalledOnce();
+    expect(oldAfterDismissed).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(6000);
+    service.showPersistent('Atenção.');
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+  });
+
+  it('falha de abertura anterior não remove o cooldown da nova apresentação', () => {
+    snackBar.open.mockImplementationOnce(() => {
+      service.clearError();
+      service.showInfo('Atenção.');
+      throw new Error('falha antiga');
+    });
+
+    expect(() => service.showInfo('Atenção.')).toThrow('falha antiga');
+    service.showInfo('Atenção.');
+    expect(snackBar.open).toHaveBeenCalledTimes(2);
+    vi.advanceTimersByTime(5000);
+    service.showInfo('Atenção.');
+    expect(snackBar.open).toHaveBeenCalledTimes(3);
+  });
+
   it('deduplica mensagens dentro da janela padrão e permite após o TTL', () => {
     service.showInfo('Mensagem repetida');
     service.showInfo('Mensagem repetida');
