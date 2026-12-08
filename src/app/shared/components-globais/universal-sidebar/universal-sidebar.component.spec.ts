@@ -211,6 +211,96 @@ describe('UniversalSidebarComponent account group', () => {
     expect(sidebar.hasAttribute('aria-hidden')).toBe(false);
   });
 
+  async function createOverlayFixture(isOpen = true, expandedGroupIds: readonly string[] = []) {
+    await TestBed.configureTestingModule({
+      imports: [UniversalSidebarComponent, RouterTestingModule],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(UniversalSidebarComponent);
+    fixture.componentRef.setInput('forceOverlay', true);
+    fixture.componentRef.setInput('vm', {
+      ...buildVm('/perfil', 'my-profile', false, expandedGroupIds), isMobile: true, isOpen,
+    });
+    fixture.detectChanges();
+    return fixture;
+  }
+
+  function createOverlayToggle(): HTMLButtonElement {
+    const button = document.createElement('button');
+    button.className = 'sidebar-nav-toggle';
+    button.setAttribute('aria-controls', 'app-sidebar');
+    document.body.append(button);
+    return button;
+  }
+
+  it.each(['close', 'backdrop', 'escape'] as const)('restaura o foco no acionador ao fechar via %s', async (mode) => {
+    const fixture = await createOverlayFixture();
+    const opener = createOverlayToggle();
+    const focus = vi.spyOn(opener, 'focus');
+    const toggle = vi.fn();
+    fixture.componentInstance.toggleRequested.subscribe(toggle);
+    try {
+      if (mode === 'close') fixture.componentInstance.onCloseButtonClick();
+      if (mode === 'backdrop') fixture.componentInstance.onBackdropClick();
+      if (mode === 'escape') {
+        const close = fixture.debugElement.query(By.css('button[aria-label="Fechar menu lateral"]')).nativeElement as HTMLButtonElement;
+        close.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+      }
+      expect(toggle).toHaveBeenCalledTimes(1);
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it('não força o retorno do foco ao selecionar um destino', async () => {
+    const fixture = await createOverlayFixture();
+    const opener = createOverlayToggle();
+    const focus = vi.spyOn(opener, 'focus');
+    const toggle = vi.fn();
+    fixture.componentInstance.toggleRequested.subscribe(toggle);
+    try {
+      fixture.componentInstance.onItemActivated();
+      expect(toggle).toHaveBeenCalledTimes(1);
+      expect(focus).not.toHaveBeenCalled();
+    } finally {
+      opener.remove();
+    }
+  });
+
+  it.each([false, true])('não consome Escape externo com overlay aberto=%s', async (isOpen) => {
+    const fixture = await createOverlayFixture(isOpen, ['account']);
+    const outside = document.createElement('button');
+    document.body.append(outside);
+    const toggle = vi.fn();
+    const groupClose = vi.fn();
+    fixture.componentInstance.toggleRequested.subscribe(toggle);
+    fixture.componentInstance.groupCloseRequested.subscribe(groupClose);
+    try {
+      const event = new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true });
+      outside.dispatchEvent(event);
+      expect(event.defaultPrevented).toBe(false);
+      expect(toggle).not.toHaveBeenCalled();
+      expect(groupClose).not.toHaveBeenCalled();
+    } finally {
+      outside.remove();
+    }
+  });
+
+  it('restaura o foco no grupo ao fechá-lo por Escape a partir de um link filho', async () => {
+    const fixture = await createOverlayFixture(true, ['account']);
+    const button = fixture.debugElement.query(By.css('button[aria-controls="sidebar-group-account"]')).nativeElement as HTMLButtonElement;
+    const child = fixture.debugElement.query(By.css('#sidebar-group-account a')).nativeElement as HTMLAnchorElement;
+    const focus = vi.spyOn(button, 'focus');
+    const groupClose = vi.fn();
+    const toggle = vi.fn();
+    fixture.componentInstance.groupCloseRequested.subscribe(groupClose);
+    fixture.componentInstance.toggleRequested.subscribe(toggle);
+    child.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }));
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    expect(groupClose).toHaveBeenCalledWith('account');
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
   it('renderiza badge em link comum da navegação', async () => {
     await TestBed.configureTestingModule({
       imports: [UniversalSidebarComponent, RouterTestingModule],

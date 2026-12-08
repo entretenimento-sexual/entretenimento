@@ -230,7 +230,7 @@ export class UniversalSidebarComponent {
 
   onItemActivated(): void {
     if (this.isOverlayMode && this.vm?.isOpen) {
-      this.closeOverlaySidebar();
+      this.closeOverlaySidebar(false);
     }
   }
 
@@ -254,14 +254,23 @@ export class UniversalSidebarComponent {
     this.collapseRequested.emit();
   }
 
-  private closeOverlaySidebar(): void {
+  private closeOverlaySidebar(restoreFocus = true): void {
     this.blurFocusedElementInsideSidebar();
+    if (restoreFocus) {
+      this.findOverlayToggle()?.focus({ preventScroll: true });
+    }
     this.toggleRequested.emit();
+  }
+
+  private findOverlayToggle(): HTMLButtonElement | null {
+    return this.sidebarRoot?.nativeElement.ownerDocument.querySelector<HTMLButtonElement>(
+      'button.sidebar-nav-toggle[aria-controls="app-sidebar"]'
+    ) ?? null;
   }
 
   private blurFocusedElementInsideSidebar(): void {
     const sidebarEl = this.sidebarRoot?.nativeElement;
-    const activeEl = document.activeElement as HTMLElement | null;
+    const activeEl = sidebarEl?.ownerDocument.activeElement as HTMLElement | null | undefined;
 
     if (!sidebarEl || !activeEl) {
       return;
@@ -272,19 +281,42 @@ export class UniversalSidebarComponent {
     }
   }
 
-  @HostListener('document:keydown.escape')
-  onEscapePressed(): void {
+  @HostListener('document:keydown.escape', ['$event'])
+  onEscapePressed(event: Event): void {
+    const sidebarEl = this.sidebarRoot?.nativeElement;
+    const target = event.target;
+    if (event.defaultPrevented || !sidebarEl || !(target instanceof Node) ||
+        (this.isOverlayMode && !this.vm?.isOpen)) {
+      return;
+    }
+
+    // Escape pertence à navegação que recebeu o evento, não a outros modais.
+    const isOverlayControl = this.isOverlayMode && (
+      target === this.findOverlayToggle() ||
+      target === sidebarEl.parentElement?.querySelector('.universal-sidebar__backdrop')
+    );
+    if (!sidebarEl.contains(target) && !isOverlayControl) return;
+
     const expandedGroupIds = this.vm?.expandedGroupIds ?? [];
     const expandedGroupId = expandedGroupIds.length > 0
       ? expandedGroupIds[expandedGroupIds.length - 1]
       : undefined;
 
     if (expandedGroupId) {
+      event.preventDefault();
+      const panelId = this.groupPanelId(expandedGroupId);
+      const panel = sidebarEl.ownerDocument.getElementById(panelId);
+      if (panel && sidebarEl.contains(panel) && panel.contains(target)) {
+        sidebarEl.querySelector<HTMLButtonElement>(
+          `button[aria-controls="${panelId}"]`
+        )?.focus({ preventScroll: true });
+      }
       this.groupCloseRequested.emit(expandedGroupId);
       return;
     }
 
     if (this.isOverlayMode && this.vm?.isOpen) {
+      event.preventDefault();
       this.closeOverlaySidebar();
     }
   }
