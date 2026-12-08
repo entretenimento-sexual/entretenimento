@@ -232,6 +232,50 @@ describe('UniversalSidebarComponent account group', () => {
     return button;
   }
 
+  it('ativa a semântica modal e posiciona o foco apenas ao abrir o overlay', async () => {
+    const fixture = await createOverlayFixture(false);
+    const root = fixture.nativeElement.querySelector('#app-sidebar') as HTMLElement;
+    const close = root.querySelector<HTMLButtonElement>('button[aria-label="Fechar menu lateral"]')!;
+    const focus = vi.spyOn(close, 'focus');
+    const vm = fixture.componentInstance.vm;
+    expect(root.hasAttribute('aria-modal')).toBe(false);
+    fixture.componentRef.setInput('vm', { ...vm, isOpen: true });
+    fixture.detectChanges();
+    expect(root.getAttribute('role')).toBe('dialog');
+    expect(root.getAttribute('aria-modal')).toBe('true');
+    expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+    fixture.componentRef.setInput('vm', { ...vm, isOpen: true, expandedGroupIds: ['account'] });
+    fixture.detectChanges();
+    expect(focus).toHaveBeenCalledTimes(1);
+    fixture.componentRef.setInput('vm', { ...vm, isOpen: false });
+    fixture.detectChanges();
+    expect(root.hasAttribute('aria-modal')).toBe(false);
+    expect(root.hasAttribute('inert')).toBe(true);
+  });
+
+  it('aguarda a liberação do inert antes de restaurar o foco no acionador', async () => {
+    const fixture = await createOverlayFixture();
+    const opener = createOverlayToggle();
+    const wrapper = document.createElement('div');
+    document.body.append(wrapper);
+    wrapper.append(opener);
+    wrapper.setAttribute('inert', '');
+    const focus = vi.spyOn(opener, 'focus');
+    const vm = fixture.componentInstance.vm;
+    try {
+      fixture.componentInstance.onCloseButtonClick();
+      expect(focus).not.toHaveBeenCalled();
+      wrapper.removeAttribute('inert');
+      fixture.componentRef.setInput('vm', { ...vm, isOpen: false });
+      fixture.detectChanges();
+      expect(focus).toHaveBeenCalledWith({ preventScroll: true });
+      fixture.detectChanges();
+      expect(focus).toHaveBeenCalledTimes(1);
+    } finally {
+      wrapper.remove();
+    }
+  });
+
   it.each(['close', 'backdrop', 'escape'] as const)('restaura o foco no acionador ao fechar via %s', async (mode) => {
     const fixture = await createOverlayFixture();
     const opener = createOverlayToggle();

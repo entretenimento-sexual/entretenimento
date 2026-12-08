@@ -8,11 +8,13 @@
   [class.auth-shell--mobile-nav-fixed]="vm.shellMode === 'auth' && vm.sidebarShouldOverlay && !vm.isChatLayout && vm.showSidebar && mobileNavHeight !== null"
   [style.--app-mobile-bottom-nav-rendered-height]="mobileNavHeight"
 >
+  @let sidebarOverlayOpen = vm.showSidebar && vm.sidebarShouldOverlay && vm.sidebar.isOpen;
   <app-navbar
+    [attr.inert]="sidebarOverlayOpen ? '' : null"
     [attr.data-app-navigation-available]="vm.shellMode === 'auth' && vm.showSidebar && vm.sidebarShouldOverlay ? 'true' : null"
   ></app-navbar>
-  <app-legal-update-notice-bridge></app-legal-update-notice-bridge>
-  <app-email-verification-gate-banner></app-email-verification-gate-banner>
+  <app-legal-update-notice-bridge [attr.inert]="sidebarOverlayOpen ? '' : null"></app-legal-update-notice-bridge>
+  <app-email-verification-gate-banner [attr.inert]="sidebarOverlayOpen ? '' : null"></app-email-verification-gate-banner>
 
   <div
     class="auth-shell__body"
@@ -34,6 +36,7 @@
 
     <div
       class="auth-shell__content-area"
+      [attr.inert]="sidebarOverlayOpen ? '' : null"
       [class.auth-shell__content-area--chat]="vm.showSidebar && vm.isChatLayout && !vm.sidebarShouldOverlay"
       [class.auth-shell__content-area--compact]="vm.showSidebar && !vm.isChatLayout && vm.sidebarShouldCompact"
       [class.auth-shell__content-area--collapsed]="vm.showSidebar && !vm.isChatLayout && !vm.sidebarShouldOverlay && !vm.sidebarShouldCompact && !vm.sidebar.isMobile && vm.sidebar.isCollapsed"
@@ -61,6 +64,8 @@
     #mobileBottomNav
     *ngIf="vm.shellMode === 'auth' && vm.sidebarShouldOverlay && !vm.isChatLayout && vm.showSidebar"
     class="auth-shell__bottom-nav"
+    [attr.inert]="sidebarOverlayOpen ? '' : null"
+    [style.visibility]="sidebarOverlayOpen ? 'hidden' : null"
     [currentUrl]="vm.currentUrl"
     [friendRequestsCount]="vm.friendRequestsCount"
   ></app-mobile-bottom-nav>

@@ -99,7 +99,7 @@ export async function certifyGlobalNavigation(page, artifactDirectory) {
           !!nav === expectedMobile;
       }, mobile, { timeout: 10_000 });
       if (mobile && await sidebar.getAttribute('aria-hidden') !== 'true') {
-        await toggle.click();
+        await sidebar.getByRole('button', { name: 'Fechar menu lateral' }).click();
       }
       await page.waitForFunction(({ mobile, height }) => {
         const root = document.querySelector('#app-sidebar');
@@ -182,6 +182,32 @@ export async function certifyGlobalNavigation(page, artifactDirectory) {
         assert.equal(await dock.locator('a').first().evaluate(el => el === document.activeElement), true);
         await page.keyboard.press('Tab');
         assert.equal(await sidebar.evaluate(root => root.contains(document.activeElement)), false, 'Tab entered closed sidebar');
+
+        // Exercise the actual opener, native focus traversal and explicit close.
+        await toggle.click();
+        const close = sidebar.getByRole('button', { name: 'Fechar menu lateral' });
+        await page.waitForFunction(() => {
+          const root = document.querySelector('#app-sidebar');
+          return root?.getAttribute('aria-modal') === 'true' &&
+            root.querySelector('button[aria-label="Fechar menu lateral"]') === document.activeElement;
+        }, undefined, { timeout: 10_000 });
+        for (const selector of ['app-navbar', '.auth-shell__content-area', 'app-mobile-bottom-nav']) {
+          assert.equal(await page.locator(selector).evaluate(el => el.hasAttribute('inert')), true, `Background not inert: ${selector}`);
+        }
+        await page.keyboard.press('Shift+Tab');
+        assert.equal(await sidebar.evaluate(root => root.contains(document.activeElement)), true, 'Reverse Tab escaped sidebar');
+        assert.equal(await close.evaluate(el => el === document.activeElement), false, 'Reverse Tab did not wrap');
+        await page.keyboard.press('Tab');
+        assert.equal(await close.evaluate(el => el === document.activeElement), true, 'Forward Tab did not wrap');
+        await close.click();
+        await page.waitForFunction(() => {
+          const root = document.querySelector('#app-sidebar');
+          const opener = document.querySelector('.sidebar-nav-toggle');
+          return root?.hasAttribute('inert') && !opener?.closest('[inert]') && opener === document.activeElement;
+        }, undefined, { timeout: 10_000 });
+        for (const selector of ['app-navbar', '.auth-shell__content-area', 'app-mobile-bottom-nav']) {
+          assert.equal(await page.locator(selector).evaluate(el => el.hasAttribute('inert')), false, `Background remained inert: ${selector}`);
+        }
       }
     }
     status = 'PASS';

@@ -14,6 +14,7 @@
 // - este componente NÃO tenta reinterpretar rotas
 // - os dados do usuário e o item ativo vêm do container/shell
 import {
+  type AfterViewChecked,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
@@ -24,6 +25,7 @@ import {
   ViewChild,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { CdkTrapFocus } from '@angular/cdk/a11y';
 import { RouterModule } from '@angular/router';
 
 import type { SidebarVm } from '../../../core/services/navigation/sidebar.service';
@@ -61,7 +63,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
 @Component({
   selector: 'app-universal-sidebar',
   standalone: true,
-  imports: [ProfileAvatarDirective,CommonModule, RouterModule],
+  imports: [ProfileAvatarDirective, CommonModule, RouterModule, CdkTrapFocus],
   templateUrl: './universal-sidebar.component.html',
   styleUrls: [
     './universal-sidebar.component.css',
@@ -69,7 +71,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
-export class UniversalSidebarComponent {
+export class UniversalSidebarComponent implements AfterViewChecked {
   @Input({ required: true }) vm!: SidebarVm;
 
   /**
@@ -106,7 +108,35 @@ export class UniversalSidebarComponent {
   @ViewChild('sidebarRoot', { read: ElementRef })
   private sidebarRoot?: ElementRef<HTMLElement>;
 
+  private wasOverlayOpen = false;
+  private pendingRestoreFocus = false;
+
   private readonly fallbackAvatarSrc = 'assets/imagem-padrao.webp';
+
+  ngAfterViewChecked(): void {
+    const root = this.sidebarRoot?.nativeElement;
+    if (!root) return;
+
+    const open = this.isOverlayMode && this.vm?.isOpen === true;
+    const active = root.ownerDocument.activeElement;
+    if (open && !this.wasOverlayOpen) {
+      this.pendingRestoreFocus = false;
+      // Do not steal focus from another dialog mounted above the shell.
+      const externalDialog = active?.closest('[role="dialog"], [role="alertdialog"]');
+      if (!root.contains(active) && !externalDialog) {
+        root.querySelector<HTMLButtonElement>('button[aria-label="Fechar menu lateral"]')
+          ?.focus({ preventScroll: true });
+      }
+    } else if (!open && this.pendingRestoreFocus) {
+      this.pendingRestoreFocus = false;
+      const opener = this.findOverlayToggle();
+      if (this.isOverlayMode && opener && !opener.closest('[inert]') &&
+          (!active || active === root.ownerDocument.body || root.contains(active))) {
+        opener.focus({ preventScroll: true });
+      }
+    }
+    this.wasOverlayOpen = open;
+  }
 
   trackSection(_: number, section: SidebarSection): string {
     return section.key;
@@ -256,8 +286,15 @@ export class UniversalSidebarComponent {
 
   private closeOverlaySidebar(restoreFocus = true): void {
     this.blurFocusedElementInsideSidebar();
+    this.pendingRestoreFocus = false;
     if (restoreFocus) {
-      this.findOverlayToggle()?.focus({ preventScroll: true });
+      const opener = this.findOverlayToggle();
+      if (opener?.closest('[inert]')) {
+        // The reactive shell releases inert before the next view check.
+        this.pendingRestoreFocus = true;
+      } else {
+        opener?.focus({ preventScroll: true });
+      }
     }
     this.toggleRequested.emit();
   }

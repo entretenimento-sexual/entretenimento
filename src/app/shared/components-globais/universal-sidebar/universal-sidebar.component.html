@@ -3,6 +3,8 @@
   *ngIf="isOverlayMode && vm.isOpen"
   type="button"
   class="universal-sidebar__backdrop"
+  tabindex="-1"
+  aria-hidden="true"
   aria-label="Fechar navegação lateral"
   (click)="onBackdropClick()"
 ></button>
@@ -11,6 +13,9 @@
   #sidebarRoot
   id="app-sidebar"
   class="universal-sidebar"
+  [cdkTrapFocus]="isOverlayMode && vm.isOpen"
+  [attr.role]="isOverlayMode && vm.isOpen ? 'dialog' : null"
+  [attr.aria-modal]="isOverlayMode && vm.isOpen ? 'true' : null"
   [class.universal-sidebar--mobile]="isOverlayMode"
   [class.universal-sidebar--open]="vm.isOpen"
   [class.universal-sidebar--collapsed]="isCollapsedMode"
