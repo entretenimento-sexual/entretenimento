@@ -44,6 +44,9 @@ type SignupContext = {
   verificationEmailSent: boolean;
 };
 
+// Apenas erros construídos nesta fronteira podem transportar texto local.
+class RegisterPublicError extends Error {}
+
 @Injectable({ providedIn: 'root' })
 export class RegisterService {
   private readonly NET_TIMEOUT_MS = 12_000;
@@ -68,7 +71,7 @@ export class RegisterService {
 
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       return this.handleRegisterError(
-        new Error('Sem conexão com a internet. Verifique e tente novamente.'),
+        new RegisterPublicError('Sem conexão com a internet. Verifique e tente novamente.'),
         'Rede',
         traceId
       );
@@ -146,9 +149,7 @@ export class RegisterService {
             if (result.signupAdultDeclarationRecorded !== true) {
               ctx2.warns.push('adult-declaration-unconfirmed');
             }
-            this.devDebug(ctx2.traceId, 'compliance:terms:ok', {
-              uid: ctx2.cred.user.uid,
-            });
+            this.devDebug(ctx2.traceId, 'compliance:terms:ok');
           }),
           map(() => ctx2),
           catchError((err) => {
@@ -158,7 +159,6 @@ export class RegisterService {
               {
                 operation: 'acceptTermsAudit',
                 traceId: ctx2.traceId,
-                uid: ctx2.cred.user.uid,
               }
             );
             ctx2.warns.push('terms-acceptance-audit-failed');
@@ -176,15 +176,12 @@ export class RegisterService {
           timeout({ each: this.NET_TIMEOUT_MS }),
           tap(() => {
             ctx2.verificationEmailSent = true;
-            this.devDebug(ctx2.traceId, 'verification-email:sent', {
-              uid: ctx2.cred.user.uid,
-            });
+            this.devDebug(ctx2.traceId, 'verification-email:sent');
           }),
           catchError((err) => {
             this.safeHandle('[RegisterService] Falha ao enviar e-mail de verificação (warn).', err, {
               operation: 'sendVerificationEmail',
               traceId: ctx2.traceId,
-              uid: ctx2.cred.user.uid,
             });
             ctx2.verificationEmailSent = false;
             ctx2.warns.push('email-verification-failed');
@@ -205,7 +202,6 @@ export class RegisterService {
         }
 
         this.devDebug(ctx2.traceId, 'registerUser:done', {
-          uid: user.uid,
           verificationEmailSent: ctx2.verificationEmailSent,
         });
       }),
@@ -249,14 +245,14 @@ export class RegisterService {
   private assertCanCreateCredential(): void {
     if (this.pendingCreation) throw this.creationUnconfirmedError();
     if (this.auth.currentUser) {
-      throw Object.assign(new Error('Já existe uma sessão aberta. Continue pela sua conta.'), {
+      throw Object.assign(new RegisterPublicError('Já existe uma sessão aberta. Continue pela sua conta.'), {
         code: 'registration-session-active',
       });
     }
   }
 
   private creationUnconfirmedError(cause?: unknown): Error {
-    return Object.assign(new Error(
+    return Object.assign(new RegisterPublicError(
       'Não conseguimos confirmar a criação da conta. Tente entrar com os dados informados ou recuperar o acesso.',
       { cause }
     ), { code: 'registration-creation-unconfirmed' });
@@ -264,7 +260,7 @@ export class RegisterService {
 
   private assertActiveCredential(credential: UserCredential): void {
     if (this.auth.currentUser !== credential.user) {
-      throw Object.assign(new Error('A conta foi criada. Entre com o e-mail usado no cadastro para continuar.'), {
+      throw Object.assign(new RegisterPublicError('A conta foi criada. Entre com o e-mail usado no cadastro para continuar.'), {
         code: 'registration-account-created',
       });
     }
@@ -276,7 +272,7 @@ export class RegisterService {
 
     if (!user?.acceptedTerms?.accepted) {
       return this.handleRegisterError(
-        new Error('Você precisa aceitar os Termos de Uso para continuar.'),
+        new RegisterPublicError('Você precisa aceitar os Termos de Uso para continuar.'),
         'Validação',
         traceId
       );
@@ -286,7 +282,7 @@ export class RegisterService {
     // declaração explícita 18+. Não confundir com confirmação canônica.
     if (user?.confirmsAdult !== true) {
       return this.handleRegisterError(
-        new Error('Esta plataforma é exclusiva para maiores de 18 anos. Confirme sua maioridade para criar a conta.'),
+        new RegisterPublicError('Esta plataforma é exclusiva para maiores de 18 anos. Confirme sua maioridade para criar a conta.'),
         'Validação',
         traceId
       );
@@ -294,7 +290,7 @@ export class RegisterService {
 
     if (!NicknameUtils.isApelidoDeCadastroValido(nickname)) {
       return this.handleRegisterError(
-        new Error('Informe um apelido válido com pelo menos 4 caracteres. Cada campo aceita até 12.'),
+        new RegisterPublicError('Informe um apelido válido com pelo menos 4 caracteres. Cada campo aceita até 12.'),
         'Validação',
         traceId
       );
@@ -302,7 +298,7 @@ export class RegisterService {
 
     if (!this.isValidEmailFormat(email)) {
       return this.handleRegisterError(
-        new Error('Formato de e-mail inválido.'),
+        new RegisterPublicError('Formato de e-mail inválido.'),
         'Validação',
         traceId
       );
@@ -313,12 +309,12 @@ export class RegisterService {
     ).pipe(
       timeout({ first: this.NET_TIMEOUT_MS }),
       catchError((cause: unknown) => this.handleRegisterError(Object.assign(
-        new Error('Não foi possível validar o apelido agora.', { cause }), { code: 'nickname-check-failed' }
+        new RegisterPublicError('Não foi possível validar o apelido agora.', { cause }), { code: 'nickname-check-failed' }
       ), 'Validação', traceId)),
       switchMap((exists) => {
         if (exists) {
           return this.handleRegisterError(
-            new Error('Apelido já está em uso.'),
+            new RegisterPublicError('Apelido já está em uso.'),
             'Validação',
             traceId
           );
@@ -375,9 +371,10 @@ export class RegisterService {
 
   private mapErrorMessage(error: any): string {
     if ((error as any)?.code === 'email-exists-soft') {
-      return (error as any).message ??
-        'Não foi possível criar uma nova conta com este e-mail. Tente entrar ou recuperar a senha.';
+      return 'Não foi possível criar uma nova conta com este e-mail. Tente entrar ou recuperar a senha.';
     }
+
+    if (error instanceof RegisterPublicError) return error.message;
 
     if (error instanceof FirebaseError) {
       switch (error.code) {
@@ -394,12 +391,11 @@ export class RegisterService {
         case 'deadline-exceeded':
           return 'Tempo de resposta excedido. Tente novamente.';
         default:
-          return `Erro no registro (${error.code}).`;
+          return 'Erro inesperado no processo de registro.';
       }
     }
 
     if (error instanceof TimeoutError) return 'Conexão lenta. Tente novamente em instantes.';
-    if (error instanceof Error) return error.message;
     return 'Erro inesperado no processo de registro.';
   }
 
@@ -414,10 +410,7 @@ export class RegisterService {
         return;
       }
 
-      if (!environment.production && environment.enableDebugTools) {
-        console.error(msg, { original, meta });
-      }
-
+      // O diagnóstico técnico pertence exclusivamente ao pipeline canônico.
       const operation =
         typeof meta?.['operation'] === 'string' && meta['operation'].trim()
           ? meta['operation'].trim()
@@ -457,10 +450,6 @@ export class RegisterService {
   }
 
   private safeEmail(email: string | undefined | null): string {
-    const e = (email ?? '').trim();
-    if (!e) return '';
-    const [u, d] = e.split('@');
-    if (!u || !d) return e;
-    return `${u.slice(0, 2)}***@${d}`;
+    return (email ?? '').trim() ? '[omitido]' : '';
   }
 }

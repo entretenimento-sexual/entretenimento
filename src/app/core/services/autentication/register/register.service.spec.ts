@@ -198,6 +198,46 @@ describe('RegisterService', () => {
     expect(report).toHaveBeenCalledTimes(1);
   });
 
+  it('não apresenta mensagem livre de uma exceção externa e diagnostica uma única vez', async () => {
+    const original = new Error('private-email@example.test secret-token');
+    createFirebaseUser.mockRejectedValueOnce(original);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(firstValueFrom(service.registerUser(buildRegistrationData(), 'senha-segura')))
+        .rejects.toMatchObject({ message: 'Erro inesperado no processo de registro.' });
+      expect(report).toHaveBeenCalledOnce();
+      expect(report.mock.calls[0][0]).toBe(original);
+      expect(consoleError).not.toHaveBeenCalled();
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
+  it('não interpola código Firebase desconhecido na mensagem pública', async () => {
+    const original = new FirebaseError('private-code', 'private-token');
+    createFirebaseUser.mockRejectedValueOnce(original);
+    await expect(firstValueFrom(service.registerUser(buildRegistrationData(), 'senha-segura')))
+      .rejects.toMatchObject({ message: 'Erro inesperado no processo de registro.' });
+    expect(report).toHaveBeenCalledOnce();
+  });
+
+  it('normaliza email-exists-soft sem confiar na mensagem recebida', async () => {
+    const original = Object.assign(new Error('private-token'), { code: 'email-exists-soft' });
+    createFirebaseUser.mockRejectedValueOnce(original);
+    await expect(firstValueFrom(service.registerUser(buildRegistrationData(), 'senha-segura')))
+      .rejects.toMatchObject({
+        code: 'email-exists-soft',
+        message: 'Não foi possível criar uma nova conta com este e-mail. Tente entrar ou recuperar a senha.',
+      });
+    expect(report).toHaveBeenCalledOnce();
+  });
+
+  it('não revela e-mail válido ou inválido na projeção de debug', () => {
+    expect(service['safeEmail']('pessoa@private.example')).toBe('[omitido]');
+    expect(service['safeEmail']('private-token')).toBe('[omitido]');
+    expect(service['safeEmail']('')).toBe('');
+  });
+
   it('não rediagnostica erro já marcado pela fronteira de registro', async () => {
     const error = Object.assign(new Error('erro público'), {
       code: 'validation/test',
