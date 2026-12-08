@@ -142,6 +142,8 @@ app-navbar {
   .auth-shell__content-area--full,
   .auth-shell__content-area--overlay {
     margin-left: 0;
+    /* A troca de viewport reorganiza a estrutura imediatamente. */
+    transition: none;
   }
 
   .auth-shell[data-shell-mode='auth']:not([data-chat-layout='true']) .auth-shell__content {
@@ -218,5 +220,11 @@ app-navbar {
 
   .auth-shell[data-chat-layout='true'] .auth-shell__content {
     padding: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-shell__content-area {
+    transition: none;
   }
 }

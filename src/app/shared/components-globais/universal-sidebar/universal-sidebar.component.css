@@ -69,6 +69,8 @@
   width: min(86vw, 320px);
   transform: translateX(-100%);
   box-shadow: var(--box-shadow);
+  /* A largura acompanha a viewport sem interpolacao; o gesto de abertura permanece animado. */
+  transition-property: transform, box-shadow, background-color, border-color;
 }
 
 .universal-sidebar--mobile.universal-sidebar--open {
