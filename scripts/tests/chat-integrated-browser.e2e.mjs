@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createWriteStream, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { observeVendorGlyphs, classifyGlyphEvidence, verifyBootstrapObserverControl, summarizeBootstrapRuntime } from './chat-integrated-browser-css-observation.mjs';
+import { certifyGlobalNavigation } from './chat-integrated-browser-navigation.mjs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -1305,6 +1306,11 @@ async function certifySpaLifecycle() {
       assert.equal(await pendingCard.count(),0,'Prior identity request leaked into new session');
     });
     pass('controlled SPA lifecycle, profile consumers, real polling, deep links and identity switch');
+    currentPhase='global navigation viewport certification';
+    const navigationDocument=mountedDocumentNumbers.get(page);
+    await certifyGlobalNavigation(page,out);
+    assert.equal(mountedDocumentNumbers.get(page),navigationDocument,'Resize replaced authenticated document');
+    pass('global navigation dynamic viewport and keyboard isolation');
   } finally { await page.context().close(); }
 }
 
