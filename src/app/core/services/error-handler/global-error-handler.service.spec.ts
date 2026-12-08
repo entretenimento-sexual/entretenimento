@@ -10,6 +10,100 @@ import { NetworkStatusService } from '../network/network-status.service';
 describe('GlobalErrorHandlerService — diagnostic boundary', () => {
   const service = new GlobalErrorHandlerService(Injector.create({ providers: [] }));
 
+  it.each(['skipUserNotification', 'silent'] as const)(
+    'preserva diagnóstico para %s sem resolver dependências de apresentação', (flag) => {
+      const injector = Injector.create({ providers: [] });
+      const scoped = new GlobalErrorHandlerService(injector);
+      const lookup = vi.spyOn(injector, 'get');
+      const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => {});
+      const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => {});
+      const error = Object.assign(new TypeError('private'), { [flag]: true });
+
+      expect(() => scoped.handleError(error)).not.toThrow();
+      expect(lookup).not.toHaveBeenCalled();
+      expect(log).toHaveBeenCalledOnce();
+      expect(log).toHaveBeenCalledWith(error);
+      expect(external).toHaveBeenCalledOnce();
+      expect(external).toHaveBeenCalledWith(error);
+    }
+  );
+
+  it('falha fechado para origem não verificável sem perder diagnóstico', () => {
+    const injector = Injector.create({ providers: [] });
+    const scoped = new GlobalErrorHandlerService(injector);
+    const lookup = vi.spyOn(injector, 'get');
+    const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => {});
+    const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => {});
+    const error = new TypeError('private');
+
+    expect(() => scoped.handleError(error, null)).not.toThrow();
+    expect(lookup).toHaveBeenCalledOnce();
+    expect(lookup).toHaveBeenCalledWith(NotificationSessionLifecycleService);
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(error);
+    expect(external).toHaveBeenCalledOnce();
+    expect(external).toHaveBeenCalledWith(error);
+  });
+
+  it('mantém diagnóstico quando o snackbar falha', () => {
+    const showError = vi.fn(() => { throw new Error('overlay unavailable'); });
+    const scoped = new GlobalErrorHandlerService(Injector.create({ providers: [
+      { provide: ErrorNotificationService, useValue: { showError } },
+      { provide: NetworkStatusService, useValue: { isOnlineSnapshot: () => true } },
+    ] }));
+    const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => {});
+    const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => {});
+    const error = new TypeError('private');
+
+    expect(() => scoped.handleError(error)).not.toThrow();
+    expect(showError).toHaveBeenCalledOnce();
+    expect(showError).toHaveBeenCalledWith(
+      'Ocorreu um problema na aplicação. Atualize a página e tente novamente.', 'TypeError'
+    );
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(error);
+    expect(external).toHaveBeenCalledOnce();
+    expect(external).toHaveBeenCalledWith(error);
+  });
+
+  it('mantém diagnóstico quando a formatação não consegue acessar a rede', () => {
+    const showError = vi.fn();
+    const scoped = new GlobalErrorHandlerService(Injector.create({ providers: [
+      { provide: ErrorNotificationService, useValue: { showError } },
+    ] }));
+    const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => {});
+    const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => {});
+    const error = new TypeError('private');
+
+    expect(() => scoped.handleError(error)).not.toThrow();
+    expect(showError).not.toHaveBeenCalled();
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(error);
+    expect(external).toHaveBeenCalledOnce();
+    expect(external).toHaveBeenCalledWith(error);
+  });
+
+  it('isola falhas de diagnóstico local e monitoramento sem perder feedback válido', () => {
+    const showError = vi.fn();
+    const scoped = new GlobalErrorHandlerService(Injector.create({ providers: [
+      { provide: ErrorNotificationService, useValue: { showError } },
+      { provide: NetworkStatusService, useValue: { isOnlineSnapshot: () => true } },
+    ] }));
+    const log = vi.spyOn(scoped as any, 'logError').mockImplementation(() => { throw new Error('log'); });
+    const external = vi.spyOn(scoped as any, 'sendToExternalLoggingService').mockImplementation(() => { throw new Error('monitoring'); });
+    const error = new TypeError('private');
+
+    expect(() => scoped.handleError(error)).not.toThrow();
+    expect(log).toHaveBeenCalledOnce();
+    expect(log).toHaveBeenCalledWith(error);
+    expect(showError).toHaveBeenCalledOnce();
+    expect(showError).toHaveBeenCalledWith(
+      'Ocorreu um problema na aplicação. Atualize a página e tente novamente.', 'TypeError'
+    );
+    expect(external).toHaveBeenCalledOnce();
+    expect(external).toHaveBeenCalledWith(error);
+  });
+
   it('suprime feedback global de origem obsoleta sem perder diagnóstico', () => {
     const showError = vi.fn();
     const isCurrentOrigin = vi.fn(() => false);

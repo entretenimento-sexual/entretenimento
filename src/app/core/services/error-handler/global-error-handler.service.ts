@@ -46,31 +46,37 @@ export class GlobalErrorHandlerService implements ErrorHandler {
    * handlers locais. O contexto técnico é sanitizado antes de log/monitoramento.
    */
   handleError(error: Error | HttpErrorResponse, sessionOrigin?: ErrorSessionOrigin | null): void {
-    const notifier = this.injector.get(ErrorNotificationService);
+    try {
+      this.logError(error);
+    } catch {
+      // Falha do diagnóstico local não deve impedir os demais canais.
+    }
 
-    this.logError(error);
+    try {
+      const skipUserNotification =
+        (error as any)?.skipUserNotification === true ||
+        (error as any)?.silent === true;
 
-    const userFacingMessage = this.formatErrorMessage(error);
-    const details = this.extractDetails(error);
-    const skipUserNotification =
-      (error as any)?.skipUserNotification === true ||
-      (error as any)?.silent === true;
-
-    let allowed = sessionOrigin === undefined;
-    if (!skipUserNotification && !allowed) {
-      try {
-        allowed = this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(sessionOrigin ?? null);
-      } catch {
-        // Escopo explícito não verificável: preservar somente diagnóstico.
+      // Não resolver dependências visuais ou de rede para erros silenciosos.
+      // Se a origem explícita não puder ser verificada, falhar fechado.
+      if (!skipUserNotification && (
+        sessionOrigin === undefined ||
+        this.injector.get(NotificationSessionLifecycleService).isCurrentOrigin(sessionOrigin)
+      )) {
+        const userFacingMessage = this.formatErrorMessage(error);
+        const details = this.extractDetails(error);
+        this.injector.get(ErrorNotificationService).showError(userFacingMessage, details);
       }
+    } catch {
+      // Falha de DI, formatação, validação de origem ou overlay não pode
+      // impedir o diagnóstico técnico nem causar nova notificação recursiva.
     }
 
-    if (!skipUserNotification && allowed) {
-      notifier.showError(userFacingMessage, details);
+    try {
+      this.sendToExternalLoggingService(error);
+    } catch {
+      // O tratador global não deve propagar falha síncrona do monitoramento.
     }
-
-    this.sendToExternalLoggingService(error);
-
   }
 
   /**
