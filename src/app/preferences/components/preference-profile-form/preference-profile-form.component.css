@@ -135,7 +135,8 @@
 }
 
 .intimate-interests__option .app-control {
-  min-height: var(--control-height, 44px);
+  /* Preserve the larger interaction target even with compact desktop density. */
+  min-height: max(var(--control-height, 44px), var(--tap-target, 44px));
 }
 
 .checkbox-grid {
