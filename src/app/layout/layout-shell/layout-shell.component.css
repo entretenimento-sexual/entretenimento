@@ -8,11 +8,7 @@
   --app-sidebar-gap: clamp(12px, 1.2vw, 20px);
   --app-mobile-bottom-nav-height: 76px;
   --app-mobile-bottom-nav-clearance: 14px;
-  --app-mobile-bottom-nav-reserved-space: calc(
-    var(--app-mobile-bottom-nav-height) +
-    var(--app-mobile-bottom-nav-clearance) +
-    env(safe-area-inset-bottom)
-  );
+  --app-mobile-bottom-nav-reserved-space: 0px;
 }
 
 .auth-shell {
@@ -149,17 +145,35 @@ app-navbar {
   }
 
   .auth-shell[data-shell-mode='auth']:not([data-chat-layout='true']) .auth-shell__content {
-    padding: var(--space-2) var(--space-2) var(--app-mobile-bottom-nav-reserved-space);
+    padding: var(--space-2);
+  }
+
+  .auth-shell--mobile-nav-fixed {
+    --app-mobile-bottom-nav-reserved-space: calc(
+      var(--app-mobile-bottom-nav-rendered-height, 0px) +
+      var(--app-mobile-bottom-nav-clearance)
+    );
+  }
+
+  .auth-shell--mobile-nav-fixed .auth-shell__content-area {
+    padding-bottom: var(--app-mobile-bottom-nav-reserved-space);
+  }
+
+  .auth-shell--mobile-nav-fixed .auth-shell__content {
     scroll-padding-bottom: var(--app-mobile-bottom-nav-reserved-space);
   }
 
   .auth-shell__bottom-nav {
+    display: block;
+    flex-shrink: 0;
+  }
+
+  .auth-shell--mobile-nav-fixed .auth-shell__bottom-nav {
     position: fixed;
     right: 0;
     bottom: 0;
     left: 0;
     z-index: 220;
-    display: block;
     pointer-events: auto;
   }
 
@@ -178,12 +192,22 @@ app-navbar {
   }
 
   .auth-shell[data-shell-mode='auth']:not([data-chat-layout='true']) .auth-shell__content {
-    padding: 10px 10px var(--app-mobile-bottom-nav-reserved-space);
-    scroll-padding-bottom: var(--app-mobile-bottom-nav-reserved-space);
+    padding: 10px;
   }
 
   .auth-shell[data-chat-layout='true'] .auth-shell__content {
     padding: 0;
+  }
+}
+
+/* Evita que o dock fixo ocupe a área útil em viewports muito baixas. */
+@media (max-width: 767.98px) and (max-height: 320px) {
+  .auth-shell--mobile-nav-fixed {
+    --app-mobile-bottom-nav-reserved-space: 0px;
+  }
+
+  .auth-shell--mobile-nav-fixed .auth-shell__bottom-nav {
+    position: static;
   }
 }
 

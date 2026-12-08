@@ -1,9 +1,12 @@
 <!-- src/app/layout/layout-shell/layout-shell.component.html -->
+@let mobileNavHeight = mobileBottomNavHeight$ | async;
 <div
   class="auth-shell"
   *ngIf="vm$ | async as vm"
   [attr.data-shell-mode]="vm.shellMode"
   [attr.data-chat-layout]="vm.isChatLayout ? 'true' : 'false'"
+  [class.auth-shell--mobile-nav-fixed]="vm.shellMode === 'auth' && vm.sidebarShouldOverlay && !vm.isChatLayout && vm.showSidebar && mobileNavHeight !== null"
+  [style.--app-mobile-bottom-nav-rendered-height]="mobileNavHeight"
 >
   <app-navbar
     [attr.data-app-navigation-available]="vm.shellMode === 'auth' && vm.showSidebar && vm.sidebarShouldOverlay ? 'true' : null"
@@ -55,6 +58,7 @@
   </div>
 
   <app-mobile-bottom-nav
+    #mobileBottomNav
     *ngIf="vm.shellMode === 'auth' && vm.sidebarShouldOverlay && !vm.isChatLayout && vm.showSidebar"
     class="auth-shell__bottom-nav"
     [currentUrl]="vm.currentUrl"

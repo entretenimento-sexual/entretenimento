@@ -9,14 +9,17 @@
   display: grid;
   min-height: var(--app-mobile-bottom-nav-height, 76px);
   grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 44px), 1fr));
   gap: 6px;
   width: min(100%, 640px);
   margin-inline: auto;
+  padding: 8px;
   padding:
     8px
-    max(8px, env(safe-area-inset-right))
-    max(8px, env(safe-area-inset-bottom))
-    max(8px, env(safe-area-inset-left));
+    max(8px, env(safe-area-inset-right, 0px))
+    max(8px, env(safe-area-inset-bottom, 0px))
+    max(8px, env(safe-area-inset-left, 0px));
+  -webkit-backdrop-filter: blur(14px);
   backdrop-filter: blur(14px);
 }
 
@@ -31,18 +34,22 @@
   padding: 7px 6px;
   border: 1px solid transparent;
   border-radius: 16px;
-  color: color-mix(in oklab, var(--text-color, #f5f7fb) 66%, transparent);
+  color: var(--text-color, #f5f7fb);
   text-decoration: none;
-  outline: none;
 }
 
-.mobile-bottom-nav__item:hover,
-.mobile-bottom-nav__item:focus-visible {
+.mobile-bottom-nav__item:hover {
   border-color: color-mix(in oklab, var(--primary-color, #ff7070) 32%, transparent);
   background: color-mix(in oklab, var(--primary-color, #ff7070) 8%, transparent);
 }
 
+.mobile-bottom-nav__item:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
 .mobile-bottom-nav__item--active {
+  border-color: var(--primary-color, #ff7070);
   border-color: color-mix(in oklab, var(--primary-color, #ff7070) 38%, transparent);
   background: color-mix(in oklab, var(--primary-color, #ff7070) 14%, transparent);
   color: var(--text-color, #f5f7fb);
@@ -59,12 +66,13 @@
 
 .mobile-bottom-nav__label {
   max-width: 100%;
-  overflow: hidden;
-  font-size: 0.72rem;
+  font-size: 0.75rem;
   font-weight: 900;
-  line-height: 1.05;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: 1.2;
+  text-align: center;
+  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .mobile-bottom-nav__badge {
@@ -96,14 +104,12 @@
   .mobile-bottom-nav {
     gap: 3px;
     padding-inline: 5px;
+    padding-inline: max(5px, env(safe-area-inset-left, 0px))
+      max(5px, env(safe-area-inset-right, 0px));
   }
 
   .mobile-bottom-nav__item {
     padding-inline: 4px;
-  }
-
-  .mobile-bottom-nav__label {
-    font-size: 0.64rem;
   }
 }
 

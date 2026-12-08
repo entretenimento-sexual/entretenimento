@@ -3,16 +3,20 @@ import { ChatNotificationService } from '@core/services/batepapo/chat-notificati
 import {
   ChangeDetectionStrategy,
   Component,
+  ElementRef,
+  ViewChild,
   inject,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { RouterModule } from '@angular/router';
 import { BreakpointObserver } from '@angular/cdk/layout';
-import { Observable, combineLatest } from 'rxjs';
+import { BehaviorSubject, Observable, asapScheduler, combineLatest } from 'rxjs';
 import {
   distinctUntilChanged,
   map,
+  observeOn,
   shareReplay,
+  switchMap,
   tap,
 } from 'rxjs/operators';
 
@@ -37,6 +41,8 @@ import {
   type LayoutShellVm,
   type ShellMode,
 } from './layout-shell-vm.comparator';
+
+import { observeMobileBottomNavHeight } from './mobile-bottom-nav-height';
 
 import { Store } from '@ngrx/store';
 import { AppState } from 'src/app/store/states/app.state';
@@ -67,6 +73,22 @@ export class LayoutShellComponent {
   private readonly store = inject<Store<AppState>>(Store as any);
   private readonly chatNotification = inject(ChatNotificationService);
   private readonly privacyDebug = inject(PrivacyDebugLoggerService);
+
+  private readonly mobileBottomNavElement$ = new BehaviorSubject<HTMLElement | null>(null);
+
+  @ViewChild('mobileBottomNav', { read: ElementRef })
+  set mobileBottomNav(ref: ElementRef<HTMLElement> | undefined) {
+    this.mobileBottomNavElement$.next(ref?.nativeElement ?? null);
+  }
+
+  protected readonly mobileBottomNavHeight$ = this.mobileBottomNavElement$.pipe(
+    distinctUntilChanged(),
+    switchMap((element) => observeMobileBottomNavHeight(element).pipe(
+      observeOn(asapScheduler)
+    )),
+    distinctUntilChanged(),
+    map((height) => height === null ? null : `${height}px`)
+  );
 
   /**
    * Debug seguro do shell/layout autenticado.
