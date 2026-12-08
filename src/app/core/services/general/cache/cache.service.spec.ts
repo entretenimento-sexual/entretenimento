@@ -154,6 +154,99 @@ describe('CacheService', () => {
     expect(service.metricsSnapshot().misses).toBe(1);
   });
 
+  it('não retém leituras sem assinatura', () => {
+    const reads = (service as unknown as { inFlightGets: Map<string, unknown> }).inFlightGets;
+    for (let index = 0; index < 1_000; index += 1) {
+      service.get(`cache:unused:${index}`);
+    }
+    expect(reads.size).toBe(0);
+    expect(getPersistentEntry).not.toHaveBeenCalled();
+    expect(service.metricsSnapshot().misses).toBe(0);
+  });
+
+  it('compartilha leitura ativa e não reutiliza replay após delete', async () => {
+    const pending$ = new Subject<CachePersistentEnvelope<string> | null>();
+    getPersistentEntry.mockReturnValueOnce(pending$);
+    const retained$ = service.get<string>('cache:shared');
+    const first = firstValueFrom(retained$);
+    const second = firstValueFrom(service.get<string>('cache:shared'));
+    expect(getPersistentEntry).toHaveBeenCalledTimes(1);
+    pending$.next({
+      schemaVersion: 2, value: 'old', createdAt: 100, updatedAt: 100,
+      expiresAt: null, writeVersion: 1,
+    });
+    pending$.complete();
+    await expect(first).resolves.toBe('old');
+    await expect(second).resolves.toBe('old');
+    service.delete('cache:shared');
+    await expect(firstValueFrom(retained$)).resolves.toBeNull();
+    expect(getPersistentEntry).toHaveBeenCalledTimes(2);
+  });
+
+  it('resolve hits na assinatura e descarta Observable da geração anterior', async () => {
+    service.set('currentUser', 'old', undefined, { persist: false });
+    const retained$ = service.get<string>('currentUser');
+    service.set('currentUser', 'updated', undefined, { persist: false });
+    await expect(firstValueFrom(retained$)).resolves.toBe('updated');
+    await firstValueFrom(service.clearSensitiveSessionCache$());
+    service.set('currentUser', 'new-session', undefined, { persist: false });
+    await expect(firstValueFrom(retained$)).resolves.toBeNull();
+    await expect(firstValueFrom(service.get('currentUser'))).resolves.toBe('new-session');
+  });
+
+  it('não entrega leitura pendente da geração anterior após reset', async () => {
+    const pending$ = new Subject<CachePersistentEnvelope<string> | null>();
+    getPersistentEntry.mockReturnValueOnce(pending$);
+    const oldRead = firstValueFrom(service.get<string>('cache:pending'));
+    await firstValueFrom(service.clearSensitiveSessionCache$());
+    service.set('cache:pending', 'new', undefined, { persist: false });
+    pending$.next({
+      schemaVersion: 2, value: 'old', createdAt: 100, updatedAt: 100,
+      expiresAt: null, writeVersion: 1,
+    });
+    pending$.complete();
+    await expect(oldRead).resolves.toBeNull();
+    expect(service.getSync('cache:pending')).toBe('new');
+  });
+
+  it('invalida leituras pendentes por prefixo sem afetar outras chaves', async () => {
+    const stale$ = new Subject<CachePersistentEnvelope<string> | null>();
+    const other$ = new Subject<CachePersistentEnvelope<string> | null>();
+    getPersistentEntry.mockReturnValueOnce(stale$).mockReturnValueOnce(other$);
+    const stale = firstValueFrom(service.get<string>('cache:prefix:pending'));
+    const other = firstValueFrom(service.get<string>('cache:other'));
+    await firstValueFrom(service.deleteByPrefix$('cache:prefix:'));
+    const entry: CachePersistentEnvelope<string> = {
+      schemaVersion: 2, value: 'value', createdAt: 100, updatedAt: 100,
+      expiresAt: null, writeVersion: 1,
+    };
+    stale$.next(entry);
+    other$.next(entry);
+    stale$.complete();
+    other$.complete();
+    await expect(stale).resolves.toBeNull();
+    await expect(other).resolves.toBe('value');
+    expect(service.getSync('cache:prefix:pending')).toBeNull();
+    expect(service.getSync('cache:other')).toBe('value');
+  });
+
+  it('libera referências ao cancelar ou falhar uma leitura', async () => {
+    const pending$ = new Subject<CachePersistentEnvelope<string> | null>();
+    const failed$ = new Subject<CachePersistentEnvelope<string> | null>();
+    getPersistentEntry.mockReturnValueOnce(pending$).mockReturnValueOnce(failed$);
+    const reads = (service as unknown as { inFlightGets: Map<string, unknown> }).inFlightGets;
+    const subscription = service.get('cache:cleanup').subscribe();
+    expect(reads.size).toBe(1);
+    subscription.unsubscribe();
+    expect(reads.size).toBe(0);
+    const result = firstValueFrom(service.get('cache:cleanup'));
+    failed$.error(new Error('read failed'));
+    await expect(result).resolves.toBeNull();
+    expect(reads.size).toBe(0);
+    await expect(firstValueFrom(service.get('cache:cleanup'))).resolves.toBeNull();
+    expect(getPersistentEntry).toHaveBeenCalledTimes(3);
+  });
+
   it('persiste a expiração absoluta calculada pelo TTL explícito', () => {
     vi.spyOn(Date, 'now').mockReturnValue(1_000);
 

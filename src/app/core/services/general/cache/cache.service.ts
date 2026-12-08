@@ -256,6 +256,13 @@ export class CacheService {
     const normalizedKey = this.normalizeKey(key);
     if (!normalizedKey) return of(null);
 
+    const generation = this.mutationGeneration;
+    return defer(() => generation === this.mutationGeneration
+      ? this.readCache$<T>(normalizedKey)
+      : of(null));
+  }
+
+  private readCache$<T>(normalizedKey: string): Observable<T | null> {
     this.logKey(normalizedKey, `get → "${normalizedKey}"`);
 
     const memoryValue = this.readValidMemory<T>(normalizedKey, true);
@@ -284,6 +291,9 @@ export class CacheService {
       return this.cachePersistence.getPersistentEntry<T>(normalizedKey);
     }).pipe(
       switchMap((persisted) => {
+        if (token.generation !== this.mutationGeneration) {
+          return of(null);
+        }
         if (!this.isReadTokenCurrent(normalizedKey, token)) {
           return of(this.readCurrentMemoryValue<T>(normalizedKey));
         }
@@ -409,6 +419,8 @@ export class CacheService {
 
   clearSensitiveSessionCache$(): Observable<void> {
     this.mutationGeneration += 1;
+    // New subscribers must not join work admitted in a previous generation.
+    this.inFlightGets.clear();
 
     const exactKeys = this.sensitiveSessionExactKeys
       .map((key) => this.normalizeKey(key))
@@ -665,21 +677,24 @@ export class CacheService {
   }
 
   private deleteMemoryByPrefix(prefix: string): number {
-    const matchingKeys = Array.from(this.cache.keys()).filter((key) =>
-      key.startsWith(prefix)
-    );
+    const matchingKeys = new Set([
+      ...this.cache.keys(),
+      ...this.inFlightGets.keys(),
+      ...this.activeReadCounts.keys(),
+    ].filter((key) => key.startsWith(prefix)));
+    let deleted = 0;
 
     for (const key of matchingKeys) {
       this.bumpRevision(key);
-      this.cache.delete(key);
+      if (this.cache.delete(key)) deleted += 1;
       this.inFlightGets.delete(key);
       this.cleanupRevisionIfIdle(key);
     }
 
-    if (matchingKeys.length) {
+    if (deleted > 0) {
       this.recordMemorySize();
     }
-    return matchingKeys.length;
+    return deleted;
   }
 
   private removeLocalStorageKeyBestEffort(key: string): void {
