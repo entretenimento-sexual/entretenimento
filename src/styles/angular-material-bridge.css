@@ -5,8 +5,8 @@
 /* Base: mat-form-field (outline)                                             */
 /* -------------------------------------------------------------------------- */
 .mat-mdc-form-field {
-  --mdc-outlined-text-field-outline-color: var(--surface-border);
-  --mdc-outlined-text-field-hover-outline-color: var(--surface-border);
+  --mdc-outlined-text-field-outline-color: var(--control-border-color, var(--surface-border));
+  --mdc-outlined-text-field-hover-outline-color: var(--control-border-color, var(--surface-border));
   --mdc-outlined-text-field-focus-outline-color: var(--primary-color);
 
   --mdc-outlined-text-field-label-text-color: color-mix(in oklab, var(--text-color) 70%, transparent);
@@ -19,7 +19,7 @@
 .mdc-notched-outline__leading,
 .mdc-notched-outline__notch,
 .mdc-notched-outline__trailing {
-  border-color: var(--surface-border) !important;
+  border-color: var(--control-border-color, var(--surface-border)) !important;
 }
 
 .mdc-text-field--focused .mdc-notched-outline__leading,
@@ -83,7 +83,7 @@
 .mat-mdc-slide-toggle {
   --mdc-switch-selected-track-color: color-mix(in oklab, var(--primary-color) 50%, transparent);
   --mdc-switch-selected-handle-color: var(--primary-color);
-  --mdc-switch-selected-icon-color: #fff;
+  --mdc-switch-selected-icon-color: var(--on-primary-color);
   --mdc-switch-unselected-track-color: var(--surface-border);
   --mdc-switch-unselected-handle-color: var(--text-color);
 }
@@ -206,7 +206,7 @@ html.dark-mode .cdk-overlay-pane .mat-mdc-menu-panel.menu-requests-panel {
 /* Send request dialog                                                        */
 /* -------------------------------------------------------------------------- */
 .cdk-overlay-pane.send-request-dialog-panel {
-  --mat-sys-surface: var(--surface-color);
+  --mat-sys-surface: var(--modal-background);
   --mat-sys-on-surface: var(--text-color);
   --mat-sys-primary: var(--primary-color);
   --mat-sys-on-primary: var(--on-primary-color);
@@ -214,16 +214,16 @@ html.dark-mode .cdk-overlay-pane .mat-mdc-menu-panel.menu-requests-panel {
 }
 
 .cdk-overlay-pane.send-request-dialog-panel .mat-mdc-dialog-container {
-  --mat-dialog-container-color: var(--surface-color) !important;
+  --mat-dialog-container-color: var(--modal-background) !important;
   --mat-dialog-subhead-color: var(--text-color) !important;
   --mat-dialog-supporting-text-color: color-mix(in oklab, var(--text-color) 75%, transparent) !important;
-  background: var(--surface-color) !important;
+  background: var(--modal-background) !important;
   color: var(--text-color) !important;
 }
 
 .cdk-overlay-pane.send-request-dialog-panel .mat-mdc-dialog-content,
 .cdk-overlay-pane.send-request-dialog-panel .mat-mdc-dialog-actions {
-  background: var(--surface-color) !important;
+  background: var(--modal-background) !important;
   color: var(--text-color) !important;
 }
 
@@ -263,14 +263,14 @@ html.dark-mode .cdk-overlay-pane .mat-mdc-menu-panel.menu-requests-panel {
 /* Send request dialog - dark mode                                            */
 /* -------------------------------------------------------------------------- */
 :is(html.dark-mode, body.dark, [data-theme="dark"]) .cdk-overlay-pane.send-request-dialog-panel {
-  --mdc-theme-surface: var(--surface-color) !important;
+  --mdc-theme-surface: var(--modal-background) !important;
 }
 
 :is(html.dark-mode, body.dark, [data-theme="dark"]) .cdk-overlay-pane.send-request-dialog-panel .mat-mdc-dialog-container {
-  --mat-dialog-container-color: color-mix(in oklab, var(--surface-color) 90%, black 10%) !important;
+  --mat-dialog-container-color: var(--modal-background) !important;
   --mat-dialog-subhead-color: var(--text-color) !important;
   --mat-dialog-supporting-text-color: color-mix(in oklab, var(--text-color) 90%, transparent) !important;
-  background: color-mix(in oklab, var(--surface-color) 90%, black 10%) !important;
+  background: var(--modal-background) !important;
   color: var(--text-color) !important;
 }
 

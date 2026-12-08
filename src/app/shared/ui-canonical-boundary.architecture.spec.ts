@@ -2360,4 +2360,39 @@ describe('Canonical UI boundary', () => {
     expect(sidebar).toContain('min-height: var(--action-min-size');
   });
 
+  it('preserva a autoridade de contraste nos campos Material, ações e tooltips', () => {
+    const tokens = source('src/styles/variables.css');
+    const bridge = source('src/styles/angular-material-bridge.css');
+    const forms = source('src/styles/global-forms.css');
+    const tooltip = forms.match(/\.tooltip-error\s*\{[^}]*\}/u)?.[0] ?? '';
+    const darkContrast = tokens.match(/html\.dark-mode\.high-contrast\s*\{[^}]*\}/u)?.[0] ?? '';
+
+    expect(bridge).toContain('--mdc-outlined-text-field-outline-color: var(--control-border-color, var(--surface-border))');
+    expect(bridge).toContain('--mdc-outlined-text-field-hover-outline-color: var(--control-border-color, var(--surface-border))');
+    expect(bridge).toMatch(/\.mdc-notched-outline__trailing\s*\{\s*border-color: var\(--control-border-color, var\(--surface-border\)\) !important/u);
+    expect(bridge).toContain('--mdc-switch-selected-icon-color: var(--on-primary-color)');
+    expect(tooltip).toContain('background-color: var(--tooltip-background)');
+    expect(tooltip).toContain('color: var(--tooltip-foreground)');
+    expect(darkContrast).toContain('--tooltip-background: #ffffff');
+    expect(darkContrast).toContain('--tooltip-foreground: #000000');
+  });
+
+  it('preserva a superfície modal canônica e o mínimo de interação dos interesses privados', () => {
+    const tokens = source('src/styles/variables.css');
+    const bridge = source('src/styles/angular-material-bridge.css');
+    const preferences = source(
+      'src/app/preferences/components/preference-profile-form/preference-profile-form.component.css'
+    );
+    const lightContrast = tokens.match(/html\.high-contrast:not\(\.dark-mode\)\s*\{[^}]*\}/u)?.[0] ?? '';
+    const darkContrast = tokens.match(/html\.dark-mode\.high-contrast\s*\{[^}]*\}/u)?.[0] ?? '';
+    const privateControl = preferences.match(/\.intimate-interests__option \.app-control\s*\{[^}]*\}/u)?.[0] ?? '';
+
+    expect(lightContrast).toContain('--modal-background: var(--background-color)');
+    expect(darkContrast).toContain('--modal-background: var(--background-color)');
+    expect(bridge).not.toContain('--mat-dialog-container-color: var(--surface-color)');
+    expect(bridge).not.toContain('color-mix(in oklab, var(--surface-color) 90%, black 10%)');
+    expect(bridge).toMatch(/\.send-request-dialog-panel \.mat-mdc-dialog-actions\s*\{\s*background: var\(--modal-background\)/u);
+    expect(privateControl).toContain('min-height: max(var(--control-height, 44px), var(--tap-target, 44px))');
+  });
+
 });

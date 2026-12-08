@@ -115,6 +115,7 @@ html {
   --input-background: #f5f6f8;
   --control-border-color: #737e8b;
   --tooltip-background: #212121;
+  --tooltip-foreground: #ffffff;
   /* tooltip escuro no tema claro */
   --modal-background: #ffffff;
 
@@ -225,6 +226,7 @@ html.high-contrast:not(.dark-mode) {
   --input-background: #ffffff;
   --control-border-color: currentColor;
   --tooltip-background: #000000;
+  --modal-background: var(--background-color);
 
   --box-shadow: none;
 
@@ -257,6 +259,8 @@ html.dark-mode.high-contrast {
   --input-background: #000000;
   --control-border-color: currentColor;
   --tooltip-background: #ffffff;
+  --tooltip-foreground: #000000;
+  --modal-background: var(--background-color);
 
   --focus-ring: 3px solid #ffffff;
   --focus-offset: 3px;

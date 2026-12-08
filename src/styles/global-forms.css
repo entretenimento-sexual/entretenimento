@@ -64,10 +64,10 @@
   z-index: 1000;
   margin-top: 4px;
   padding: 5px 10px;
-  border-radius: 6px;
+  border-radius: var(--radius-sm);
   background-color: var(--tooltip-background);
-  color: #fff;
-  font-size: 0.875rem;
+  color: var(--tooltip-foreground);
+  font-size: var(--font-size-label, 0.875rem);
   white-space: nowrap;
   box-shadow: var(--box-shadow);
   animation: fadeIn 0.3s ease;
