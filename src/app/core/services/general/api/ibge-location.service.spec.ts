@@ -15,6 +15,7 @@ import {
 import { CacheService } from '../cache/cache.service';
 import { CurrentUserStoreService } from '../../autentication/auth/current-user-store.service';
 import { AccessControlService } from '../../autentication/auth/access-control.service';
+import { ApplicationErrorService } from '../../error-handler/application-error.service';
 import { afterEach, beforeEach, describe, expect, it, Mock, vi } from 'vitest';
 
 type CacheServiceMock = {
@@ -38,6 +39,7 @@ describe('IBGELocationService', () => {
   let cacheMock: CacheServiceMock;
   let userStoreMock: CurrentUserStoreServiceMock;
   let accessMock: AccessControlServiceMock;
+  const report = vi.fn();
 
   const ESTADOS_URL =
     'https://servicodados.ibge.gov.br/api/v1/localidades/estados';
@@ -69,6 +71,7 @@ describe('IBGELocationService', () => {
         { provide: CacheService, useValue: cacheMock },
         { provide: CurrentUserStoreService, useValue: userStoreMock },
         { provide: AccessControlService, useValue: accessMock },
+        { provide: ApplicationErrorService, useValue: { report } },
       ],
     });
 
@@ -186,6 +189,25 @@ describe('IBGELocationService', () => {
 
     const req = httpMock.expectOne(ESTADOS_URL);
     req.flush('erro', { status: 500, statusText: 'Server Error' });
+    expect(report).toHaveBeenCalledOnce();
+    expect(report.mock.calls[0][1]).toEqual({
+      feature: 'ibge-location', operation: 'getEstados',
+      fallbackMessage: 'Não foi possível carregar as localidades.',
+      presentation: { surface: 'none', severity: 'error' },
+      metadata: { scope: 'IBGELocationService' },
+    });
+  });
+
+  it('preserva o fallback de municípios mesmo se o diagnóstico falhar', () => {
+    report.mockImplementationOnce(() => { throw new Error('diagnostic failure'); });
+    const result = vi.fn();
+    service.getMunicipios('RJ').subscribe(result);
+    httpMock.expectOne(MUNICIPIOS_URL('RJ')).flush('erro', {
+      status: 500, statusText: 'Server Error',
+    });
+    expect(result).toHaveBeenCalledWith([]);
+    expect(report).toHaveBeenCalledOnce();
+    expect(report.mock.calls[0][1].metadata).toEqual({ scope: 'IBGELocationService' });
   });
 
   it('deve retornar [] imediatamente se getMunicipios for chamado com UF vazia', () => {

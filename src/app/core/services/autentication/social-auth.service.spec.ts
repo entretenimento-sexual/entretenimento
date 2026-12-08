@@ -135,6 +135,19 @@ describe('SocialAuthService', () => {
     expect((service as any).ensurePersistentAuth$).toHaveBeenCalledWith(false);
   });
 
+  it('preserva o resultado sem enviar código externo desconhecido na metadata', async () => {
+    const code = 'private-external-code';
+    vi.spyOn(service as any, 'signInWithPopupInCtx$').mockReturnValue(
+      throwError(() => ({ code }))
+    );
+    const result = await firstValueFrom(service.googleLogin());
+    expect(result.code).toBe(code);
+    expect(applicationErrorMock.report).toHaveBeenCalledOnce();
+    expect(applicationErrorMock.report.mock.calls[0][1].metadata).toEqual({
+      scope: 'SocialAuthService', phase: 'googleLogin.unknown', expected: false,
+    });
+  });
+
   it('encerra a espera de preparação mesmo quando a escrita do perfil não responde', async () => {
     vi.useFakeTimers();
     try {
@@ -448,7 +461,6 @@ describe('SocialAuthService', () => {
       metadata: {
         scope: 'SocialAuthService',
         phase: 'bootstrapUserAfterAuth',
-        uid: 'bootstrap-failed',
       },
     });
     expect(result).toEqual(
@@ -525,7 +537,6 @@ describe('SocialAuthService', () => {
       metadata: {
         scope: 'SocialAuthService',
         phase: 'handleNewUserLogin',
-        uid: 'bootstrap-unowned',
       },
     });
     expect(result).toEqual(

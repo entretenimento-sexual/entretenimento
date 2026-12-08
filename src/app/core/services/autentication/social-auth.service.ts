@@ -218,8 +218,7 @@ export class SocialAuthService {
           this.appBlock.resolveInvalidation(credential.user.uid);
         }
         this.dbg('signInWithPopup:ok', {
-          uid: credential?.user?.uid ?? null,
-          providerId: credential?.providerId ?? 'google.com',
+          providerId: 'google.com',
         });
       })
     );
@@ -303,7 +302,6 @@ export class SocialAuthService {
         }),
         tap((result) => {
           this.dbg('handleNewUserLogin:done', {
-            uid: authUser.uid,
             outcome: result.outcome,
             nextRoute: result.nextRoute,
           });
@@ -396,7 +394,6 @@ export class SocialAuthService {
         }),
         tap((result) => {
           this.dbg('handleExistingUserLogin:done', {
-            uid: authUser.uid,
             outcome: result.outcome,
             nextRoute: result.nextRoute,
           });
@@ -748,7 +745,10 @@ export class SocialAuthService {
         presentation: { surface: 'none', severity: 'error' },
         metadata: {
           scope: 'SocialAuthService',
-          ...meta,
+          phase: operation,
+          ...(typeof meta['expected'] === 'boolean' ? { expected: meta['expected'] } : {}),
+          ...(typeof meta['code'] === 'string' && operation !== 'googleLogin.unknown'
+            ? { code: meta['code'] } : {}),
         },
       });
     } catch {

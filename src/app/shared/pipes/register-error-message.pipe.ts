@@ -8,7 +8,6 @@ import { Pipe, PipeTransform } from '@angular/core';
 export class RegisterErrorMessagePipe implements PipeTransform {
 
   transform(errors: Record<string, any> | null): string | null {
-    console.log('[RegisterErrorMessagePipe] Recebeu erros:', errors);
     if (!errors) return null;
 
     // 🔍 Verifica os erros na ordem de prioridade

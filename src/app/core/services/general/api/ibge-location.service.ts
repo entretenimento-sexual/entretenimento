@@ -1,6 +1,6 @@
 // src/app/core/services/geolocation/ibge-location.service.ts
 // Não esquecer dos comentários explicativos, ferramentas de debug e das boas práticas
-import { Injectable, inject } from '@angular/core';
+import { Injectable, Injector, inject } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { Observable, of } from 'rxjs';
 import { catchError, map, switchMap, tap, take } from 'rxjs/operators';
@@ -11,6 +11,7 @@ import { AccessControlService } from '@core/services/autentication/auth/access-c
 
 // Cache central (mesmo usado no app)
 import { CacheService } from '@core/services/general/cache/cache.service';
+import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
 
 /** Tipos mínimos dos endpoints do IBGE */
 export interface IbgeUF {
@@ -37,6 +38,7 @@ export class IBGELocationService {
   private readonly cache = inject(CacheService);
   private readonly userStore = inject(CurrentUserStoreService);
   private readonly access = inject(AccessControlService);
+  private readonly injector = inject(Injector);
 
   private readonly estadosUrl = 'https://servicodados.ibge.gov.br/api/v1/localidades/estados';
   private readonly municipiosUrlTpl = 'https://servicodados.ibge.gov.br/api/v1/localidades/estados/{UF}/municipios';
@@ -61,7 +63,7 @@ export class IBGELocationService {
           map(list => [...list].sort((a, b) => this.collator.compare(a.nome, b.nome))),
           tap(list => this.cache.set(this.estadosCacheKey, list, this.TTL_24H)),
           catchError(err => {
-            console.log('[IBGELocationService] Erro ao carregar estados:', err);
+            this.reportReadError(err, 'getEstados');
             return of<IbgeUF[]>([]);
           })
         );
@@ -88,7 +90,7 @@ export class IBGELocationService {
           map(list => [...list].sort((a, b) => this.collator.compare(a.nome, b.nome))),
           tap(list => this.cache.set(cacheKey, list, this.TTL_24H)),
           catchError(err => {
-            console.log(`[IBGELocationService] Erro ao carregar municípios de ${UF}:`, err);
+            this.reportReadError(err, 'getMunicipios');
             return of<IbgeMunicipio[]>([]);
           })
         );
@@ -137,16 +139,12 @@ export class IBGELocationService {
       municipio: (newLocation?.municipio || '').trim(),
     };
     if (!loc.uf || !loc.municipio) {
-      console.log('[IBGELocationService] updateUserLocation ignorado: payload inválido.', newLocation);
       return;
     }
 
     this.access.hasAtLeast$('premium').pipe(take(1)).subscribe(allowed => {
       if (allowed) {
         this.cache.set(this.userLocationCacheKey, loc); // persistência local sem expiração
-        console.log('[IBGELocationService] Localização atualizada no cache:', loc);
-      } else {
-        console.log('[IBGELocationService] Role insuficiente para alterar localização (precisa premium+).');
       }
     });
   }
@@ -154,7 +152,20 @@ export class IBGELocationService {
   /** Limpa o cache da localização do usuário. */
   clearUserLocationCache(): void {
     this.cache.delete(this.userLocationCacheKey);
-    console.log('[IBGELocationService] Cache de localização limpo.');
+  }
+
+  private reportReadError(error: unknown, operation: 'getEstados' | 'getMunicipios'): void {
+    try {
+      this.injector.get(ApplicationErrorService).report(error, {
+        feature: 'ibge-location',
+        operation,
+        fallbackMessage: 'Não foi possível carregar as localidades.',
+        presentation: { surface: 'none', severity: 'error' },
+        metadata: { scope: 'IBGELocationService' },
+      });
+    } catch {
+      // Preserva o fallback reativo mesmo se o diagnóstico falhar.
+    }
   }
 
   /** (Opcional) pré-aquece caches típicos para UX mais fluida. */

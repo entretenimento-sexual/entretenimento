@@ -24,7 +24,7 @@ export interface IAdminLogRecord extends IAdminLog {
 
 @Injectable({ providedIn: 'root' })
 export class AdminLogService {
-  private readonly debug = !!environment.enableDebugTools;
+  private readonly debug = !environment.production && !!environment.enableDebugTools;
 
   constructor(
     private readonly auth: Auth,
@@ -63,7 +63,7 @@ export class AdminLogService {
 
     if (this.debug) {
       // eslint-disable-next-line no-console
-      console.log('[AdminLogService] logAdminAction', { action: a, targetUserUid: t });
+      console.log('[AdminLogService] logAdminAction');
     }
 
     return this.write.addDocument('admin_logs', logEntry as any, {
@@ -82,8 +82,6 @@ export class AdminLogService {
             : undefined,
           metadata: {
             scope: 'AdminLogService',
-            action: a,
-            targetUserUid: t,
           },
         });
 
@@ -122,10 +120,7 @@ export class AdminLogService {
 
     if (this.debug && passedAdminUid && current && passedAdminUid !== current) {
       // eslint-disable-next-line no-console
-      console.warn('[AdminLogService] adminUid param != auth uid. Usando auth uid.', {
-        passedAdminUid,
-        current,
-      });
+      console.warn('[AdminLogService] adminUid param != auth uid. Usando auth uid.');
     }
     return current;
   }

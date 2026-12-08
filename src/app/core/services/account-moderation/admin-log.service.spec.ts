@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Auth } from '@angular/fire/auth';
-import { firstValueFrom, throwError } from 'rxjs';
+import { firstValueFrom, of, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FirestoreReadService } from '@core/services/data-handling/firestore/core/firestore-read.service';
@@ -41,6 +41,25 @@ describe('AdminLogService', () => {
     service = TestBed.inject(AdminLogService);
   });
 
+  it('preserva os identificadores somente no registro de auditoria', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      writeMock.addDocument.mockReturnValue(of('record'));
+      const entry = await firstValueFrom(
+        service.logAdminAction('other-admin-private', 'lockAccount', 'target-private')
+      );
+      expect(entry).toMatchObject({ adminUid: 'admin-1', targetUserUid: 'target-private' });
+      expect(writeMock.addDocument).toHaveBeenCalledWith('admin_logs',
+        expect.objectContaining({ adminUid: 'admin-1', targetUserUid: 'target-private' }),
+        expect.any(Object));
+      expect(JSON.stringify([log.mock.calls, warn.mock.calls])).not.toMatch(/other-admin-private|target-private|admin-1/);
+    } finally {
+      log.mockRestore();
+      warn.mockRestore();
+    }
+  });
+
   it('mantém falha de auditoria silenciosa por padrão', async () => {
     const error = new Error('write failed');
     writeMock.addDocument.mockReturnValue(throwError(() => error));
@@ -58,8 +77,6 @@ describe('AdminLogService', () => {
       presentation: { surface: 'none', severity: 'error' },
       metadata: {
         scope: 'AdminLogService',
-        action: 'lockAccount',
-        targetUserUid: 'user-1',
       },
     });
   });
@@ -87,8 +104,6 @@ describe('AdminLogService', () => {
       presentation: undefined,
       metadata: {
         scope: 'AdminLogService',
-        action: 'unlockAccount',
-        targetUserUid: 'user-1',
       },
     });
   });
