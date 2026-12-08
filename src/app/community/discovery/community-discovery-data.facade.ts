@@ -6,6 +6,8 @@ import {
   catchError,
   concat,
   distinctUntilChanged,
+  filter,
+  finalize,
   map,
   of,
   scan,
@@ -138,24 +140,35 @@ export class CommunityDiscoveryDataFacade {
       // Troca A→B invalida imediatamente a visualização e cancela a consulta
       // anterior. Assim um resultado tardio de A não é exibido nem gravado
       // pelo rememberPage() sob a identidade B.
-      switchMap(() =>
-        this.loadRequests$.pipe(
+      switchMap(() => {
+        // Deduplicar somente paginação idêntica enquanto estiver em voo.
+        // Reload explícito, outro cursor/filtro e troca de sessão continuam
+        // cancelando a assinatura anterior pelo switchMap.
+        let pendingAppend: CommunityDiscoveryLoadRequest | null = null;
+        return this.loadRequests$.pipe(
           startWith<CommunityDiscoveryLoadRequest>({
             cursor: null,
             append: false,
             tagId: config.initialTagId,
           }),
-          switchMap((request) =>
-            this.resolveLoadEvents$(request, config).pipe(
+          filter((request) => !request.append || !pendingAppend ||
+            pendingAppend.cursor !== request.cursor ||
+            pendingAppend.tagId !== request.tagId),
+          switchMap((request) => {
+            pendingAppend = request.append ? request : null;
+            return this.resolveLoadEvents$(request, config).pipe(
               startWith<CommunityDiscoveryLoadEvent>({ type: 'loading', request }),
               catchError((error: unknown) =>
                 this.recoverLoadError$(error, request, config)
-              )
-            )
-          ),
+              ),
+              finalize(() => {
+                if (pendingAppend === request) pendingAppend = null;
+              })
+            );
+          }),
           scan(reduceState, INITIAL_STATE)
-        )
-      ),
+        );
+      }),
       shareReplay({ bufferSize: 1, refCount: true })
     );
   }
