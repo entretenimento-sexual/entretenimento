@@ -138,6 +138,39 @@ describe('NotificationSessionLifecycleService', () => {
     sub.unsubscribe();
   });
 
+  it('revoga o token antes da limpeza e publica a transição depois dos overlays', () => {
+    const t = setup({ uid: 'a' });
+    t.ready$.next(true);
+    const origin = t.lifecycle.captureSessionOrigin()!;
+    const order: string[] = [];
+    t.invalidate.mockImplementation(() => {
+      expect(t.lifecycle.isCurrentOrigin(origin)).toBe(false);
+      order.push('cleanup');
+    });
+    const revocation = t.lifecycle.observeOriginRevocation$(origin)
+      .subscribe(() => order.push('revoked'));
+    const changes = t.lifecycle.observeSessionChanges$()
+      .subscribe(() => order.push('changed'));
+    t.authUser$.next({ uid: 'b' });
+    expect(order).toEqual(['cleanup', 'revoked', 'changed']);
+    expect(t.lifecycle.isCurrentOrigin(t.lifecycle.captureSessionOrigin())).toBe(true);
+    revocation.unsubscribe();
+    changes.unsubscribe();
+  });
+
+  it('não republica geração anterior após uma transição síncrona aninhada', () => {
+    const t = setup({ uid: 'a' });
+    t.ready$.next(true);
+    const changes = vi.fn();
+    const sub = t.lifecycle.observeSessionChanges$().subscribe(changes);
+    t.invalidate.mockImplementationOnce(() => t.authUser$.next({ uid: 'c' }));
+    t.authUser$.next({ uid: 'b' });
+    expect(t.invalidate).toHaveBeenCalledTimes(2);
+    expect(changes).toHaveBeenCalledOnce();
+    expect(t.lifecycle.isCurrentOrigin(t.lifecycle.captureSessionOrigin())).toBe(true);
+    sub.unsubscribe();
+  });
+
   it('encerra a observação na destruição do injetor', () => {
     const t = setup({ uid: 'a' });
     t.ready$.next(true);

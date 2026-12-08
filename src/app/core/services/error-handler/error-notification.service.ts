@@ -21,7 +21,7 @@
 // - a interface recebe apenas mensagens previamente definidas como seguras.
 // -----------------------------------------------------------------------------
 
-import { DestroyRef, Injectable, inject } from '@angular/core';
+import { DestroyRef, ErrorHandler, Injectable, Injector, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
 import { MatSnackBar } from '@angular/material/snack-bar';
@@ -52,6 +52,7 @@ export class ErrorNotificationService {
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
   private readonly destroyRef = inject(DestroyRef);
+  private readonly injector = inject(Injector);
   private readonly defaultDuration = 5000;
   private readonly recentMessages = new Map<
     string,
@@ -197,14 +198,35 @@ export class ErrorNotificationService {
    */
   invalidateSessionPresentations(): void {
     this.presentationGeneration++;
-    this.abortObsoleteActionNavigation();
     const messages = [...this.activeMessageKeys.values()];
     const modals = [...this.activeModalKeys.values()];
     this.clearMessageReservations();
     this.activeModalKeys.clear();
 
-    for (const message of messages) message.dismiss?.();
-    for (const modal of modals) modal.close?.();
+    // Isolar a limpeza de cada recurso, inclusive de callbacks síncronos.
+    this.releaseSessionPresentation(() => this.abortObsoleteActionNavigation());
+    for (const message of messages) {
+      this.releaseSessionPresentation(() => message.dismiss?.());
+    }
+    for (const modal of modals) {
+      this.releaseSessionPresentation(() => modal.close?.());
+    }
+  }
+
+  private releaseSessionPresentation(release: () => void): void {
+    try {
+      release();
+    } catch {
+      // Diagnóstico canônico e silencioso: não recriar overlays na revogação.
+      try {
+        this.injector.get(ErrorHandler).handleError(Object.assign(
+          new Error('Notification session cleanup failed'),
+          { code: 'internal', skipUserNotification: true }
+        ));
+      } catch {
+        // Uma falha do diagnóstico não pode interromper a limpeza restante.
+      }
+    }
   }
 
   private clearMessageReservations(): void {

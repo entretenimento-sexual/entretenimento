@@ -9,6 +9,7 @@
 // - fechamento e liberação das mensagens;
 // - garantia de que detalhes técnicos não são expostos ao usuário.
 
+import { ErrorHandler } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MatSnackBar } from '@angular/material/snack-bar';
 import { MatDialog } from '@angular/material/dialog';
@@ -360,6 +361,59 @@ describe('ErrorNotificationService', () => {
     router.navigateByUrl.mockResolvedValueOnce(true);
     currentClosed.next(true);
     expect(router.navigateByUrl).toHaveBeenCalledWith('/conta', { info: expect.any(Object) });
+  });
+
+  it('continua a revogação dos overlays se um fechamento ou diagnóstico falhar', () => {
+    const dismissed = new Subject<void>();
+    const firstClosed = new Subject<boolean>();
+    const secondClosed = new Subject<boolean>();
+    const close = vi.fn();
+    const diagnostic = vi.spyOn(TestBed.inject(ErrorHandler), 'handleError')
+      .mockImplementation(() => { throw new Error('diagnostic unavailable'); });
+    snackBar.open.mockReturnValueOnce({ afterDismissed: () => dismissed,
+      dismiss: () => { throw new Error('private snackbar failure'); } });
+    dialog.open
+      .mockReturnValueOnce({ afterClosed: () => firstClosed,
+        close: () => { throw new Error('private modal failure'); } })
+      .mockReturnValueOnce({ afterClosed: () => secondClosed, close });
+    const presentation = { surface: 'modal' as const, severity: 'warning' as const };
+    service.showPersistent('Atenção.');
+    service.showApplicationError('Primeiro.', presentation);
+    service.showApplicationError('Segundo.', presentation);
+    expect(() => service.invalidateSessionPresentations()).not.toThrow();
+    expect(close).toHaveBeenCalledWith(false);
+    expect(diagnostic).toHaveBeenCalledTimes(2);
+    expect(diagnostic).toHaveBeenCalledWith(expect.objectContaining({
+      message: 'Notification session cleanup failed', skipUserNotification: true,
+    }));
+    expect(snackBar.open).toHaveBeenCalledOnce();
+    dismissed.complete();
+    firstClosed.complete();
+    secondClosed.complete();
+  });
+
+  it('preserva apresentação criada durante o aborto síncrono de navegação anterior', async () => {
+    const closed = new Subject<boolean>();
+    const dismissed = new Subject<void>();
+    const dismiss = vi.fn();
+    router.navigateByUrl.mockResolvedValueOnce(true);
+    dialog.open.mockReturnValueOnce({ afterClosed: () => closed, close: vi.fn() });
+    service.showApplicationError('Confira.', {
+      surface: 'modal', severity: 'warning',
+      primaryAction: { label: 'Continuar', route: '/conta' },
+    });
+    closed.next(true);
+    const info = router.navigateByUrl.mock.calls[0][1].info;
+    snackBar.open.mockReturnValueOnce({ afterDismissed: () => dismissed, dismiss });
+    router.currentNavigation.mockReturnValue({ extras: { info }, abort: () => {
+      service.showPersistent('Nova sessão.');
+    } });
+    service.invalidateSessionPresentations();
+    expect(dismiss).not.toHaveBeenCalled();
+    service.showPersistent('Nova sessão.');
+    expect(snackBar.open).toHaveBeenCalledOnce();
+    dismissed.complete();
+    await Promise.resolve();
   });
 
   it('não mostra erro de navegação tardio depois de invalidar a sessão', async () => {

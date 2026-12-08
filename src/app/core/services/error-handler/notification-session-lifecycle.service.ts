@@ -109,9 +109,15 @@ export class NotificationSessionLifecycleService {
       this.ready = true;
       this.operationalUser = user;
       if (!hadBaseline) return;
-      // Revogar origens antes de encerrar overlays e seus callbacks.
-      this.generation$.next(++this.generation);
-      this.notifications.invalidateSessionPresentations();
+      // Revogar tokens imediatamente, mas avisar os observadores somente
+      // depois de invalidar as apresentações da geração anterior.
+      const generation = ++this.generation;
+      try {
+        this.notifications.invalidateSessionPresentations();
+      } finally {
+        // Uma transição síncrona aninhada já pode ter publicado a nova geração.
+        if (generation === this.generation) this.generation$.next(generation);
+      }
     });
   }
 }
