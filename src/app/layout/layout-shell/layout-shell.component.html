@@ -1,10 +1,13 @@
 <!-- src/app/layout/layout-shell/layout-shell.component.html -->
 @let mobileNavHeight = mobileBottomNavHeight$ | async;
+@let visualViewportHeight = visualViewportHeight$ | async;
 <div
   class="auth-shell"
   *ngIf="vm$ | async as vm"
   [attr.data-shell-mode]="vm.shellMode"
   [attr.data-chat-layout]="vm.isChatLayout ? 'true' : 'false'"
+  [class.auth-shell--visual-viewport]="vm.isChatLayout && visualViewportHeight !== null"
+  [style.--app-visual-viewport-height]="vm.isChatLayout && visualViewportHeight !== null ? visualViewportHeight + 'px' : null"
   [class.auth-shell--mobile-nav-fixed]="vm.shellMode === 'auth' && vm.sidebarShouldOverlay && !vm.isChatLayout && vm.showSidebar && mobileNavHeight !== null"
   [style.--app-mobile-bottom-nav-rendered-height]="mobileNavHeight"
 >

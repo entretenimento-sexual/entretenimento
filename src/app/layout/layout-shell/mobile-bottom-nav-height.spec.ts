@@ -96,7 +96,7 @@ describe('Layout shell: compatibilidade de altura da viewport', () => {
   it('mantém a altura clássica como fallback antes da unidade dinâmica', () => {
     const css = readFileSync(resolve(process.cwd(),
       'src/app/layout/layout-shell/layout-shell.component.css'), 'utf8');
-    for (const selector of [':host', '.auth-shell', ".auth-shell[data-chat-layout='true']"]) {
+    for (const selector of ['.auth-shell', ".auth-shell[data-chat-layout='true']"]) {
       const rule = css.split(selector + ' {')[1]?.split('}')[0] ?? '';
       expect(rule).toContain('min-height: 100vh;\n  min-height: 100dvh;');
       if (selector.includes('data-chat-layout')) {

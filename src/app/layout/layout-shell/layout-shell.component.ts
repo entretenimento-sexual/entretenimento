@@ -43,6 +43,7 @@ import {
 } from './layout-shell-vm.comparator';
 
 import { observeMobileBottomNavHeight } from './mobile-bottom-nav-height';
+import { observeVisualViewportHeight } from './visual-viewport-height';
 
 import { Store } from '@ngrx/store';
 import { AppState } from 'src/app/store/states/app.state';
@@ -74,6 +75,7 @@ export class LayoutShellComponent {
   private readonly chatNotification = inject(ChatNotificationService);
   private readonly privacyDebug = inject(PrivacyDebugLoggerService);
 
+  protected readonly visualViewportHeight$ = observeVisualViewportHeight();
   private readonly mobileBottomNavElement$ = new BehaviorSubject<HTMLElement | null>(null);
 
   @ViewChild('mobileBottomNav', { read: ElementRef })

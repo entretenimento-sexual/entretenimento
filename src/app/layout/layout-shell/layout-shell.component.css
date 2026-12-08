@@ -1,8 +1,7 @@
 /* src/app/layout/layout-shell/layout-shell.component.css */
 :host {
   display: block;
-  min-height: 100vh;
-  min-height: 100dvh;
+  /* A altura pertence ao shell, inclusive quando a viewport visual encolhe. */
 
   --app-sidebar-width: clamp(272px, 18vw, 320px);
   --app-sidebar-collapsed-width: clamp(84px, 6vw, 96px);
@@ -136,6 +135,15 @@ app-navbar {
 .auth-shell[data-chat-layout='true'] .auth-shell__content {
   padding: 0;
   overflow: hidden;
+}
+
+/* Em telas móveis, a viewport visual pode encolher sem alterar vh/dvh.
+   O token só existe quando a medição sem zoom é válida. */
+@media (max-width: 767.98px), (any-pointer: coarse) {
+  .auth-shell[data-chat-layout='true'].auth-shell--visual-viewport {
+    height: var(--app-visual-viewport-height);
+    min-height: var(--app-visual-viewport-height);
+  }
 }
 
 @media (max-width: 767.98px) {
