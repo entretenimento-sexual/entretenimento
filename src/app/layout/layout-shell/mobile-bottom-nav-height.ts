@@ -12,12 +12,23 @@ export function observeMobileBottomNavHeight(
       return;
     }
 
-    const observer = new ResizeObserver(() => {
-      const height = Math.ceil(element.getBoundingClientRect().height);
-      subscriber.next(Number.isFinite(height) && height > 0 ? height : null);
-    });
+    let observer: ResizeObserver | undefined;
+    try {
+      observer = new ResizeObserver(() => {
+        if (subscriber.closed) return;
+        const height = Math.ceil(element.getBoundingClientRect().height);
+        subscriber.next(Number.isFinite(height) && height > 0 ? height : null);
+      });
+      observer.observe(element, { box: 'border-box' });
+    } catch {
+      // Uma implementação parcial pode existir sem aceitar border-box.
+      // Não fixar o menu sem uma medição confiável; preservar o fluxo normal.
+      observer?.disconnect();
+      subscriber.next(null);
+      subscriber.complete();
+      return;
+    }
 
-    observer.observe(element, { box: 'border-box' });
-    return () => observer.disconnect();
+    return () => observer?.disconnect();
   });
 }
