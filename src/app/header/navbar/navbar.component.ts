@@ -71,7 +71,10 @@ import { inRegistrationFlow as isRegistrationFlow } from 'src/app/core/services/
   selector: 'app-navbar',
   templateUrl: './navbar.component.html',
   styleUrls: ['./navbar.component.css'],
-  standalone: false
+  standalone: false,
+  host: {
+    '[attr.data-mobile-menu-open]': "isMobileMenuViewport && isMobileMenuOpen ? 'true' : null",
+  },
 })
 export class NavbarComponent implements OnInit, OnDestroy {
   readonly logoutPending = signal(false);

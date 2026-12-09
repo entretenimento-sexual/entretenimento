@@ -27,8 +27,8 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  min-block-size: clamp(31rem, 47vw, 45rem);
-  padding-block: clamp(3rem, 8vw, 6rem);
+  min-block-size: calc(clamp(31rem, 47vw, 45rem) + var(--public-home-header-overlap, 0px));
+  padding-block: calc(clamp(3rem, 8vw, 6rem) + var(--public-home-header-overlap, 0px)) clamp(3rem, 8vw, 6rem);
 }
 .home-picture {
   position: absolute;
@@ -53,7 +53,12 @@
   inset: 0;
   z-index: 0;
   pointer-events: none;
-  background: linear-gradient(to right,
+  background:
+    linear-gradient(to bottom,
+      color-mix(in srgb, var(--public-presentation-base) 92%, transparent) 0,
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      transparent calc(var(--header-height) + 7rem)),
+    linear-gradient(to right,
     var(--public-presentation-base) 0%,
     color-mix(in srgb, var(--public-presentation-base) 96%, transparent) 34%,
     color-mix(in srgb, var(--public-presentation-base) 86%, transparent) 50%,
@@ -196,8 +201,8 @@
 @media (max-width: 51.98rem) {
   .home-hero__inner {
     align-items: end;
-    min-block-size: clamp(32rem, 110vw, 44rem);
-    padding-block: clamp(6rem, 32vw, 14rem) var(--space-5);
+    min-block-size: calc(clamp(32rem, 110vw, 44rem) + var(--public-home-header-overlap, 0px));
+    padding-block: calc(clamp(6rem, 32vw, 14rem) + var(--public-home-header-overlap, 0px)) var(--space-5);
   }
   .home-picture img {
     object-position: var(--home-mobile-position, center top);
@@ -205,7 +210,9 @@
   }
   .home-hero::after {
     background: linear-gradient(to bottom,
-      color-mix(in srgb, var(--public-presentation-base) 18%, transparent),
+      color-mix(in srgb, var(--public-presentation-base) 92%, transparent) 0,
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      color-mix(in srgb, var(--public-presentation-base) 18%, transparent) calc(var(--header-height) + 3rem),
       color-mix(in srgb, var(--public-presentation-base) 96%, transparent) 36%,
       var(--public-presentation-base) 85%);
   }

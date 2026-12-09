@@ -245,3 +245,34 @@ app-navbar {
     transition: none;
   }
 }
+
+
+/* A navbar da entrada participa do mesmo plano visual do hero. Sem scroll listener.
+   O menu expandido fica no fluxo, com superfície sólida, sem ocultar o conteúdo. */
+.auth-shell--public-home {
+  --public-home-header-overlap: var(--header-height);
+}
+.auth-shell--public-home > app-navbar.public-home-header {
+  position: relative;
+  top: auto;
+  flex-shrink: 0;
+  margin-block-end: calc(-1 * var(--public-home-header-overlap));
+  background: transparent;
+  box-shadow: none;
+}
+.auth-shell--public-home .auth-shell__content {
+  overflow: visible;
+  padding: 0;
+}
+.auth-shell--public-home:has(app-navbar[data-mobile-menu-open='true']) {
+  --public-home-header-overlap: 0px;
+}
+.auth-shell--public-home:has(app-navbar[data-mobile-menu-open='true']) > app-navbar.public-home-header {
+  background: var(--header-bg);
+}
+:host-context(html.high-contrast) .auth-shell--public-home {
+  --public-home-header-overlap: 0px;
+}
+:host-context(html.high-contrast) .auth-shell--public-home > app-navbar.public-home-header {
+  background: var(--header-bg);
+}

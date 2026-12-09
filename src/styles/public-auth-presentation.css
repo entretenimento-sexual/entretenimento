@@ -96,7 +96,8 @@
   border-color: var(--primary-color);
 }
 
-/* Cabeçalho da página de entrada: sólido no fluxo, sem sobrepor o foco ou menu. */
+/* Cabeçalho público: tokens opacos para estados de menu e alto contraste;
+   a barra normal é transparente sobre a camada fotográfica única. */
 .public-home-header {
   --header-bg: var(--public-presentation-base);
   --header-fg: var(--public-presentation-text);
@@ -116,6 +117,7 @@
   --primary-color: inherit;
   --focus-ring: inherit;
   --public-logo-filter: none;
+  --public-home-nav-surface: var(--header-bg);
 }
 
 :host-context(html.high-contrast:not(.dark-mode)) .public-home-header {

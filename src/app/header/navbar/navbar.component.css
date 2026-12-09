@@ -445,9 +445,20 @@
 }
 
 /* Somente a entrada pública: a navegação permanece a mesma. */
+:host(.public-home-header) .navbar-with-links,
 :host(.public-home-header) .navbar {
-  background: var(--header-bg);
+  background: transparent;
   border-bottom: 0;
+}
+:host(.public-home-header) .navbar-with-links {
+  background: var(--public-home-nav-surface, transparent);
+}
+:host(.public-home-header[data-mobile-menu-open='true']) .navbar-with-links {
+  background: var(--header-bg);
+}
+:host(.public-home-header) .navbar-container {
+  /* A altura da barra e a reserva da composição usam o mesmo token. */
+  min-block-size: var(--header-height);
 }
 :host(.public-home-header) .navbar-container {
   max-inline-size: 72rem;

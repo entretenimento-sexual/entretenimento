@@ -43,11 +43,26 @@ describe('Public home canonical boundary', () => {
     expect(shell).toContain('[class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"');
     expect(root).toContain('[class.public-home-footer]="publicHomeFooter$ | async"');
     for (const path of ['src/app/app.component.ts', '.github/visual-harness/explore-social-visual.app-component.ts']) {
-      expect(source(path)).toContain('readonly publicHomeFooter
-  });
-});
-);
+      expect(source(path)).toContain('readonly publicHomeFooter$');
       expect(source(path)).toContain('isPublicHomeRoute');
     }
+  });
+
+  it('shares one photo with the public header and restores normal flow in contrast and expanded menus', () => {
+    const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
+    const shellStyles = source('src/app/layout/layout-shell/layout-shell.component.css');
+    const home = source('src/app/public-home/public-home.component.html');
+    const homeStyles = source('src/app/public-home/public-home.component.css');
+    const nav = source('src/app/header/navbar/navbar.component.css');
+    expect(shell).toContain('[class.auth-shell--public-home]');
+    expect(home.match(/<picture\b/g)).toHaveLength(1);
+    expect(shell).not.toContain('ambientScene.desktopSrc');
+    expect(shellStyles).toContain('margin-block-end: calc(-1 * var(--public-home-header-overlap))');
+    expect(shellStyles).toContain(':host-context(html.high-contrast) .auth-shell--public-home');
+    expect(shellStyles).toContain(".auth-shell--public-home:has(app-navbar[data-mobile-menu-open='true'])");
+    expect(homeStyles).toContain('var(--public-home-header-overlap, 0px)');
+    expect(nav).toContain(':host(.public-home-header) .navbar-with-links');
+    expect(nav).toContain(":host(.public-home-header[data-mobile-menu-open='true'])");
+    expect(source('src/app/header/navbar/navbar.component.ts')).toContain('[attr.data-mobile-menu-open]');
   });
 });
