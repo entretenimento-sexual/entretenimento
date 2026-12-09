@@ -2,17 +2,17 @@
    Não altera a autoridade dos temas do ambiente autenticado. */
 .form-container,
 .public-hero-surface {
-  --background-color: #211619;
-  --surface-color: #35252a;
-  --surface-border: #846069;
-  --text-color: #fff4ef;
-  --text-muted: #dfc5bd;
-  --primary-color: #ffc3a9;
-  --button-text-color: #2b171a;
+  --background-color: var(--public-presentation-base);
+  --surface-color: var(--public-presentation-surface);
+  --surface-border: var(--public-presentation-border);
+  --text-color: var(--public-presentation-text);
+  --text-muted: var(--public-presentation-muted);
+  --primary-color: var(--public-presentation-accent);
+  --button-text-color: var(--public-presentation-on-accent);
   --on-primary-color: var(--button-text-color);
   --danger-color: #ffabb4;
   --success-color: #a4e3bd;
-  --primary-hover: #ffd1b7;
+  --primary-hover: var(--public-presentation-hover);
   --focus-ring: 2px solid var(--primary-color);
 
   color-scheme: dark;
@@ -96,10 +96,28 @@
   border-color: var(--primary-color);
 }
 
-/* Cabeçalho da página de entrada: preserva a navbar e seus controles. */
+/* Cabeçalho da página de entrada: sólido no fluxo, sem sobrepor o foco ou menu. */
 .public-home-header {
-  --header-bg: var(--surface-color);
-  --header-fg: var(--text-color);
+  --header-bg: var(--public-presentation-base);
+  --header-fg: var(--public-presentation-text);
+  --header-hover-bg: color-mix(in srgb, var(--public-presentation-text) 12%, transparent);
+  --surface-border: var(--public-presentation-border);
+  --primary-color: var(--public-presentation-accent);
+  --focus-ring: 2px solid var(--public-presentation-accent);
+  --public-logo-filter: none;
   box-shadow: none;
-  border-block-end: 1px solid var(--surface-border);
+  border-block-end: 0;
+}
+:host-context(html.high-contrast) .public-home-header {
+  --header-bg: inherit;
+  --header-fg: inherit;
+  --header-hover-bg: inherit;
+  --surface-border: inherit;
+  --primary-color: inherit;
+  --focus-ring: inherit;
+  --public-logo-filter: none;
+}
+
+:host-context(html.high-contrast:not(.dark-mode)) .public-home-header {
+  --public-logo-filter: invert(1);
 }

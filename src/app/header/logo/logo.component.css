@@ -20,3 +20,8 @@
     transition: none;
   }
 }
+
+/* A superfície de navegação pública é escura inclusive no tema claro. */
+:host-context(.public-home-header) .logo {
+  filter: var(--public-logo-filter, none);
+}

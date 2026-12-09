@@ -443,3 +443,24 @@
     padding: 10px 12px 14px;
   }
 }
+
+/* Somente a entrada pública: a navegação permanece a mesma. */
+:host(.public-home-header) .navbar {
+  background: var(--header-bg);
+  border-bottom: 0;
+}
+:host(.public-home-header) .navbar-container {
+  max-inline-size: 72rem;
+  margin-inline: auto;
+  padding-inline: clamp(1rem, 5vw, 3rem);
+}
+:host(.public-home-header) :is(.navbar-link, .dark-toggle, .contrast-toggle, .hamburger-btn, .navbar-brand) {
+  min-block-size: var(--tap-target);
+}
+:host(.public-home-header) :is(.navbar-link, .dark-toggle, .contrast-toggle, .hamburger-btn, .navbar-brand, .navbar-mobile-link):focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset);
+}
+:host(.public-home-header) .navbar-mobile-panel {
+  background: var(--header-bg);
+}

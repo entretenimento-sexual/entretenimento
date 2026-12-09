@@ -8,6 +8,15 @@
    ----------------------------------------------------------------------------
 */
 :root {
+  /* Ambientação pública: autoridade compartilhada, sem alterar cores do produto. */
+  --public-presentation-base: #211619;
+  --public-presentation-surface: #35252a;
+  --public-presentation-border: #846069;
+  --public-presentation-text: #fff4ef;
+  --public-presentation-muted: #dfc5bd;
+  --public-presentation-accent: #ffc3a9;
+  --public-presentation-on-accent: #2b171a;
+  --public-presentation-hover: #ffd1b7;
   --bs-body-bg: var(--background-color);
   --bs-body-color: var(--text-color);
   --bs-body-font-family: var(--font-family-primary);

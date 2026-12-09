@@ -5,5 +5,5 @@
 
 /* Isso fará com que o texto <small> fique branco */
 .copyright-container small {
-  color: white;
+  color: var(--public-footer-text, white);
 }

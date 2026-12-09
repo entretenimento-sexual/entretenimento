@@ -26,6 +26,7 @@ import { LogoutService } from './core/services/autentication/auth/logout.service
 import { AuthOrchestratorService } from './core/services/autentication/auth/auth-orchestrator.service';
 import { AuthDebugService } from './core/services/util-service/auth-debug.service';
 import { environment } from 'src/environments/environment';
+import { isPublicHomeRoute } from './public-home/public-home-route';
 import { usesRegistrationPresentation } from './register-module/data-access/register-flow.model';
 import { PresenceOrchestratorService } from './core/services/presence/presence-orchestrator.service';
 import { PlatformSubscriptionAccessService } from './core/services/subscriptions/platform-subscription-access.service';
@@ -68,10 +69,20 @@ export class AppComponent implements OnInit {
     if (this.canReloadPendingLogout()) this.document.defaultView?.location.reload();
   }
 
-  readonly showFooter$: Observable<boolean> = this.router.events.pipe(
+  private readonly currentRouteUrl$: Observable<string> = this.router.events.pipe(
     filter((event): event is NavigationEnd => event instanceof NavigationEnd),
     startWith(null),
     map(() => this.router.url || '/'),
+    distinctUntilChanged(),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  readonly publicHomeFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
+    map(isPublicHomeRoute),
+    distinctUntilChanged()
+  );
+
+  readonly showFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
     map((url) => !this.shouldHideFooter(url)),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })

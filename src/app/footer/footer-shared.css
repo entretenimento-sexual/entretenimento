@@ -1,13 +1,13 @@
 .footer-container {
-  background: var(--public-footer-surface, #211619);
-  color: #fff4ef;
+  background: var(--public-footer-surface, var(--public-presentation-base));
+  color: var(--public-footer-text, var(--public-presentation-text));
 }
 
 .public-footer {
   display: grid;
   gap: 0.65rem;
   padding: 0.75rem 0 max(1rem, env(safe-area-inset-bottom));
-  border-block-start: 1px solid #846069;
+  border-block-start: 1px solid var(--public-footer-border, var(--public-presentation-border));
 }
 
 .public-footer--compact {
@@ -37,17 +37,21 @@
   display: inline-flex;
   align-items: center;
   min-block-size: 44px;
-  color: #fff4ef;
+  color: var(--public-footer-text, var(--public-presentation-text));
   font-size: var(--public-footer-link-size, 0.875rem);
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
 
 .footer-links a:hover {
-  color: #ffc3a9;
+  color: var(--public-footer-accent, var(--public-presentation-accent));
 }
 
 .footer-links a:focus-visible {
-  outline: 2px solid #ffc3a9;
+  outline: 2px solid var(--public-footer-accent, var(--public-presentation-accent));
   outline-offset: 3px;
+}
+
+:host(.public-home-footer) .public-footer {
+  padding-block: var(--space-3) max(var(--space-4), env(safe-area-inset-bottom));
 }

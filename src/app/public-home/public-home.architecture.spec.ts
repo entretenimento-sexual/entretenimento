@@ -29,4 +29,17 @@ describe('Public home canonical boundary', () => {
     expect(css).toContain(':host-context(html.high-contrast)');
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
+
+  it('keeps the photo full bleed and the public shell scoped to the preview', () => {
+    const html = source('src/app/public-home/public-home.component.html');
+    const css = source('src/app/public-home/public-home.component.css');
+    const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
+    const root = source('src/app/app.component.html');
+    expect(html).toMatch(/<section class="home-hero public-hero-surface"[^>]*>\s*<picture/);
+    expect(css).toMatch(/\.home-picture\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
+    expect(css).toContain('object-fit: cover');
+    expect(css).toContain('.home-hero::after');
+    expect(shell).toContain('[class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"');
+    expect(root).toContain('[class.public-home-footer]="publicHomeFooter$ | async"');
+  });
 });
