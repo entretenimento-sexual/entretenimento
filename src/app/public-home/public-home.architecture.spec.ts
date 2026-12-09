@@ -31,7 +31,7 @@ describe('Public home canonical boundary', () => {
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
   });
 
-  it('keeps the photo full bleed and the public shell scoped to the preview', () => {
+  it('keeps the photo full bleed and the public shell scoped to ambient routes', () => {
     const html = source('src/app/public-home/public-home.component.html');
     const css = source('src/app/public-home/public-home.component.css');
     const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
@@ -40,11 +40,11 @@ describe('Public home canonical boundary', () => {
     expect(css).toMatch(/\.home-picture\s*\{[^}]*position: absolute;[^}]*inset: 0;/);
     expect(css).toContain('object-fit: cover');
     expect(css).toContain('.home-hero::after');
-    expect(shell).toContain('[class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"');
+    expect(shell).toContain('[class.public-home-header]="usesPublicAmbientPresentation(vm.currentUrl)"');
     expect(root).toContain('[class.public-home-footer]="publicHomeFooter$ | async"');
     for (const path of ['src/app/app.component.ts', '.github/visual-harness/explore-social-visual.app-component.ts']) {
       expect(source(path)).toContain('readonly publicHomeFooter$');
-      expect(source(path)).toContain('isPublicHomeRoute');
+      expect(source(path)).toContain('usesPublicAmbientPresentation');
     }
   });
 
@@ -86,5 +86,25 @@ describe('Public home canonical boundary', () => {
     expect(logo).toMatch(/:host-context\(\.public-home-header\)\s*\.logo\s*\{[^}]*filter: var\(--public-logo-filter, none\);/);
     expect(logo).toMatch(/:host-context\(html\.dark-mode\)\s*\.logo\s*\{[^}]*filter: none;/);
     expect(logo).not.toContain(':host-context(html.high-contrast) .logo');
+  });
+
+  it('extends the existing ambient shell to login without changing its authentication contract', () => {
+    const login = source('src/app/authentication/login-component/login-component.html');
+    const styles = source('src/app/authentication/login-component/login-component.css');
+    const component = source('src/app/authentication/login-component/login-component.ts');
+    const nav = source('src/app/header/navbar/navbar.component.ts');
+    expect(login.match(/<picture\b/g)).toHaveLength(1);
+    expect(login).toContain('[routerLink]="publicHomeLink"');
+    expect(login).toContain('Voltar à página inicial');
+    expect(login).toContain('[formGroup]="loginForm"');
+    expect(login).toContain('(ngSubmit)="login()"');
+    expect(login).toContain('(click)="loginWithGoogle()"');
+    expect(login).toContain('(click)="openPasswordRecoveryModal()"');
+    expect(styles).toContain('var(--public-home-header-overlap, 0px)');
+    expect(styles).toContain('object-fit: cover');
+    expect(styles).toContain('.login-backdrop::after');
+    expect(styles).toContain(':host-context(html.high-contrast) .login-backdrop');
+    expect(component).toContain("publicHomeLink = '/' + PUBLIC_HOME_PATH");
+    expect(nav).toContain("this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH]");
   });
 });

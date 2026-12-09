@@ -1,4 +1,4 @@
-import { isPublicHomeRoute } from './public-home/public-home-route';
+import { usesPublicAmbientPresentation } from './public-home/public-home-route';
 import { skipToMainContent as focusMainContent } from './shared/navigation/skip-to-main-content';
 import { Component } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
@@ -59,7 +59,7 @@ export class AppComponent {
   readonly publicHomeFooter$: Observable<boolean> = this.router.events.pipe(
     filter((event): event is NavigationEnd => event instanceof NavigationEnd),
     startWith(null),
-    map(() => isPublicHomeRoute(this.router.url)),
+    map(() => usesPublicAmbientPresentation(this.router.url)),
     distinctUntilChanged()
   );
 

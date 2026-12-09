@@ -174,7 +174,7 @@ describe('NavbarComponent', () => {
   });
 
   it('resolve o logo diretamente para a home correta conforme a sessão', () => {
-    expect(component.homeLink).toEqual(['/login']);
+    expect(component.homeLink).toEqual(['/inicio']);
 
     session.setUid('uid-123');
     fixture.detectChanges();

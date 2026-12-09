@@ -63,7 +63,7 @@ import type { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LogoutService } from 'src/app/core/services/autentication/auth/logout.service';
-import { isPublicHomeRoute } from '../../public-home/public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH } from '../../public-home/public-home-route';
 import { isRegistrationEmailLinkStep } from '../../register-module/data-access/register-flow.model';
 import { inRegistrationFlow as isRegistrationFlow } from 'src/app/core/services/autentication/auth/auth.types';
 
@@ -574,7 +574,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
   }
 
   get homeLink(): any[] {
-    return this.isAuthenticated ? ['/dashboard', 'principal'] : ['/login'];
+    return this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH];
   }
 
   get myProfileLink(): any[] {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH } from './public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation } from './public-home-route';
 
 describe('Public home preview route', () => {
   it('recognizes only the dedicated public preview path', () => {
@@ -8,6 +8,15 @@ describe('Public home preview route', () => {
     expect(isPublicHomeRoute('/inicio?preview=1#home-title')).toBe(true);
     for (const url of ['/', '/login', '/register', '/inicio/outro', '/inicial', '/dashboard/principal', null]) {
       expect(isPublicHomeRoute(url)).toBe(false);
+    }
+  });
+
+  it('shares the ambient shell only between home and login, including return queries', () => {
+    for (const url of ['/inicio', '/login', '/login?retomarCadastro=1', '/inicio#home-title']) {
+      expect(usesPublicAmbientPresentation(url)).toBe(true);
+    }
+    for (const url of ['/', '/login/outro', '/register', '/register/continuar-por-email', '/dashboard/principal', null]) {
+      expect(usesPublicAmbientPresentation(url)).toBe(false);
     }
   });
 });

@@ -1,4 +1,5 @@
 import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
+import { PUBLIC_HOME_PATH } from '../../public-home/public-home-route';
 // src/app/authentication/login-component/login-component.ts
 // -----------------------------------------------------------------------------
 // LoginComponent
@@ -78,6 +79,7 @@ type LoginAction =
 })
 export class LoginComponent implements OnInit {
   protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
+  protected readonly publicHomeLink = '/' + PUBLIC_HOME_PATH;
   loginForm!: FormGroup;
   @Input() reason?: string;
   @Input() retomarCadastro?: string;

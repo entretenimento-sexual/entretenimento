@@ -1,4 +1,4 @@
-import { isPublicHomeRoute } from '../../public-home/public-home-route';
+import { isPublicHomeRoute, usesPublicAmbientPresentation } from '../../public-home/public-home-route';
 import { ChatNotificationService } from '@core/services/batepapo/chat-notification.service';
 // src/app/layout/layout-shell/layout-shell.component.ts
 import {
@@ -70,7 +70,7 @@ import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LayoutShellComponent {
-  protected readonly isPublicHomeRoute = isPublicHomeRoute;
+  protected readonly usesPublicAmbientPresentation = usesPublicAmbientPresentation;
   protected readonly usesRegistrationPresentation = usesRegistrationPresentation;
   protected readonly isRegistrationEmailLinkStep = isRegistrationEmailLinkStep;
   private readonly store = inject<Store<AppState>>(Store as any);

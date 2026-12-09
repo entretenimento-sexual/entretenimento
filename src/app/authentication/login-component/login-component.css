@@ -16,9 +16,11 @@
   justify-items: end;
   min-height: 0;
   min-inline-size: 0;
-  padding: clamp(1rem, 4vw, 3rem);
-  padding-inline: max(clamp(1rem, 4vw, 3rem), calc((100% - 1440px) / 2));
-  background: radial-gradient(ellipse at 20% 48%, #391718, #170a10 80%);
+  box-sizing: border-box;
+  inline-size: 100%;
+  padding-block: calc(clamp(2rem, 5vw, 4rem) + var(--public-home-header-overlap, 0px)) clamp(2rem, 5vw, 4rem);
+  padding-inline: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2 + clamp(1rem, 5vw, 3rem)));
+  background: var(--public-presentation-base);
   font-family: var(--font-family-primary);
 }
 
@@ -34,9 +36,22 @@
   display: block;
   inline-size: 100%;
   block-size: 100%;
-  object-fit: contain;
+  object-fit: cover;
   object-position: left center;
-  mask-image: linear-gradient(to right, #000 55%, transparent 90%);
+}
+
+.login-backdrop::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(to bottom, color-mix(in srgb, var(--public-presentation-base) 92%, transparent),
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      transparent calc(var(--header-height) + 7rem)),
+    linear-gradient(to left, var(--public-presentation-base) 0%,
+      color-mix(in srgb, var(--public-presentation-base) 92%, transparent) 24%,
+      color-mix(in srgb, var(--public-presentation-base) 70%, transparent) 42%,
+      transparent 72%);
 }
 
 .form-container {
@@ -337,14 +352,26 @@
   .auth-container.login-layout {
     justify-items: center;
     align-content: start;
-    padding-block: clamp(1rem, 12svh, 6rem) 1rem;
-    padding-inline: 1rem;
+    padding-block: calc(clamp(2rem, 16svh, 8rem) + var(--public-home-header-overlap, 0px)) var(--space-5, 2rem);
+    padding-inline: clamp(1rem, 5vw, 3rem);
   }
 
   .login-backdrop img {
     object-fit: cover;
     object-position: center top;
-    mask-image: linear-gradient(to bottom, #000 0%, transparent 75%);
+  }
+
+  .login-backdrop::after {
+    background: linear-gradient(to bottom,
+      color-mix(in srgb, var(--public-presentation-base) 92%, transparent) 0,
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      color-mix(in srgb, var(--public-presentation-base) 18%, transparent) calc(var(--header-height) + 3rem),
+      color-mix(in srgb, var(--public-presentation-base) 94%, transparent) 36%,
+      var(--public-presentation-base) 85%);
+  }
+
+  :host-context(html.high-contrast) .auth-container.login-layout {
+    padding-block: var(--space-5, 2rem);
   }
 }
 

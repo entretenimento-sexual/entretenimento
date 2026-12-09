@@ -9,7 +9,8 @@
   </picture>
   <div class="form-container">
   @let registrationTarget = registrationRetryTarget;
-  @let hasRegistrationSession = registrationTarget !== null && !!(sessionUid$ | async);
+  @let sessionUid = sessionUid$ | async;
+  @let hasRegistrationSession = registrationTarget !== null && !!sessionUid;
   <section class="auth-intro" aria-labelledby="auth-intro-title">
     <h1 id="auth-intro-title">
       {{ hasRegistrationSession || retomarCadastro === '1' ? 'Retomar cadastro' : 'Entrar' }}
@@ -192,6 +193,11 @@
         }
       </p>
     </form>
+    @if (!sessionUid) {
+      <p class="register-link">
+        <a [routerLink]="publicHomeLink">Voltar à página inicial</a>
+      </p>
+    }
     <div role="status" aria-live="polite" aria-atomic="true">
       @if (isLoading) {
         <div class="loading-overlay">

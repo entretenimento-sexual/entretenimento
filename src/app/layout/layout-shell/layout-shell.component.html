@@ -5,7 +5,7 @@
   class="auth-shell"
   *ngIf="vm$ | async as vm"
   [attr.data-shell-mode]="vm.shellMode"
-  [class.auth-shell--public-home]="vm.shellMode === 'guest' && isPublicHomeRoute(vm.currentUrl)"
+  [class.auth-shell--public-home]="vm.shellMode === 'guest' && usesPublicAmbientPresentation(vm.currentUrl)"
   [attr.data-chat-layout]="vm.isChatLayout ? 'true' : 'false'"
   [class.auth-shell--visual-viewport]="vm.isChatLayout && visualViewportHeight !== null"
   [style.--app-visual-viewport-height]="vm.isChatLayout && visualViewportHeight !== null ? visualViewportHeight + 'px' : null"
@@ -14,7 +14,7 @@
 >
   @let sidebarOverlayOpen = vm.showSidebar && vm.sidebarShouldOverlay && vm.sidebar.isOpen;
   <app-navbar
-    [class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"
+    [class.public-home-header]="usesPublicAmbientPresentation(vm.currentUrl)"
     [attr.inert]="sidebarOverlayOpen ? '' : null"
     [attr.data-app-navigation-available]="vm.shellMode === 'auth' && vm.showSidebar && vm.sidebarShouldOverlay ? 'true' : null"
   ></app-navbar>
