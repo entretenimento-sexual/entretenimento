@@ -9,6 +9,7 @@ on:
       - 'src/app/core/services/autentication/auth/**'
       - 'src/app/app.component.ts'
       - 'src/app/app.component.html'
+      - 'src/app/shared/navigation/skip-to-main-content.ts'
       - 'src/app/app.module.ts'
       - 'src/app/register-module/**'
       - 'src/app/explore/**'

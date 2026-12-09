@@ -2437,3 +2437,20 @@ describe('Canonical UI boundary', () => {
   });
 
 });
+
+describe('Contrato de acessibilidade do shell visual Explore', () => {
+  it('delega o salto do template raiz à mesma implementação do aplicativo real', () => {
+    const template = source('src/app/app.component.html');
+    expect(template).toContain('(click)="skipToMainContent($event, routeContent)"');
+    for (const file of [
+      'src/app/app.component.ts',
+      '.github/visual-harness/explore-social-visual.app-component.ts',
+    ]) {
+      const component = source(file);
+      expect(component).toContain("import { skipToMainContent as focusMainContent } from './shared/navigation/skip-to-main-content';");
+      expect(component).toContain('skipToMainContent(event: MouseEvent, routeContent: HTMLElement): void {\n    focusMainContent(event, routeContent);\n  }');
+    }
+    const workflow = source('.github/workflows/explore-social-visual-validation.yml');
+    expect(workflow).toContain("'src/app/shared/navigation/skip-to-main-content.ts'");
+  });
+});

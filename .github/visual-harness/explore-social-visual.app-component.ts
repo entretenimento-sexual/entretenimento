@@ -1,3 +1,4 @@
+import { skipToMainContent as focusMainContent } from './shared/navigation/skip-to-main-content';
 import { Component } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
 import { Observable, of } from 'rxjs';
@@ -40,6 +41,10 @@ export class AppComponent {
   readonly sessionExitPending$ = of(null);
   readonly voluntaryLogoutStatus$ = of(null);
   readonly sessionExitLoginFailed$ = of(false);
+
+  skipToMainContent(event: MouseEvent, routeContent: HTMLElement): void {
+    focusMainContent(event, routeContent);
+  }
 
   retrySessionExitLogin(): void {}
 
