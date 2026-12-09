@@ -61,17 +61,3 @@
     transition: none;
   }
 }
-
-/* Mesmo fundo do CTA final, somente na rota pública de apresentação. */
-app-footer.public-home-footer {
-  --public-footer-surface: var(--public-presentation-base);
-  --public-footer-text: var(--public-presentation-text);
-  --public-footer-accent: var(--public-presentation-accent);
-  --public-footer-border: transparent;
-}
-:host-context(html.high-contrast) app-footer.public-home-footer {
-  --public-footer-surface: var(--background-color);
-  --public-footer-text: var(--text-color);
-  --public-footer-accent: var(--primary-color);
-  --public-footer-border: currentColor;
-}

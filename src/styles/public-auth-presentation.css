@@ -37,6 +37,35 @@
   color: var(--button-text-color);
 }
 
+/* O hero mantém sua ambientação. Somente os formulários adotam a
+   superfície clara quando o usuário escolhe esse tema. */
+:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container {
+  --background-color: var(--public-form-light-field);
+  --surface-color: var(--public-form-light-surface);
+  --surface-border: var(--public-form-light-border);
+  --text-color: var(--public-form-light-text);
+  --text-muted: var(--public-form-light-muted);
+  --primary-color: var(--public-form-light-accent);
+  --button-text-color: var(--public-form-light-on-accent);
+  --primary-hover: var(--public-form-light-hover);
+  --danger-color: var(--public-form-light-danger);
+  --success-color: var(--public-form-light-success);
+  --public-form-fill: var(--surface-color);
+  color-scheme: light;
+  background: var(--surface-color);
+}
+
+:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container .app-control {
+  background: var(--background-color);
+  color: var(--text-color);
+  border-color: var(--surface-border);
+}
+
+:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container button[type="submit"].app-action--primary {
+  background: var(--primary-color);
+  color: var(--button-text-color);
+}
+
 :host-context(html.high-contrast) :is(.form-container, .public-hero-surface) {
   --background-color: inherit;
   --surface-color: inherit;

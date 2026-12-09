@@ -21,6 +21,17 @@
   --public-presentation-card-dark: #251d20;
   --public-presentation-border-dark: #574248;
   --public-presentation-icon-light: #805461;
+  /* Tokens exclusivos dos formulários públicos no tema claro. */
+  --public-form-light-surface: #f8efeb;
+  --public-form-light-field: #fffaf8;
+  --public-form-light-border: #95746d;
+  --public-form-light-text: #39272b;
+  --public-form-light-muted: #654b50;
+  --public-form-light-accent: #805461;
+  --public-form-light-on-accent: #ffffff;
+  --public-form-light-hover: #693f4d;
+  --public-form-light-danger: #9c203c;
+  --public-form-light-success: #24623f;
   /* A abertura pública mantém a marca clara sobre a fotografia. */
   --public-logo-filter: none;
   --bs-body-bg: var(--background-color);

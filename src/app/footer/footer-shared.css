@@ -17,8 +17,8 @@
 
   gap: 0;
   padding: 0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
-  border-block-start-color: #b08a7b55;
-  background: #1d1116ed;
+  border-block-start-color: var(--public-footer-compact-border, #b08a7b55);
+  background: var(--public-footer-compact-background, #1d1116ed);
 }
 
 .public-footer app-contact-footer {
@@ -54,4 +54,26 @@
 
 :host(.public-home-footer) .public-footer {
   padding-block: var(--space-3) max(var(--space-4), env(safe-area-inset-bottom));
+}
+
+/* A autoridade do footer vive no próprio componente, inclusive quando
+   o cadastro utiliza sua versão compacta dentro do shell. */
+:host(.public-home-footer) {
+  --public-footer-surface: var(--public-presentation-base);
+  --public-footer-text: var(--public-presentation-text);
+  --public-footer-accent: var(--public-presentation-accent);
+  --public-footer-border: transparent;
+  --public-footer-compact-background: var(--public-presentation-base);
+  --public-footer-compact-border: transparent;
+}
+:host-context(html.high-contrast):host(.public-home-footer) {
+  --public-footer-surface: var(--background-color);
+  --public-footer-text: var(--text-color);
+  --public-footer-accent: var(--primary-color);
+  --public-footer-border: currentColor;
+  --public-footer-compact-background: var(--background-color);
+  --public-footer-compact-border: currentColor;
+}
+:host(.public-home-footer) .public-footer--compact {
+  padding-block: 0 env(safe-area-inset-bottom);
 }

@@ -8,12 +8,13 @@
    ================================ */
 
 :host {
-  --signup-photo-top: calc(var(--header-height, 64px) + 1rem + 1px);
+  --signup-photo-top: calc(var(--public-home-header-overlap, 0px) + 1rem);
   --signup-photo-height: max(0px, calc(100dvh - var(--signup-photo-top)));
   --signup-panorama-width: min(78vw, calc(3.1 * var(--signup-photo-height)));
 
   display: grid;
   flex: 1;
+  min-inline-size: 0;
 }
 
 .auth-container {
@@ -28,25 +29,32 @@
 }
 
 .signup-layout {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  min-inline-size: 0;
   grid-template-columns: minmax(0, 1fr) minmax(0, min(44vw, 440px));
+  padding-block-start: calc(clamp(1rem, 4vw, 3rem) + var(--public-home-header-overlap, 0px));
+  padding-inline-end: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2 + clamp(1rem, 5vw, 3rem)));
+  background: var(--public-presentation-base);
 }
 
 .signup-image {
   position: absolute;
-  inset: 0 0 auto;
+  inset: 0;
   z-index: -1;
   inline-size: 100%;
-  block-size: 100dvh;
   overflow: hidden;
-  /* O fundo acompanha as sombras da sala sem criar uma faixa vertical artificial. */
-  background: radial-gradient(
-    ellipse 125% 110% at 20% 48%,
-    #391718 0%,
-    #2c1115 42%,
-    #1e0d12 76%,
-    #170a10 100%
-  );
+  background: var(--public-presentation-base);
   pointer-events: none;
+}
+
+.signup-image::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(to bottom, var(--public-presentation-base),
+    transparent calc(var(--signup-photo-top) + 2rem));
 }
 
 .signup-scene {
@@ -794,7 +802,7 @@
    miniatura, e a área da foto não deve crescer indefinidamente. */
 @media (min-width: 1600px) and (min-height: 640px) and (aspect-ratio > 7/5) {
   .signup-layout {
-    padding-inline-end: clamp(3rem, calc((100vw - 1600px) / 5), 30rem);
+    padding-inline-end: max(3rem, calc((100% - 72rem) / 2 + 3rem));
   }
 
   .auth-container:not(.auth-container--stage-detail) {
@@ -858,7 +866,7 @@
 
 @media (min-width: 52rem) and (max-height: 560px) and (aspect-ratio > 7/5) {
   .signup-layout {
-    padding-block: 0.625rem;
+    padding-block: calc(0.625rem + var(--public-home-header-overlap, 0px)) 0.625rem;
   }
 
   .signup-layout .form-container {
@@ -875,7 +883,7 @@
   max-inline-size: 390px;
   justify-self: end;
   align-self: center;
-  background: linear-gradient(145deg, #302025f5, #1a1115f8 75%);
+  background: var(--public-form-fill, linear-gradient(145deg, #302025f5, #1a1115f8 75%));
   backdrop-filter: blur(6px);
 }
 
@@ -887,7 +895,8 @@
 
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
-    padding-block-start: calc(var(--signup-portrait-band) + 0.75rem);
+    padding-block-start: calc(var(--signup-photo-top) + var(--signup-portrait-band) + 0.75rem);
+    padding-inline: clamp(1rem, 5vw, 3rem);
     row-gap: 0;
   }
 
@@ -931,6 +940,22 @@
 @media (prefers-reduced-transparency: reduce) {
   .auth-container--stage-detail .form-container {
     backdrop-filter: none;
-    background: #24171d;
+    background: var(--public-form-fill, #24171d);
   }
+}
+
+:host-context(html.high-contrast) .auth-container.signup-layout {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: center;
+  padding: var(--space-5) clamp(1rem, 5vw, 3rem);
+  background: var(--background-color);
+}
+:host-context(html.high-contrast) .signup-layout .form-container {
+  grid-column: 1;
+  justify-self: center;
+  background: var(--surface-color);
+  backdrop-filter: none;
+}
+:host-context(html.high-contrast) .signup-image {
+  display: none;
 }

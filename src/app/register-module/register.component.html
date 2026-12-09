@@ -206,7 +206,7 @@
               [class.is-invalid]="!!emailError"
               [class.is-valid]="emailTouched && form.get('email')?.valid" />
           </div>
-          <small id="register-email-help" class="field-hint">Seu e-mail fica fora do perfil público.</small>
+          <small id="register-email-help" class="field-hint">Seu e-mail não é exibido no seu perfil.</small>
           <span id="emailTooltip" class="sr-only" role="alert" aria-live="polite" aria-atomic="true">{{ emailError }}</span>
         </div>
       }

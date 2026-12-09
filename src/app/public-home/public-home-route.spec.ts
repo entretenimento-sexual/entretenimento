@@ -11,11 +11,11 @@ describe('Public home preview route', () => {
     }
   });
 
-  it('shares the ambient shell only between home and login, including return queries', () => {
-    for (const url of ['/inicio', '/login', '/login?retomarCadastro=1', '/inicio#home-title']) {
+  it('shares the ambient shell only between home, login and initial signup routes', () => {
+    for (const url of ['/inicio', '/login', '/login?retomarCadastro=1', '/inicio#home-title', '/register', '/register/enviar-link', '/register?preview=1']) {
       expect(usesPublicAmbientPresentation(url)).toBe(true);
     }
-    for (const url of ['/', '/login/outro', '/register', '/register/continuar-por-email', '/dashboard/principal', null]) {
+    for (const url of ['/', '/login/outro', '/register/continuar-por-email', '/register/finalizar-cadastro', '/register/welcome', '/dashboard/principal', null]) {
       expect(usesPublicAmbientPresentation(url)).toBe(false);
     }
   });

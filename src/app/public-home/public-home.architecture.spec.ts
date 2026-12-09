@@ -107,4 +107,24 @@ describe('Public home canonical boundary', () => {
     expect(component).toContain("publicHomeLink = '/' + PUBLIC_HOME_PATH");
     expect(nav).toContain("this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH]");
   });
+
+  it('shares theme-aware forms without changing the ambient hero and preserves signup footer and contrast', () => {
+    const styles = source('src/styles/public-auth-presentation.css');
+    const variables = source('src/styles/variables.css');
+    const signup = source('src/app/register-module/register.component.css');
+    const login = source('src/app/authentication/login-component/login-component.css');
+    const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
+    const footer = source('src/app/footer/footer-shared.css');
+    expect(variables).toContain('--public-form-light-surface: #f8efeb;');
+    expect(styles).toContain(':host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container');
+    expect(styles).toContain('color-scheme: light;');
+    expect(styles).toContain('color-scheme: dark;');
+    expect(signup).toContain('var(--public-home-header-overlap, 0px)');
+    expect(signup).toContain(':host-context(html.high-contrast) .auth-container.signup-layout');
+    expect(signup).toContain(':host-context(html.high-contrast) .signup-image');
+    expect(login).toMatch(/:host-context\(html.high-contrast\) \.auth-container\.login-layout\s*\{[^}]*justify-items: center;/);
+    expect(shell).toContain('[class.public-home-footer]="usesPublicAmbientPresentation(vm.currentUrl)"');
+    expect(footer).toContain('--public-footer-compact-background: var(--background-color);');
+    expect(source('src/app/register-module/register.component.html')).toContain('Seu e-mail não é exibido no seu perfil.');
+  });
 });

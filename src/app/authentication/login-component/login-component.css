@@ -377,6 +377,8 @@
 
 :host-context(html.high-contrast) .auth-container.login-layout {
   background: var(--background-color);
+  justify-items: center;
+  padding-block: var(--space-5);
 }
 
 :host-context(html.high-contrast) .login-backdrop {

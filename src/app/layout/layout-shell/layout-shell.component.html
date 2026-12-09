@@ -78,6 +78,6 @@
   ></app-mobile-bottom-nav>
 
   @if (usesRegistrationPresentation(vm.currentUrl) && !isRegistrationEmailLinkStep(vm.currentUrl)) {
-    <app-footer [compact]="true" />
+    <app-footer [compact]="true" [class.public-home-footer]="usesPublicAmbientPresentation(vm.currentUrl)" />
   }
 </div>
