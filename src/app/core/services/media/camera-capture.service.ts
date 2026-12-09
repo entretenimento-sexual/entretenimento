@@ -12,7 +12,6 @@ import {
   Observable,
   catchError,
   defer,
-  from,
   throwError,
 } from 'rxjs';
 
@@ -72,12 +71,27 @@ export class CameraCaptureService {
         ));
       }
 
-      return from(navigator.mediaDevices.getUserMedia({
-        audio: false,
-        video: {
-          facingMode: { ideal: 'environment' },
-        },
-      })).pipe(
+      return new Observable<MediaStream>((subscriber) => {
+        // A solicitação nativa não é abortável. Se a resposta chegar depois
+        // do cancelamento, nenhuma tela assume a propriedade desse stream.
+        navigator.mediaDevices.getUserMedia({
+          audio: false,
+          video: {
+            facingMode: { ideal: 'environment' },
+          },
+        }).then(
+          (stream) => {
+            if (subscriber.closed) {
+              this.stopStream(stream);
+              return;
+            }
+            // Após a entrega, o consumidor é responsável pelas tracks.
+            subscriber.next(stream);
+            subscriber.complete();
+          },
+          (error: unknown) => subscriber.error(error)
+        );
+      }).pipe(
         catchError((error: unknown) =>
           throwError(() => this.normalizeError(error))
         )

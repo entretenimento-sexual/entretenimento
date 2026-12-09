@@ -477,11 +477,13 @@ export class CommunityCameraCaptureComponent implements OnDestroy {
   private readonly videoPreview = viewChild<ElementRef<HTMLVideoElement>>('videoPreview');
   private readonly closeButton = viewChild<ElementRef<HTMLButtonElement>>('closeButton');
   private activeStream: MediaStream | null = null;
+  private cameraOpenSubscription: Subscription | null = null;
+  private cameraOpenTimer: ReturnType<typeof setTimeout> | null = null;
   private capturedFile: File | null = null;
   private photoEditSubscription: Subscription | null = null;
 
   openCamera(): void {
-    if (this.disabled()) return;
+    if (this.disabled() || this.isOpen()) return;
 
     this.cancelPhotoEditing();
     this.clearCapturedPhoto();
@@ -490,10 +492,7 @@ export class CommunityCameraCaptureComponent implements OnDestroy {
     this.isOpen.set(true);
     this.opened.emit();
 
-    setTimeout(() => {
-      this.closeButton()?.nativeElement.focus();
-      this.startCameraStream();
-    }, 0);
+    this.scheduleCameraStream(true);
   }
 
   capturePhoto(): void {
@@ -562,7 +561,7 @@ export class CommunityCameraCaptureComponent implements OnDestroy {
     this.cancelPhotoEditing();
     this.clearCapturedPhoto();
     this.state.set('loading');
-    setTimeout(() => this.startCameraStream(), 0);
+    this.scheduleCameraStream(false);
   }
 
   useCapturedPhoto(): void {
@@ -622,11 +621,31 @@ export class CommunityCameraCaptureComponent implements OnDestroy {
     if (this.isOpen()) this.closeCamera();
   }
 
+  private scheduleCameraStream(focusClose: boolean): void {
+    this.cancelCameraOpening();
+    this.cameraOpenTimer = setTimeout(() => {
+      this.cameraOpenTimer = null;
+      if (!this.isOpen()) return;
+      if (focusClose) this.closeButton()?.nativeElement.focus();
+      this.startCameraStream();
+    }, 0);
+  }
+
+  private cancelCameraOpening(): void {
+    if (this.cameraOpenTimer !== null) {
+      clearTimeout(this.cameraOpenTimer);
+      this.cameraOpenTimer = null;
+    }
+    const subscription = this.cameraOpenSubscription;
+    this.cameraOpenSubscription = null;
+    subscription?.unsubscribe();
+  }
+
   private startCameraStream(): void {
     if (!this.isOpen()) return;
     this.stopActiveStream();
 
-    this.camera.openCamera$()
+    this.cameraOpenSubscription = this.camera.openCamera$()
       .pipe(take(1), takeUntilDestroyed(this.destroyRef))
       .subscribe({
         next: (stream) => {
@@ -756,6 +775,7 @@ export class CommunityCameraCaptureComponent implements OnDestroy {
   }
 
   private stopActiveStream(): void {
+    this.cancelCameraOpening();
     this.camera.stopStream(this.activeStream);
     this.activeStream = null;
     const video = this.videoPreview()?.nativeElement;

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { of, throwError } from 'rxjs';
+import { of, Subject, throwError } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PhotoEditorLauncherService } from 'src/app/core/services/image-handling/photo-editor-launcher.service';
@@ -99,6 +99,50 @@ describe('CommunityCameraCaptureComponent', () => {
     }));
     expect(closed).toHaveBeenCalledTimes(1);
     expect(component.isOpen()).toBe(false);
+  });
+
+  it('cancela a abertura pendente antes de iniciar outra câmera', () => {
+    const oldRequest = new Subject<MediaStream>();
+    const newRequest = new Subject<MediaStream>();
+    const oldStream = { getTracks: () => [] } as unknown as MediaStream;
+    cameraMock.openCamera$.mockReturnValueOnce(oldRequest).mockReturnValueOnce(newRequest);
+    const fixture = TestBed.createComponent(CommunityCameraCaptureComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+
+    component.openCamera();
+    fixture.detectChanges();
+    vi.runOnlyPendingTimers();
+    expect(oldRequest.observed).toBe(true);
+    component.closeCamera();
+    expect(oldRequest.observed).toBe(false);
+
+    component.openCamera();
+    fixture.detectChanges();
+    vi.runOnlyPendingTimers();
+    oldRequest.next(oldStream);
+    expect(component.state()).toBe('loading');
+    newRequest.next(stream);
+    fixture.detectChanges();
+    expect(component.state()).toBe('ready');
+    expect(fixture.nativeElement.querySelector('video').srcObject).toBe(stream);
+    component.closeCamera();
+    expect(cameraMock.stopStream).toHaveBeenCalledWith(stream);
+  });
+
+  it('não solicita câmera se a superfície fechar ou for destruída antes da abertura', () => {
+    const fixture = TestBed.createComponent(CommunityCameraCaptureComponent);
+    const component = fixture.componentInstance;
+    fixture.detectChanges();
+    component.openCamera();
+    component.closeCamera();
+    vi.runOnlyPendingTimers();
+    expect(cameraMock.openCamera$).not.toHaveBeenCalled();
+
+    component.openCamera();
+    fixture.destroy();
+    vi.runOnlyPendingTimers();
+    expect(cameraMock.openCamera$).not.toHaveBeenCalled();
   });
 
   it('permite editar a captura antes de confirmar e mantém o attachment canônico', () => {
