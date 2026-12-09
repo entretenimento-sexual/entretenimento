@@ -3,7 +3,7 @@
 
 export const PLATFORM_INSTITUTIONAL_IDENTITY = Object.freeze({
   "displayName": "Entretenimento Sexual",
-  "logoPath": "assets/FastStoneEditor1-removebg-preview.png",
+  "logoPath": "assets/brand/provisional-wordmark.svg",
   "logoAlt": "Logotipo de Entretenimento Sexual"
 } as const);
 

@@ -13,6 +13,7 @@
 >
   @let sidebarOverlayOpen = vm.showSidebar && vm.sidebarShouldOverlay && vm.sidebar.isOpen;
   <app-navbar
+    [class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"
     [attr.inert]="sidebarOverlayOpen ? '' : null"
     [attr.data-app-navigation-available]="vm.shellMode === 'auth' && vm.showSidebar && vm.sidebarShouldOverlay ? 'true' : null"
   ></app-navbar>

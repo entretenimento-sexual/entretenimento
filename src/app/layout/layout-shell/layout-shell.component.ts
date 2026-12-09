@@ -66,10 +66,11 @@ import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy
     UserActivityHubComponent,
   ],
   templateUrl: './layout-shell.component.html',
-  styleUrls: ['./layout-shell.component.css'],
+  styleUrls: ['../../../styles/public-auth-presentation.css', './layout-shell.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class LayoutShellComponent {
+  protected readonly isPublicHomeRoute = isPublicHomeRoute;
   protected readonly usesRegistrationPresentation = usesRegistrationPresentation;
   protected readonly isRegistrationEmailLinkStep = isRegistrationEmailLinkStep;
   private readonly store = inject<Store<AppState>>(Store as any);

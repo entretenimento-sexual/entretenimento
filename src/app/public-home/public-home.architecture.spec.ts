@@ -22,6 +22,8 @@ describe('Public home canonical boundary', () => {
     expect(html).toContain('routerLink="/login"');
     expect(html).toContain('maiores de 18 anos');
     expect(html).toContain('app-action--primary');
+    expect(html).not.toMatch(/(?:home|auth)-intro/);
+    expect(html).toContain('home-feature-icon');
     expect(html).toContain('assets/registration/signup-shadow.webp');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(css).toContain(':host-context(html.high-contrast)');

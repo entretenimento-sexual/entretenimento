@@ -1,6 +1,7 @@
 /* Apresentação pública de autenticação, compartilhada pelos componentes.
    Não altera a autoridade dos temas do ambiente autenticado. */
-.form-container {
+.form-container,
+.public-hero-surface {
   --background-color: #211619;
   --surface-color: #35252a;
   --surface-border: #846069;
@@ -8,6 +9,7 @@
   --text-muted: #dfc5bd;
   --primary-color: #ffc3a9;
   --button-text-color: #2b171a;
+  --on-primary-color: var(--button-text-color);
   --danger-color: #ffabb4;
   --success-color: #a4e3bd;
   --primary-hover: #ffd1b7;
@@ -21,7 +23,8 @@
   box-shadow: var(--box-shadow);
 }
 
-.form-container :is(form > header, .email-link-header, .signup-email-heading, .auth-intro) h1 {
+.form-container :is(form > header, .email-link-header, .signup-email-heading, .auth-intro) h1,
+.public-hero-surface h1 {
   font-family: 'Baskervville', Georgia, serif;
   font-size: clamp(1.65rem, 3vw, 2.125rem);
   font-weight: 400;
@@ -34,7 +37,7 @@
   color: var(--button-text-color);
 }
 
-:host-context(html.high-contrast) .form-container {
+:host-context(html.high-contrast) :is(.form-container, .public-hero-surface) {
   --background-color: inherit;
   --surface-color: inherit;
   --surface-border: inherit;
@@ -42,6 +45,7 @@
   --text-muted: var(--text-color);
   --primary-color: inherit;
   --button-text-color: inherit;
+  --on-primary-color: inherit;
   --danger-color: inherit;
   --success-color: inherit;
   --primary-hover: inherit;
@@ -70,4 +74,32 @@
 
 :host-context(html.high-contrast) :is(.auth-container, .email-link-page) {
   background: var(--background-color);
+}
+
+/* Superfícies de apresentação: mesma paleta da autenticação, sem reconfigurar o tema global. */
+.public-hero-surface {
+  --public-accent: var(--primary-color);
+}
+.public-hero-surface .app-action--primary {
+  background: var(--primary-color);
+  color: var(--on-primary-color);
+}
+.public-hero-surface .app-action--primary:is(:hover, :focus-visible) {
+  background: var(--primary-hover);
+  color: var(--on-primary-color);
+}
+.public-hero-surface .app-action--secondary {
+  background: transparent;
+  color: var(--text-color);
+}
+.public-hero-surface .app-action--secondary:is(:hover, :focus-visible) {
+  border-color: var(--primary-color);
+}
+
+/* Cabeçalho da página de entrada: preserva a navbar e seus controles. */
+.public-home-header {
+  --header-bg: var(--surface-color);
+  --header-fg: var(--text-color);
+  box-shadow: none;
+  border-block-end: 1px solid var(--surface-border);
 }

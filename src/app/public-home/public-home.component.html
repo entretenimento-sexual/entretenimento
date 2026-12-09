@@ -1,11 +1,11 @@
-<section class="home-hero form-container" aria-labelledby="home-title">
+<section class="home-hero public-hero-surface" aria-labelledby="home-title">
   <div class="home-hero__inner home-width">
     <picture class="home-picture" aria-hidden="true">
       <source media="(max-width: 51.98rem)" srcset="assets/registration/signup-shadow-portrait-640.webp 640w, assets/registration/signup-shadow-portrait.webp 1024w" sizes="(max-width: 51.98rem) 100vw, 50vw" type="image/webp" />
       <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
       <img src="assets/registration/signup-noir.svg" alt="" decoding="async" />
     </picture>
-    <div class="home-intro auth-intro">
+    <div class="home-copy">
       <p class="home-slogan">Conexões reais. Desejos em comum.</p>
       <h1 id="home-title">Seus desejos fazem parte de quem você é.</h1>
       <p>Conheça pessoas que compartilham suas fantasias, descubra novas possibilidades e viva sua sexualidade com liberdade, respeito e consentimento.</p>
@@ -26,6 +26,14 @@
   <div class="home-grid">
     @for (feature of features; track feature.title) {
       <article class="app-card home-feature">
+        <svg class="home-feature-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+          @switch (feature.icon) {
+            @case ('connections') { <path d="M12 20S3 14 3 8a4.5 4.5 0 0 1 9-1 4.5 4.5 0 0 1 9 1c0 6-9 12-9 12Z" /> }
+            @case ('communities') { <circle cx="12" cy="7" r="3" /><path d="M6 21v-3a6 6 0 0 1 12 0v3M2 20v-3a4 4 0 0 1 3-4m17 7v-3a4 4 0 0 0-3-4" /> }
+            @case ('chat') { <path d="M21 11a9 9 0 0 1-13 8L3 21l2-5a9 9 0 1 1 16-5ZM8 11h8m-8 4h5" /> }
+            @case ('media') { <rect x="3" y="3" width="18" height="18" rx="3" /><circle cx="8" cy="8" r="2" /><path d="m3 18 6-6 4 4 4-5 4 4" /> }
+          }
+        </svg>
         <h3>{{ feature.title }}</h3>
         <p>{{ feature.description }}</p>
       </article>
@@ -35,7 +43,7 @@
 
 <section class="home-values" aria-labelledby="home-values-title">
   <div class="home-width home-values__inner">
-    <p class="home-statement">A liberdade de desejar.<br />A escolha de compartilhar.</p>
+    <p class="home-statement public-hero-surface">A liberdade de desejar.<br />A escolha de compartilhar.</p>
     <div>
       <h2 id="home-values-title">Não existe uma única forma de viver o prazer.</h2>
       <p>Sejam seus interesses convencionais ou não convencionais, encontre espaço para expressar seus desejos sem julgamentos.</p>
@@ -47,9 +55,11 @@
   </div>
 </section>
 
-<section class="home-section home-width home-final" aria-labelledby="home-final-title">
+<section class="home-final public-hero-surface" aria-labelledby="home-final-title">
+  <div class="home-section home-width">
   <h2 id="home-final-title">Suas fantasias. Suas escolhas.</h2>
   <p>Descubra com quem você compartilha seus desejos.</p>
-  <a class="app-action app-action--primary" routerLink="/register">Faça parte de {{ institution.displayName }}</a>
+  <a class="app-action app-action--primary" routerLink="/register" [attr.aria-label]="'Criar minha conta — ' + institution.displayName">Criar minha conta</a>
   <p class="home-age">Exclusivo para maiores de 18 anos.</p>
+  </div>
 </section>
