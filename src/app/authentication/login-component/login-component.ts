@@ -71,7 +71,7 @@ type LoginAction =
 @Component({
   selector: 'app-login-component',
   templateUrl: './login-component.html',
-  styleUrls: ['./login-component.css'],
+  styleUrls: ['../../../styles/public-auth-presentation.css', './login-component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false,
 })

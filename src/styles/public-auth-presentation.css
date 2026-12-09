@@ -1,0 +1,73 @@
+/* Apresentação pública de autenticação, compartilhada pelos componentes.
+   Não altera a autoridade dos temas do ambiente autenticado. */
+.form-container {
+  --background-color: #211619;
+  --surface-color: #35252a;
+  --surface-border: #846069;
+  --text-color: #fff4ef;
+  --text-muted: #dfc5bd;
+  --primary-color: #ffc3a9;
+  --button-text-color: #2b171a;
+  --danger-color: #ffabb4;
+  --success-color: #a4e3bd;
+  --primary-hover: #ffd1b7;
+  --focus-ring: 2px solid var(--primary-color);
+
+  color-scheme: dark;
+  background: linear-gradient(155deg, #38252af7, #1d1317f5 68%);
+  color: var(--text-color);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--surface-radius-lg, 22px);
+  box-shadow: var(--box-shadow);
+}
+
+.form-container :is(form > header, .email-link-header, .signup-email-heading, .auth-intro) h1 {
+  font-family: 'Baskervville', Georgia, serif;
+  font-size: clamp(1.65rem, 3vw, 2.125rem);
+  font-weight: 400;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
+}
+
+.form-container button[type="submit"].app-action--primary {
+  background: linear-gradient(110deg, #ffd1b7, var(--primary-color));
+  color: var(--button-text-color);
+}
+
+:host-context(html.high-contrast) .form-container {
+  --background-color: inherit;
+  --surface-color: inherit;
+  --surface-border: inherit;
+  --text-color: inherit;
+  --text-muted: var(--text-color);
+  --primary-color: inherit;
+  --button-text-color: inherit;
+  --danger-color: inherit;
+  --success-color: inherit;
+  --primary-hover: inherit;
+  --focus-ring: inherit;
+  color-scheme: inherit;
+  background: var(--surface-color);
+  color: var(--text-color);
+  border-color: currentColor;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+:host-context(html.high-contrast) .form-container .app-control {
+  background: var(--background-color);
+  border-color: currentColor;
+}
+
+:host-context(html.high-contrast) .form-container button[type="submit"].app-action--primary {
+  background: var(--primary-color);
+  color: var(--button-text-color);
+}
+
+:host-context(html.high-contrast) :is(.signup-image, .email-link-backdrop) {
+  display: none;
+}
+
+:host-context(html.high-contrast) :is(.auth-container, .email-link-page) {
+  background: var(--background-color);
+}

@@ -1054,6 +1054,28 @@ describe('Canonical UI boundary', () => {
   });
 
 
+  it('compartilha a apresentação pública entre Login, Registro e confirmação por link', () => {
+    const shared = source('src/styles/public-auth-presentation.css');
+    const login = source('src/app/authentication/login-component/login-component.html');
+    const loginStyles = source('src/app/authentication/login-component/login-component.css');
+    const registerStyles = source('src/app/register-module/register.component.css');
+    for (const path of [
+      'src/app/authentication/login-component/login-component.ts',
+      'src/app/register-module/register.component.ts',
+      'src/app/register-module/email-link/email-link-registration-page.component.ts',
+    ]) {
+      expect(source(path)).toContain('styles/public-auth-presentation.css');
+    }
+    expect(shared).toContain('--primary-color: #ffc3a9;');
+    expect(shared).toContain(':host-context(html.high-contrast)');
+    expect(registerStyles).not.toContain('--primary-color: #ffc3a9;');
+    expect(login).toContain('assets/registration/signup-shadow.webp');
+    expect(login).toContain('Plataforma exclusiva para maiores de 18 anos.');
+    expect(loginStyles).toContain('min-inline-size: var(--tap-target, 44px);');
+    expect(loginStyles).toContain('.forgot-password:focus-visible');
+    expect(loginStyles).not.toContain('0 24px 70px');
+  });
+
   it('mantém Login e Registro sem classes de formulário legadas', () => {
     const login = source(
       'src/app/authentication/login-component/login-component.html'

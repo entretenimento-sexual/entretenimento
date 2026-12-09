@@ -122,7 +122,7 @@ const EMAIL_LINK_CONFIRMATION = {
 @Component({
   selector: 'app-register',
   templateUrl: './register.component.html',
-  styleUrls: ['./register.component.css'],
+  styleUrls: ['../../styles/public-auth-presentation.css', './register.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false,
 })

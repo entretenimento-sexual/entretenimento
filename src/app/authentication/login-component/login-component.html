@@ -1,5 +1,14 @@
 <!-- src/app/authentication/login-component/login-component.html -->
-<div class="auth-container">
+<div class="auth-container login-layout">
+  <picture class="login-backdrop" aria-hidden="true">
+    <source media="(width < 52rem), (aspect-ratio <= 7/5)"
+      srcset="assets/registration/signup-shadow-portrait-640.webp 640w,
+              assets/registration/signup-shadow-portrait.webp 1024w"
+      sizes="100vw" type="image/webp" />
+    <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
+    <img src="assets/registration/signup-noir.svg" alt="" decoding="async" />
+  </picture>
+  <div class="form-container">
   @let registrationTarget = registrationRetryTarget;
   @let hasRegistrationSession = registrationTarget !== null && !!(sessionUid$ | async);
   <section class="auth-intro" aria-labelledby="auth-intro-title">
@@ -40,12 +49,11 @@
       <p>Entre com a mesma conta para continuar de onde parou.</p>
     } @else {
       <p>Continue de onde parou com seu perfil, preferências e conversas.</p>
+      <p class="auth-age-notice">Plataforma exclusiva para maiores de 18 anos.</p>
     }
   </section>
 
   @if (!hasRegistrationSession && !sharedSessionStatus) {
-    <div class="form-container">
-
     <form
       [formGroup]="loginForm"
       (ngSubmit)="login()"
@@ -193,8 +201,8 @@
         </div>
       }
     </div>
-    </div>
   }
+  </div>
 
   <app-email-input-modal></app-email-input-modal>
 </div>
