@@ -17,6 +17,8 @@ import { legacyEmailVerificationReturnGuard } from './register-module/data-acces
 import { emailLinkSignupPreviewAllowed } from './core/services/autentication/register/email-link-registration.service';
 import { environment } from 'src/environments/environment';
 
+import { PUBLIC_HOME_PATH } from './public-home/public-home-route';
+
 const emailLinkPreviewCanMatch = () => emailLinkSignupPreviewAllowed(environment);
 const loadEmailLinkPage = () => import('./register-module/email-link/email-link-registration-page.component')
   .then(module => module.EmailLinkRegistrationPageComponent);
@@ -58,6 +60,11 @@ const routes: Routes = [
         pathMatch: 'full',
       },
 
+      {
+        path: PUBLIC_HOME_PATH,
+        loadComponent: () => import('./public-home/public-home.component').then(m => m.PublicHomeComponent),
+        canActivate: [guestOnlyCanActivate],
+      },
       {
         path: 'principal',
         redirectTo: 'dashboard/principal',

@@ -63,6 +63,7 @@ import type { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LogoutService } from 'src/app/core/services/autentication/auth/logout.service';
+import { isPublicHomeRoute } from '../../public-home/public-home-route';
 import { isRegistrationEmailLinkStep } from '../../register-module/data-access/register-flow.model';
 import { inRegistrationFlow as isRegistrationFlow } from 'src/app/core/services/autentication/auth/auth.types';
 
@@ -191,7 +192,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
     const normalizedUrl = url ?? '';
     this.isLoginPage = this.isLoginRoute(normalizedUrl);
     this.isEmailLinkStep = isRegistrationEmailLinkStep(normalizedUrl);
-    this.isPublicAuthRoute = this.isLoginPage || isRegistrationFlow(normalizedUrl);
+    this.isPublicAuthRoute = this.isLoginPage || isRegistrationFlow(normalizedUrl) || isPublicHomeRoute(normalizedUrl);
 
     this.recomputeHeaderVisibility();
     this.recomputeSidebarToggleVisibility();

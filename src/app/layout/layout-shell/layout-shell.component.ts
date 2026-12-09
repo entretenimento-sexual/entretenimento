@@ -1,3 +1,4 @@
+import { isPublicHomeRoute } from '../../public-home/public-home-route';
 import { ChatNotificationService } from '@core/services/batepapo/chat-notification.service';
 // src/app/layout/layout-shell/layout-shell.component.ts
 import {
@@ -472,6 +473,7 @@ export class LayoutShellComponent {
     }
 
     if (
+      isPublicHomeRoute(clean) ||
       /^\/login(\/|$)/.test(clean) ||
       /^\/register(\/|$)/.test(clean) ||
       /^\/post-verification\/action(\/|$)/.test(clean) ||

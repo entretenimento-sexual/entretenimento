@@ -1,0 +1,55 @@
+<section class="home-hero form-container" aria-labelledby="home-title">
+  <div class="home-hero__inner home-width">
+    <picture class="home-picture" aria-hidden="true">
+      <source media="(max-width: 51.98rem)" srcset="assets/registration/signup-shadow-portrait-640.webp 640w, assets/registration/signup-shadow-portrait.webp 1024w" sizes="(max-width: 51.98rem) 100vw, 50vw" type="image/webp" />
+      <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
+      <img src="assets/registration/signup-noir.svg" alt="" decoding="async" />
+    </picture>
+    <div class="home-intro auth-intro">
+      <p class="home-slogan">Conexões reais. Desejos em comum.</p>
+      <h1 id="home-title">Seus desejos fazem parte de quem você é.</h1>
+      <p>Conheça pessoas que compartilham suas fantasias, descubra novas possibilidades e viva sua sexualidade com liberdade, respeito e consentimento.</p>
+      <p class="home-age">Exclusivo para maiores de 18 anos.</p>
+      <div class="home-actions">
+        <a class="app-action app-action--primary" routerLink="/register">Criar minha conta</a>
+        <a class="app-action app-action--secondary" routerLink="/login">Já tenho cadastro</a>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section class="home-section home-width" aria-labelledby="home-features">
+  <header class="home-heading">
+    <h2 id="home-features">Encontre sua sintonia.</h2>
+    <p>Um espaço para conhecer pessoas, compartilhar interesses e explorar diferentes formas de viver a sexualidade.</p>
+  </header>
+  <div class="home-grid">
+    @for (feature of features; track feature.title) {
+      <article class="app-card home-feature">
+        <h3>{{ feature.title }}</h3>
+        <p>{{ feature.description }}</p>
+      </article>
+    }
+  </div>
+</section>
+
+<section class="home-values" aria-labelledby="home-values-title">
+  <div class="home-width home-values__inner">
+    <p class="home-statement">A liberdade de desejar.<br />A escolha de compartilhar.</p>
+    <div>
+      <h2 id="home-values-title">Não existe uma única forma de viver o prazer.</h2>
+      <p>Sejam seus interesses convencionais ou não convencionais, encontre espaço para expressar seus desejos sem julgamentos.</p>
+      <p>Respeitamos diferentes preferências, fantasias e formas de relacionamento entre adultos, dentro dos limites da legalidade e do consentimento.</p>
+      <ul class="home-values__list" aria-label="Princípios da comunidade">
+        <li>Consentimento</li><li>Privacidade</li><li>Respeito</li><li>Liberdade</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="home-section home-width home-final" aria-labelledby="home-final-title">
+  <h2 id="home-final-title">Suas fantasias. Suas escolhas.</h2>
+  <p>Descubra com quem você compartilha seus desejos.</p>
+  <a class="app-action app-action--primary" routerLink="/register">Faça parte de {{ institution.displayName }}</a>
+  <p class="home-age">Exclusivo para maiores de 18 anos.</p>
+</section>

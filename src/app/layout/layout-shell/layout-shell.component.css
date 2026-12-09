@@ -119,7 +119,7 @@ app-navbar {
   position: static;
 }
 
-.auth-shell[data-shell-mode='guest'] .auth-shell__content:has(> :is(app-login-component, app-register, app-email-link-registration-page, app-terms-acceptance-page)),
+.auth-shell[data-shell-mode='guest'] .auth-shell__content:has(> :is(app-public-home, app-login-component, app-register, app-email-link-registration-page, app-terms-acceptance-page)),
 .auth-shell[data-shell-mode='onboarding'] .auth-shell__content:has(> app-finalizar-cadastro) {
   display: flex;
   flex-direction: column;
