@@ -250,7 +250,7 @@ app-navbar {
 /* A navbar da entrada participa do mesmo plano visual do hero. Sem scroll listener.
    O menu expandido fica no fluxo, com superfície sólida, sem ocultar o conteúdo. */
 .auth-shell--public-home {
-  --public-home-header-overlap: var(--header-height);
+  --public-home-header-overlap: calc(var(--header-height) + var(--safe-top, 0px));
 }
 .auth-shell--public-home > app-navbar.public-home-header {
   position: relative;

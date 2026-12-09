@@ -65,4 +65,14 @@ describe('Public home canonical boundary', () => {
     expect(nav).toContain(":host(.public-home-header[data-mobile-menu-open='true'])");
     expect(source('src/app/header/navbar/navbar.component.ts')).toContain('[attr.data-mobile-menu-open]');
   });
+
+  it('normalizes Bootstrap navbar padding and reserves the same safe area in the public shell', () => {
+    const nav = source('src/app/header/navbar/navbar.component.css');
+    const shell = source('src/app/layout/layout-shell/layout-shell.component.css');
+    const styles = source('src/styles/variables.css');
+    expect(nav).toMatch(/:host\(\.public-home-header\) \.navbar\s*\{[^}]*padding-block: var\(--safe-top, 0px\) 0;[^}]*min-block-size: calc\(var\(--header-height\) \+ var\(--safe-top, 0px\)\);/);
+    expect(shell).toContain('--public-home-header-overlap: calc(var(--header-height) + var(--safe-top, 0px));');
+    expect(styles).toContain('--safe-top: env(safe-area-inset-top, 0px);');
+    expect(nav).toMatch(/:host\(\.public-home-header\) \.navbar-container\s*\{[^}]*min-block-size: var\(--header-height\);/);
+  });
 });

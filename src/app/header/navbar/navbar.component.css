@@ -450,6 +450,14 @@
   background: transparent;
   border-bottom: 0;
 }
+:host(.public-home-header) .navbar {
+  /* Neutraliza o padding vertical padrão do Bootstrap. A única reserva
+     adicional é a área segura superior, também contabilizada pelo shell. */
+  padding-block: var(--safe-top, 0px) 0;
+  padding-inline: 0;
+  box-sizing: border-box;
+  min-block-size: calc(var(--header-height) + var(--safe-top, 0px));
+}
 :host(.public-home-header) .navbar-with-links {
   background: var(--public-home-nav-surface, transparent);
 }
