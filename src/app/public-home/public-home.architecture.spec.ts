@@ -75,4 +75,16 @@ describe('Public home canonical boundary', () => {
     expect(styles).toContain('--safe-top: env(safe-area-inset-top, 0px);');
     expect(nav).toMatch(/:host\(\.public-home-header\) \.navbar-container\s*\{[^}]*min-block-size: var\(--header-height\);/);
   });
+
+  it('inherits the public wordmark filter from the canonical theme, including light high contrast', () => {
+    const variables = source('src/styles/variables.css');
+    const presentation = source('src/styles/public-auth-presentation.css');
+    const logo = source('src/app/header/logo/logo.component.css');
+    expect(variables).toMatch(/:root\s*\{[^}]*--public-logo-filter: none;/);
+    expect(variables).toMatch(/html\.high-contrast:not\(\.dark-mode\)\s*\{[^}]*--public-logo-filter: invert\(1\);/);
+    expect(presentation).not.toMatch(/--public-logo-filter\s*:/);
+    expect(logo).toMatch(/:host-context\(\.public-home-header\)\s*\.logo\s*\{[^}]*filter: var\(--public-logo-filter, none\);/);
+    expect(logo).toMatch(/:host-context\(html\.dark-mode\)\s*\.logo\s*\{[^}]*filter: none;/);
+    expect(logo).not.toContain(':host-context(html.high-contrast) .logo');
+  });
 });

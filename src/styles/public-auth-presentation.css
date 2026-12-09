@@ -105,7 +105,6 @@
   --surface-border: var(--public-presentation-border);
   --primary-color: var(--public-presentation-accent);
   --focus-ring: 2px solid var(--public-presentation-accent);
-  --public-logo-filter: none;
   box-shadow: none;
   border-block-end: 0;
 }
@@ -116,10 +115,6 @@
   --surface-border: inherit;
   --primary-color: inherit;
   --focus-ring: inherit;
-  --public-logo-filter: none;
   --public-home-nav-surface: var(--header-bg);
 }
 
-:host-context(html.high-contrast:not(.dark-mode)) .public-home-header {
-  --public-logo-filter: invert(1);
-}

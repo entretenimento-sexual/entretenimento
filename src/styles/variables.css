@@ -21,6 +21,8 @@
   --public-presentation-card-dark: #251d20;
   --public-presentation-border-dark: #574248;
   --public-presentation-icon-light: #805461;
+  /* A abertura pública mantém a marca clara sobre a fotografia. */
+  --public-logo-filter: none;
   --bs-body-bg: var(--background-color);
   --bs-body-color: var(--text-color);
   --bs-body-font-family: var(--font-family-primary);
@@ -232,6 +234,7 @@ html.dark-mode .input-field:focus {
 /*          ALTO CONTRASTE (TEMA CLARO)         */
 /* ============================================ */
 html.high-contrast:not(.dark-mode) {
+  --public-logo-filter: invert(1);
   --background-color: #ffffff;
   --text-color: #111111;
 

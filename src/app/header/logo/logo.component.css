@@ -10,8 +10,7 @@
   transition: filter 160ms ease, opacity 160ms ease;
 }
 
-:host-context(html.dark-mode) .logo,
-:host-context(html.high-contrast) .logo {
+:host-context(html.dark-mode) .logo {
   filter: none;
 }
 
