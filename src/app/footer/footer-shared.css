@@ -59,20 +59,16 @@
 /* A autoridade do footer vive no próprio componente, inclusive quando
    o cadastro utiliza sua versão compacta dentro do shell. */
 :host(.public-home-footer) {
-  --public-footer-surface: var(--public-presentation-base);
-  --public-footer-text: var(--public-presentation-text);
-  --public-footer-accent: var(--public-presentation-accent);
-  --public-footer-border: transparent;
-  --public-footer-compact-background: var(--public-presentation-base);
-  --public-footer-compact-border: transparent;
+  --public-footer-surface: var(--public-footer-theme-surface);
+  --public-footer-text: var(--public-footer-theme-text);
+  --public-footer-accent: var(--public-footer-theme-accent);
+  --public-footer-border: var(--public-footer-theme-border);
+  --public-footer-compact-background: var(--public-footer-theme-surface);
+  --public-footer-compact-border: var(--public-footer-theme-border);
 }
-:host-context(html.high-contrast):host(.public-home-footer) {
-  --public-footer-surface: var(--background-color);
-  --public-footer-text: var(--text-color);
-  --public-footer-accent: var(--primary-color);
-  --public-footer-border: currentColor;
-  --public-footer-compact-background: var(--background-color);
-  --public-footer-compact-border: currentColor;
+:host(.public-home-footer) .public-footer--compact {
+  /* Evita que os componentes de links filhos voltem ao fundo padrão. */
+  --public-footer-surface: var(--public-footer-theme-surface);
 }
 :host(.public-home-footer) .public-footer--compact {
   padding-block: 0 env(safe-area-inset-bottom);

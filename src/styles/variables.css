@@ -34,6 +34,11 @@
   --public-form-light-success: #24623f;
   /* A abertura pública mantém a marca clara sobre a fotografia. */
   --public-logo-filter: none;
+  /* Autoridade de tema do rodapé público; herdada pelos seus filhos. */
+  --public-footer-theme-surface: var(--public-presentation-base);
+  --public-footer-theme-text: var(--public-presentation-text);
+  --public-footer-theme-accent: var(--public-presentation-accent);
+  --public-footer-theme-border: transparent;
   --bs-body-bg: var(--background-color);
   --bs-body-color: var(--text-color);
   --bs-body-font-family: var(--font-family-primary);
@@ -308,6 +313,15 @@ html.dark-mode.high-contrast {
   --header-bg: var(--background-color);
   --header-fg: var(--text-color);
   --header-hover-bg: transparent;
+}
+
+/* Ambos os modos de alto contraste compartilham os tokens do tema ativo.
+   Este seletor é global, não depende do encapsulamento Angular. */
+html.high-contrast {
+  --public-footer-theme-surface: var(--background-color);
+  --public-footer-theme-text: var(--text-color);
+  --public-footer-theme-accent: var(--primary-color);
+  --public-footer-theme-border: var(--text-color);
 }
 
 /* Preferência do SO: mais contraste */
