@@ -122,6 +122,92 @@ describe('AppComponent', () => {
     expect(target.getAttribute('tabindex')).toBe('-1');
   });
 
+  it('salta a navegação e foca o conteúdo principal sem mudar a URL', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const outlet = root.querySelector('router-outlet')!.parentElement!;
+    const main = document.createElement('main');
+    main.setAttribute('data-app-main-content', '');
+    main.tabIndex = -1;
+    outlet.append(main);
+    const focus = vi.spyOn(main, 'focus');
+    const fallback = vi.spyOn(root.querySelector<HTMLElement>('#route-content')!, 'focus');
+    const link = root.querySelector<HTMLAnchorElement>('.skip-link')!;
+    const event = new MouseEvent('click', { bubbles: true, cancelable: true });
+    const url = router.url;
+
+    link.dispatchEvent(event);
+
+    expect(event.defaultPrevented).toBe(true);
+    expect(focus).toHaveBeenCalledOnce();
+    expect(fallback).not.toHaveBeenCalled();
+    expect(router.url).toBe(url);
+  });
+
+  it('preserva o foco modal quando a navegação lateral está aberta', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const target = root.querySelector<HTMLElement>('#route-content')!;
+    const outlet = root.querySelector('router-outlet')!.parentElement!;
+    const modal = document.createElement('aside');
+    modal.setAttribute('aria-modal', 'true');
+    const main = document.createElement('main');
+    main.setAttribute('data-app-main-content', '');
+    main.setAttribute('inert', '');
+    main.tabIndex = -1;
+    outlet.append(modal, main);
+    const focus = vi.spyOn(main, 'focus');
+    const fallback = vi.spyOn(target, 'focus');
+    const link = root.querySelector<HTMLAnchorElement>('.skip-link')!;
+
+    link.click();
+    expect(focus).not.toHaveBeenCalled();
+    expect(fallback).not.toHaveBeenCalled();
+
+    modal.remove();
+    main.removeAttribute('inert');
+    link.click();
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
+  it('mantém o salto na recuperação da sessão sem focar o outlet protegido', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const target = root.querySelector<HTMLElement>('#route-content')!;
+    const outlet = root.querySelector('router-outlet')!.parentElement!;
+    const main = document.createElement('main');
+    main.setAttribute('data-app-main-content', '');
+    main.tabIndex = -1;
+    outlet.append(main);
+    const modal = document.createElement('aside');
+    modal.setAttribute('aria-modal', 'true');
+    outlet.append(modal);
+    const focus = vi.spyOn(main, 'focus');
+    const fallback = vi.spyOn(target, 'focus');
+    exitStub.pending$.next('session-ended');
+    fixture.detectChanges();
+    expect(outlet.hasAttribute('hidden')).toBe(true);
+
+    root.querySelector<HTMLAnchorElement>('.skip-link')!.click();
+
+    expect(focus).not.toHaveBeenCalled();
+    expect(fallback).toHaveBeenCalledOnce();
+  });
+
+  it('mantém o destino alternativo em rotas sem o shell principal', () => {
+    const fixture = TestBed.createComponent(AppComponent);
+    fixture.detectChanges();
+    const root = fixture.nativeElement as HTMLElement;
+    const focus = vi.spyOn(root.querySelector<HTMLElement>('#route-content')!, 'focus');
+
+    root.querySelector<HTMLAnchorElement>('.skip-link')!.click();
+
+    expect(focus).toHaveBeenCalledOnce();
+  });
+
   it('oculta o outlet quando a tela protegida perde a sessão', () => {
     const fixture = TestBed.createComponent(AppComponent);
     fixture.detectChanges();

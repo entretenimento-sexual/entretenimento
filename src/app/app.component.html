@@ -1,11 +1,11 @@
 <!-- src/app/app.component.html -->
-<a class="skip-link" href="#route-content">
+<a class="skip-link" href="#route-content" (click)="skipToMainContent($event, routeContent)">
   Ir para o conteúdo principal
 </a>
 
 <app-global-network-status />
 
-<div id="route-content" class="route-content" tabindex="-1">
+<div #routeContent id="route-content" class="route-content" tabindex="-1">
   @let sessionExitPending = sessionExitPending$ | async;
   @let logoutStatus = voluntaryLogoutStatus$ | async;
   @let hideRoute = sessionExitPending !== null || (logoutStatus !== null && logoutStatus !== 'failed');

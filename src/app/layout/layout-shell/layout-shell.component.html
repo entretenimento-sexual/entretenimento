@@ -52,6 +52,8 @@
 
       <main
         class="auth-shell__content"
+        data-app-main-content
+        tabindex="-1"
         [attr.inert]="vm.showSidebar && vm.sidebarShouldOverlay && vm.sidebar.isOpen ? '' : null"
       >
         <router-outlet></router-outlet>

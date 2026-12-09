@@ -97,6 +97,11 @@ app-navbar {
   overflow-y: auto;
 }
 
+.auth-shell__content:focus-visible {
+  outline: 3px solid var(--focus-ring, var(--primary-color, #d83768));
+  outline-offset: -3px;
+}
+
 /* A barra de salvamento de Preferências acompanha a rolagem da página. */
 .auth-shell__content:has(> app-preferences-editor) {
   overflow-x: clip;
