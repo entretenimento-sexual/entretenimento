@@ -24,7 +24,8 @@ describe('Public home canonical boundary', () => {
     expect(html).toContain('app-action--primary');
     expect(html).not.toMatch(/(?:home|auth)-intro/);
     expect(html).toContain('home-feature-icon');
-    expect(html).toContain('assets/registration/signup-shadow.webp');
+    expect(html).toContain('[attr.srcset]="ambientScene.desktopSrc"');
+    expect(component).toContain('PUBLIC_AMBIENT_SCENE');
     expect(html.match(/<h1\b/g)).toHaveLength(1);
     expect(css).toContain(':host-context(html.high-contrast)');
     expect(css).not.toMatch(/#[0-9a-f]{3,8}\b/i);
@@ -41,5 +42,12 @@ describe('Public home canonical boundary', () => {
     expect(css).toContain('.home-hero::after');
     expect(shell).toContain('[class.public-home-header]="isPublicHomeRoute(vm.currentUrl)"');
     expect(root).toContain('[class.public-home-footer]="publicHomeFooter$ | async"');
+    for (const path of ['src/app/app.component.ts', '.github/visual-harness/explore-social-visual.app-component.ts']) {
+      expect(source(path)).toContain('readonly publicHomeFooter
+  });
+});
+);
+      expect(source(path)).toContain('isPublicHomeRoute');
+    }
   });
 });

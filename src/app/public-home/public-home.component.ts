@@ -1,3 +1,4 @@
+import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
@@ -11,6 +12,7 @@ import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PublicHomeComponent {
+  protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   protected readonly institution = PLATFORM_INSTITUTIONAL_IDENTITY;
   protected readonly features = [
     { icon: 'connections', title: 'Conexões e encontros', description: 'Conheça pessoas com desejos, interesses e fantasias compatíveis com os seus.' },

@@ -1,3 +1,4 @@
+import { isPublicHomeRoute } from './public-home/public-home-route';
 import { skipToMainContent as focusMainContent } from './shared/navigation/skip-to-main-content';
 import { Component } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
@@ -54,6 +55,13 @@ export class AppComponent {
   canReloadPendingLogout(): boolean { return false; }
 
   reloadAfterPendingLogout(): void {}
+
+  readonly publicHomeFooter$: Observable<boolean> = this.router.events.pipe(
+    filter((event): event is NavigationEnd => event instanceof NavigationEnd),
+    startWith(null),
+    map(() => isPublicHomeRoute(this.router.url)),
+    distinctUntilChanged()
+  );
 
   readonly showFooter$: Observable<boolean> = this.router.events.pipe(
     filter((event): event is NavigationEnd => event instanceof NavigationEnd),

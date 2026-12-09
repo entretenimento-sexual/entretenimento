@@ -1,3 +1,4 @@
+import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
 // src/app/authentication/login-component/login-component.ts
 // -----------------------------------------------------------------------------
 // LoginComponent
@@ -76,6 +77,7 @@ type LoginAction =
   standalone: false,
 })
 export class LoginComponent implements OnInit {
+  protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   loginForm!: FormGroup;
   @Input() reason?: string;
   @Input() retomarCadastro?: string;

@@ -27,7 +27,7 @@
   z-index: 1;
   display: flex;
   align-items: center;
-  min-block-size: clamp(29rem, 44vw, 42rem);
+  min-block-size: clamp(31rem, 47vw, 45rem);
   padding-block: clamp(3rem, 8vw, 6rem);
 }
 .home-picture {
@@ -44,8 +44,8 @@
   object-fit: cover;
   /* O casal está à esquerda no original: espelhar a camada decorativa,
      não o conteúdo, para deixá-lo à direita da mensagem. */
-  object-position: left center;
-  transform: scaleX(-1);
+  object-position: var(--home-desktop-position, left top);
+  transform: var(--home-desktop-transform, none);
 }
 .home-hero::after {
   content: "";
@@ -125,7 +125,16 @@
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1.5rem;
-  padding-inline-start: 1.25rem;
+  padding-inline-start: 0;
+  list-style: none;
+  margin-block-start: var(--space-3);
+}
+.home-values__list li {
+  border: 1px solid var(--surface-border);
+  border-radius: var(--control-radius);
+  padding: var(--space-1) var(--space-2);
+  font-weight: var(--font-weight-label);
+  font-size: var(--font-size-help);
 }
 .home-final p { margin-block: var(--space-3, 1rem); }
 
@@ -151,7 +160,7 @@
 .home-feature-icon {
   inline-size: 2rem;
   block-size: 2rem;
-  color: var(--text-color);
+  color: var(--public-home-icon, var(--public-presentation-icon-light));
   margin-block-end: var(--space-2);
 }
 .home-statement {
@@ -191,7 +200,7 @@
     padding-block: clamp(6rem, 32vw, 14rem) var(--space-5);
   }
   .home-picture img {
-    object-position: center top;
+    object-position: var(--home-mobile-position, center top);
     transform: none;
   }
   .home-hero::after {
@@ -208,4 +217,16 @@
 @media (max-width: 35rem) {
   .home-grid { grid-template-columns: minmax(0, 1fr); }
   .home-actions { flex-direction: column; align-items: stretch; }
+}
+
+/* As áreas informativas acompanham o tema, sem alterar o produto autenticado. */
+:host-context(html.dark-mode:not(.high-contrast)) {
+  --background-color: var(--public-presentation-reading-dark);
+  --surface-color: var(--public-presentation-card-dark);
+  --surface-border: var(--public-presentation-border-dark);
+  --text-color: var(--public-presentation-text);
+  --public-home-icon: var(--public-presentation-accent);
+}
+:host-context(html.high-contrast) .home-feature-icon {
+  color: var(--text-color);
 }

@@ -1,3 +1,4 @@
+import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
 // src/app/register-module/register.component.ts
 // Componente de registro por e-mail/senha.
 // - Validação síncrona para apelido, e-mail, senha, confirmação e aceite dos termos.
@@ -127,6 +128,7 @@ const EMAIL_LINK_CONFIRMATION = {
   standalone: false,
 })
 export class RegisterComponent {
+  protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   private readonly fb = inject(FormBuilder);
   private readonly validatorService = inject(FirestoreValidationService);
   private readonly registerService = inject(RegisterService);

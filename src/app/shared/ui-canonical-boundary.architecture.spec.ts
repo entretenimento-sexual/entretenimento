@@ -1066,10 +1066,13 @@ describe('Canonical UI boundary', () => {
     ]) {
       expect(source(path)).toContain('styles/public-auth-presentation.css');
     }
-    expect(shared).toContain('--primary-color: #ffc3a9;');
+    expect(source('src/styles/variables.css')).toContain('--public-presentation-accent: #ffc3a9;');
+    expect(shared).toContain('--primary-color: var(--public-presentation-accent);');
+    expect(shared).not.toContain('--primary-color: #ffc3a9;');
     expect(shared).toContain(':host-context(html.high-contrast)');
     expect(registerStyles).not.toContain('--primary-color: #ffc3a9;');
-    expect(login).toContain('assets/registration/signup-shadow.webp');
+    expect(login).toContain('[attr.srcset]="ambientScene.desktopSrc"');
+    expect(source('src/app/core/domain/platform-identity/public-ambient-scene.ts')).toContain('assets/registration/signup-shadow.webp');
     expect(login).toContain('Plataforma exclusiva para maiores de 18 anos.');
     expect(loginStyles).toContain('min-inline-size: var(--tap-target, 44px);');
     expect(loginStyles).toContain('.forgot-password:focus-visible');

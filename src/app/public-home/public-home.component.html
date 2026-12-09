@@ -1,8 +1,11 @@
 <section class="home-hero public-hero-surface" aria-labelledby="home-title">
-  <picture class="home-picture" aria-hidden="true">
-      <source media="(max-width: 51.98rem)" srcset="assets/registration/signup-shadow-portrait-640.webp 640w, assets/registration/signup-shadow-portrait.webp 1024w" sizes="100vw" type="image/webp" />
-      <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
-      <img src="assets/registration/signup-noir.svg" alt="" decoding="async" />
+  <picture class="home-picture" aria-hidden="true"
+    [style.--home-desktop-position]="ambientScene.homeDesktopPosition"
+    [style.--home-mobile-position]="ambientScene.homeMobilePosition"
+    [style.--home-desktop-transform]="ambientScene.homeDesktopMirrored ? 'scaleX(-1)' : 'none'">
+      <source media="(max-width: 51.98rem)" [attr.srcset]="ambientScene.portraitSrcset" sizes="100vw" type="image/webp" />
+      <source [attr.srcset]="ambientScene.desktopSrc" type="image/webp" />
+      <img [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
   </picture>
   <div class="home-hero__inner home-width">
     <div class="home-copy">

@@ -17,6 +17,10 @@
   --public-presentation-accent: #ffc3a9;
   --public-presentation-on-accent: #2b171a;
   --public-presentation-hover: #ffd1b7;
+  --public-presentation-reading-dark: #191416;
+  --public-presentation-card-dark: #251d20;
+  --public-presentation-border-dark: #574248;
+  --public-presentation-icon-light: #805461;
   --bs-body-bg: var(--background-color);
   --bs-body-color: var(--text-color);
   --bs-body-font-family: var(--font-family-primary);

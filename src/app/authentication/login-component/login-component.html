@@ -2,11 +2,10 @@
 <div class="auth-container login-layout">
   <picture class="login-backdrop" aria-hidden="true">
     <source media="(width < 52rem), (aspect-ratio <= 7/5)"
-      srcset="assets/registration/signup-shadow-portrait-640.webp 640w,
-              assets/registration/signup-shadow-portrait.webp 1024w"
+      [attr.srcset]="ambientScene.portraitSrcset"
       sizes="100vw" type="image/webp" />
-    <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
-    <img src="assets/registration/signup-noir.svg" alt="" decoding="async" />
+    <source [attr.srcset]="ambientScene.desktopSrc" type="image/webp" />
+    <img [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
   </picture>
   <div class="form-container">
   @let registrationTarget = registrationRetryTarget;

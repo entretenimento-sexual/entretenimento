@@ -6,12 +6,11 @@
     <picture class="signup-scene signup-scene--original" [class.signup-scene--inactive]="sectionIndex() !== 0">
       <source
         media="(width < 52rem), (aspect-ratio <= 7/5)"
-        srcset="assets/registration/signup-shadow-portrait-640.webp 640w,
-                assets/registration/signup-shadow-portrait.webp 1024w"
+        [attr.srcset]="ambientScene.portraitSrcset"
         sizes="100vw"
         type="image/webp" />
-      <source srcset="assets/registration/signup-shadow.webp" type="image/webp" />
-      <img class="signup-backdrop" src="assets/registration/signup-noir.svg" alt="" decoding="async" />
+      <source [attr.srcset]="ambientScene.desktopSrc" type="image/webp" />
+      <img class="signup-backdrop" [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
     </picture>
     @if (!emailLinkPreview) {
     <picture class="signup-scene signup-scene--email" [class.signup-scene--inactive]="sectionIndex() !== 1">
