@@ -271,6 +271,12 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
     formBottom: document.querySelector('.form-container')?.getBoundingClientRect().bottom ?? 0,
     footerRoot: !!document.querySelector('app-root > app-footer .public-footer'),
     formHeight: document.querySelector('.form-container')?.getBoundingClientRect().height ?? 0,
+    cardParts: Array.from(document.querySelectorAll('.form-container > *, .form-container form > *'))
+      .filter(el => getComputedStyle(el).position !== 'absolute' && el.getClientRects().length)
+      .map(el => ({ element: el.tagName, className: el.className, height: el.getBoundingClientRect().height })),
+    controlHeights: Array.from(document.querySelectorAll('.form-container input.app-control, .form-container button[type=submit], .form-container .login-redirect a'))
+      .filter(el => el.getClientRects().length)
+      .map(el => ({ id: el.id, tag: el.tagName, height: el.getBoundingClientRect().height })),
     nicknameRow: Math.abs(
       (document.querySelector('#apelidoPrincipal')?.getBoundingClientRect().top ?? 0) -
       (document.querySelector('#complementoApelido')?.getBoundingClientRect().top ?? 0)
@@ -303,7 +309,10 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
     throw new Error('Desktop institutional footer must follow the complete signup surface: ' + JSON.stringify(metrics));
   }
   if (!metrics.formHeight || metrics.formHeight > 420) {
-    throw new Error('Desktop signup form must stay compact');
+    throw new Error('Desktop signup form must stay compact: ' + JSON.stringify({ height: metrics.formHeight, limit: 420, parts: metrics.cardParts, controls: metrics.controlHeights }));
+  }
+  if (metrics.controlHeights.length < 3 || metrics.controlHeights.some(control => control.height < 44)) {
+    throw new Error('Desktop signup controls lost canonical touch size: ' + JSON.stringify(metrics.controlHeights));
   }
   const expectedAction = emailFirst ? 'Abrir o link de confirmação' : 'Configure seu acesso';
   if (metrics.formStart < metrics.viewportWidth * 0.52 || metrics.nextAction !== expectedAction) {
