@@ -184,7 +184,7 @@
   <section>
     <h2>13. Cookies e armazenamento local</h2>
     <p>
-      Cookies, IndexedDB, localStorage, armazenamento de sessão, service workers e tecnologias equivalentes são utilizados conforme descrito na <a href="/politica-de-cookies">Política de Cookies e Tecnologias Similares</a>. A configuração atual não inicializa Google Analytics nem cookies de publicidade comportamental. Tecnologias estritamente necessárias podem operar sem consentimento quando houver outra base legal adequada; categorias opcionais dependem de escolha específica quando exigido.
+      Cookies, IndexedDB, localStorage, armazenamento de sessão, service workers e tecnologias equivalentes são utilizados conforme descrito na <a routerLink="/politica-de-cookies" [queryParams]="legalQueryParams()">Política de Cookies e Tecnologias Similares</a>. A configuração atual não inicializa Google Analytics nem cookies de publicidade comportamental. Tecnologias estritamente necessárias podem operar sem consentimento quando houver outra base legal adequada; categorias opcionais dependem de escolha específica quando exigido.
     </p>
   </section>
 
@@ -206,5 +206,6 @@
     <p>
       Esta Política deve ser lida em conjunto com os Termos de Uso, as configurações de privacidade e os avisos específicos apresentados no contexto de cada funcionalidade.
     </p>
+    <a class="app-action app-action--secondary" [routerLink]="publicReturnPath()">Voltar</a>
   </footer>
 </main>

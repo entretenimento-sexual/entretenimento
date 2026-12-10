@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component } from '@angular/core';
 import { RouterLink } from '@angular/router';
+import { injectPublicLegalNavigation } from '../legal-footer/public-legal-navigation';
 import {
   PLATFORM_COMMUNICATION_STATUS,
   PLATFORM_PUBLIC_CONTACTS,
@@ -25,6 +26,9 @@ export function resolveRemovalContact(
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class ContentRemovalRequestComponent {
+  private readonly navigation = injectPublicLegalNavigation();
+  protected readonly legalQueryParams = this.navigation.queryParams;
+  protected readonly publicReturnPath = this.navigation.returnPath;
   readonly reportsContact = resolveRemovalContact(
     PLATFORM_COMMUNICATION_STATUS, PLATFORM_PUBLIC_CONTACTS
   );

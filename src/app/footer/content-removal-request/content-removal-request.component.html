@@ -22,5 +22,6 @@
     }
     <p>Esta página não exibe publicações nem confirma se determinado conteúdo existe.</p>
   </section>
-  <a routerLink="/politica-de-privacidade">Consultar Política de Privacidade</a>
+  <a routerLink="/politica-de-privacidade" [queryParams]="legalQueryParams()">Consultar Política de Privacidade</a>
+  <a class="app-action app-action--secondary" [routerLink]="publicReturnPath()">Voltar</a>
 </main>

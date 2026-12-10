@@ -19,7 +19,7 @@
 
 .auth-container {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(320px, 440px);
+  grid-template-columns: minmax(0, 1fr) minmax(320px, var(--public-auth-form-max-inline-size));
   align-items: center;
   gap: 1rem clamp(1.5rem, 4vw, 4rem);
   padding: clamp(1rem, 4vw, 3rem);
@@ -33,7 +33,7 @@
   isolation: isolate;
   box-sizing: border-box;
   min-inline-size: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(44vw, 440px));
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(44vw, var(--public-auth-form-max-inline-size)));
   padding-block-start: calc(clamp(1rem, 4vw, 3rem) + var(--public-home-header-overlap, 0px));
   padding-inline-end: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2 + clamp(1rem, 5vw, 3rem)));
   background: var(--public-presentation-base);
@@ -58,14 +58,13 @@
     transparent calc(var(--signup-photo-top) + 2rem));
 }
 
-/* No fluxo por e-mail o cabeçalho transparente e a fotografia pertencem
-   ao mesmo plano, como no login e na home. A reserva anterior continua
-   disponível exclusivamente para as etapas legadas e para o cartão empilhado. */
-.signup-layout.auth-container--email-link-step .signup-image::after {
+/* A primeira etapa, por apelido ou e-mail, usa a fotografia contínua.
+   As etapas seguintes preservam o enquadramento próprio. */
+.signup-layout.auth-container--initial-stage .signup-image::after {
   background: var(--public-auth-header-scrim);
 }
 
-.signup-layout.auth-container--email-link-step .signup-scene--original .signup-backdrop {
+.signup-layout.auth-container--initial-stage .signup-scene--original .signup-backdrop {
   inset-block-start: 0;
   block-size: 100dvh;
 }
@@ -104,32 +103,10 @@
   mask-image: var(--signup-edge-mask);
 }
 
-.auth-badge,
-.form-kicker {
-  display: inline-flex;
-  align-items: center;
-  width: fit-content;
-  min-height: 32px;
-  padding: 0.35rem 0.75rem;
-  border: 1px solid color-mix(in oklab, var(--primary-color) 35%, transparent);
-  border-radius: 999px;
-  background: color-mix(in oklab, var(--primary-color) 10%, transparent);
-  color: var(--primary-color);
-  font-size: 0.8rem;
-  font-weight: 700;
-  letter-spacing: 0.04em;
-  text-transform: uppercase;
-}
-
 .form-container {
   grid-column: 2;
-  width: 100%;
-  padding: clamp(1.125rem, 2.8vw, 1.65rem);
   overflow: visible;
-}
-
-.form-container form {
-  text-align: left;
+  justify-self: end;
 }
 
 .signup-resume {
@@ -140,11 +117,11 @@
   color: var(--button-text-color);
 }
 
-.form-container :is(form > header, .email-link-header, .signup-email-heading) {
+.form-container :is(form > header, .signup-email-heading) {
   margin-block-end: 0.15rem;
 }
 
-.form-container :is(form > header, .email-link-header, .signup-email-heading) h1 {
+.form-container :is(form > header, .signup-email-heading) h1 {
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
@@ -163,7 +140,7 @@
   white-space: nowrap;
 }
 
-.form-container :is(form > header, .email-link-header, .signup-email-heading) p {
+.form-container :is(form > header, .signup-email-heading) p {
   margin: 0.4rem 0 0;
   color: var(--text-muted, var(--text-color));
   line-height: 1.45;
@@ -200,16 +177,6 @@
 
 .signup-actions--with-back {
   grid-template-columns: auto minmax(0, 1fr);
-}
-
-.form-kicker {
-  margin: 0 0 1rem;
-}
-
-.form-subtitle {
-  margin: 0.65rem 0 1.5rem;
-  color: var(--text-muted, var(--text-color));
-  line-height: 1.5;
 }
 
 .form-container .alert {
@@ -256,71 +223,18 @@
   overflow: auto;
 }
 
-.form-container .app-action {
-  padding: 10px 14px;
-  min-height: 44px;
-  border-radius: 12px;
-}
-
 .app-field {
-  margin-bottom: 16px;
+  margin-bottom: 0;
   position: relative;
   overflow: visible;
 }
 
-.app-field label,
 .form-checkbox label {
-  font-weight: 700;
+  font-weight: var(--font-weight-label, 800);
 }
 
 .input-wrapper {
   position: relative;
-}
-
-.app-control {
-  min-height: var(--control-height, 44px);
-  margin-bottom: 0;
-}
-
-.app-control::placeholder {
-  color: color-mix(in oklab, var(--text-color) 48%, transparent);
-}
-
-.app-control:focus,
-.app-control:focus-visible {
-  border-color: var(--primary-color);
-}
-
-.input-wrapper .app-control {
-  padding-right: 44px;
-}
-
-.toggle-input {
-  position: absolute;
-  top: 50%;
-  right: 8px;
-  transform: translateY(-50%);
-  height: 34px;
-  width: 34px;
-  display: grid;
-  place-items: center;
-  background: transparent;
-  border: 1px solid transparent;
-  border-radius: 10px;
-  cursor: pointer;
-  color: var(--text-color);
-  transition: background-color .15s ease, border-color .15s ease, transform .08s ease;
-}
-
-.toggle-input:hover,
-.toggle-input:focus-visible {
-  background: color-mix(in oklab, var(--primary-color) 10%, transparent);
-  border-color: color-mix(in oklab, var(--primary-color) 28%, transparent);
-  outline: none;
-}
-
-.toggle-input:active {
-  transform: translateY(-50%) scale(.98);
 }
 
 .app-control.is-pending {
@@ -348,16 +262,9 @@
   animation: rgspin .7s linear infinite;
 }
 
-.hint-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-top: .45rem;
-}
-
 .field-hint {
   display: block;
-  margin-top: .45rem;
+  margin-top: 0.3rem;
   font-size: .85rem;
   color: color-mix(in oklab, var(--text-color) 70%, transparent);
 }
@@ -369,25 +276,6 @@
 
 .char-counter.warn {
   color: var(--danger-color);
-}
-
-.nickname-field>.field-hint {
-  margin-top: .55rem;
-  font-size: .9rem;
-  color: color-mix(in oklab, var(--text-color) 78%, transparent);
-}
-
-.nickname-field>.field-hint strong {
-  display: inline-flex;
-  align-items: center;
-  gap: .35rem;
-  padding: .22rem .55rem;
-  border-radius: 9999px;
-  border: 1px solid color-mix(in oklab, var(--primary-color) 28%, transparent);
-  background: color-mix(in oklab, var(--primary-color) 10%, transparent);
-  color: var(--text-color);
-  font-weight: 700;
-  letter-spacing: .1px;
 }
 
 .form-container .tooltip-error {
@@ -414,16 +302,6 @@
   content: none;
 }
 
-.form-checkbox {
-  display: flex;
-  align-items: flex-start;
-  flex-wrap: wrap;
-  gap: 10px;
-  margin: 14px 0 10px;
-  color: var(--text-color);
-  line-height: 1.45;
-}
-
 .form-checkbox input[type="checkbox"] {
   width: 18px;
   height: 18px;
@@ -431,31 +309,11 @@
   accent-color: var(--primary-color);
 }
 
-.form-checkbox .tooltip-error {
-  flex: 0 0 100%;
-  margin-left: 28px;
-}
-
-.form-checkbox a,
-.login-redirect a {
+.form-checkbox a {
   color: var(--primary-color);
-  font-weight: 800;
+  font-weight: var(--font-weight-action, 700);
   text-decoration: underline;
   text-underline-offset: 0.2em;
-}
-
-.form-container button[type="submit"] {
-  width: 100%;
-  min-height: 48px;
-  margin-top: 0.35rem;
-  border-radius: 14px;
-  font-weight: 800;
-}
-
-.login-redirect {
-  margin-top: 16px;
-  font-size: .95rem;
-  text-align: center;
 }
 
 .rg-overlay {
@@ -509,33 +367,15 @@
   }
 }
 
-@media (max-width: 1000px), (max-aspect-ratio: 5/4) {
-  .auth-container:not(.signup-layout) {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .auth-container:not(.signup-layout) .form-container {
-    grid-column: 1;
-  }
-}
-
 @media (max-width: 600px) {
   .auth-container {
     padding-inline: 1rem;
-  }
-
-  .hint-row {
-    align-items: flex-start;
-    gap: 0.75rem;
   }
 
   .form-container .tooltip-error {
     width: 100%;
   }
 
-  .form-checkbox .tooltip-error {
-    margin-left: 0;
-  }
 }
 
 @media (max-width: 380px) {
@@ -545,56 +385,14 @@
   }
 }
 
-/* -----------------------------------------------------------------------------
-   Auth density canônica — ownership local
-
-   O Registro mantém aqui apenas os ajustes ainda consumidos pelo template.
-   Regras antigas sem consumidor (Google, badges de hero e overrides externos)
-   foram removidas em vez de transferidas.
------------------------------------------------------------------------------ */
-.form-container {
-  width: min(100%, 440px);
-  max-width: 440px;
-  justify-self: end;
-}
-
+/* Ajustes específicos do fluxo de registro. */
 .form-container form {
   display: grid;
-  gap: 0.7rem;
+  gap: var(--space-1);
 }
 
 .app-field label {
-  display: inline-flex;
   margin-bottom: 0.34rem;
-  font-size: 0.88rem;
-  line-height: 1.2;
-}
-
-.app-field {
-  margin-bottom: 0;
-}
-
-.app-control {
-  box-sizing: border-box;
-  display: block;
-  width: 100%;
-  height: 44px;
-  min-height: 44px;
-  padding: 0 0.82rem;
-  border-color: color-mix(in oklab, var(--text-color) 16%, transparent);
-  border-radius: 10px;
-  background: color-mix(in oklab, var(--background-color) 94%, white 6%);
-  color: var(--text-color);
-  line-height: 44px;
-}
-
-.app-control:focus-visible {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary-color) 14%, transparent);
-}
-
-.app-field:not(:has(.password-field)) .app-control {
-  padding-right: 0.82rem;
 }
 
 .nickname-field .input-wrapper .app-control {
@@ -675,73 +473,9 @@
   outline-offset: 2px;
 }
 
-.password-field {
-  position: relative;
-  display: block;
-  height: 44px;
-  min-height: 44px;
-}
-
-.password-field .app-control {
-  padding-right: 2.75rem;
-}
-
-.toggle-input {
-  appearance: none;
-  -webkit-appearance: none;
-  position: absolute;
-  top: 50%;
-  right: 0.42rem;
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 28px;
-  min-width: 28px;
-  height: 28px;
-  min-height: 28px;
-  margin: 0;
-  padding: 0;
-  border: 1px solid transparent;
-  border-radius: 999px;
-  background: transparent;
-  color: color-mix(in oklab, var(--text-color) 74%, transparent);
-  line-height: 0;
-  transform: translate3d(0, -50%, 0);
-}
-
-.toggle-input:hover:not(:disabled),
-.toggle-input:focus-visible {
-  border-color: color-mix(in oklab, var(--primary-color) 28%, transparent);
-  background: color-mix(in oklab, var(--primary-color) 10%, transparent);
-  color: var(--primary-color);
-  box-shadow: 0 0 0 3px color-mix(in oklab, var(--primary-color) 10%, transparent);
-  outline: none;
-}
-
-.toggle-input[aria-pressed="true"] {
-  background: color-mix(in oklab, var(--primary-color) 12%, transparent);
-  color: var(--primary-color);
-}
-
-.toggle-input svg {
-  flex: 0 0 auto;
-  display: block;
-  width: 17px;
-  height: 17px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.9;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.field-hint,
-.hint-row {
-  margin-top: 0.3rem;
-}
-
 .form-checkbox {
+  color: var(--text-color);
+  line-height: 1.45;
   display: grid;
   grid-template-columns: 18px minmax(0, 1fr);
   margin: 0;
@@ -759,29 +493,6 @@
   margin: 0;
 }
 
-.form-container button[type="submit"] {
-  min-height: 44px;
-  margin-top: 0;
-  border-color: var(--primary-color);
-  border-radius: 10px;
-  color: var(--button-text-color, #fff);
-}
-
-.form-container button[type="submit"]:hover:not(:disabled),
-.form-container button[type="submit"]:focus-visible {
-  box-shadow: 0 0 0 4px color-mix(in oklab, var(--primary-color) 16%, transparent);
-}
-
-.login-redirect {
-  margin: 0;
-  color: var(--text-muted);
-  font-size: 0.85rem;
-}
-
-.login-redirect a {
-  color: var(--primary-color);
-}
-
 @media (max-width: 1000px) {
   .form-container {
     justify-self: center;
@@ -795,10 +506,6 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .toggle-input {
-    transition: none;
-  }
-
   .inline-spinner {
     animation: none;
   }
@@ -811,26 +518,10 @@
   }
 }
 
-/* Harmonizar proporções no desktop ultrawide: card não pode parecer
-   miniatura, e a área da foto não deve crescer indefinidamente. */
+/* Preservar o alinhamento do cartão no desktop ultrawide. */
 @media (min-width: 1600px) and (min-height: 640px) and (aspect-ratio > 7/5) {
   .signup-layout {
     padding-inline-end: max(3rem, calc((100% - 72rem) / 2 + 3rem));
-  }
-
-  .auth-container:not(.auth-container--stage-detail) {
-    grid-template-columns: minmax(0, 1fr) minmax(440px, 510px);
-  }
-
-  .auth-container:not(.auth-container--stage-detail) .form-container {
-    inline-size: min(100%, clamp(440px, 26vw, 510px));
-    max-inline-size: 510px;
-  }
-
-  /* O primeiro passo por e-mail não precisa da largura do formulário legado. */
-  .auth-container.signup-layout.auth-container--email-link-step .form-container {
-    inline-size: min(100%, var(--public-auth-form-max-inline-size));
-    max-inline-size: var(--public-auth-form-max-inline-size);
   }
 }
 
@@ -902,8 +593,6 @@
   max-inline-size: 390px;
   justify-self: end;
   align-self: center;
-  background: var(--public-form-fill, linear-gradient(145deg, #302025f5, #1a1115f8 75%));
-  backdrop-filter: blur(6px);
 }
 
 /* Reserva a mesma faixa ao trocar de etapa. O mínimo escala com a largura
@@ -945,17 +634,13 @@
     justify-self: center;
   }
 
-  .signup-layout.auth-container--email-link-step .form-container {
-    inline-size: min(100%, 390px);
-  }
-
   /* Incorporar a antiga reserva ao próprio retrato mantém o cartão
      na mesma posição e a fotografia começa atrás da navbar. */
-  .signup-layout.auth-container--email-link-step .signup-scene--original .signup-backdrop {
+  .signup-layout.auth-container--initial-stage .signup-scene--original .signup-backdrop {
     block-size: calc(var(--signup-photo-top) + var(--signup-portrait-band));
   }
 
-  .signup-layout.auth-container--email-link-step .signup-image::after {
+  .signup-layout.auth-container--initial-stage .signup-image::after {
     background: linear-gradient(to bottom,
       color-mix(in srgb, var(--public-presentation-base) 92%, transparent),
       color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
@@ -969,13 +654,6 @@
   }
 }
 
-@media (prefers-reduced-transparency: reduce) {
-  .auth-container--stage-detail .form-container {
-    backdrop-filter: none;
-    background: var(--public-form-fill, #24171d);
-  }
-}
-
 :host-context(html.high-contrast) .auth-container.signup-layout {
   grid-template-columns: minmax(0, 1fr);
   align-content: center;
@@ -986,7 +664,6 @@
   grid-column: 1;
   justify-self: center;
   background: var(--surface-color);
-  backdrop-filter: none;
 }
 :host-context(html.high-contrast) .signup-image {
   display: none;

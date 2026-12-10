@@ -1,0 +1,133 @@
+/* Controles e geometria canônicos; importado somente pelo login e cadastro inicial. */
+.form-container {
+  position: relative;
+  box-sizing: border-box;
+  inline-size: min(100%, var(--public-auth-form-max-inline-size));
+  min-inline-size: 0;
+  --public-auth-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));
+  padding: clamp(1rem, 2vw, 1.375rem);
+  text-align: left;
+}
+
+.app-control {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  block-size: var(--public-auth-control-height);
+  min-block-size: var(--public-auth-control-height);
+  min-height: var(--public-auth-control-height);
+  padding-block: 0;
+  padding-inline: var(--control-padding-inline, 12px);
+  line-height: normal;
+  font: inherit;
+  border-color: var(--surface-border);
+  border-radius: var(--control-radius, 8px);
+  color: var(--text-color);
+  background: color-mix(in oklab, var(--background-color) 94%, white 6%);
+}
+
+.app-control::placeholder {
+  color: var(--text-muted, var(--secondary-color));
+}
+
+.app-control:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset, 2px);
+}
+
+.field-label,
+.app-field label {
+  display: inline-flex;
+  margin-top: 0.2rem;
+  color: var(--text-color);
+  font-size: var(--font-size-label, 0.875rem);
+  font-weight: var(--font-weight-label, 800);
+  line-height: 1.2;
+}
+
+.password-field {
+  position: relative;
+  min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.password-field .app-control {
+  padding-inline-end: calc(var(--tap-target, 44px) + 0.5rem);
+}
+
+:is(.password-toggle, .toggle-input) {
+  appearance: none;
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-end: 0;
+  z-index: 1;
+  margin: 0;
+  transform: translateY(-50%);
+  display: inline-grid;
+  place-items: center;
+  inline-size: var(--tap-target, 44px);
+  min-inline-size: var(--tap-target, 44px);
+  block-size: var(--public-auth-control-height);
+  min-block-size: var(--public-auth-control-height);
+  box-sizing: border-box;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius, 8px);
+  background: transparent;
+  color: var(--text-color);
+  cursor: pointer;
+}
+
+:is(.password-toggle, .toggle-input) svg {
+  display: block;
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.9;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+:is(.password-toggle, .toggle-input):hover:not(:disabled),
+:is(.password-toggle, .toggle-input)[aria-pressed="true"] {
+  background: color-mix(in oklab, var(--primary-color) 12%, transparent);
+}
+
+:is(.register-link, .login-redirect) {
+  margin: 0;
+  color: var(--text-muted, var(--text-color));
+  font-size: 0.875rem;
+  text-align: center;
+}
+
+:is(.register-link, .login-redirect) a {
+  display: inline-flex;
+  align-items: center;
+  min-block-size: var(--tap-target, 44px);
+  color: var(--primary-color);
+  font-weight: var(--font-weight-action, 700);
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+:host-context(html.high-contrast) :is(.password-toggle, .toggle-input) {
+  border-color: currentColor;
+}
+
+:is(.password-toggle, .toggle-input):focus-visible,
+:is(.register-link, .login-redirect) a:focus-visible,
+.form-checkbox a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset, 2px);
+}
+
+.form-container button[type="submit"].app-action--primary {
+  inline-size: 100%;
+  box-sizing: border-box;
+  min-block-size: var(--public-auth-control-height);
+  min-height: var(--public-auth-control-height);
+  border-radius: var(--control-radius, 8px);
+  font-weight: var(--font-weight-action, 700);
+}

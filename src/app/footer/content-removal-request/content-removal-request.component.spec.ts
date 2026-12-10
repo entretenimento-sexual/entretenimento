@@ -19,6 +19,7 @@ describe('ContentRemovalRequestComponent', () => {
     expect(page.querySelector('[data-testid="removal-channel-unavailable"]')?.textContent)
       .toContain('não recebe nem registra solicitações');
     expect(page.querySelector('form,input,textarea,iframe,img,video,[href^="mailto:"],[href^="/login"]')).toBeNull();
+    expect(page.querySelector('a.app-action--secondary')?.getAttribute('href')).toBe('/inicio');
   });
 
   it('seleciona apenas o contato aprovado da função denúncias, sem dados em URL', () => {

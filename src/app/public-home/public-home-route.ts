@@ -21,3 +21,30 @@ export function publicLegalReturnPath(url: string | null | undefined): string | 
   const path = (url ?? '').split(/[?#]/, 1)[0];
   return usesPublicAmbientPresentation(path) ? path : null;
 }
+
+/** O destino recebido deve ser exatamente um caminho público permitido. */
+export function publicLegalReturnDestination(raw: string | null | undefined): string {
+  return publicLegalQueryParamsFromReturn(raw)?.retorno ?? '/' + PUBLIC_HOME_PATH;
+}
+
+const PUBLIC_LEGAL_PATHS = [
+  '/termos-e-condicoes', '/politica-de-privacidade', '/politica-de-cookies',
+  '/solicitar-retirada-de-conteudo',
+] as const;
+
+/** Propaga exclusivamente a origem pública, inclusive entre documentos legais. */
+export function publicLegalQueryParams(url: string | null | undefined): { retorno: string } | null {
+  const origin = publicLegalReturnPath(url);
+  if (origin) return { retorno: origin };
+  const withoutFragment = (url ?? '').split('#', 1)[0];
+  const queryIndex = withoutFragment.indexOf('?');
+  const path = queryIndex < 0 ? withoutFragment : withoutFragment.slice(0, queryIndex);
+  if (!PUBLIC_LEGAL_PATHS.some(documentPath => path === documentPath) || queryIndex < 0) return null;
+  return publicLegalQueryParamsFromReturn(new URLSearchParams(withoutFragment.slice(queryIndex + 1)).get('retorno'));
+}
+
+/** Um documento não pode propagar parâmetros, fragmentos ou rotas protegidas. */
+export function publicLegalQueryParamsFromReturn(raw: string | null | undefined): { retorno: string } | null {
+  const path = publicLegalReturnPath(raw);
+  return path !== null && path === raw ? { retorno: path } : null;
+}

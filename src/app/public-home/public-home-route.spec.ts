@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, publicSignupLink, publicLegalReturnPath } from './public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, publicSignupLink, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
 describe('Public home preview route', () => {
   it('recognizes only the dedicated public preview path', () => {
@@ -28,5 +28,18 @@ describe('Public home preview route', () => {
     for (const value of ['//external.example', 'https://external.example', '/register/welcome', '/dashboard/principal', null]) {
       expect(publicLegalReturnPath(value)).toBeNull();
     }
+  });
+  it('preserva a origem pública entre documentos sem transportar parâmetros privados', () => {
+    for (const path of ['/login', '/inicio', '/register', '/register/enviar-link']) {
+      expect(publicLegalReturnDestination(path)).toBe(path);
+      expect(publicLegalQueryParams(path + '?private=secret#fragment')).toEqual({ retorno: path });
+      expect(publicLegalQueryParams('/politica-de-cookies?retorno=' + encodeURIComponent(path))).toEqual({ retorno: path });
+    }
+    for (const raw of ['//example.test', '/register/welcome', '/login?redirectTo=x', '/register#fragment', null]) {
+      expect(publicLegalReturnDestination(raw)).toBe('/inicio');
+      expect(publicLegalQueryParamsFromReturn(raw)).toBeNull();
+    }
+    expect(publicLegalQueryParams('/register/continuar-por-email?token=secret')).toBeNull();
+    expect(publicLegalQueryParams('/politica-de-privacidade?retorno=%2F%2Fexample.test')).toBeNull();
   });
 });

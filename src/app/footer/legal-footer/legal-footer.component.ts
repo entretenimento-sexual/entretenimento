@@ -1,6 +1,6 @@
 // src\app\footer\legal-footer\legal-footer.component.ts
 import { Component, computed, input } from '@angular/core';
-import { publicLegalReturnPath } from '../../public-home/public-home-route';
+import { publicLegalQueryParams } from '../../public-home/public-home-route';
 
 @Component({
   selector: 'app-legal-footer',
@@ -10,8 +10,5 @@ import { publicLegalReturnPath } from '../../public-home/public-home-route';
 })
 export class LegalFooterComponent {
   readonly currentUrl = input('/');
-  protected readonly termsQueryParams = computed(() => {
-    const retorno = publicLegalReturnPath(this.currentUrl());
-    return retorno ? { retorno } : null;
-  });
+  protected readonly legalQueryParams = computed(() => publicLegalQueryParams(this.currentUrl()));
 }

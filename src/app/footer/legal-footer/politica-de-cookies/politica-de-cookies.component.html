@@ -240,7 +240,7 @@
       tecnologias semelhantes. Informações sobre categorias de dados, bases
       legais, compartilhamentos, retenção, direitos dos titulares e canais de
       atendimento estão descritas na
-      <a href="/politica-de-privacidade">Política de Privacidade</a>.
+      <a routerLink="/politica-de-privacidade" [queryParams]="legalQueryParams()">Política de Privacidade</a>.
     </p>
   </section>
 
@@ -250,5 +250,6 @@
       comportamento efetivo da aplicação, a implementação deve ser corrigida ou
       esta Política atualizada para restabelecer a transparência.
     </p>
+    <a class="app-action app-action--secondary" [routerLink]="publicReturnPath()">Voltar</a>
   </footer>
 </main>

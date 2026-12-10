@@ -21,14 +21,22 @@ describe('LegalFooterComponent', () => {
   it('should create', () => {
     expect(component).toBeTruthy();
   });
-  it('preserva somente o caminho público ao abrir termos e mantém os demais documentos', () => {
+  it('preserva somente o caminho público nos quatro documentos', () => {
     fixture.componentRef.setInput('currentUrl', '/register?private=secret');
     fixture.detectChanges();
     const links = Array.from(fixture.nativeElement.querySelectorAll('a')) as HTMLAnchorElement[];
     const href = links.find(link => link.textContent?.trim() === 'Termos e Condições')?.getAttribute('href');
     expect(href).toBe('/termos-e-condicoes?retorno=%2Fregister');
-    expect(links.map(link => link.getAttribute('href'))).toContain('/politica-de-privacidade');
-    expect(links.map(link => link.getAttribute('href'))).toContain('/politica-de-cookies');
-    expect(links.map(link => link.getAttribute('href'))).toContain('/solicitar-retirada-de-conteudo');
+    expect(links.map(link => link.getAttribute('href'))).toContain('/politica-de-privacidade?retorno=%2Fregister');
+    expect(links.map(link => link.getAttribute('href'))).toContain('/politica-de-cookies?retorno=%2Fregister');
+    expect(links.map(link => link.getAttribute('href'))).toContain('/solicitar-retirada-de-conteudo?retorno=%2Fregister');
+  });  it('mantém a origem ao transitar entre documentos e não propaga rotas protegidas', () => {
+    fixture.componentRef.setInput('currentUrl', '/politica-de-cookies?retorno=%2Finicio');
+    fixture.detectChanges();
+    const links = Array.from(fixture.nativeElement.querySelectorAll('a')) as HTMLAnchorElement[];
+    expect(links.every(link => link.getAttribute('href')?.endsWith('?retorno=%2Finicio'))).toBe(true);
+    fixture.componentRef.setInput('currentUrl', '/register/welcome?private=secret');
+    fixture.detectChanges();
+    expect(links.every(link => !link.getAttribute('href')?.includes('?'))).toBe(true);
   });
 });

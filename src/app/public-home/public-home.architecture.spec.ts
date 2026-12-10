@@ -150,38 +150,45 @@ describe('Public home canonical boundary', () => {
     expect(login).not.toContain('Continue de onde parou com seu perfil, preferências e conversas.');
     expect(login).toContain('Plataforma exclusiva para maiores de 18 anos.');
     expect(login).toContain('Entre com a mesma conta para continuar de onde parou.');
-    expect(styles).toContain('--login-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));');
-    for (const selector of [/\.app-control\s*\{[^}]*block-size: var\(--login-control-height\);/, /\.password-toggle\s*\{[^}]*block-size: var\(--login-control-height\);/]) {
-      expect(styles).toMatch(selector);
+    const common = source('src/styles/public-auth-form.css');
+    expect(common).toContain('--public-auth-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));');
+    expect(common).toContain('block-size: var(--public-auth-control-height);');
+    expect(common).toContain(':is(.password-toggle, .toggle-input)');
+    expect(common).toContain('padding-block: 0;');
+    expect(styles).not.toMatch(/^\.app-control\s*\{/m);
+    expect(source('src/app/register-module/register.component.css')).not.toMatch(/^\.app-control\s*\{/m);
+    for (const path of ['src/app/authentication/login-component/login-component.ts', 'src/app/register-module/register.component.ts']) {
+      expect(source(path)).toContain('public-auth-form.css');
     }
-    expect(styles).toContain('padding-block: 0;');
-    expect(styles).toContain('min-block-size: var(--login-control-height);');
     expect(login).toContain('(click)="togglePasswordVisibility()"');
     expect(login).toContain('[attr.aria-pressed]="isPasswordVisible');
   });
 
-  it('keeps the email-first signup card aligned with login and blends the reserved portrait edge', () => {
+  it('keeps the initial signup card aligned with login and blends the reserved portrait edge', () => {
     const variables = source('src/styles/variables.css');
     const signup = source('src/app/register-module/register.component.css');
     const login = source('src/app/authentication/login-component/login-component.css');
     expect(variables).toContain('--public-auth-form-max-inline-size: 440px;');
-    expect(login).toContain('inline-size: min(100%, var(--public-auth-form-max-inline-size));');
-    expect(signup).toMatch(/\.auth-container\.signup-layout\.auth-container--email-link-step \.form-container\s*\{[^}]*max-inline-size: var\(--public-auth-form-max-inline-size\);/);
+    expect(source('src/styles/public-auth-form.css')).toContain('inline-size: min(100%, var(--public-auth-form-max-inline-size));');
+    expect(signup).toContain('min(44vw, var(--public-auth-form-max-inline-size))');
+    expect(login).not.toMatch(/^\.form-container\s*\{/m);
     expect(signup).toContain('var(--public-presentation-base) var(--signup-photo-top),');
     expect(signup).toContain('inset-block-start: var(--signup-photo-top);');
   });
 
-  it('makes the email-first photograph continuous with the public header without a second image', () => {
+  it('makes both initial signup modes continuous with the public header without a second image', () => {
     const signup = source('src/app/register-module/register.component.css');
     const template = source('src/app/register-module/register.component.html');
     const login = source('src/app/authentication/login-component/login-component.css');
     const variables = source('src/styles/variables.css');
     expect(variables).toContain('--public-auth-header-scrim: linear-gradient(to bottom,');
     expect(login).toContain('var(--public-auth-header-scrim),');
-    expect(signup).toMatch(/\.signup-layout\.auth-container--email-link-step \.signup-image::after\s*\{[^}]*background: var\(--public-auth-header-scrim\);/);
-    expect(signup).toMatch(/\.signup-layout\.auth-container--email-link-step \.signup-scene--original \.signup-backdrop\s*\{[^}]*inset-block-start: 0;[^}]*block-size: 100dvh;/);
+    expect(signup).toMatch(/\.signup-layout\.auth-container--initial-stage \.signup-image::after\s*\{[^}]*background: var\(--public-auth-header-scrim\);/);
+    expect(signup).toMatch(/\.signup-layout\.auth-container--initial-stage \.signup-scene--original \.signup-backdrop\s*\{[^}]*inset-block-start: 0;[^}]*block-size: 100dvh;/);
     expect(signup).toContain('block-size: calc(var(--signup-photo-top) + var(--signup-portrait-band));');
     expect(template.match(/\[attr\.srcset\]="ambientScene\.desktopSrc"/g)).toHaveLength(1);
+    expect(template).toContain('[class.auth-container--initial-stage]="sectionIndex() === 0"');
+    expect(signup).not.toMatch(/auth-container--email-link-step|\.auth-badge|\.form-kicker|\.form-subtitle|\.hint-row/);
   });
 
   it('routes signup discovery from login to the approved public home before the registration form', () => {

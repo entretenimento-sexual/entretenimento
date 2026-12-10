@@ -1,4 +1,6 @@
 import { Component } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { injectPublicLegalNavigation } from '../public-legal-navigation';
 
 import {
   PLATFORM_LEGAL_MANIFEST,
@@ -6,10 +8,13 @@ import {
 
 @Component({
   selector: 'app-politica-de-cookies',
-  imports: [],
+  imports: [RouterLink],
   templateUrl: './politica-de-cookies.component.html',
   styleUrl: './politica-de-cookies.component.css',
 })
 export class PoliticaDeCookiesComponent {
   readonly legalManifest = PLATFORM_LEGAL_MANIFEST;
+  private readonly navigation = injectPublicLegalNavigation();
+  protected readonly legalQueryParams = this.navigation.queryParams;
+  protected readonly publicReturnPath = this.navigation.returnPath;
 }

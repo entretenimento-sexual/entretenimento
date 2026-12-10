@@ -1,4 +1,5 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
 
 import {
   PLATFORM_LEGAL_MANIFEST,
@@ -12,6 +13,7 @@ describe('PoliticaDeCookiesComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [PoliticaDeCookiesComponent],
+      providers: [provideRouter([])],
     }).compileComponents();
 
     fixture = TestBed.createComponent(PoliticaDeCookiesComponent);
@@ -50,5 +52,10 @@ describe('PoliticaDeCookiesComponent', () => {
     expect(text).toContain('reCAPTCHA v3');
     expect(text).toContain('Firebase Cloud Messaging');
     expect(text).toContain('Asaas');
+  });
+  it('oferece retorno seguro quando aberto diretamente', () => {
+    const link = Array.from(fixture.nativeElement.querySelectorAll('a') as NodeListOf<HTMLAnchorElement>)
+      .find(item => item.textContent?.trim() === 'Voltar');
+    expect(link?.getAttribute('href')).toBe('/inicio');
   });
 });

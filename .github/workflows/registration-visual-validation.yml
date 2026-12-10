@@ -11,6 +11,9 @@ on:
       - 'src/app/app.module.ts'
       - 'angular.json'
       - 'src/app/register-module/**'
+      - 'src/app/authentication/login-component/**'
+      - 'src/app/public-home/**'
+      - 'src/app/header/**'
       - 'src/app/footer/**'
       - 'src/app/layout/layout-shell/**'
       - 'src/app/compliance/age-verification-page/**'
@@ -167,9 +170,9 @@ jobs:
               const faces = { left: x + width * left, right: x + width * right, top: y + height * top, bottom: y + height * bottom };
               const header = document.querySelector('app-navbar').getBoundingClientRect();
               const form = document.querySelector('.form-container').getBoundingClientRect();
-              const ambientHeader = !!image.closest('.auth-container--email-link-step');
-              // The email-first hero intentionally continues behind the header.
-              // Preserve the original below-header contract for legacy stages.
+              const ambientHeader = !!image.closest('.auth-container--initial-stage');
+              // Both entry modes now share the continuous header photograph.
+              // Preserve the separate framing of the subsequent stages.
               const headerIntegrated = !ambientHeader ||
                 (Math.abs(box.top - header.top) <= 2 && box.bottom >= header.bottom);
               const insidePhoto = faces.left >= box.left && faces.right <= box.right &&
@@ -491,9 +494,11 @@ jobs:
               throw new Error('Mobile form controls are compressed into a narrow column');
             }
             await page.getByRole('link', { name: 'Política de Privacidade' }).press('Enter');
-            await page.waitForURL('**/politica-de-privacidade', { timeout: 10000 });
+            await page.waitForURL(url => url.pathname === '/politica-de-privacidade' &&
+              url.searchParams.get('retorno') === '/register', { timeout: 10000 });
             await page.locator('#privacy-title').waitFor({ state: 'visible' });
-            await page.goBack();
+            await page.getByRole('link', { name: 'Voltar', exact: true }).click();
+            await page.waitForURL(url => url.pathname === '/register');
             await page.locator('.public-footer--compact').waitFor({ state: 'visible' });
 
             await page.setViewportSize({ width: 390, height: 500 });
@@ -1193,6 +1198,138 @@ jobs:
           playwright-cli screenshot --full-page --filename="$OUT/adult/mobile-legacy-redirect.png"
 
           playwright-cli console error > "$OUT/browser-console-errors.log" || true
+          playwright-cli close
+
+
+      - name: Compare public journey across themes and viewports
+        shell: bash
+        env:
+          PLAYWRIGHT_CLI_SESSION: public-journey-${{ matrix.configuration }}
+        run: |
+          set -euo pipefail
+          OUT="artifacts/${{ matrix.configuration }}/public-journey"
+          mkdir -p "$OUT"
+          playwright-cli open "http://127.0.0.1:4200/login"
+          CHECK_JOURNEY=$(cat <<'PLAYWRIGHT'
+          async (page) => {
+            const base = 'http://127.0.0.1:4200';
+            const out = 'artifacts/${{ matrix.configuration }}/public-journey';
+            const route = async path => {
+              await page.waitForURL(url => url.pathname === path);
+            };
+            const clickLink = async (scope, name, path) => {
+              await scope.getByRole('link', { name, exact: true }).click();
+              await route(path);
+            };
+            const footer = () => page.locator('.public-footer');
+            const login = () => page.locator('.login-layout');
+            const signup = () => page.locator('.signup-layout');
+            const setTheme = async (dark, contrast, mobile) => {
+              const navbar = page.locator('app-navbar');
+              const state = await page.evaluate(() => ({
+                dark: document.documentElement.classList.contains('dark-mode'),
+                contrast: document.documentElement.classList.contains('high-contrast'),
+              }));
+              if (state.dark !== dark || state.contrast !== contrast) {
+                if (mobile) await navbar.locator('.account-mobile-toggle').click();
+                const scope = mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu');
+                if (state.dark !== dark) {
+                  await scope.getByRole('button', { name: dark ? 'Usar modo escuro' : 'Usar modo claro', exact: true }).click();
+                }
+                if (state.contrast !== contrast) {
+                  await scope.getByRole('button', { name: contrast ? 'Ativar alto contraste' : 'Desativar alto contraste', exact: true }).click();
+                }
+                if (mobile && await navbar.getAttribute('data-mobile-menu-open') === 'true') {
+                  await navbar.locator('.account-mobile-toggle').click();
+                }
+              }
+              await page.waitForFunction(([dark, contrast]) =>
+                document.documentElement.classList.contains('dark-mode') === dark &&
+                document.documentElement.classList.contains('high-contrast') === contrast, [dark, contrast]);
+            };
+            const metrics = async layout => {
+              await layout.locator('.form-container').waitFor();
+              return layout.locator('.form-container').evaluate(card => {
+                const control = card.querySelector('input.app-control');
+                const submit = card.querySelector('button[type=submit]');
+                if (!control || !submit) throw new Error('Missing form controls');
+                const style = (el, keys) => Object.fromEntries(keys.map(key => [key, getComputedStyle(el)[key]]));
+                return {
+                  card: style(card, ['backgroundColor', 'backgroundImage', 'borderRadius', 'paddingTop', 'paddingRight', 'colorScheme']),
+                  control: style(control, ['height', 'borderRadius', 'fontFamily', 'fontSize', 'color']),
+                  submit: style(submit, ['height', 'borderRadius', 'fontFamily', 'fontSize']),
+                  width: card.getBoundingClientRect().width,
+                  overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+                };
+              });
+            };
+            const docs = [
+              ['Termos e Condições', '/termos-e-condicoes', 'Fechar', 'button'],
+              ['Política de Privacidade', '/politica-de-privacidade', 'Voltar', 'link'],
+              ['Política de Cookies', '/politica-de-cookies', 'Voltar', 'link'],
+              ['Solicitar retirada de conteúdo', '/solicitar-retirada-de-conteudo', 'Voltar', 'link'],
+            ];
+            const checkDocs = async origin => {
+              for (const [label, path, back, role] of docs) {
+                await clickLink(footer(), label, path);
+                if (new URL(page.url()).searchParams.get('retorno') !== origin) throw new Error('Wrong legal origin: ' + page.url());
+                await page.getByRole(role, { name: back, exact: true }).click();
+                await route(origin);
+              }
+            };
+            for (const [width, height] of [[1440, 1000], [390, 844]]) {
+              const mobile = width === 390;
+              await page.setViewportSize({ width, height });
+              for (const [dark, contrast] of [[false, false], [true, false], [false, true], [true, true]]) {
+                const mode = (dark ? 'dark' : 'light') + (contrast ? '-contrast' : '');
+                await page.goto(base + '/login');
+                await login().locator('.form-container').waitFor();
+                await setTheme(dark, contrast, mobile);
+                const first = await metrics(login());
+                await page.screenshot({ path: out + '/' + width + '-' + mode + '-login.png', fullPage: true });
+                if (!dark && !contrast) {
+                  await checkDocs('/login');
+                  await clickLink(footer(), 'Criar conta', '/inicio');
+                  await clickLink(footer(), 'Criar conta', '/register');
+                  await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
+                  // Email-first resumes with retomarCadastro=1; reopen the normal guest login
+                  // before testing the separate signup discovery action.
+                  await page.goto(base + '/login');
+                  await login().locator('.form-container').waitFor();
+                  await setTheme(dark, contrast, mobile);
+                  const navbar = page.locator('app-navbar');
+                  if (mobile) await navbar.locator('.account-mobile-toggle').click();
+                  await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Cadastre-se', '/inicio');
+                  await page.locator('.home-final a[href="/register"]').click();
+                  await route('/register');
+                  await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
+                  await page.goto(base + '/login');
+                  await login().locator('.form-container').waitFor();
+                  await setTheme(dark, contrast, mobile);
+                }
+                await clickLink(login(), 'Cadastre-se', '/inicio');
+                await page.locator('#home-title').waitFor();
+                await page.screenshot({ path: out + '/' + width + '-' + mode + '-home.png', fullPage: true });
+                if (!dark && !contrast) await checkDocs('/inicio');
+                await page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }).click();
+                await route('/register');
+                const second = await metrics(signup());
+                await page.screenshot({ path: out + '/' + width + '-' + mode + '-register.png', fullPage: true });
+                if (first.overflow || second.overflow || Math.abs(first.width - second.width) > 2 ||
+                    JSON.stringify(first.card) !== JSON.stringify(second.card) ||
+                    JSON.stringify(first.control) !== JSON.stringify(second.control) ||
+                    JSON.stringify(first.submit) !== JSON.stringify(second.submit)) {
+                  throw new Error('Public forms diverge: ' + JSON.stringify({ width, mode, first, second }));
+                }
+                if (!dark && !contrast) await checkDocs('/register');
+                await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
+              }
+            }
+            return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4 };
+          }
+          PLAYWRIGHT
+          )
+          playwright-cli run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
           playwright-cli close
 
       - name: Upload visual evidence
