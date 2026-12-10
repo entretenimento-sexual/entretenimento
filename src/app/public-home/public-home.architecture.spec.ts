@@ -183,4 +183,20 @@ describe('Public home canonical boundary', () => {
     expect(signup).toContain('block-size: calc(var(--signup-photo-top) + var(--signup-portrait-band));');
     expect(template.match(/\[attr\.srcset\]="ambientScene\.desktopSrc"/g)).toHaveLength(1);
   });
+
+  it('routes signup discovery from login to the approved public home before the registration form', () => {
+    const nav = source('src/app/header/navbar/navbar.component.html');
+    const navComponent = source('src/app/header/navbar/navbar.component.ts');
+    const login = source('src/app/authentication/login-component/login-component.html');
+    const home = source('src/app/public-home/public-home.component.html');
+    expect(nav.match(/\[routerLink\]="publicHomeLink"/g)).toHaveLength(2);
+    expect(nav).not.toContain('routerLink="/register"');
+    expect(navComponent).toContain("publicHomeLink = '/' + PUBLIC_HOME_PATH");
+    expect(login).toContain('<a [routerLink]="publicHomeLink">Cadastre-se</a>');
+    expect(login).toContain('routerLink="/register/enviar-link"');
+    expect(home.match(/routerLink="\/register"/g)).toHaveLength(2);
+    expect(home).toContain('id="home-features"');
+    expect(home).toContain('id="home-values-title"');
+    expect(home).toContain('id="home-final-title"');
+  });
 });

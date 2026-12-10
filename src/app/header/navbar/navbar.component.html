@@ -170,7 +170,7 @@
           @if (isLoginPage) {
             <li class="navbar-item">
               <a
-                routerLink="/register"
+                [routerLink]="publicHomeLink"
                 class="navbar-link"
                 routerLinkActive="active"
                 #rlaRegister="routerLinkActive"
@@ -306,7 +306,7 @@
 
         @if (isLoginPage) {
           <a
-            routerLink="/register"
+            [routerLink]="publicHomeLink"
             class="navbar-mobile-link"
             routerLinkActive="active"
             #rlaRegisterMobile="routerLinkActive"

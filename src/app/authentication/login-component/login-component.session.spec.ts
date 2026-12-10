@@ -25,6 +25,7 @@ import type { RegisterFlowVm } from 'src/app/register-module/data-access/registe
 import { registrationStepGuard } from 'src/app/register-module/data-access/registration-step.guard';
 
 import { LoginComponent } from './login-component';
+import { PublicHomeComponent } from 'src/app/public-home/public-home.component';
 
 @Component({ selector: 'app-session-test-destination', template: '' })
 class DestinationComponent {}
@@ -77,7 +78,7 @@ describe('LoginComponent e sessão compartilhada', () => {
             canMatch: [guestOnlyCanMatch],
             canActivate: [guestOnlyCanActivate],
           },
-          { path: 'inicio', component: DestinationComponent, canActivate: [guestOnlyCanActivate] },
+          { path: 'inicio', component: PublicHomeComponent, canActivate: [guestOnlyCanActivate] },
           { path: 'register', component: DestinationComponent, canMatch: [guestOnlyCanMatch], canActivate: [guestOnlyCanActivate] },
           { path: 'conta', component: DestinationComponent },
           { path: 'dashboard/principal', component: DestinationComponent },
@@ -142,13 +143,24 @@ describe('LoginComponent e sessão compartilhada', () => {
     ));
   }
 
-  it('abre cadastro e home pelos links existentes do login com os guards de visitante ativos', async () => {
-    for (const destination of ['/register', '/inicio']) {
+  it('abre a apresentação pública completa antes do formulário de cadastro, com guards ativos', async () => {
+    for (const label of ['Cadastre-se', 'Voltar à página inicial']) {
       await harness.navigateByUrl('/login', LoginComponent);
-      const link = harness.routeNativeElement?.querySelector('a[href="' + destination + '"]') as HTMLAnchorElement | null;
-      expect(link).not.toBeNull();
+      const links = Array.from(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('a') ?? []);
+      const link = links.find(anchor => anchor.textContent?.trim() === label);
+      expect(link?.getAttribute('href')).toBe('/inicio');
       link!.click();
-      await vi.waitFor(() => expect(router.url).toBe(destination));
+      await vi.waitFor(() => expect(router.url).toBe('/inicio'));
+      harness.detectChanges();
+      const home = harness.routeNativeElement!;
+      expect(home.querySelector('#home-title')).not.toBeNull();
+      expect(home.querySelectorAll('.home-feature')).toHaveLength(4);
+      expect(home.querySelector('#home-values-title')).not.toBeNull();
+      expect(home.querySelector('#home-final-title')).not.toBeNull();
+      const createAccount = home.querySelector<HTMLAnchorElement>('.home-actions a[href="/register"]');
+      expect(createAccount?.textContent?.trim()).toBe('Criar minha conta');
+      createAccount!.click();
+      await vi.waitFor(() => expect(router.url).toBe('/register'));
       expect(login$).not.toHaveBeenCalled();
     }
   });

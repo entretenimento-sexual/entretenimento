@@ -181,7 +181,9 @@ describe('NavbarComponent', () => {
     };
 
     await click('.navbar-menu a[href="/login"]', '/login');
-    await click('.navbar-menu a[href="/register"]', '/register');
+    const signupLink = fixture.nativeElement.querySelector('.navbar-menu a[href="/inicio"]') as HTMLAnchorElement;
+    expect(signupLink?.textContent?.trim()).toBe('Cadastre-se');
+    await click('.navbar-menu a[href="/inicio"]', '/inicio');
     await click('.navbar-menu a[href="/login"]', '/login');
     await click('.navbar-brand', '/inicio');
   });
@@ -191,10 +193,11 @@ describe('NavbarComponent', () => {
     component.isMobileMenuViewport = true;
     component.toggleMobileMenu();
     fixture.detectChanges();
-    const link = fixture.nativeElement.querySelector('.navbar-mobile-panel a[href="/register"]') as HTMLAnchorElement | null;
+    const link = fixture.nativeElement.querySelector('.navbar-mobile-panel a[href="/inicio"]') as HTMLAnchorElement | null;
     expect(link).not.toBeNull();
+    expect(link?.textContent?.trim()).toBe('Cadastre-se');
     link!.click();
-    await vi.waitFor(() => expect(router.url).toBe('/register'));
+    await vi.waitFor(() => expect(router.url).toBe('/inicio'));
     fixture.detectChanges();
     expect(component.isMobileMenuOpen).toBe(false);
   });

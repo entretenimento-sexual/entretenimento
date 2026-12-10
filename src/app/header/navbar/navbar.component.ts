@@ -573,6 +573,8 @@ export class NavbarComponent implements OnInit, OnDestroy {
     this.isMobileMenuOpen = false;
   }
 
+  protected readonly publicHomeLink = '/' + PUBLIC_HOME_PATH;
+
   get homeLink(): any[] {
     return this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH];
   }
