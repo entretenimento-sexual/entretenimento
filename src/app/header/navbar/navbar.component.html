@@ -3,20 +3,24 @@
   <nav class="navbar" aria-label="Navegação principal">
     <div class="navbar-container">
       <div class="navbar-header">
-        <a
-          [routerLink]="isEmailLinkStep ? null : homeLink"
-          class="navbar-brand"
-          routerLinkActive="active"
-          [routerLinkActiveOptions]="{ exact: true }"
-          #rlaHome="routerLinkActive"
-          [attr.aria-current]="rlaHome.isActive ? 'page' : null"
-          (click)="closeMobileMenu()"
-        >
-          <app-logo class="navbar-logo"></app-logo>
-          @if (!isEmailLinkStep) {
+        @if (showBrandLink) {
+          <a
+            [routerLink]="homeLink"
+            class="navbar-brand"
+            routerLinkActive="active"
+            [routerLinkActiveOptions]="{ exact: true }"
+            #rlaHome="routerLinkActive"
+            [attr.aria-current]="rlaHome.isActive ? 'page' : null"
+            (click)="closeMobileMenu()"
+          >
+            <app-logo class="navbar-logo"></app-logo>
             <span class="visually-hidden">Página inicial</span>
-          }
-        </a>
+          </a>
+        } @else {
+          <span class="navbar-brand">
+            <app-logo class="navbar-logo"></app-logo>
+          </span>
+        }
 
         @if (isMobileMenuViewport) {
           <div class="navbar-mobile-controls">
@@ -153,7 +157,7 @@
             </button>
           </li>
         } @else if (!logoutPending()) {
-          @if (!isLoginPage && !isEmailLinkStep) {
+          @if (headerNavigation.showGuestLogin) {
             <li class="navbar-item">
               <a
                 routerLink="/login"
@@ -163,20 +167,6 @@
                 [attr.aria-current]="rlaLogin.isActive ? 'page' : null"
               >
                 Entrar
-              </a>
-            </li>
-          }
-
-          @if (isLoginPage) {
-            <li class="navbar-item">
-              <a
-                [routerLink]="publicHomeLink"
-                class="navbar-link"
-                routerLinkActive="active"
-                #rlaRegister="routerLinkActive"
-                [attr.aria-current]="rlaRegister.isActive ? 'page' : null"
-              >
-                Cadastre-se
               </a>
             </li>
           }
@@ -291,7 +281,7 @@
       } @else if (logoutPending()) {
         <span class="navbar-mobile-link">Encerrando sessão…</span>
       } @else {
-        @if (!isLoginPage && !isEmailLinkStep) {
+        @if (headerNavigation.showGuestLogin) {
           <a
             routerLink="/login"
             class="navbar-mobile-link"
@@ -304,18 +294,6 @@
           </a>
         }
 
-        @if (isLoginPage) {
-          <a
-            [routerLink]="publicHomeLink"
-            class="navbar-mobile-link"
-            routerLinkActive="active"
-            #rlaRegisterMobile="routerLinkActive"
-            [attr.aria-current]="rlaRegisterMobile.isActive ? 'page' : null"
-            (click)="closeMobileMenu()"
-          >
-            Cadastre-se
-          </a>
-        }
       }
 
       <div class="navbar-mobile-actions">

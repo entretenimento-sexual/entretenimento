@@ -97,7 +97,7 @@ describe('Public home canonical boundary', () => {
     const nav = source('src/app/header/navbar/navbar.component.ts');
     expect(login.match(/<picture\b/g)).toHaveLength(1);
     expect(login).toContain('[routerLink]="publicHomeLink"');
-    expect(login).toContain('Voltar à página inicial');
+    expect(login).not.toContain('Voltar à página inicial');
     expect(login).toContain('[formGroup]="loginForm"');
     expect(login).toContain('(ngSubmit)="login()"');
     expect(login).toContain('(click)="loginWithGoogle()"');
@@ -204,9 +204,12 @@ describe('Public home canonical boundary', () => {
     const navComponent = source('src/app/header/navbar/navbar.component.ts');
     const login = source('src/app/authentication/login-component/login-component.html');
     const home = source('src/app/public-home/public-home.component.html');
-    expect(nav.match(/\[routerLink\]="publicHomeLink"/g)).toHaveLength(2);
+    expect(nav.match(/@if \(headerNavigation.showGuestLogin\)/g)).toHaveLength(2);
     expect(nav).not.toContain('routerLink="/register"');
-    expect(navComponent).toContain("publicHomeLink = '/' + PUBLIC_HOME_PATH");
+    expect(nav).not.toContain('Cadastre-se');
+    expect(navComponent).toContain('this.headerNavigation = resolvePublicHeaderNavigation(url)');
+    expect(navComponent).not.toMatch(/shouldShowSidebarToggle|recomputeSidebarToggleVisibility|sidebarOverlayBreakpoint|isOverlayViewport/);
+    expect(nav).toContain('@if (showBrandLink)');
     expect(login).toContain('<a [routerLink]="publicHomeLink">Cadastre-se</a>');
     expect(login).toContain('routerLink="/register/enviar-link"');
     expect(home.match(/routerLink="\/register"/g)).toHaveLength(2);

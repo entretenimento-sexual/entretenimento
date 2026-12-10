@@ -1,3 +1,6 @@
+import { inRegistrationFlow, isPublicLegalDocument, normalizePath } from '../core/services/autentication/auth/auth.types';
+import { isRegistrationEmailLinkStep } from '../register-module/data-access/register-flow.model';
+
 /** Rota de homologação pública; a raiz permanece no login até aceite manual. */
 export const PUBLIC_HOME_PATH = 'inicio';
 
@@ -65,4 +68,20 @@ export function shouldHideFooter(url: string | null | undefined): boolean {
     '/profile-list',
     '/subscription-plan',
   ].some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
+}
+
+/** Política de apresentação do header; não substitui guards nem autoriza acesso. */
+export function resolvePublicHeaderNavigation(url: string | null | undefined) {
+  const path = normalizePath(url);
+  const home = isPublicHomeRoute(path);
+  const registration = inRegistrationFlow(path);
+  const emailStep = isRegistrationEmailLinkStep(path);
+  const legal = isPublicLegalDocument(path);
+  return {
+    isPublicAuthRoute: home || registration,
+    // O formulário é dono das ações de entrada e recuperação em suas etapas.
+    showGuestLogin: !registration && !legal,
+    // Logo estático na própria apresentação e em retornos sensíveis por e-mail.
+    brandLink: emailStep ? 'none' : home ? 'authenticated' : 'always',
+  } as const;
 }

@@ -99,6 +99,7 @@ describe('NavbarComponent', () => {
           { path: 'login', component: DummyRouteComponent },
           { path: 'inicio', component: DummyRouteComponent },
           { path: 'register', component: DummyRouteComponent },
+          { path: 'register/continuar-por-email', component: DummyRouteComponent },
         ]),
       ],
       providers: [
@@ -161,45 +162,52 @@ describe('NavbarComponent', () => {
     expect(sidebar.toggleSidebar).toHaveBeenCalled();
   });
 
-  it('deve marcar isLoginPage=true após navegar para /login', async () => {
-    await router.navigateByUrl('/login');
-    fixture.detectChanges();
-
-    expect(component.isLoginPage).toBe(true);
-  });
-
-  it('navega pelos links públicos existentes no header desktop sem adicionar opções', async () => {
+  it('mantém somente a ação de entrada no header da apresentação pública', async () => {
     await router.navigateByUrl('/inicio');
     fixture.detectChanges();
-    const click = async (selector: string, destination: string) => {
-      const link = fixture.nativeElement.querySelector(selector) as HTMLAnchorElement | null;
-      expect(link).not.toBeNull();
-      expect(link?.getAttribute('href')).toBe(destination);
-      link!.click();
-      await vi.waitFor(() => expect(router.url).toBe(destination));
-      fixture.detectChanges();
-    };
-
-    await click('.navbar-menu a[href="/login"]', '/login');
-    const signupLink = fixture.nativeElement.querySelector('.navbar-menu a[href="/inicio"]') as HTMLAnchorElement;
-    expect(signupLink?.textContent?.trim()).toBe('Cadastre-se');
-    await click('.navbar-menu a[href="/inicio"]', '/inicio');
-    await click('.navbar-menu a[href="/login"]', '/login');
-    await click('.navbar-brand', '/inicio');
+    const page = fixture.nativeElement as HTMLElement;
+    expect(page.querySelector('a.navbar-brand')).toBeNull();
+    const login = page.querySelector<HTMLAnchorElement>('.navbar-menu a[href="/login"]');
+    expect(login?.textContent?.trim()).toBe('Entrar');
+    login!.click();
+    await vi.waitFor(() => expect(router.url).toBe('/login'));
+    fixture.detectChanges();
+    expect(component.isPublicAuthRoute).toBe(true);
+    expect(page.querySelectorAll('.navbar-menu a')).toHaveLength(0);
+    const brand = page.querySelector<HTMLAnchorElement>('a.navbar-brand');
+    expect(brand?.getAttribute('href')).toBe('/inicio');
+    brand!.click();
+    await vi.waitFor(() => expect(router.url).toBe('/inicio'));
   });
 
-  it('navega pelo menu mobile existente e fecha o painel ao selecionar a rota', async () => {
-    await router.navigateByUrl('/login');
+  it('usa a mesma política no painel mobile e fecha o painel ao navegar', async () => {
+    await router.navigateByUrl('/inicio');
     component.isMobileMenuViewport = true;
     component.toggleMobileMenu();
     fixture.detectChanges();
-    const link = fixture.nativeElement.querySelector('.navbar-mobile-panel a[href="/inicio"]') as HTMLAnchorElement | null;
-    expect(link).not.toBeNull();
-    expect(link?.textContent?.trim()).toBe('Cadastre-se');
+    const page = fixture.nativeElement as HTMLElement;
+    const link = page.querySelector<HTMLAnchorElement>('.navbar-mobile-panel a[href="/login"]');
+    expect(link?.textContent?.trim()).toBe('Entrar');
     link!.click();
-    await vi.waitFor(() => expect(router.url).toBe('/inicio'));
+    await vi.waitFor(() => expect(router.url).toBe('/login'));
     fixture.detectChanges();
     expect(component.isMobileMenuOpen).toBe(false);
+    component.toggleMobileMenu();
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.navbar-mobile-panel a')).toHaveLength(0);
+  });
+
+  it('não repete links de entrada no cadastro nem torna o logo um link no retorno por e-mail', async () => {
+    const page = fixture.nativeElement as HTMLElement;
+    await router.navigateByUrl('/register');
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.navbar-menu a')).toHaveLength(0);
+    expect(page.querySelector('a.navbar-brand')?.getAttribute('href')).toBe('/inicio');
+    await router.navigateByUrl('/register/continuar-por-email?oobCode=private');
+    fixture.detectChanges();
+    expect(page.querySelectorAll('.navbar-menu a')).toHaveLength(0);
+    expect(page.querySelector('a.navbar-brand')).toBeNull();
+    expect(page.querySelector('.navbar-brand app-logo')).not.toBeNull();
   });
 
   it('mantém Meu perfil na rota canônica sem UID', () => {

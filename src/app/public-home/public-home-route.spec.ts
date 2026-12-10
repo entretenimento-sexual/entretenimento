@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, resolvePublicHeaderNavigation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
 describe('Public home preview route', () => {
   it('recognizes only the dedicated public preview path', () => {
@@ -18,6 +18,25 @@ describe('Public home preview route', () => {
     for (const url of ['/', '/login/outro', '/register/continuar-por-email', '/register/finalizar-cadastro', '/register/welcome', '/dashboard/principal', null]) {
       expect(usesPublicAmbientPresentation(url)).toBe(false);
     }
+  });
+  it('centraliza ações públicas do header sem interferir nos guards de cadastro', () => {
+    expect(resolvePublicHeaderNavigation('/inicio?preview=1')).toEqual({
+      isPublicAuthRoute: true, showGuestLogin: true, brandLink: 'authenticated',
+    });
+    for (const url of ['/login?retomarCadastro=1', '/register', '/register/enviar-link', '/register/welcome', '/register/aceitar-termos', '/adulto/verificar-idade', '/post-verification/action', '/__/auth/action']) {
+      expect(resolvePublicHeaderNavigation(url)).toEqual({
+        isPublicAuthRoute: true, showGuestLogin: false, brandLink: 'always',
+      });
+    }
+    for (const url of ['/register/continuar-por-email?oobCode=private', '/register/definir-senha']) {
+      expect(resolvePublicHeaderNavigation(url)).toEqual({
+        isPublicAuthRoute: true, showGuestLogin: false, brandLink: 'none',
+      });
+    }
+    expect(resolvePublicHeaderNavigation('/politica-de-cookies').showGuestLogin).toBe(false);
+    expect(resolvePublicHeaderNavigation('/dashboard/principal')).toEqual({
+      isPublicAuthRoute: false, showGuestLogin: true, brandLink: 'always',
+    });
   });
   it('keeps legal returns within the public journey', () => {
     expect(publicLegalReturnPath('/register/enviar-link?token=private')).toBe('/register/enviar-link');

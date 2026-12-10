@@ -192,11 +192,6 @@
         }
       </p>
     </form>
-    @if (!sessionUid) {
-      <p class="register-link">
-        <a [routerLink]="publicHomeLink">Voltar à página inicial</a>
-      </p>
-    }
     <div role="status" aria-live="polite" aria-atomic="true">
       @if (isLoading) {
         <div class="loading-overlay">

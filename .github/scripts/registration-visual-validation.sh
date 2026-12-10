@@ -1207,10 +1207,30 @@ async (page) => {
         await checkDocs('/login');
         // Authentication actions now live only in the page and header, never the footer.
         const navbar = page.locator('app-navbar');
+        const checkHeader = async (expectedLogin, expectedBrand) => {
+          if (await navbar.locator('a.navbar-brand').count() !== (expectedBrand ? 1 : 0)) {
+            throw new Error('Unexpected public brand link on ' + page.url());
+          }
+          if (mobile) await navbar.locator('.account-mobile-toggle').click();
+          const scope = mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu');
+          const links = await scope.locator('a').evaluateAll(items => items.map(item => item.getAttribute('href')));
+          if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login'] : [])) {
+            throw new Error('Redundant or missing header link: ' + JSON.stringify({ url: page.url(), links }));
+          }
+          if (mobile) await navbar.locator('.account-mobile-toggle').click();
+        };
+        await checkHeader(false, true);
+        await navbar.locator('a.navbar-brand').click();
+        await route('/inicio');
+        await checkHeader(true, false);
         if (mobile) await navbar.locator('.account-mobile-toggle').click();
-        await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Cadastre-se', '/inicio');
+        await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Entrar', '/login');
+        await checkHeader(false, true);
+        await navbar.locator('a.navbar-brand').click();
+        await route('/inicio');
         await page.locator('.home-final a[href="/register"]').click();
         await route('/register');
+        await checkHeader(false, true);
         await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
         await page.goto(base + '/login');
         await login().locator('.form-container').waitFor();

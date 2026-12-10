@@ -144,9 +144,10 @@ describe('LoginComponent e sessão compartilhada', () => {
   }
 
   it('abre a apresentação pública completa antes do formulário de cadastro, com guards ativos', async () => {
-    for (const label of ['Cadastre-se', 'Voltar à página inicial']) {
+    for (const label of ['Cadastre-se']) {
       await harness.navigateByUrl('/login', LoginComponent);
       const links = Array.from(harness.routeNativeElement?.querySelectorAll<HTMLAnchorElement>('a') ?? []);
+      expect(links.filter(anchor => anchor.getAttribute('href') === '/inicio')).toHaveLength(1);
       const link = links.find(anchor => anchor.textContent?.trim() === label);
       expect(link?.getAttribute('href')).toBe('/inicio');
       link!.click();

@@ -63,9 +63,7 @@ import type { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { LogoutService } from 'src/app/core/services/autentication/auth/logout.service';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH } from '../../public-home/public-home-route';
-import { isRegistrationEmailLinkStep } from '../../register-module/data-access/register-flow.model';
-import { inRegistrationFlow as isRegistrationFlow } from 'src/app/core/services/autentication/auth/auth.types';
+import { PUBLIC_HOME_PATH, resolvePublicHeaderNavigation } from '../../public-home/public-home-route';
 
 @Component({
   selector: 'app-navbar',
@@ -84,17 +82,18 @@ export class NavbarComponent implements OnInit, OnDestroy {
   public userId = '';
   public isFree = false;
 
-  public isLoginPage = false;
-  protected isEmailLinkStep = false;
-  public isPublicAuthRoute = false;
+  protected headerNavigation = resolvePublicHeaderNavigation(null);
+
+  get isPublicAuthRoute(): boolean {
+    return this.headerNavigation.isPublicAuthRoute;
+  }
+
+  protected get showBrandLink(): boolean {
+    const mode = this.headerNavigation.brandLink;
+    return mode === 'always' || (mode === 'authenticated' && this.isAuthenticated);
+  }
   public canShowGuestBanner = false;
 
-  /**
-   * Mantidos por compatibilidade, mas o hambúrguer do navbar
-   * deixa de controlar a sidebar nesta fase.
-   */
-  public isOverlayViewport = false;
-  public shouldShowSidebarToggle = false;
   public isSidebarOpen = false;
 
   /**
@@ -127,11 +126,6 @@ export class NavbarComponent implements OnInit, OnDestroy {
   private readonly destroyRef = inject(DestroyRef);
   private readonly logoutService = inject(LogoutService);
   private readonly breakpointObserver = inject(BreakpointObserver);
-
-  /**
-   * Mantido para o shell/sidebar, sem uso direto no hambúrguer do navbar.
-   */
-  private readonly sidebarOverlayBreakpoint = '(max-width: 1279.98px)';
 
   /**
    * Breakpoint do colapso do menu do navbar.
@@ -171,11 +165,6 @@ export class NavbarComponent implements OnInit, OnDestroy {
     );
   }
 
-  private isLoginRoute(url: string | null | undefined): boolean {
-    const path = (url ?? '').split('?')[0].split('#')[0];
-    return /^\/login(\/|$)/.test(path);
-  }
-
   private recomputeHeaderVisibility(): void {
     const hasAuthenticatedUser = this.isAuthenticated && !!this.userId;
     const canShow = hasAuthenticatedUser && !this.isPublicAuthRoute;
@@ -183,45 +172,13 @@ export class NavbarComponent implements OnInit, OnDestroy {
     this.canShowGuestBanner = canShow;
   }
 
-  /**
-   * Agora o hambúrguer do navbar NÃO controla mais a sidebar.
-   * Mantemos o estado por compatibilidade, mas sem exibição no navbar.
-   */
-  private recomputeSidebarToggleVisibility(): void {
-    this.shouldShowSidebarToggle = false;
-  }
-
   private syncRouteUiFlags(url: string | null | undefined): void {
-    const normalizedUrl = url ?? '';
-    this.isLoginPage = this.isLoginRoute(normalizedUrl);
-    this.isEmailLinkStep = isRegistrationEmailLinkStep(normalizedUrl);
-    this.isPublicAuthRoute = this.isLoginPage || isRegistrationFlow(normalizedUrl) || isPublicHomeRoute(normalizedUrl);
-
+    this.headerNavigation = resolvePublicHeaderNavigation(url);
     this.recomputeHeaderVisibility();
-    this.recomputeSidebarToggleVisibility();
   }
 
   ngOnInit(): void {
     this.syncRouteUiFlags(this.router.url);
-
-    this.breakpointObserver
-      .observe(this.sidebarOverlayBreakpoint)
-      .pipe(
-        map(state => state.matches),
-        distinctUntilChanged(),
-        tap(matches => {
-          this.isOverlayViewport = matches;
-          this.recomputeSidebarToggleVisibility();
-
-          this.logNavbar('overlay breakpoint changed', {
-            matches,
-            url: this.router.url,
-            shouldShowSidebarToggle: this.shouldShowSidebarToggle
-          });
-        }),
-        takeUntilDestroyed(this.destroyRef)
-      )
-      .subscribe();
 
     this.breakpointObserver
       .observe(this.mobileMenuBreakpoint)
@@ -358,7 +315,6 @@ export class NavbarComponent implements OnInit, OnDestroy {
       this.isFree = vm.isFree;
 
       this.recomputeHeaderVisibility();
-      this.recomputeSidebarToggleVisibility();
 
       this.logNavbar('STATE applied', {
         prevUid,
@@ -572,8 +528,6 @@ export class NavbarComponent implements OnInit, OnDestroy {
   closeMobileMenu(): void {
     this.isMobileMenuOpen = false;
   }
-
-  protected readonly publicHomeLink = '/' + PUBLIC_HOME_PATH;
 
   get homeLink(): any[] {
     return this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH];
