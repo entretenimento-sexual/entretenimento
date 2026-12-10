@@ -9,4 +9,5 @@ import { Component, input } from '@angular/core';
 })
 export class FooterComponent {
   readonly compact = input(false);
+  readonly currentUrl = input('/');
 }

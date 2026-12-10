@@ -393,7 +393,8 @@ jobs:
               photoSource: document.querySelector('.signup-backdrop')?.currentSrc.endsWith('signup-shadow.webp'),
               footerCount: document.querySelectorAll('.public-footer').length,
               footer: document.querySelector('.public-footer--compact')?.getBoundingClientRect().toJSON(),
-              footerDocs: Array.from(document.querySelectorAll('.public-footer--compact nav.legal-top a'), link => link.getAttribute('href')),
+              footerDocs: Array.from(document.querySelectorAll('.public-footer--compact nav.legal-top a'), link => new URL(link.href).pathname),
+              termsReturn: new URL(Array.from(document.querySelectorAll('.public-footer--compact nav.legal-top a')).find(link => new URL(link.href).pathname === '/termos-e-condicoes').href).searchParams.get('retorno'),
               formStart: document.querySelector('.form-container')?.getBoundingClientRect().left ?? 0,
               formHeight: document.querySelector('.form-container')?.getBoundingClientRect().height ?? 0,
               nicknameRow: Math.abs(
@@ -420,8 +421,8 @@ jobs:
             }
             if (Math.abs(metrics.viewportImage.bottom - metrics.viewportHeight) > 2 ||
                 metrics.footerCount !== 1 || !metrics.footer || Math.abs(metrics.footer.bottom - metrics.viewportHeight) > 2 ||
-                metrics.footer.height > 60 || metrics.footerDocs.length !== 3 ||
-                metrics.footerDocs.some(path => !['/politica-de-privacidade', '/termos-e-condicoes', '/politica-de-cookies'].includes(path))) {
+                metrics.footer.height > 60 || metrics.footerDocs.length !== 4 || metrics.termsReturn !== '/register' ||
+                metrics.footerDocs.some(path => !['/politica-de-privacidade', '/termos-e-condicoes', '/politica-de-cookies', '/solicitar-retirada-de-conteudo'].includes(path))) {
               throw new Error('Desktop signup must show the compact legal footer and the photo within the first viewport');
             }
             if (!metrics.formHeight || metrics.formHeight > 420) {

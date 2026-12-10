@@ -56,17 +56,20 @@ export class AppComponent {
 
   reloadAfterPendingLogout(): void {}
 
-  readonly publicHomeFooter$: Observable<boolean> = this.router.events.pipe(
-    filter((event): event is NavigationEnd => event instanceof NavigationEnd),
-    startWith(null),
-    map(() => usesPublicAmbientPresentation(this.router.url)),
-    distinctUntilChanged()
-  );
-
-  readonly showFooter$: Observable<boolean> = this.router.events.pipe(
+  readonly currentRouteUrl$: Observable<string> = this.router.events.pipe(
     filter((event): event is NavigationEnd => event instanceof NavigationEnd),
     startWith(null),
     map(() => this.router.url || '/'),
+    distinctUntilChanged(),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  readonly publicHomeFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
+    map(usesPublicAmbientPresentation),
+    distinctUntilChanged()
+  );
+
+  readonly showFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
     map((url) => !this.shouldHideFooter(url)),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })

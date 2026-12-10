@@ -1,5 +1,6 @@
 //src\app\footer\navigation-footer\navigation-footer.component.ts
-import { Component } from '@angular/core';
+import { Component, computed, input } from '@angular/core';
+import { publicSignupLink } from '../../public-home/public-home-route';
 
 @Component({
     selector: 'app-navigation-footer',
@@ -7,5 +8,8 @@ import { Component } from '@angular/core';
     styleUrl: '../footer-shared.css',
     standalone: false
 })
-export class NavigationFooterComponent {}
+export class NavigationFooterComponent {
+  readonly currentUrl = input('/');
+  protected readonly signupLink = computed(() => publicSignupLink(this.currentUrl()));
+}
 

@@ -54,7 +54,7 @@ describe('TermosECondicoesComponent', () => {
 
   it('deve voltar à página inicial ao fechar a rota pública', () => {
     component.closeDialog();
-    expect(router.navigateByUrl).toHaveBeenCalledWith('/');
+    expect(router.navigateByUrl).toHaveBeenCalledWith('/inicio');
   });
 
   it('retoma a etapa pendente quando aberto a partir do aceite', () => {
@@ -64,5 +64,21 @@ describe('TermosECondicoesComponent', () => {
     expect(button.textContent?.trim()).toBe('Voltar ao cadastro');
     button.click();
     expect(router.navigateByUrl).toHaveBeenCalledExactlyOnceWith('/register/welcome');
+  });
+  it('retorna à superfície pública de origem e rejeita retorno externo ou protegido', () => {
+    for (const [retorno, expected] of [
+      ['/inicio', '/inicio'],
+      ['/login', '/login'],
+      ['/register', '/register'],
+      ['/register/enviar-link', '/register/enviar-link'],
+      ['//external.example', '/inicio'],
+      ['/register/welcome', '/inicio'],
+      ['/login?redirectTo=external', '/inicio'],
+    ]) {
+      router.navigateByUrl.mockClear();
+      queryParamMap.next(convertToParamMap({ retorno }));
+      component.closeDialog();
+      expect(router.navigateByUrl).toHaveBeenCalledExactlyOnceWith(expected);
+    }
   });
 });

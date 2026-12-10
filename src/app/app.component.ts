@@ -69,7 +69,7 @@ export class AppComponent implements OnInit {
     if (this.canReloadPendingLogout()) this.document.defaultView?.location.reload();
   }
 
-  private readonly currentRouteUrl$: Observable<string> = this.router.events.pipe(
+  readonly currentRouteUrl$: Observable<string> = this.router.events.pipe(
     filter((event): event is NavigationEnd => event instanceof NavigationEnd),
     startWith(null),
     map(() => this.router.url || '/'),

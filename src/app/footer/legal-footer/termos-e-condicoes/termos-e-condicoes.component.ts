@@ -3,6 +3,7 @@ import { Component, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, Router } from '@angular/router';
 import { map } from 'rxjs';
+import { PUBLIC_HOME_PATH, publicLegalReturnPath } from '../../../public-home/public-home-route';
 
 import {
   PLATFORM_LEGAL_MANIFEST,
@@ -22,7 +23,16 @@ export class TermosECondicoesComponent {
     map(params => params.get('origem') === 'cadastro')
   ), { initialValue: false });
 
+  private readonly publicReturnPath = toSignal(inject(ActivatedRoute).queryParamMap.pipe(
+    map(params => {
+      const raw = params.get('retorno');
+      const path = publicLegalReturnPath(raw);
+      return path === raw ? path : null;
+    })
+  ), { initialValue: null });
+
   closeDialog(): void {
-    this.router.navigateByUrl(this.fromRegistration() ? '/register/welcome' : '/').catch(() => undefined);
+    const destination = this.fromRegistration() ? '/register/welcome' : this.publicReturnPath() ?? '/' + PUBLIC_HOME_PATH;
+    this.router.navigateByUrl(destination).catch(() => undefined);
   }
 }

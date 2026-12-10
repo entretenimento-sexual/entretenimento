@@ -10,3 +10,14 @@ export function usesPublicAmbientPresentation(url: string | null | undefined): b
   const path = (url ?? '').split(/[?#]/, 1)[0];
   return isPublicHomeRoute(path) || path === '/login' || path === '/register' || path === '/register/enviar-link';
 }
+
+/** O visitante conhece a apresentação antes de iniciar o cadastro. */
+export function publicSignupLink(url: string | null | undefined): string {
+  return isPublicHomeRoute(url) ? '/register' : '/' + PUBLIC_HOME_PATH;
+}
+
+/** Somente caminhos públicos conhecidos; nunca propagar parâmetros ou destinos externos. */
+export function publicLegalReturnPath(url: string | null | undefined): string | null {
+  const path = (url ?? '').split(/[?#]/, 1)[0];
+  return usesPublicAmbientPresentation(path) ? path : null;
+}
