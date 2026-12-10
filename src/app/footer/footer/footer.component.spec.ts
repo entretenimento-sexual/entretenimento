@@ -1,7 +1,6 @@
 // src/app/footer/footer/footer.component.spec.ts
-import { NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { Router, provideRouter } from '@angular/router';
 import { AppRoutingModule } from '../../app-routing.module';
 import { FooterModule } from '../footer.module';
 import { FooterComponent } from './footer.component';
@@ -10,14 +9,29 @@ import { isPublicLegalDocument } from '../../core/services/autentication/auth/au
 describe('FooterComponent', () => {
   beforeEach(async () => {
     await TestBed.configureTestingModule({
-      declarations: [FooterComponent],
-      schemas: [NO_ERRORS_SCHEMA], // 👈 ignora componentes/inputs desconhecidos
+      imports: [FooterModule],
+      providers: [provideRouter([])],
     }).compileComponents();
   });
 
-  it('should create', () => {
+  it('renderiza uma composição institucional idêntica e sem links de autenticação', () => {
     const fixture = TestBed.createComponent(FooterComponent);
-    expect(fixture.componentInstance).toBeTruthy();
+    const page = fixture.nativeElement as HTMLElement;
+    for (const path of ['/inicio', '/login', '/register', '/register/enviar-link', '/register/continuar-por-email?oobCode=private', '/politica-de-cookies']) {
+      fixture.componentRef.setInput('currentUrl', path);
+      fixture.detectChanges();
+      expect(page.querySelectorAll('footer.public-footer')).toHaveLength(1);
+      expect(page.querySelector('app-contact-footer')).not.toBeNull();
+      expect(page.querySelector('app-copyright-footer')).not.toBeNull();
+      expect(page.querySelector('app-navigation-footer, .public-footer--compact')).toBeNull();
+      const links = Array.from(page.querySelectorAll<HTMLAnchorElement>('nav.legal-top a'));
+      expect(links.map(link => link.getAttribute('href')?.split('?')[0])).toEqual([
+        '/politica-de-privacidade', '/termos-e-condicoes', '/politica-de-cookies', '/solicitar-retirada-de-conteudo',
+      ]);
+      expect(page.querySelector('a[href="/login"], a[href="/register"], a[href="/inicio"]')).toBeNull();
+      expect(page.textContent).toContain('Todos os direitos reservados.');
+      expect(links.every(link => !link.href.includes('private'))).toBe(true);
+    }
   });
 });
 

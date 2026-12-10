@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, publicSignupLink, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
 describe('Public home preview route', () => {
   it('recognizes only the dedicated public preview path', () => {
@@ -19,14 +19,19 @@ describe('Public home preview route', () => {
       expect(usesPublicAmbientPresentation(url)).toBe(false);
     }
   });
-  it('keeps footer signup discovery and legal returns within the public journey', () => {
-    expect(publicSignupLink('/login?retomarCadastro=1')).toBe('/inicio');
-    expect(publicSignupLink('/inicio#home-title')).toBe('/register');
-    expect(publicSignupLink('/politica-de-privacidade')).toBe('/inicio');
+  it('keeps legal returns within the public journey', () => {
     expect(publicLegalReturnPath('/register/enviar-link?token=private')).toBe('/register/enviar-link');
     expect(publicLegalReturnPath('/inicio#home-title')).toBe('/inicio');
     for (const value of ['//external.example', 'https://external.example', '/register/welcome', '/dashboard/principal', null]) {
       expect(publicLegalReturnPath(value)).toBeNull();
+    }
+  });
+  it('monta o rodapé institucional na raiz, inclusive nas etapas do cadastro', () => {
+    for (const path of ['/inicio', '/login', '/register', '/register/enviar-link', '/register/continuar-por-email?oobCode=private', '/register/definir-senha', '/register/aceitar-termos', '/register/finalizar-cadastro', '/register/welcome', '/adulto/verificar-idade', '/termos-e-condicoes', '/politica-de-privacidade', '/politica-de-cookies', '/solicitar-retirada-de-conteudo']) {
+      expect(shouldHideFooter(path)).toBe(false);
+    }
+    for (const path of ['/dashboard/principal', '/conta?aba=seguranca', '/chat/abc', '/media', '/checkout', '/friends', '/billing/return']) {
+      expect(shouldHideFooter(path)).toBe(true);
     }
   });
   it('preserva a origem pública entre documentos sem transportar parâmetros privados', () => {

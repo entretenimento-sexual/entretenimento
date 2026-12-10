@@ -4,7 +4,6 @@ import { CommonModule } from '@angular/common';
 import { ContactFooterComponent } from './contact-footer/contact-footer.component';
 import { CopyrightFooterComponent } from './copyright-footer/copyright-footer.component';
 import { LegalFooterComponent } from './legal-footer/legal-footer.component';
-import { NavigationFooterComponent } from './navigation-footer/navigation-footer.component';
 import { FooterComponent } from './footer/footer.component';
 import { AuthenticatedFooterComponent } from './authenticated-footer/authenticated-footer.component';
 import { RouterModule } from '@angular/router';
@@ -14,7 +13,6 @@ import { RouterModule } from '@angular/router';
     ContactFooterComponent,
     CopyrightFooterComponent,
     LegalFooterComponent,
-    NavigationFooterComponent,
     FooterComponent,
     AuthenticatedFooterComponent,
   ],
@@ -23,7 +21,6 @@ import { RouterModule } from '@angular/router';
     ContactFooterComponent,
     CopyrightFooterComponent,
     LegalFooterComponent,
-    NavigationFooterComponent,
     FooterComponent,
     AuthenticatedFooterComponent,
   ],

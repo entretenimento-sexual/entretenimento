@@ -41,11 +41,13 @@ describe('Public home canonical boundary', () => {
     expect(css).toContain('object-fit: cover');
     expect(css).toContain('.home-hero::after');
     expect(shell).toContain('[class.public-home-header]="usesPublicAmbientPresentation(vm.currentUrl)"');
-    expect(root).toContain('[class.public-home-footer]="publicHomeFooter$ | async"');
+    expect(root.match(/<app-footer\b/g)).toHaveLength(1);
+    expect(root).toContain('[currentUrl]="(currentRouteUrl$ | async) ?? \'/\'"');
     for (const path of ['src/app/app.component.ts', '.github/visual-harness/explore-social-visual.app-component.ts']) {
-      expect(source(path)).toContain('readonly publicHomeFooter$');
-      expect(source(path)).toContain('usesPublicAmbientPresentation');
+      expect(source(path)).toContain('!shouldHideFooter(url)');
     }
+    expect(shell).not.toMatch(/<app-footer\b/);
+    expect(source('src/app/register-module/email-link/email-link-registration-page.component.html')).not.toMatch(/<app-footer\b/);
   });
 
   it('shares one photo with the public header and restores normal flow in contrast and expanded menus', () => {
@@ -108,7 +110,7 @@ describe('Public home canonical boundary', () => {
     expect(nav).toContain("this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH]");
   });
 
-  it('shares theme-aware forms without changing the ambient hero and preserves signup footer and contrast', () => {
+  it('shares theme-aware forms without changing the ambient hero and preserves the institutional footer', () => {
     const styles = source('src/styles/public-auth-presentation.css');
     const variables = source('src/styles/variables.css');
     const signup = source('src/app/register-module/register.component.css');
@@ -123,23 +125,25 @@ describe('Public home canonical boundary', () => {
     expect(signup).toContain(':host-context(html.high-contrast) .auth-container.signup-layout');
     expect(signup).toContain(':host-context(html.high-contrast) .signup-image');
     expect(login).toMatch(/:host-context\(html.high-contrast\) \.auth-container\.login-layout\s*\{[^}]*justify-items: center;/);
-    expect(shell).toContain('[class.public-home-footer]="usesPublicAmbientPresentation(vm.currentUrl)"');
-    expect(footer).toContain('--public-footer-compact-background: var(--public-footer-theme-surface);');
+    expect(shell).not.toMatch(/<app-footer\b/);
+    expect(footer).toContain('--public-footer-surface: var(--public-footer-theme-surface);');
+    expect(footer).not.toContain('public-footer--compact');
     expect(source('src/app/register-module/register.component.html')).toContain('Seu e-mail não é exibido no seu perfil.');
   });
 
-  it('inherits footer colors from the global theme for full and compact public footers', () => {
+  it('inherits footer colors from the global theme with no compact variant', () => {
     const variables = source('src/styles/variables.css');
     const footer = source('src/app/footer/footer-shared.css');
     expect(variables).toMatch(/:root\s*\{[^}]*--public-footer-theme-surface: var\(--public-presentation-base\);/);
     expect(variables).toMatch(/html\.high-contrast\s*\{[^}]*--public-footer-theme-surface: var\(--background-color\);[^}]*--public-footer-theme-text: var\(--text-color\);[^}]*--public-footer-theme-accent: var\(--primary-color\);[^}]*--public-footer-theme-border: var\(--text-color\);/);
     for (const [alias, token] of [
       ['surface', 'surface'], ['text', 'text'], ['accent', 'accent'],
-      ['border', 'border'], ['compact-background', 'surface'], ['compact-border', 'border'],
+      ['border', 'border'],
     ]) {
       expect(footer).toContain('--public-footer-' + alias + ': var(--public-footer-theme-' + token + ');');
     }
-    expect(footer).not.toContain(':host-context(html.high-contrast):host(.public-home-footer)');
+    expect(footer).not.toContain('public-home-footer');
+    expect(footer).not.toContain('public-footer--compact');
     expect(footer).toContain('color: var(--public-footer-text, var(--public-presentation-text));');
     expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, white)');
   });

@@ -1038,7 +1038,7 @@ describe('Canonical UI boundary', () => {
   });
 
 
-  it('mantém densidade de autenticação no componente proprietário', () => {
+  it('mantém densidade comum de autenticação em uma única folha compartilhada', () => {
     const globalStyles = source('src/styles.css');
     const loginStyles = source(
       'src/app/authentication/login-component/login-component.css'
@@ -1049,8 +1049,15 @@ describe('Canonical UI boundary', () => {
 
     expect(globalStyles).not.toContain('Auth form density');
     expect(globalStyles).not.toContain('Auth visual parity');
-    expect(loginStyles).toContain('Auth density canônica — ownership local');
-    expect(registerStyles).toContain('Auth density canônica — ownership local');
+    const common = source('src/styles/public-auth-form.css');
+    expect(common).toContain('--public-auth-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));');
+    expect(common).toMatch(/^\.app-control\s*\{/m);
+    for (const styles of [loginStyles, registerStyles]) {
+      expect(styles).not.toMatch(/^\.app-control\s*\{/m);
+    }
+    for (const path of ['src/app/authentication/login-component/login-component.ts', 'src/app/register-module/register.component.ts']) {
+      expect(source(path)).toContain('styles/public-auth-form.css');
+    }
   });
 
 
@@ -1074,7 +1081,7 @@ describe('Canonical UI boundary', () => {
     expect(login).toContain('[attr.srcset]="ambientScene.desktopSrc"');
     expect(source('src/app/core/domain/platform-identity/public-ambient-scene.ts')).toContain('assets/registration/signup-shadow.webp');
     expect(login).toContain('Plataforma exclusiva para maiores de 18 anos.');
-    expect(loginStyles).toContain('min-inline-size: var(--tap-target, 44px);');
+    expect(source('src/styles/public-auth-form.css')).toContain('min-inline-size: var(--tap-target, 44px);');
     expect(loginStyles).toContain('.forgot-password:focus-visible');
     expect(loginStyles).not.toContain('0 24px 70px');
   });

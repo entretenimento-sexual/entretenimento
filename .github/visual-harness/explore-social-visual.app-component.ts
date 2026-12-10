@@ -1,4 +1,4 @@
-import { usesPublicAmbientPresentation } from './public-home/public-home-route';
+import { shouldHideFooter } from './public-home/public-home-route';
 import { skipToMainContent as focusMainContent } from './shared/navigation/skip-to-main-content';
 import { Component } from '@angular/core';
 import { NavigationEnd, Router } from '@angular/router';
@@ -64,42 +64,11 @@ export class AppComponent {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  readonly publicHomeFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
-    map(usesPublicAmbientPresentation),
-    distinctUntilChanged()
-  );
-
   readonly showFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
-    map((url) => !this.shouldHideFooter(url)),
+    map((url) => !shouldHideFooter(url)),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
   constructor(private readonly router: Router) {}
-
-  private shouldHideFooter(url: string): boolean {
-    const clean = this.normalizeUrl(url);
-
-    return [
-      '/admin-dashboard',
-      '/billing',
-      '/chat',
-      '/checkout',
-      '/dashboard',
-      '/descobrir',
-      '/friends',
-      '/media',
-      '/notificacoes',
-      '/outro-perfil',
-      '/perfil',
-      '/preferencias',
-      '/principal',
-      '/profile-list',
-      '/subscription-plan',
-    ].some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
-  }
-
-  private normalizeUrl(url: string): string {
-    return String(url ?? '').trim().split('?')[0].split('#')[0] || '/';
-  }
 }

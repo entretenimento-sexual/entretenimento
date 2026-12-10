@@ -264,10 +264,12 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
     bodyHeight: document.documentElement.clientHeight,
     photoSource: document.querySelector('.signup-backdrop')?.currentSrc.endsWith('signup-shadow.webp'),
     footerCount: document.querySelectorAll('.public-footer').length,
-    footer: document.querySelector('.public-footer--compact')?.getBoundingClientRect().toJSON(),
-    footerDocs: Array.from(document.querySelectorAll('.public-footer--compact nav.legal-top a'), link => new URL(link.href).pathname),
-    termsReturn: new URL(Array.from(document.querySelectorAll('.public-footer--compact nav.legal-top a')).find(link => new URL(link.href).pathname === '/termos-e-condicoes').href).searchParams.get('retorno'),
+    footer: document.querySelector('.public-footer')?.getBoundingClientRect().toJSON(),
+    footerDocs: Array.from(document.querySelectorAll('.public-footer nav.legal-top a'), link => new URL(link.href).pathname),
+    termsReturn: new URL(Array.from(document.querySelectorAll('.public-footer nav.legal-top a')).find(link => new URL(link.href).pathname === '/termos-e-condicoes').href).searchParams.get('retorno'),
     formStart: document.querySelector('.form-container')?.getBoundingClientRect().left ?? 0,
+    formBottom: document.querySelector('.form-container')?.getBoundingClientRect().bottom ?? 0,
+    footerRoot: !!document.querySelector('app-root > app-footer .public-footer'),
     formHeight: document.querySelector('.form-container')?.getBoundingClientRect().height ?? 0,
     nicknameRow: Math.abs(
       (document.querySelector('#apelidoPrincipal')?.getBoundingClientRect().top ?? 0) -
@@ -288,14 +290,17 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
       : !metrics.nicknameVisible || metrics.emailVisible || !metrics.nicknameRow)) {
     throw new Error('Desktop must show exactly the fields for the first signup step');
   }
-  if (!metrics.photoSource || !metrics.viewportImage || Math.abs(metrics.viewportImage.width - metrics.bodyWidth) > 1 || Math.abs(metrics.viewportImage.height - metrics.bodyHeight) > 1) {
-    throw new Error('Desktop must show the photographic background across the viewport');
+  // The institutional footer now follows the entire public surface, rather than
+  // consuming space inside the initial viewport. Photo paint/framing remains checked separately.
+  if (!metrics.photoSource || !metrics.viewportImage || Math.abs(metrics.viewportImage.width - metrics.bodyWidth) > 1 ||
+      Math.abs(metrics.viewportImage.top) > 2 || metrics.viewportImage.bottom < metrics.viewportHeight - 2) {
+    throw new Error('Desktop must show the photographic background across the first viewport: ' + JSON.stringify(metrics));
   }
-  if (Math.abs(metrics.viewportImage.bottom - metrics.viewportHeight) > 2 ||
-      metrics.footerCount !== 1 || !metrics.footer || Math.abs(metrics.footer.bottom - metrics.viewportHeight) > 2 ||
-      metrics.footer.height > 60 || metrics.footerDocs.length !== 4 || metrics.termsReturn !== '/register' ||
+  if (metrics.footerCount !== 1 || !metrics.footerRoot || !metrics.footer ||
+      Math.abs(metrics.footer.top - metrics.viewportImage.bottom) > 2 || metrics.footer.top < metrics.formBottom ||
+      metrics.footerDocs.length !== 4 || metrics.termsReturn !== '/register' ||
       metrics.footerDocs.some(path => !['/politica-de-privacidade', '/termos-e-condicoes', '/politica-de-cookies', '/solicitar-retirada-de-conteudo'].includes(path))) {
-    throw new Error('Desktop signup must show the compact legal footer and the photo within the first viewport');
+    throw new Error('Desktop institutional footer must follow the complete signup surface: ' + JSON.stringify(metrics));
   }
   if (!metrics.formHeight || metrics.formHeight > 420) {
     throw new Error('Desktop signup form must stay compact');
@@ -331,7 +336,7 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
       viewportImage: document.querySelector('.signup-image')?.getBoundingClientRect().toJSON(),
       bodyWidth: document.documentElement.clientWidth,
       bodyHeight: document.documentElement.clientHeight,
-      footer: document.querySelector('.public-footer--compact')?.getBoundingClientRect().toJSON(),
+      footer: document.querySelector('.public-footer')?.getBoundingClientRect().toJSON(),
       formBottom: formRect?.bottom,
       formStart: formRect?.top ?? 0,
       formHeight: formRect?.height ?? 0,
@@ -345,13 +350,13 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   if (metrics.scrollWidth > metrics.viewportWidth + 1) {
     throw new Error('Mobile initial state has horizontal overflow');
   }
-  if (!metrics.viewportImage || Math.abs(metrics.viewportImage.width - metrics.bodyWidth) > 1 || Math.abs(metrics.viewportImage.height - metrics.bodyHeight) > 1 || metrics.formStart < 190) {
-    throw new Error('Mobile must show the artwork across the viewport and leave it visible above the form');
+  if (!metrics.viewportImage || Math.abs(metrics.viewportImage.width - metrics.bodyWidth) > 1 ||
+      Math.abs(metrics.viewportImage.top) > 2 || metrics.viewportImage.bottom < metrics.viewportHeight - 2 || metrics.formStart < 190) {
+    throw new Error('Mobile must show the artwork across the first viewport and above the form: ' + JSON.stringify(metrics));
   }
-  if (Math.abs(metrics.viewportImage.bottom - metrics.viewportHeight) > 2 || !metrics.footer ||
-      Math.abs(metrics.footer.bottom - metrics.viewportHeight) > 2 || metrics.footer.top < metrics.formBottom ||
-      metrics.footer.height > 94) {
-    throw new Error('Mobile signup must fit the compact legal footer below the form within the first viewport');
+  if (!metrics.footer || Math.abs(metrics.footer.top - metrics.viewportImage.bottom) > 2 ||
+      metrics.footer.top < metrics.formBottom) {
+    throw new Error('Mobile institutional footer must follow the complete signup surface: ' + JSON.stringify(metrics));
   }
   if (!metrics.formVisible || !metrics.submitVisible || !metrics.formHeight || metrics.formHeight > 435) {
     throw new Error('Mobile initial registration form is incomplete');
@@ -368,18 +373,20 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   await page.locator('#privacy-title').waitFor({ state: 'visible' });
   await page.getByRole('link', { name: 'Voltar', exact: true }).click();
   await page.waitForURL(url => url.pathname === '/register');
-  await page.locator('.public-footer--compact').waitFor({ state: 'visible' });
+  await page.locator('.public-footer').waitFor({ state: 'visible' });
 
   await page.setViewportSize({ width: 390, height: 500 });
-  await page.locator('.public-footer--compact').scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const initialPhotoBottom = await page.locator('.signup-image').evaluate(el => el.getBoundingClientRect().bottom);
+  await page.locator('.public-footer').scrollIntoViewIfNeeded();
   const scrolled = await page.evaluate(() => {
     const photo = document.querySelector('.signup-image').getBoundingClientRect();
-    const footer = document.querySelector('.public-footer--compact').getBoundingClientRect();
-    return { y: window.scrollY, height: innerHeight, photoBottom: photo.bottom, footerBottom: footer.bottom };
+    const footer = document.querySelector('.public-footer').getBoundingClientRect();
+    return { y: window.scrollY, height: innerHeight, photoBottom: photo.bottom, footerTop: footer.top, footerBottom: footer.bottom };
   });
-  if (scrolled.y <= 0 || Math.abs(scrolled.photoBottom + scrolled.y - scrolled.height) > 2 ||
-      scrolled.photoBottom >= scrolled.height || scrolled.footerBottom > scrolled.height + 1) {
-    throw new Error('The photo must scroll with the document and stop at the first viewport boundary');
+  if (scrolled.y <= 0 || Math.abs(scrolled.photoBottom + scrolled.y - initialPhotoBottom) > 2 ||
+      Math.abs(scrolled.photoBottom - scrolled.footerTop) > 2 || scrolled.footerBottom > scrolled.height + 1) {
+    throw new Error('The photo must scroll with the document and end before the reachable institutional footer: ' + JSON.stringify(scrolled));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.scrollTo(0, 0));
@@ -569,10 +576,10 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
     if (!before || !after || Math.abs(before.x - after.x) > 2 || Math.abs(before.width - after.width) > 2) {
       throw new Error('Opening the confirmation link changed the desktop card layout');
     }
-    if (await page.locator('.public-footer--compact').count() !== 1 ||
+    if (await page.locator('app-root > app-footer .public-footer').count() !== 1 ||
         await page.locator('.public-footer').count() !== 1 ||
         !(await page.locator('app-register-progress [aria-current=step]').textContent()).includes('18+')) {
-      throw new Error('Link return must retain the compact legal footer and show the adult declaration step');
+      throw new Error('Link return must retain the root institutional footer and show the adult declaration step');
     }
     const checkPhoto = async (filename) => {
       const photo = page.locator('.email-link-photo');
@@ -581,7 +588,7 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
         asset: new URL(image.currentSrc).pathname,
         photo: image.getBoundingClientRect().toJSON(),
         navbarBottom: document.querySelector('app-navbar').getBoundingClientRect().bottom,
-        footerBottom: document.querySelector('.public-footer--compact').getBoundingClientRect().bottom,
+        footerTop: document.querySelector('.public-footer').getBoundingClientRect().top,
         viewport: document.documentElement.clientWidth,
         viewportHeight: window.innerHeight,
         pageWidth: document.documentElement.scrollWidth,
@@ -589,11 +596,11 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
       }));
       if (!metrics.asset.endsWith(filename) || metrics.objectFit !== 'cover' ||
           Math.abs(metrics.photo.top - metrics.navbarBottom) > 2 ||
-          Math.abs(metrics.photo.bottom - metrics.footerBottom) > 2 ||
+          Math.abs(metrics.photo.bottom - metrics.footerTop) > 2 ||
           metrics.photo.bottom < metrics.viewportHeight - 2 ||
           Math.abs(metrics.photo.left) > 2 || Math.abs(metrics.photo.right - metrics.viewport) > 2 ||
           metrics.pageWidth > metrics.viewport + 1) {
-        throw new Error('Link return photo must cover the viewport below the navbar and behind the footer');
+        throw new Error('Link return photo must cover the viewport below the navbar and end before the institutional footer');
       }
     };
     await checkPhoto('signup-email-link-wide.webp');
@@ -1070,6 +1077,40 @@ async (page) => {
     await route(path);
   };
   const footer = () => page.locator('.public-footer');
+  const footerSignature = async () => {
+    if (await footer().count() !== 1 || await page.locator('app-root > app-footer .public-footer').count() !== 1) {
+      throw new Error('Public footer must be mounted exactly once by the root');
+    }
+    return footer().evaluate(el => {
+      const docs = Array.from(el.querySelectorAll('nav.legal-top a'), link => new URL(link.href).pathname);
+      const expected = ['/politica-de-privacidade', '/termos-e-condicoes', '/politica-de-cookies', '/solicitar-retirada-de-conteudo'];
+      if (JSON.stringify(docs) !== JSON.stringify(expected) ||
+          el.querySelector('app-navigation-footer, .public-footer--compact, a[href="/login"], a[href="/register"], a[href="/inicio"]') ||
+          !el.querySelector('app-contact-footer') || !el.querySelector('app-copyright-footer') ||
+          !el.textContent.includes('Todos os direitos reservados.')) {
+        throw new Error('Public footer composition is not institutional: ' + el.textContent);
+      }
+      const style = getComputedStyle(el);
+      return {
+        docs,
+        text: el.textContent.replace(/\s+/g, ' ').trim(),
+        background: style.backgroundColor,
+        color: style.color,
+        gap: style.gap,
+        padding: style.padding,
+        border: style.borderBlockStart,
+        links: Array.from(el.querySelectorAll('a'), link => ({
+          color: getComputedStyle(link).color,
+          size: getComputedStyle(link).fontSize,
+          height: getComputedStyle(link).minBlockSize,
+        })),
+      };
+    });
+  };
+  const assertFooter = async expected => {
+    const actual = await footerSignature();
+    if (JSON.stringify(expected) !== JSON.stringify(actual)) throw new Error('Public footer differs: ' + JSON.stringify({ expected, actual }));
+  };
   const login = () => page.locator('.login-layout');
   const signup = () => page.locator('.signup-layout');
   const setTheme = async (dark, contrast, mobile) => {
@@ -1122,6 +1163,7 @@ async (page) => {
       await clickLink(footer(), label, path);
       const legalOrigin = await page.evaluate(() => new URLSearchParams(location.search).get('retorno'));
       if (legalOrigin !== origin) throw new Error('Wrong legal origin: ' + page.url());
+      await footerSignature();
       await page.getByRole(role, { name: back, exact: true }).click();
       await route(origin);
     }
@@ -1135,17 +1177,11 @@ async (page) => {
       await login().locator('.form-container').waitFor();
       await setTheme(dark, contrast, mobile);
       const first = await metrics(login());
+      const canonicalFooter = await footerSignature();
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-login.png', fullPage: true });
       if (!dark && !contrast) {
         await checkDocs('/login');
-        await clickLink(footer(), 'Criar conta', '/inicio');
-        await clickLink(footer(), 'Criar conta', '/register');
-        await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
-        // Email-first resumes with retomarCadastro=1; reopen the normal guest login
-        // before testing the separate signup discovery action.
-        await page.goto(base + '/login');
-        await login().locator('.form-container').waitFor();
-        await setTheme(dark, contrast, mobile);
+        // Authentication actions now live only in the page and header, never the footer.
         const navbar = page.locator('app-navbar');
         if (mobile) await navbar.locator('.account-mobile-toggle').click();
         await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Cadastre-se', '/inicio');
@@ -1158,11 +1194,13 @@ async (page) => {
       }
       await clickLink(login(), 'Cadastre-se', '/inicio');
       await page.locator('#home-title').waitFor();
+      await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-home.png', fullPage: true });
       if (!dark && !contrast) await checkDocs('/inicio');
       await page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }).click();
       await route('/register');
       const second = await metrics(signup());
+      await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-register.png', fullPage: true });
       if (first.overflow || second.overflow || Math.abs(first.width - second.width) > 2 ||
           JSON.stringify(first.card) !== JSON.stringify(second.card) ||
@@ -1174,12 +1212,12 @@ async (page) => {
       await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4 };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;

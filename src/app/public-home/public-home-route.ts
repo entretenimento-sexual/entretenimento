@@ -11,11 +11,6 @@ export function usesPublicAmbientPresentation(url: string | null | undefined): b
   return isPublicHomeRoute(path) || path === '/login' || path === '/register' || path === '/register/enviar-link';
 }
 
-/** O visitante conhece a apresentação antes de iniciar o cadastro. */
-export function publicSignupLink(url: string | null | undefined): string {
-  return isPublicHomeRoute(url) ? '/register' : '/' + PUBLIC_HOME_PATH;
-}
-
 /** Somente caminhos públicos conhecidos; nunca propagar parâmetros ou destinos externos. */
 export function publicLegalReturnPath(url: string | null | undefined): string | null {
   const path = (url ?? '').split(/[?#]/, 1)[0];
@@ -47,4 +42,27 @@ export function publicLegalQueryParams(url: string | null | undefined): { retorn
 export function publicLegalQueryParamsFromReturn(raw: string | null | undefined): { retorno: string } | null {
   const path = publicLegalReturnPath(raw);
   return path !== null && path === raw ? { retorno: path } : null;
+}
+
+/** O rodapé institucional pertence à raiz; áreas de produto têm rodapé próprio. */
+export function shouldHideFooter(url: string | null | undefined): boolean {
+  const clean = String(url ?? '').trim().split(/[?#]/, 1)[0] || '/';
+  return [
+    '/admin-dashboard',
+    '/billing',
+    '/chat',
+    '/checkout',
+    '/conta',
+    '/dashboard',
+    '/descobrir',
+    '/friends',
+    '/media',
+    '/notificacoes',
+    '/outro-perfil',
+    '/perfil',
+    '/preferencias',
+    '/principal',
+    '/profile-list',
+    '/subscription-plan',
+  ].some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
 }

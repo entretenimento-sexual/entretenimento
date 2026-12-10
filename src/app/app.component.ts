@@ -26,8 +26,7 @@ import { LogoutService } from './core/services/autentication/auth/logout.service
 import { AuthOrchestratorService } from './core/services/autentication/auth/auth-orchestrator.service';
 import { AuthDebugService } from './core/services/util-service/auth-debug.service';
 import { environment } from 'src/environments/environment';
-import { usesPublicAmbientPresentation } from './public-home/public-home-route';
-import { usesRegistrationPresentation } from './register-module/data-access/register-flow.model';
+import { shouldHideFooter } from './public-home/public-home-route';
 import { PresenceOrchestratorService } from './core/services/presence/presence-orchestrator.service';
 import { PlatformSubscriptionAccessService } from './core/services/subscriptions/platform-subscription-access.service';
 import { RouterDiagnosticsService } from './core/services/util-service/router-diagnostics.service';
@@ -77,13 +76,8 @@ export class AppComponent implements OnInit {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  readonly publicHomeFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
-    map(usesPublicAmbientPresentation),
-    distinctUntilChanged()
-  );
-
   readonly showFooter$: Observable<boolean> = this.currentRouteUrl$.pipe(
-    map((url) => !this.shouldHideFooter(url)),
+    map((url) => !shouldHideFooter(url)),
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
@@ -111,36 +105,5 @@ export class AppComponent implements OnInit {
     this.presenceOrchestrator.start();
     this.subscriptionReconciliation.start();
     this.subscriptionAccess.start();
-  }
-
-  private shouldHideFooter(url: string): boolean {
-    const clean = this.normalizeUrl(url);
-
-    if (usesRegistrationPresentation(clean)) return true;
-
-    // O footer público/marketing não pertence às áreas de produto autenticadas.
-    // O LayoutShell fornece um footer compacto para essas telas.
-    return [
-      '/admin-dashboard',
-      '/billing',
-      '/chat',
-      '/checkout',
-      '/conta',
-      '/dashboard',
-      '/descobrir',
-      '/friends',
-      '/media',
-      '/notificacoes',
-      '/outro-perfil',
-      '/perfil',
-      '/preferencias',
-      '/principal',
-      '/profile-list',
-      '/subscription-plan',
-    ].some((prefix) => clean === prefix || clean.startsWith(`${prefix}/`));
-  }
-
-  private normalizeUrl(url: string): string {
-    return String(url ?? '').trim().split('?')[0].split('#')[0] || '/';
   }
 }

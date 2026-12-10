@@ -330,7 +330,7 @@ describe('AppComponent', () => {
 
     await fixture.ngZone!.run(() => router.navigateByUrl('/register?source=home'));
     fixture.detectChanges();
-    await expect(firstValueFrom(component.showFooter$)).resolves.toBe(false);
+    await expect(firstValueFrom(component.showFooter$)).resolves.toBe(true);
 
     await fixture.ngZone!.run(() => router.navigateByUrl('/register/welcome'));
     fixture.detectChanges();

@@ -77,7 +77,4 @@
     [friendRequestsCount]="vm.friendRequestsCount"
   ></app-mobile-bottom-nav>
 
-  @if (usesRegistrationPresentation(vm.currentUrl) && !isRegistrationEmailLinkStep(vm.currentUrl)) {
-    <app-footer [compact]="true" [currentUrl]="vm.currentUrl" [class.public-home-footer]="usesPublicAmbientPresentation(vm.currentUrl)" />
-  }
 </div>
