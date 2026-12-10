@@ -1,4 +1,23 @@
-/* Controles e geometria canônicos; importado somente pelo login e cadastro inicial. */
+/* Controles e geometria canônicos da autenticação pública. */
+
+/* O cadastro inicial e o retorno do link compartilham a mesma coluna,
+   largura e margem direita. Cada página conserva a própria fotografia. */
+:where(.auth-container):is(.signup-layout, .email-link-layout) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, min(44vw, var(--public-auth-form-max-inline-size)));
+  align-items: center;
+  gap: 1rem clamp(1.5rem, 4vw, 4rem);
+  padding: clamp(1rem, 4vw, 3rem);
+  padding-block-end: 1rem;
+  padding-inline-end: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2 + clamp(1rem, 5vw, 3rem)));
+  min-inline-size: 0;
+  font-family: var(--font-family-primary);
+}
+
+:where(.signup-layout, .email-link-layout) > .form-container {
+  grid-column: 2;
+  justify-self: end;
+}
 .form-container {
   position: relative;
   box-sizing: border-box;

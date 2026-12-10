@@ -17,24 +17,12 @@
   min-inline-size: 0;
 }
 
-.auth-container {
-  display: grid;
-  align-items: center;
-  gap: 1rem clamp(1.5rem, 4vw, 4rem);
-  padding: clamp(1rem, 4vw, 3rem);
-  padding-block-end: 1rem;
-  background: transparent;
-  font-family: var(--font-family-primary);
-}
-
 .signup-layout {
   position: relative;
   isolation: isolate;
   box-sizing: border-box;
   min-inline-size: 0;
-  grid-template-columns: minmax(0, 1fr) minmax(0, min(44vw, var(--public-auth-form-max-inline-size)));
   padding-block-start: calc(clamp(1rem, 4vw, 3rem) + var(--public-home-header-overlap, 0px));
-  padding-inline-end: max(clamp(1rem, 5vw, 3rem), calc((100% - 72rem) / 2 + clamp(1rem, 5vw, 3rem)));
   background: var(--public-presentation-base);
 }
 
@@ -103,9 +91,7 @@
 }
 
 .form-container {
-  grid-column: 2;
   overflow: visible;
-  justify-self: end;
 }
 
 .signup-resume {

@@ -1,3 +1,26 @@
+:host {
+  display: grid;
+  flex: 1;
+  min-inline-size: 0;
+}
+
+.auth-container.email-link-layout {
+  background: transparent;
+}
+
+.email-link-layout form {
+  display: grid;
+  gap: var(--space-1);
+  min-inline-size: 0;
+  margin: 0;
+}
+
+.email-link-layout .field-hint {
+  color: var(--text-muted, var(--text-color));
+  font-size: var(--font-size-help, 0.82rem);
+  line-height: 1.4;
+}
+
 .email-link-page {
   position: relative;
   isolation: isolate;
@@ -29,14 +52,16 @@
   content: '';
 }
 
-@media (max-width: 1000px), (max-aspect-ratio: 5/4) {
+@media (width < 52rem), (aspect-ratio <= 7/5) {
   .auth-container.email-link-layout {
+    grid-template-columns: minmax(0, 1fr);
     align-items: end;
     padding-block: clamp(10rem, 35svh, 22rem) 1rem;
+    padding-inline: clamp(1rem, 5vw, 3rem);
   }
 
   .email-link-layout .form-container {
-    inline-size: min(100%, 390px);
+    grid-column: 1;
     justify-self: center;
   }
 
@@ -60,30 +85,21 @@
 }
 
 .email-link-declaration {
+  display: flex;
   align-items: center;
-  min-block-size: 44px;
+  min-block-size: var(--tap-target, 44px);
+  margin: 0;
+  padding: var(--space-2);
+  border: 1px solid var(--surface-border);
+  border-radius: var(--control-radius, 8px);
+  font-size: 0.88rem;
+  line-height: 1.45;
   cursor: pointer;
 }
 
 .email-link-declaration input {
   margin: 0;
   accent-color: var(--primary-color);
-}
-
-.email-link-layout .password-field .app-control {
-  padding-inline-end: 3rem;
-}
-
-.email-link-layout .password-field .toggle-input {
-  inset-inline-end: 0;
-  inline-size: 44px;
-  block-size: 44px;
-  cursor: pointer;
-}
-
-.email-link-layout .password-field .toggle-input:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: -3px;
 }
 
 .email-link-actions {
@@ -120,4 +136,15 @@
   border-color: var(--primary-color);
   background: var(--primary-color);
   color: var(--button-text-color);
+}
+
+:host-context(html.high-contrast) .auth-container.email-link-layout {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: center;
+  padding: var(--space-5) clamp(1rem, 5vw, 3rem);
+}
+
+:host-context(html.high-contrast) .email-link-layout .form-container {
+  grid-column: 1;
+  justify-self: center;
 }

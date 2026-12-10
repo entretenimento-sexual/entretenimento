@@ -180,7 +180,13 @@ describe('Public home canonical boundary', () => {
     const login = source('src/app/authentication/login-component/login-component.css');
     expect(variables).toContain('--public-auth-form-max-inline-size: 440px;');
     expect(source('src/styles/public-auth-form.css')).toContain('inline-size: min(100%, var(--public-auth-form-max-inline-size));');
-    expect(signup).toContain('min(44vw, var(--public-auth-form-max-inline-size))');
+    const common = source('src/styles/public-auth-form.css');
+    expect(common).toContain(':where(.auth-container):is(.signup-layout, .email-link-layout)');
+    expect(common).toContain('min(44vw, var(--public-auth-form-max-inline-size))');
+    const linkPage = source('src/app/register-module/email-link/email-link-registration-page.component.ts');
+    expect(linkPage).toContain('public-auth-form.css');
+    expect(linkPage).not.toContain('../register.component.css');
+    expect(signup).not.toContain('min(44vw, var(--public-auth-form-max-inline-size))');
     expect(login).not.toMatch(/^\.form-container\s*\{/m);
     expect(signup).toContain('var(--public-presentation-base) var(--signup-photo-top),');
     expect(signup).toContain('inset-block-start: var(--signup-photo-top);');

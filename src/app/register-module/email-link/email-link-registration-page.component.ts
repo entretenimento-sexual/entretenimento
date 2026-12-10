@@ -24,7 +24,7 @@ type LinkMode = 'confirm' | 'password' | 'unavailable';
   selector: 'app-email-link-registration-page',
   imports: [ReactiveFormsModule, RouterLink, NgTemplateOutlet, RegisterProgressComponent],
   templateUrl: './email-link-registration-page.component.html',
-  styleUrls: ['../../../styles/public-auth-presentation.css', '../register.component.css', './email-link-registration-page.component.css'],
+  styleUrls: ['../../../styles/public-auth-presentation.css', '../../../styles/public-auth-form.css', './email-link-registration-page.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class EmailLinkRegistrationPageComponent {

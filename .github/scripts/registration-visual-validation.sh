@@ -583,7 +583,7 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
     }
     const after = await page.locator('.form-container').boundingBox();
     if (!before || !after || Math.abs(before.x - after.x) > 2 || Math.abs(before.width - after.width) > 2) {
-      throw new Error('Opening the confirmation link changed the desktop card layout');
+      throw new Error('Opening the confirmation link changed the desktop card layout: ' + JSON.stringify({ before, after }));
     }
     if (await page.locator('app-root > app-footer .public-footer').count() !== 1 ||
         await page.locator('.public-footer').count() !== 1 ||
