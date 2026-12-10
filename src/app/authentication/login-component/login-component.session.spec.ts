@@ -77,6 +77,8 @@ describe('LoginComponent e sessão compartilhada', () => {
             canMatch: [guestOnlyCanMatch],
             canActivate: [guestOnlyCanActivate],
           },
+          { path: 'inicio', component: DestinationComponent, canActivate: [guestOnlyCanActivate] },
+          { path: 'register', component: DestinationComponent, canMatch: [guestOnlyCanMatch], canActivate: [guestOnlyCanActivate] },
           { path: 'conta', component: DestinationComponent },
           { path: 'dashboard/principal', component: DestinationComponent },
           {
@@ -139,6 +141,17 @@ describe('LoginComponent e sessão compartilhada', () => {
       filter((event) => event instanceof NavigationEnd && event.urlAfterRedirects === destination)
     ));
   }
+
+  it('abre cadastro e home pelos links existentes do login com os guards de visitante ativos', async () => {
+    for (const destination of ['/register', '/inicio']) {
+      await harness.navigateByUrl('/login', LoginComponent);
+      const link = harness.routeNativeElement?.querySelector('a[href="' + destination + '"]') as HTMLAnchorElement | null;
+      expect(link).not.toBeNull();
+      link!.click();
+      await vi.waitFor(() => expect(router.url).toBe(destination));
+      expect(login$).not.toHaveBeenCalled();
+    }
+  });
 
   it('anuncia identidade confirmada antes do perfil e oferece retomar sem senha se a navegação falhar', async () => {
     const login = await harness.navigateByUrl(attempt, LoginComponent);

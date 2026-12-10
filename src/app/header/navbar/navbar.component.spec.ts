@@ -97,6 +97,8 @@ describe('NavbarComponent', () => {
         DummyRouteComponent,
         RouterTestingModule.withRoutes([
           { path: 'login', component: DummyRouteComponent },
+          { path: 'inicio', component: DummyRouteComponent },
+          { path: 'register', component: DummyRouteComponent },
         ]),
       ],
       providers: [
@@ -164,6 +166,37 @@ describe('NavbarComponent', () => {
     fixture.detectChanges();
 
     expect(component.isLoginPage).toBe(true);
+  });
+
+  it('navega pelos links públicos existentes no header desktop sem adicionar opções', async () => {
+    await router.navigateByUrl('/inicio');
+    fixture.detectChanges();
+    const click = async (selector: string, destination: string) => {
+      const link = fixture.nativeElement.querySelector(selector) as HTMLAnchorElement | null;
+      expect(link).not.toBeNull();
+      expect(link?.getAttribute('href')).toBe(destination);
+      link!.click();
+      await vi.waitFor(() => expect(router.url).toBe(destination));
+      fixture.detectChanges();
+    };
+
+    await click('.navbar-menu a[href="/login"]', '/login');
+    await click('.navbar-menu a[href="/register"]', '/register');
+    await click('.navbar-menu a[href="/login"]', '/login');
+    await click('.navbar-brand', '/inicio');
+  });
+
+  it('navega pelo menu mobile existente e fecha o painel ao selecionar a rota', async () => {
+    await router.navigateByUrl('/login');
+    component.isMobileMenuViewport = true;
+    component.toggleMobileMenu();
+    fixture.detectChanges();
+    const link = fixture.nativeElement.querySelector('.navbar-mobile-panel a[href="/register"]') as HTMLAnchorElement | null;
+    expect(link).not.toBeNull();
+    link!.click();
+    await vi.waitFor(() => expect(router.url).toBe('/register'));
+    fixture.detectChanges();
+    expect(component.isMobileMenuOpen).toBe(false);
   });
 
   it('mantém Meu perfil na rota canônica sem UID', () => {

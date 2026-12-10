@@ -59,12 +59,13 @@
   box-sizing: border-box;
   inline-size: min(100%, 440px);
   min-inline-size: 0;
-  padding: clamp(1.125rem, 2.8vw, 1.65rem);
+  --login-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));
+  padding: clamp(1rem, 2vw, 1.375rem);
   text-align: left;
 }
 
 .auth-intro {
-  margin-block-end: 1rem;
+  margin-block-end: var(--space-2);
 }
 
 .auth-intro h1 {
@@ -80,6 +81,7 @@
 
 .auth-intro .auth-age-notice {
   font-weight: var(--font-weight-label, 800);
+  font-size: var(--font-size-help, 0.82rem);
 }
 
 .auth-intro .app-action {
@@ -88,7 +90,7 @@
 
 .form {
   display: grid;
-  gap: 0.62rem;
+  gap: var(--space-1);
 }
 
 .sr-only {
@@ -116,8 +118,13 @@
   box-sizing: border-box;
   display: block;
   width: 100%;
-  min-height: var(--tap-target, 44px);
-  padding: 0.65rem var(--control-padding-inline, 12px);
+  block-size: var(--login-control-height);
+  min-block-size: var(--login-control-height);
+  min-height: var(--login-control-height);
+  padding-block: 0;
+  padding-inline: var(--control-padding-inline, 12px);
+  line-height: normal;
+  font: inherit;
   border-color: var(--surface-border);
   background: color-mix(in oklab, var(--background-color) 94%, white 6%);
 }
@@ -138,6 +145,8 @@
 .password-field {
   position: relative;
   min-inline-size: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .password-field .app-control {
@@ -154,8 +163,9 @@
   place-items: center;
   inline-size: var(--tap-target, 44px);
   min-inline-size: var(--tap-target, 44px);
-  block-size: var(--tap-target, 44px);
-  min-block-size: var(--tap-target, 44px);
+  block-size: var(--login-control-height);
+  min-block-size: var(--login-control-height);
+  box-sizing: border-box;
   padding: 0;
   border: 1px solid transparent;
   border-radius: var(--control-radius, 8px);
@@ -232,7 +242,9 @@
 .button-container .app-action,
 .btn-google {
   width: 100%;
-  min-height: var(--tap-target, 44px);
+  box-sizing: border-box;
+  min-block-size: var(--login-control-height);
+  min-height: var(--login-control-height);
   border-radius: var(--control-radius, 8px);
   font-weight: var(--font-weight-action, 700);
 }
@@ -240,7 +252,7 @@
 .auth-divider {
   display: flex;
   align-items: center;
-  gap: 0.75rem;
+  gap: var(--space-2);
   color: var(--text-muted, var(--text-color));
   font-size: 0.84rem;
 }
@@ -258,6 +270,8 @@
   background: transparent;
   color: var(--text-color);
   font: inherit;
+  padding-block: var(--space-1);
+  padding-inline: var(--control-padding-inline, 12px);
   font-weight: var(--font-weight-action, 700);
   display: inline-flex;
   align-items: center;

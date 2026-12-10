@@ -143,4 +143,20 @@ describe('Public home canonical boundary', () => {
     expect(footer).toContain('color: var(--public-footer-text, var(--public-presentation-text));');
     expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, white)');
   });
+
+  it('uses one canonical height for both login fields and the password visibility control', () => {
+    const login = source('src/app/authentication/login-component/login-component.html');
+    const styles = source('src/app/authentication/login-component/login-component.css');
+    expect(login).not.toContain('Continue de onde parou com seu perfil, preferências e conversas.');
+    expect(login).toContain('Plataforma exclusiva para maiores de 18 anos.');
+    expect(login).toContain('Entre com a mesma conta para continuar de onde parou.');
+    expect(styles).toContain('--login-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));');
+    for (const selector of [/\.app-control\s*\{[^}]*block-size: var\(--login-control-height\);/, /\.password-toggle\s*\{[^}]*block-size: var\(--login-control-height\);/]) {
+      expect(styles).toMatch(selector);
+    }
+    expect(styles).toContain('padding-block: 0;');
+    expect(styles).toContain('min-block-size: var(--login-control-height);');
+    expect(login).toContain('(click)="togglePasswordVisibility()"');
+    expect(login).toContain('[attr.aria-pressed]="isPasswordVisible');
+  });
 });
