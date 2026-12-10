@@ -21,7 +21,8 @@
     <img [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
   </picture>
   }
-  <div class="form-container" [inert]="recoveryOpen">
+  <div class="form-container" [inert]="recoveryOpen"
+    [cdkTrapFocus]="presentationLogin() && !recoveryOpen">
     @if (presentationLogin()) {
       <div class="public-login-close-row">
         <button type="button" class="app-action app-action--ghost public-login-close"

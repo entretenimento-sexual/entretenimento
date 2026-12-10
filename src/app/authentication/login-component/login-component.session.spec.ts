@@ -1,4 +1,6 @@
 import { CommonModule } from '@angular/common';
+import { A11yModule, CdkTrapFocus } from '@angular/cdk/a11y';
+import { By } from '@angular/platform-browser';
 import { Component, NO_ERRORS_SCHEMA } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { ReactiveFormsModule } from '@angular/forms';
@@ -68,7 +70,7 @@ describe('LoginComponent e sessão compartilhada', () => {
     const ready$ = of(true);
     TestBed.configureTestingModule({
       declarations: [LoginComponent],
-      imports: [CommonModule, ReactiveFormsModule, RouterModule, PublicHomeComponent],
+      imports: [CommonModule, A11yModule, ReactiveFormsModule, RouterModule, PublicHomeComponent],
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
         provideRouter([
@@ -189,6 +191,9 @@ describe('LoginComponent e sessão compartilhada', () => {
       harness.detectChanges();
       expect(showModal).toHaveBeenCalledTimes(1);
       expect(page.querySelectorAll('form.form')).toHaveLength(1);
+      const trap = harness.routeDebugElement!.query(By.directive(CdkTrapFocus));
+      expect(trap.injector.get(CdkTrapFocus).enabled).toBe(true);
+      expect(trap.nativeElement.classList.contains('form-container')).toBe(true);
       expect(page.querySelector('.login-backdrop')).toBeNull();
       expect(page.querySelector('.register-link a')?.getAttribute('href')).toBe('/register');
       const close = page.querySelector<HTMLButtonElement>('.public-login-close');
@@ -212,6 +217,7 @@ describe('LoginComponent e sessão compartilhada', () => {
       harness.detectChanges();
       expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
       expect(harness.routeNativeElement?.querySelectorAll('form.form')).toHaveLength(1);
+      expect(harness.routeDebugElement!.query(By.directive(CdkTrapFocus)).injector.get(CdkTrapFocus).enabled).toBe(false);
       expect(login$).not.toHaveBeenCalled();
       expect(googleLogin$).not.toHaveBeenCalled();
     } finally {

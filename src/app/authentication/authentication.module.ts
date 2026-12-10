@@ -1,6 +1,7 @@
 // src\app\authentication\authentication.module.ts
 import { NgModule } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { A11yModule } from '@angular/cdk/a11y';
 import { FormsModule, ReactiveFormsModule } from '@angular/forms'; // Para usar ngModel e outros recursos de formulários
 
 // Importe o RouterModule se este módulo tiver rotas
@@ -18,6 +19,7 @@ import { PublicHomeComponent } from '../public-home/public-home.component';
 
   imports: [
     CommonModule,
+    A11yModule,
     FormsModule,
     ReactiveFormsModule,
     RouterModule,

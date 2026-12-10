@@ -1,5 +1,6 @@
 // src/app/authentication/email-input-modal/email-input-modal.component.ts
 import { AsyncPipe } from '@angular/common';
+import { A11yModule } from '@angular/cdk/a11y';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
@@ -22,7 +23,7 @@ import { EmailInputModalService } from 'src/app/core/services/autentication/emai
   styleUrls: ['./email-input-modal.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: true,
-  imports: [AsyncPipe, FormsModule],
+  imports: [AsyncPipe, FormsModule, A11yModule],
 })
 export class EmailInputModalComponent implements AfterViewInit {
   @ViewChild('emailInput') private readonly emailInput?: ElementRef<HTMLInputElement>;
@@ -59,10 +60,13 @@ export class EmailInputModalComponent implements AfterViewInit {
   }
 
   handleOverlayKeydown(event: KeyboardEvent, isSending: boolean): void {
-    if (event.key !== 'Escape' || isSending) return;
+    if (event.key !== 'Escape') return;
 
+    // A recuperação possui o Escape enquanto estiver aberta; não fechar
+    // também o dialog de login que a contém.
     event.preventDefault();
-    this.closeModal(false);
+    event.stopPropagation();
+    if (!isSending) this.closeModal(false);
   }
 
   private focusEmailField(): void {

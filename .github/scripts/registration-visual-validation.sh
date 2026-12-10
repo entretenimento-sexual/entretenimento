@@ -1266,11 +1266,32 @@ async (page) => {
         JSON.stringify(first.submit) !== JSON.stringify(modalMetrics.submit)) {
       throw new Error('Modal changed canonical login controls: ' + JSON.stringify({ first, modalMetrics }));
     }
-    for (let index = 0; index < 12; index++) {
-      await page.keyboard.press('Tab');
-      const inside = await dialog.evaluate(el => el.contains(document.activeElement));
-      if (!inside) throw new Error('Keyboard focus escaped the modal');
-    }
+    const assertFocusCycle = async (scope, label, steps) => {
+      for (const key of ['Tab', 'Shift+Tab']) {
+        const trace = [];
+        for (let index = 0; index < steps; index++) {
+          await page.keyboard.press(key);
+          const focus = await scope.evaluate(el => {
+            const active = document.activeElement;
+            return {
+              inside: el.contains(active),
+              tag: active?.tagName,
+              id: active?.id,
+              className: active?.getAttribute('class'),
+            };
+          });
+          trace.push(focus);
+          if (!focus.inside) {
+            await page.screenshot({ path: out + '/' + width + '-' + mode + '-focus-failure.png', fullPage: true });
+            throw new Error('Keyboard focus escaped ' + label + ': ' + JSON.stringify({ key, index, trace }));
+          }
+        }
+        if (new Set(trace.map(item => JSON.stringify(item))).size < 2) {
+          throw new Error('Keyboard focus did not traverse ' + label + ': ' + JSON.stringify({ key, trace }));
+        }
+      }
+    };
+    await assertFocusCycle(dialog.locator('.form-container'), 'login modal', 12);
     if (exerciseRecovery) {
       const forgot = dialog.getByRole('button', { name: 'Abrir recuperação de senha' });
       await forgot.click();
@@ -1278,11 +1299,13 @@ async (page) => {
       await recovery.waitFor({ state: 'visible' });
       await page.waitForFunction(() => document.querySelector('dialog .form-container')?.inert === true);
       await page.waitForFunction(() => document.activeElement?.id === 'password-recovery-email');
+      await assertFocusCycle(recovery, 'password recovery', 8);
       await page.keyboard.press('Escape');
       await recovery.waitFor({ state: 'detached' });
       await page.waitForFunction(() => document.querySelector('dialog.public-login-dialog')?.matches(':modal') &&
         !document.querySelector('dialog .form-container')?.inert &&
         document.activeElement?.classList.contains('forgot-password'));
+      await assertFocusCycle(dialog.locator('.form-container'), 'restored login modal', 12);
     }
     await page.screenshot({ path: out + '/' + width + '-' + mode + '-login-modal.png', fullPage: true });
     if (closeWithEscape) await page.keyboard.press('Escape');
@@ -1366,12 +1389,12 @@ async (page) => {
       await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;

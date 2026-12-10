@@ -212,6 +212,9 @@ describe('Public home canonical boundary', () => {
     expect(html).toContain('<app-public-home />');
     expect(html).toContain('aria-labelledby="auth-intro-title"');
     expect(html).toContain('[inert]="recoveryOpen"');
+    expect(html).toContain('[cdkTrapFocus]="presentationLogin() && !recoveryOpen"');
+    expect(module).toContain("from '@angular/cdk/a11y'");
+    expect(source('src/app/authentication/email-input-modal/email-input-modal.component.html')).toContain('cdkTrapFocus');
     expect(component).toContain('dialog.showModal()');
     expect(component).toContain("viewChild<ElementRef<HTMLDialogElement>>('presentationDialog')");
     expect(component).toContain('this.presentationDialog()?.nativeElement');
