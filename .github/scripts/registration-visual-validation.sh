@@ -1091,11 +1091,34 @@ async (page) => {
         throw new Error('Public footer composition is not institutional: ' + el.textContent);
       }
       const style = getComputedStyle(el);
+      const foreground = style.color;
+      const background = style.backgroundColor;
+      const luminance = value => {
+        const channels = value.match(/^rgba?\((\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?),\s*(\d+(?:\.\d+)?)(?:,\s*1)?\)$/);
+        if (!channels) throw new Error('Unexpected institutional color: ' + value);
+        const linear = channels.slice(1, 4).map(channel => {
+          const n = Number(channel) / 255;
+          return n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4;
+        });
+        return linear[0] * 0.2126 + linear[1] * 0.7152 + linear[2] * 0.0722;
+      };
+      const ratio = (a, b) => (Math.max(luminance(a), luminance(b)) + 0.05) /
+        (Math.min(luminance(a), luminance(b)) + 0.05);
+      const textElements = Array.from(el.querySelectorAll('a, app-copyright-footer small'));
+      if (!textElements.length || textElements.some(node => {
+        const color = getComputedStyle(node).color;
+        return color !== foreground || ratio(color, background) < 4.5;
+      })) {
+        throw new Error('Institutional footer text must share a readable foreground: ' +
+          JSON.stringify({ foreground, background, colors: textElements.map(node => getComputedStyle(node).color) }));
+      }
       return {
         docs,
         text: el.textContent.replace(/\s+/g, ' ').trim(),
         background: style.backgroundColor,
         color: style.color,
+        copyrightColor: getComputedStyle(el.querySelector('app-copyright-footer small')).color,
+        contrastRatio: ratio(foreground, background),
         gap: style.gap,
         padding: style.padding,
         border: style.borderBlockStart,
@@ -1103,6 +1126,7 @@ async (page) => {
           color: getComputedStyle(link).color,
           size: getComputedStyle(link).fontSize,
           height: getComputedStyle(link).minBlockSize,
+          transition: getComputedStyle(link).transitionProperty,
         })),
       };
     });

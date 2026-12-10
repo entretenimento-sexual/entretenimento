@@ -1,17 +1,19 @@
 /* Identidade institucional pública: uma única composição em todas as rotas. */
-:host {
-  --public-footer-surface: var(--public-footer-theme-surface);
-  --public-footer-text: var(--public-footer-theme-text);
-  --public-footer-accent: var(--public-footer-theme-accent);
-  --public-footer-border: var(--public-footer-theme-border);
-}
-
 .footer-container {
   background: var(--public-footer-surface, var(--public-presentation-base));
   color: var(--public-footer-text, var(--public-presentation-text));
 }
 
 .public-footer {
+  /* Resolver os tokens uma vez na superfície institucional, não em cada filho. */
+  --public-footer-surface: var(--public-footer-theme-surface);
+  --public-footer-text: var(--public-footer-theme-text);
+  --public-footer-accent: var(--public-footer-theme-accent);
+  --public-footer-border: var(--public-footer-theme-border);
+  /* O seletor global de alto contraste também lê --text-color. */
+  --text-color: var(--public-footer-text);
+  --primary-color: var(--public-footer-accent);
+
   display: grid;
   gap: 0.65rem;
   padding: var(--space-3) env(safe-area-inset-right) max(var(--space-4), env(safe-area-inset-bottom)) env(safe-area-inset-left);
@@ -35,16 +37,36 @@
   align-items: center;
   min-block-size: 44px;
   color: var(--public-footer-text, var(--public-presentation-text));
+  /* Fundo e texto precisam mudar juntos, sem cores intermediárias ilegíveis. */
+  transition: none;
   font-size: 0.875rem;
   text-decoration: underline;
   text-underline-offset: 0.18em;
 }
 
 .footer-links a:hover {
-  color: var(--public-footer-accent, var(--public-presentation-accent));
+  color: var(--public-footer-text, var(--public-presentation-text));
+  background: transparent;
+  text-decoration-thickness: 2px;
+}
+
+/* Mesmo contrato em alto contraste; o realce não troca a superfície nem a cor. */
+:host-context(html.high-contrast) .footer-links a {
+  color: var(--public-footer-text, var(--text-color));
+  background: transparent;
+}
+
+:host-context(html.high-contrast) .footer-links a:hover {
+  color: var(--public-footer-text, var(--text-color));
+  background: transparent;
 }
 
 .footer-links a:focus-visible {
   outline: 2px solid var(--public-footer-accent, var(--public-presentation-accent));
   outline-offset: 3px;
+}
+
+:host-context(html.high-contrast) .footer-links a:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset, 3px);
 }

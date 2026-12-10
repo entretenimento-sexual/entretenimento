@@ -3,7 +3,7 @@
   padding: 1px 0;
 }
 
-/* Isso fará com que o texto <small> fique branco */
+/* O texto legal segue a mesma cor da superfície institucional. */
 .copyright-container small {
-  color: var(--public-footer-text, white);
+  color: var(--public-footer-text, var(--public-presentation-text));
 }

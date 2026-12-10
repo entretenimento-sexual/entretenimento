@@ -145,7 +145,11 @@ describe('Public home canonical boundary', () => {
     expect(footer).not.toContain('public-home-footer');
     expect(footer).not.toContain('public-footer--compact');
     expect(footer).toContain('color: var(--public-footer-text, var(--public-presentation-text));');
-    expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, white)');
+    expect(footer).toMatch(/\.public-footer\s*\{[^}]*--public-footer-text: var\(--public-footer-theme-text\);[^}]*--text-color: var\(--public-footer-text\);/);
+    expect(footer).not.toMatch(/:host\s*\{[^}]*--public-footer-/);
+    expect(footer).toMatch(/\.footer-links a\s*\{[^}]*transition: none;/);
+    expect(footer).toMatch(/:host-context\(html.high-contrast\) \.footer-links a:hover\s*\{[^}]*color: var\(--public-footer-text, var\(--text-color\)\);[^}]*background: transparent;/);
+    expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, var(--public-presentation-text))');
   });
 
   it('uses one canonical height for both login fields and the password visibility control', () => {
