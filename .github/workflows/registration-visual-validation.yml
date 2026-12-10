@@ -167,8 +167,14 @@ jobs:
               const faces = { left: x + width * left, right: x + width * right, top: y + height * top, bottom: y + height * bottom };
               const header = document.querySelector('app-navbar').getBoundingClientRect();
               const form = document.querySelector('.form-container').getBoundingClientRect();
+              const ambientHeader = !!image.closest('.auth-container--email-link-step');
+              // The email-first hero intentionally continues behind the header.
+              // Preserve the original below-header contract for legacy stages.
+              const headerIntegrated = !ambientHeader ||
+                (Math.abs(box.top - header.top) <= 2 && box.bottom >= header.bottom);
               const insidePhoto = faces.left >= box.left && faces.right <= box.right &&
-                faces.top >= Math.max(box.top, header.bottom) && faces.bottom <= box.bottom;
+                faces.top >= (ambientHeader ? box.top : Math.max(box.top, header.bottom)) &&
+                faces.bottom <= box.bottom;
               const clearOfForm = faces.right <= form.left || faces.left >= form.right ||
                 faces.bottom <= form.top || faces.top >= form.bottom;
               const viewportWidth = document.documentElement.clientWidth;
@@ -179,13 +185,15 @@ jobs:
                 source,
                 portrait,
                 insidePhoto,
+                ambientHeader,
+                headerIntegrated,
                 clearOfForm,
                 stacked,
                 photoCoverage: box.width / viewportWidth,
                 hasOverflow: document.documentElement.scrollWidth > viewportWidth + 1,
               };
             });
-            if (!framing.insidePhoto || !framing.clearOfForm) {
+            if (!framing.insidePhoto || !framing.clearOfForm || !framing.headerIntegrated) {
               throw new Error('Signup portrait is cropped or covered by the form: ' + JSON.stringify(framing));
             }
             if (framing.hasOverflow ||
@@ -233,7 +241,45 @@ jobs:
             if (changed < 0.15) {
               throw new Error('Signup backdrop is loaded but not visible in the screenshot. Changed pixel ratio: ' + changed);
             }
-            return { changedPixelRatio: changed, faces: framing.faces, source: framing.source };
+            // Confirm that the header actually contains photographic pixels,
+            // not just a transparent navbar above a solid-colored band.
+            let headerPainted = null;
+            if (framing.ambientHeader) {
+              const header = await page.locator('app-navbar').boundingBox();
+              const headerClip = { x: 0, y: 0,
+                width: Math.floor(Math.min(320, page.viewportSize().width)),
+                height: Math.floor(Math.min(48, header.height)) };
+              const visibleHeader = await page.screenshot({ clip: headerClip, animations: 'disabled' });
+              const hiddenHeader = await page.screenshot({
+                clip: headerClip, animations: 'disabled',
+                style: '.signup-backdrop { visibility: hidden !important; }',
+              });
+              headerPainted = await page.evaluate(async ([visible, hidden, width, height]) => {
+                const canvas = document.createElement('canvas');
+                canvas.width = width;
+                canvas.height = height;
+                const context = canvas.getContext('2d', { willReadFrequently: true });
+                async function pixels(data) {
+                  const image = new Image();
+                  image.src = 'data:image/png;base64,' + data;
+                  await image.decode();
+                  context.drawImage(image, 0, 0);
+                  return context.getImageData(0, 0, width, height).data;
+                }
+                const before = await pixels(visible);
+                const after = await pixels(hidden);
+                let count = 0;
+                for (let i = 0; i < before.length; i += 4) {
+                  if (Math.abs(before[i] - after[i]) + Math.abs(before[i + 1] - after[i + 1]) +
+                      Math.abs(before[i + 2] - after[i + 2]) > 6) count++;
+                }
+                return count / (width * height);
+              }, [visibleHeader.toString('base64'), hiddenHeader.toString('base64'), headerClip.width, headerClip.height]);
+              if (headerPainted < 0.005) {
+                throw new Error('Signup header is not showing the continuous photograph: ' + headerPainted);
+              }
+            }
+            return { changedPixelRatio: changed, headerPainted, faces: framing.faces, source: framing.source };
           }
           PLAYWRIGHT
           )

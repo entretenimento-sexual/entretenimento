@@ -170,4 +170,17 @@ describe('Public home canonical boundary', () => {
     expect(signup).toContain('var(--public-presentation-base) var(--signup-photo-top),');
     expect(signup).toContain('inset-block-start: var(--signup-photo-top);');
   });
+
+  it('makes the email-first photograph continuous with the public header without a second image', () => {
+    const signup = source('src/app/register-module/register.component.css');
+    const template = source('src/app/register-module/register.component.html');
+    const login = source('src/app/authentication/login-component/login-component.css');
+    const variables = source('src/styles/variables.css');
+    expect(variables).toContain('--public-auth-header-scrim: linear-gradient(to bottom,');
+    expect(login).toContain('var(--public-auth-header-scrim),');
+    expect(signup).toMatch(/\.signup-layout\.auth-container--email-link-step \.signup-image::after\s*\{[^}]*background: var\(--public-auth-header-scrim\);/);
+    expect(signup).toMatch(/\.signup-layout\.auth-container--email-link-step \.signup-scene--original \.signup-backdrop\s*\{[^}]*inset-block-start: 0;[^}]*block-size: 100dvh;/);
+    expect(signup).toContain('block-size: calc(var(--signup-photo-top) + var(--signup-portrait-band));');
+    expect(template.match(/\[attr\.srcset\]="ambientScene\.desktopSrc"/g)).toHaveLength(1);
+  });
 });

@@ -58,6 +58,18 @@
     transparent calc(var(--signup-photo-top) + 2rem));
 }
 
+/* No fluxo por e-mail o cabeçalho transparente e a fotografia pertencem
+   ao mesmo plano, como no login e na home. A reserva anterior continua
+   disponível exclusivamente para as etapas legadas e para o cartão empilhado. */
+.signup-layout.auth-container--email-link-step .signup-image::after {
+  background: var(--public-auth-header-scrim);
+}
+
+.signup-layout.auth-container--email-link-step .signup-scene--original .signup-backdrop {
+  inset-block-start: 0;
+  block-size: 100dvh;
+}
+
 .signup-scene {
   --signup-edge-mask: linear-gradient(
     to right,
@@ -935,6 +947,19 @@
 
   .signup-layout.auth-container--email-link-step .form-container {
     inline-size: min(100%, 390px);
+  }
+
+  /* Incorporar a antiga reserva ao próprio retrato mantém o cartão
+     na mesma posição e a fotografia começa atrás da navbar. */
+  .signup-layout.auth-container--email-link-step .signup-scene--original .signup-backdrop {
+    block-size: calc(var(--signup-photo-top) + var(--signup-portrait-band));
+  }
+
+  .signup-layout.auth-container--email-link-step .signup-image::after {
+    background: linear-gradient(to bottom,
+      color-mix(in srgb, var(--public-presentation-base) 92%, transparent),
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      transparent calc(var(--header-height) + 3rem));
   }
 }
 

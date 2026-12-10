@@ -10,6 +10,10 @@
 :root {
   /* Ambientação pública: autoridade compartilhada, sem alterar cores do produto. */
   --public-presentation-base: #211619;
+  --public-auth-header-scrim: linear-gradient(to bottom,
+    color-mix(in srgb, var(--public-presentation-base) 92%, transparent),
+    color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+    transparent calc(var(--header-height) + 7rem));
   --public-presentation-surface: #35252a;
   --public-presentation-border: #846069;
   --public-presentation-text: #fff4ef;

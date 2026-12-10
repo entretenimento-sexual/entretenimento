@@ -45,9 +45,7 @@
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to bottom, color-mix(in srgb, var(--public-presentation-base) 92%, transparent),
-      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
-      transparent calc(var(--header-height) + 7rem)),
+    var(--public-auth-header-scrim),
     linear-gradient(to left, var(--public-presentation-base) 0%,
       color-mix(in srgb, var(--public-presentation-base) 92%, transparent) 24%,
       color-mix(in srgb, var(--public-presentation-base) 70%, transparent) 42%,
