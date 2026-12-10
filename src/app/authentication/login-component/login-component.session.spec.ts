@@ -170,9 +170,10 @@ describe('LoginComponent e sessão compartilhada', () => {
     // JSDOM não implementa o top layer; o contrato nativo é testado no Chromium.
     const prototype = HTMLDialogElement.prototype;
     const original = Object.getOwnPropertyDescriptor(prototype, 'showModal');
+    const showModal = vi.fn(function(this: HTMLDialogElement) { this.open = true; });
     Object.defineProperty(prototype, 'showModal', {
       configurable: true,
-      value: function(this: HTMLDialogElement) { this.open = true; },
+      value: showModal,
     });
     try {
       await harness.navigateByUrl('/inicio', PublicHomeComponent);
@@ -183,6 +184,10 @@ describe('LoginComponent e sessão compartilhada', () => {
       const page = harness.routeNativeElement!;
       expect(page.querySelectorAll('app-public-home')).toHaveLength(1);
       expect(page.querySelectorAll('dialog.public-login-dialog .login-layout form.form')).toHaveLength(1);
+      await vi.waitFor(() => expect(page.querySelector<HTMLDialogElement>('dialog.public-login-dialog')?.open).toBe(true));
+      expect(showModal).toHaveBeenCalledTimes(1);
+      harness.detectChanges();
+      expect(showModal).toHaveBeenCalledTimes(1);
       expect(page.querySelectorAll('form.form')).toHaveLength(1);
       expect(page.querySelector('.login-backdrop')).toBeNull();
       expect(page.querySelector('.register-link a')?.getAttribute('href')).toBe('/register');
@@ -192,11 +197,23 @@ describe('LoginComponent e sessão compartilhada', () => {
       await vi.waitFor(() => expect(router.url).toBe('/inicio'));
       expect(login$).not.toHaveBeenCalled();
       expect(googleLogin$).not.toHaveBeenCalled();
-      await harness.navigateByUrl('/login?apresentacao=1&retomarCadastro=1', LoginComponent);
+      const direct = await harness.navigateByUrl('/login?apresentacao=1&retomarCadastro=1', LoginComponent);
       harness.detectChanges();
       expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
       expect(harness.routeNativeElement?.querySelector('.login-backdrop')).not.toBeNull();
       expect(harness.routeNativeElement?.textContent).toContain('Entre com a mesma conta para continuar de onde parou.');
+      const reused = await harness.navigateByUrl('/login?apresentacao=1', LoginComponent);
+      expect(reused).toBe(direct);
+      harness.detectChanges();
+      await vi.waitFor(() => expect(harness.routeNativeElement?.querySelector<HTMLDialogElement>('dialog.public-login-dialog')?.open).toBe(true));
+      expect(showModal).toHaveBeenCalledTimes(2);
+      expect(harness.routeNativeElement?.querySelectorAll('form.form')).toHaveLength(1);
+      await harness.navigateByUrl('/login', LoginComponent);
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
+      expect(harness.routeNativeElement?.querySelectorAll('form.form')).toHaveLength(1);
+      expect(login$).not.toHaveBeenCalled();
+      expect(googleLogin$).not.toHaveBeenCalled();
     } finally {
       if (original) Object.defineProperty(prototype, 'showModal', original);
       else Reflect.deleteProperty(prototype, 'showModal');

@@ -19,12 +19,11 @@ import {
   Component,
   DestroyRef,
   ElementRef,
-  Injector,
   OnInit,
   Input,
-  ViewChild,
-  afterNextRender,
+  afterRenderEffect,
   inject,
+  viewChild,
 } from '@angular/core';
 import { Location } from '@angular/common';
 import { FormBuilder, FormGroup, Validators } from '@angular/forms';
@@ -89,31 +88,27 @@ export class LoginComponent implements OnInit {
     inject(ActivatedRoute).queryParamMap.pipe(map(isPublicPresentationLoginQuery), distinctUntilChanged()),
     { initialValue: false }
   );
-  private readonly injector = inject(Injector);
+  private readonly presentationDialog = viewChild<ElementRef<HTMLDialogElement>>('presentationDialog');
   protected closingPresentation = false;
   protected presentationCloseError = '';
 
-  @ViewChild('presentationDialog')
-  private set presentationDialog(ref: ElementRef<HTMLDialogElement> | undefined) {
-    if (!ref) return;
-    const dialog = ref.nativeElement;
-    afterNextRender(() => {
-      if (!dialog.isConnected || dialog.open) return;
-      if (typeof dialog.showModal === 'function') {
-        try {
-          dialog.showModal();
-          return;
-        } catch (error) {
-          this.applicationError.report(error, {
-            feature: 'login', operation: 'openPresentationDialog',
-            fallbackMessage: 'Não foi possível abrir a janela de entrada.',
-            presentation: { surface: 'none', severity: 'warning' },
-          });
-        }
+  private openPresentationDialog(): void {
+    const dialog = this.presentationDialog()?.nativeElement;
+    if (!dialog?.isConnected || dialog.open) return;
+    if (typeof dialog.showModal === 'function') {
+      try {
+        dialog.showModal();
+        return;
+      } catch (error) {
+        this.applicationError.report(error, {
+          feature: 'login', operation: 'openPresentationDialog',
+          fallbackMessage: 'Não foi possível abrir a janela de entrada.',
+          presentation: { surface: 'none', severity: 'warning' },
+        });
       }
-      // Compatibilidade: o formulário continua acessível na rota direta.
-      this.navigateFromPresentation('/login');
-    }, { injector: this.injector });
+    }
+    // Compatibilidade: o formulário continua acessível na rota direta.
+    this.navigateFromPresentation('/login');
   }
 
   protected get canClosePresentation(): boolean {
@@ -236,7 +231,11 @@ export class LoginComponent implements OnInit {
     private readonly formBuilder: FormBuilder,
     private readonly cdr: ChangeDetectorRef,
     public readonly emailInputModalService: EmailInputModalService
-  ) {}
+  ) {
+    // A consulta reativa acompanha a montagem condicional do dialog, inclusive
+    // quando a rota /login é reutilizada e apenas os query params mudam.
+    afterRenderEffect({ write: () => this.openPresentationDialog() });
+  }
 
   ngOnInit(): void {
     this.initializeForm();

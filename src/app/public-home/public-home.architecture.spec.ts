@@ -213,6 +213,10 @@ describe('Public home canonical boundary', () => {
     expect(html).toContain('aria-labelledby="auth-intro-title"');
     expect(html).toContain('[inert]="recoveryOpen"');
     expect(component).toContain('dialog.showModal()');
+    expect(component).toContain("viewChild<ElementRef<HTMLDialogElement>>('presentationDialog')");
+    expect(component).toContain('this.presentationDialog()?.nativeElement');
+    expect(component).toContain('afterRenderEffect({ write: () => this.openPresentationDialog() })');
+    expect(component).not.toMatch(/private set presentationDialog|@ViewChild\('presentationDialog'\)/);
     expect(component).toContain('isPublicPresentationLoginQuery');
     expect(module).toContain('PublicHomeComponent');
     expect(home).toContain('[queryParams]="loginModalQuery"');
