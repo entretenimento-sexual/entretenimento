@@ -1071,6 +1071,17 @@ async (page) => {
   const out = 'artifacts/__REGISTRATION_CONFIGURATION__/public-journey';
   const route = async path => {
     await page.waitForURL(url => url.pathname === path);
+    // The URL can change before Angular finishes activating the destination.
+    // Legal routes are outside LayoutShell and recreate it on return.
+    const surface = {
+      '/inicio': 'app-public-home #home-title',
+      '/login': '.login-layout .form-container',
+      '/register': '.signup-layout .form-container',
+    }[path];
+    if (surface) {
+      await page.locator(surface).waitFor({ state: 'visible' });
+      await page.locator('app-navbar .navbar-brand app-logo').waitFor({ state: 'visible' });
+    }
   };
   const clickLink = async (scope, name, path) => {
     await scope.getByRole('link', { name, exact: true }).click();
@@ -1176,6 +1187,53 @@ async (page) => {
       };
     });
   };
+  const checkHeader = async (path, mobile, expectedLogin, expectedBrand) => {
+    await route(path);
+    const navbar = page.locator('app-navbar');
+    const readHeader = () => page.evaluate(() => ({
+      path: location.pathname,
+      shell: document.querySelector('.auth-shell')?.getAttribute('data-shell-mode'),
+      navbars: document.querySelectorAll('app-navbar').length,
+      brands: Array.from(document.querySelectorAll('app-navbar .navbar-brand'), node => ({
+        tag: node.tagName, href: node.getAttribute('href'),
+      })),
+      desktopLinks: Array.from(document.querySelectorAll('app-navbar .navbar-menu a'), link => link.getAttribute('href')),
+      mobileLinks: Array.from(document.querySelectorAll('app-navbar #navbar-mobile-panel a'), link => link.getAttribute('href')),
+      mobileOpen: document.querySelector('app-navbar')?.getAttribute('data-mobile-menu-open'),
+    }));
+    try {
+      // Bounded condition-based assertion, not a fixed sleep: the exact
+      // contract must become true after Angular has mounted the surface.
+      await page.waitForFunction(({ expectedLogin, expectedBrand }) => {
+        const navbars = document.querySelectorAll('app-navbar');
+        if (navbars.length !== 1) return false;
+        const brands = navbars[0].querySelectorAll('.navbar-brand');
+        if (brands.length !== 1) return false;
+        const brand = brands[0];
+        if (expectedBrand
+            ? brand.tagName !== 'A' || brand.getAttribute('href') !== '/inicio'
+            : brand.tagName !== 'SPAN' || brand.hasAttribute('href')) return false;
+        const links = Array.from(navbars[0].querySelectorAll('.navbar-menu a'), link => link.getAttribute('href'));
+        return JSON.stringify(links) === JSON.stringify(expectedLogin ? ['/login'] : []);
+      }, { expectedLogin, expectedBrand }, { timeout: 10000 });
+      if (mobile) {
+        const toggle = navbar.locator('.account-mobile-toggle');
+        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+        const panel = navbar.locator('#navbar-mobile-panel');
+        await panel.waitFor({ state: 'visible' });
+        const links = await panel.locator('a').evaluateAll(items => items.map(item => item.getAttribute('href')));
+        if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login'] : [])) {
+          throw new Error('Redundant or missing mobile header link');
+        }
+        await toggle.click();
+        await panel.waitFor({ state: 'detached' });
+      }
+    } catch (error) {
+      const state = await readHeader();
+      await page.screenshot({ path: out + '/header-failure.png', fullPage: true });
+      throw new Error('Public header contract failed: ' + JSON.stringify({ path, mobile, expectedLogin, expectedBrand, state }) + '; ' + error.message);
+    }
+  };
   const docs = [
     ['Termos e Condições', '/termos-e-condicoes', 'Fechar', 'button'],
     ['Política de Privacidade', '/politica-de-privacidade', 'Voltar', 'link'],
@@ -1202,35 +1260,24 @@ async (page) => {
       await setTheme(dark, contrast, mobile);
       const first = await metrics(login());
       const canonicalFooter = await footerSignature();
+      await checkHeader('/login', mobile, false, true);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-login.png', fullPage: true });
       if (!dark && !contrast) {
         await checkDocs('/login');
         // Authentication actions now live only in the page and header, never the footer.
         const navbar = page.locator('app-navbar');
-        const checkHeader = async (expectedLogin, expectedBrand) => {
-          if (await navbar.locator('a.navbar-brand').count() !== (expectedBrand ? 1 : 0)) {
-            throw new Error('Unexpected public brand link on ' + page.url());
-          }
-          if (mobile) await navbar.locator('.account-mobile-toggle').click();
-          const scope = mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu');
-          const links = await scope.locator('a').evaluateAll(items => items.map(item => item.getAttribute('href')));
-          if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login'] : [])) {
-            throw new Error('Redundant or missing header link: ' + JSON.stringify({ url: page.url(), links }));
-          }
-          if (mobile) await navbar.locator('.account-mobile-toggle').click();
-        };
-        await checkHeader(false, true);
+        await checkHeader('/login', mobile, false, true);
         await navbar.locator('a.navbar-brand').click();
         await route('/inicio');
-        await checkHeader(true, false);
+        await checkHeader('/inicio', mobile, true, false);
         if (mobile) await navbar.locator('.account-mobile-toggle').click();
         await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Entrar', '/login');
-        await checkHeader(false, true);
+        await checkHeader('/login', mobile, false, true);
         await navbar.locator('a.navbar-brand').click();
         await route('/inicio');
         await page.locator('.home-final a[href="/register"]').click();
         await route('/register');
-        await checkHeader(false, true);
+        await checkHeader('/register', mobile, false, true);
         await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
         await page.goto(base + '/login');
         await login().locator('.form-container').waitFor();
@@ -1238,12 +1285,14 @@ async (page) => {
       }
       await clickLink(login(), 'Cadastre-se', '/inicio');
       await page.locator('#home-title').waitFor();
+      await checkHeader('/inicio', mobile, true, false);
       await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-home.png', fullPage: true });
       if (!dark && !contrast) await checkDocs('/inicio');
       await page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }).click();
       await route('/register');
       const second = await metrics(signup());
+      await checkHeader('/register', mobile, false, true);
       await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-register.png', fullPage: true });
       if (first.overflow || second.overflow || Math.abs(first.width - second.width) > 2 ||
@@ -1256,12 +1305,12 @@ async (page) => {
       await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;
