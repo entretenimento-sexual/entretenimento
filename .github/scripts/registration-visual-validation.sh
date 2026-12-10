@@ -683,10 +683,20 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   try {
     await cdp.send('Emulation.setCPUThrottlingRate', { rate: 4 });
     await field.fill(value);
+    const notice = page.locator('app-global-network-status');
+    const offlineNotice = notice.getByText('Sem conexão detectada', { exact: true });
+    const onlineNotice = notice.getByText('Conexão detectada novamente', { exact: true });
     await context.setOffline(true);
-    await page.getByText('Sem conexão detectada', { exact: true }).waitFor({ state: 'visible' });
-    await context.setOffline(false);
-    await page.getByText('Conexão restabelecida', { exact: true }).waitFor({ state: 'visible' });
+    await offlineNotice.waitFor({ state: 'visible' });
+    await page.waitForFunction(() => navigator.onLine === false);
+    // A notificação canônica é transitória. Observar antes de reconectar e
+    // não confundir o sinal do navegador com a disponibilidade do backend.
+    await Promise.all([
+      onlineNotice.waitFor({ state: 'visible' }),
+      context.setOffline(false),
+    ]);
+    await page.waitForFunction(() => navigator.onLine === true);
+    await offlineNotice.waitFor({ state: 'hidden' });
     if (await field.inputValue() !== value) {
       throw new Error('Reconnecting must preserve the signup form input');
     }

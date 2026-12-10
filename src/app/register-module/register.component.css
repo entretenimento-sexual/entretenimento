@@ -117,7 +117,7 @@
 }
 
 .form-container > app-register-progress {
-  margin-block-end: var(--space-2);
+  margin-block-end: var(--space-1);
 }
 
 /* O título é texto corrido; o contador não deve criar uma linha flex
