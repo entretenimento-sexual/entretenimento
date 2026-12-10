@@ -1096,6 +1096,7 @@ async (page) => {
       '/inicio': 'app-public-home #home-title',
       '/login': '.login-layout .form-container',
       '/register': '.signup-layout .form-container',
+      '/register/enviar-link': '.signup-layout .form-container',
     }[path];
     if (surface) {
       try {
@@ -1105,11 +1106,13 @@ async (page) => {
         await page.waitForFunction(({ path, surface }) => {
           if (document.querySelectorAll(surface).length !== 1) return false;
           if (document.querySelectorAll('app-navbar .navbar-brand app-logo').length !== 1) return false;
-          if (path === '/inicio') {
-            return document.querySelectorAll('app-public-home').length === 1 &&
-              !document.querySelector('app-login-component, dialog.public-login-dialog');
-          }
-          return true;
+          const expected = path === '/inicio' ? 'app-public-home' :
+            path === '/login' ? 'app-login-component' : 'app-register';
+          return ['app-public-home', 'app-login-component', 'app-register'].every(selector =>
+            document.querySelectorAll(selector).length === (selector === expected ? 1 : 0)) &&
+            !document.querySelector('dialog.public-login-dialog') &&
+            document.querySelectorAll('.public-footer').length === 1 &&
+            document.querySelectorAll('app-root > app-footer .public-footer').length === 1;
         }, { path, surface }, { timeout: 10000 });
         await page.locator(surface).waitFor({ state: 'visible' });
         await page.locator('app-navbar .navbar-brand app-logo').waitFor({ state: 'visible' });
@@ -1119,6 +1122,7 @@ async (page) => {
           homes: document.querySelectorAll('app-public-home').length,
           homeTitles: document.querySelectorAll('#home-title').length,
           logins: document.querySelectorAll('app-login-component').length,
+          registrations: document.querySelectorAll('app-register').length,
           dialogs: document.querySelectorAll('dialog.public-login-dialog').length,
           navbars: document.querySelectorAll('app-navbar').length,
           footers: document.querySelectorAll('.public-footer').length,
@@ -1133,6 +1137,16 @@ async (page) => {
     await scope.getByRole('link', { name, exact: true }).click();
     await route(path);
   };
+  const followAuthLink = async (scope, label, href) => {
+    const link = scope.getByRole('link', { name: label, exact: true });
+    await link.waitFor({ state: 'visible' });
+    const actual = await link.getAttribute('href');
+    if (actual !== href) throw new Error('Unexpected public authentication destination: ' + JSON.stringify({ label, href, actual }));
+    await link.click();
+    await page.waitForURL(url => url.pathname + url.search + url.hash === href);
+    await route(href.split('?')[0]);
+  };
+  const signupLoginHref = '__REGISTRATION_CONFIGURATION__' === 'dev-emu' ? '/login?retomarCadastro=1' : '/login';
   const footer = () => page.locator('.public-footer');
   const footerSignature = async () => {
     if (await footer().count() !== 1 || await page.locator('app-root > app-footer .public-footer').count() !== 1) {
@@ -1379,6 +1393,9 @@ async (page) => {
   for (const [width, height] of [[1440, 1000], [390, 844]]) {
     const mobile = width === 390;
     await page.setViewportSize({ width, height });
+    await page.goto(base + '/');
+    await page.waitForURL(url => url.pathname + url.search + url.hash === '/login');
+    await route('/login');
     for (const [dark, contrast] of [[false, false], [true, false], [false, true], [true, true]]) {
       const mode = (dark ? 'dark' : 'light') + (contrast ? '-contrast' : '');
       await page.goto(base + '/login');
@@ -1401,15 +1418,35 @@ async (page) => {
         await checkModal(width, mode + '-header', first, true,
           mobile ? 'app-navbar .account-mobile-toggle' : 'app-navbar .navbar-menu a[data-public-login]', true);
         await checkHeader('/inicio', mobile, true, false);
+        // O cadastro deve sair do modal pela ação existente, sem deixar a
+        // apresentação, o diálogo ou uma segunda superfície montados.
+        await page.locator('.home-actions').getByRole('link', { name: 'Já tenho cadastro', exact: true }).click();
+        await page.waitForURL(url => url.pathname === '/login' && url.search === '?apresentacao=1');
+        const dialog = page.locator('dialog.public-login-dialog');
+        await page.waitForFunction(() => document.querySelector('dialog.public-login-dialog')?.matches(':modal') === true);
+        await followAuthLink(dialog, 'Cadastre-se', '/register');
+        await checkHeader('/register', mobile, false, true);
+        await assertFooter(canonicalFooter);
+        await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
+        if ('__REGISTRATION_CONFIGURATION__' === 'dev-emu') {
+          await followAuthLink(login(), 'Receber novo link', '/register/enviar-link');
+          await page.getByRole('heading', { name: 'Retome pelo e-mail', exact: true }).waitFor();
+          await checkHeader('/register/enviar-link', mobile, false, true);
+          await assertFooter(canonicalFooter);
+        } else if (await login().getByRole('link', { name: 'Receber novo link', exact: true }).count()) {
+          throw new Error('Disabled email-link signup exposed a recovery link');
+        }
+        await page.goto(base + '/inicio');
+        await checkHeader('/inicio', mobile, true, false);
         await page.locator('.home-final a[href="/register"]').click();
         await route('/register');
         await checkHeader('/register', mobile, false, true);
-        await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
+        await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
         await page.goto(base + '/login');
         await login().locator('.form-container').waitFor();
         await setTheme(dark, contrast, mobile);
       }
-      await clickLink(login(), 'Cadastre-se', '/inicio');
+      await followAuthLink(login(), 'Cadastre-se', '/inicio');
       await page.locator('#home-title').waitFor();
       await checkHeader('/inicio', mobile, true, false);
       await assertFooter(canonicalFooter);
@@ -1432,15 +1469,15 @@ async (page) => {
         throw new Error('Public forms diverge: ' + JSON.stringify({ width, mode, first, second }));
       }
       if (!dark && !contrast) await checkDocs('/register');
-      await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
+      await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true, canonicalAuthLinks: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true,"canonicalAuthLinks":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;
