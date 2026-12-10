@@ -1079,8 +1079,35 @@ async (page) => {
       '/register': '.signup-layout .form-container',
     }[path];
     if (surface) {
-      await page.locator(surface).waitFor({ state: 'visible' });
-      await page.locator('app-navbar .navbar-brand app-logo').waitFor({ state: 'visible' });
+      try {
+        // A mudança da URL precede a desmontagem da superfície anterior.
+        // Não escolher uma das instâncias: exigir cardinalidade canônica e
+        // ausência do login de apresentação antes de certificar /inicio.
+        await page.waitForFunction(({ path, surface }) => {
+          if (document.querySelectorAll(surface).length !== 1) return false;
+          if (document.querySelectorAll('app-navbar .navbar-brand app-logo').length !== 1) return false;
+          if (path === '/inicio') {
+            return document.querySelectorAll('app-public-home').length === 1 &&
+              !document.querySelector('app-login-component, dialog.public-login-dialog');
+          }
+          return true;
+        }, { path, surface }, { timeout: 10000 });
+        await page.locator(surface).waitFor({ state: 'visible' });
+        await page.locator('app-navbar .navbar-brand app-logo').waitFor({ state: 'visible' });
+      } catch (error) {
+        const state = await page.evaluate(() => ({
+          path: location.pathname,
+          homes: document.querySelectorAll('app-public-home').length,
+          homeTitles: document.querySelectorAll('#home-title').length,
+          logins: document.querySelectorAll('app-login-component').length,
+          dialogs: document.querySelectorAll('dialog.public-login-dialog').length,
+          navbars: document.querySelectorAll('app-navbar').length,
+          footers: document.querySelectorAll('.public-footer').length,
+          focus: document.activeElement?.tagName,
+        }));
+        await page.screenshot({ path: out + '/route-transition-failure.png', fullPage: true });
+        throw new Error('Public route did not settle: ' + JSON.stringify({ expected: path, state }) + '; ' + error.message);
+      }
     }
   };
   const clickLink = async (scope, name, path) => {
