@@ -68,7 +68,7 @@ describe('LoginComponent e sessão compartilhada', () => {
     const ready$ = of(true);
     TestBed.configureTestingModule({
       declarations: [LoginComponent],
-      imports: [CommonModule, ReactiveFormsModule, RouterModule],
+      imports: [CommonModule, ReactiveFormsModule, RouterModule, PublicHomeComponent],
       schemas: [NO_ERRORS_SCHEMA],
       providers: [
         provideRouter([
@@ -123,7 +123,7 @@ describe('LoginComponent e sessão compartilhada', () => {
         { provide: ApplicationErrorService, useValue: { report } },
         { provide: ErrorNotificationService, useValue: { showError: vi.fn() } },
         { provide: AuthFacade, useValue: { googleLogin$ } },
-        { provide: EmailInputModalService, useValue: {} },
+        { provide: EmailInputModalService, useValue: { state$: of({ isOpen: false }) } },
         { provide: LoginService, useValue: { login$ } },
         { provide: PostAuthNavigationService, deps: [RegisterFlowFacade, AuthSessionService],
           useFactory: (flow: RegisterFlowFacade, session: AuthSessionService) =>
@@ -163,6 +163,43 @@ describe('LoginComponent e sessão compartilhada', () => {
       createAccount!.click();
       await vi.waitFor(() => expect(router.url).toBe('/register'));
       expect(login$).not.toHaveBeenCalled();
+    }
+  });
+
+  it('reutiliza o único formulário na apresentação modal, sem autenticação na abertura ou no fechamento', async () => {
+    // JSDOM não implementa o top layer; o contrato nativo é testado no Chromium.
+    const prototype = HTMLDialogElement.prototype;
+    const original = Object.getOwnPropertyDescriptor(prototype, 'showModal');
+    Object.defineProperty(prototype, 'showModal', {
+      configurable: true,
+      value: function(this: HTMLDialogElement) { this.open = true; },
+    });
+    try {
+      await harness.navigateByUrl('/inicio', PublicHomeComponent);
+      const trigger = harness.routeNativeElement?.querySelector<HTMLAnchorElement>('.home-actions a[href="/login?apresentacao=1"]');
+      expect(trigger?.textContent?.trim()).toBe('Já tenho cadastro');
+      await harness.navigateByUrl('/login?apresentacao=1', LoginComponent);
+      harness.detectChanges();
+      const page = harness.routeNativeElement!;
+      expect(page.querySelectorAll('app-public-home')).toHaveLength(1);
+      expect(page.querySelectorAll('dialog.public-login-dialog .login-layout form.form')).toHaveLength(1);
+      expect(page.querySelectorAll('form.form')).toHaveLength(1);
+      expect(page.querySelector('.login-backdrop')).toBeNull();
+      expect(page.querySelector('.register-link a')?.getAttribute('href')).toBe('/register');
+      const close = page.querySelector<HTMLButtonElement>('.public-login-close');
+      expect(close).not.toBeNull();
+      close!.click();
+      await vi.waitFor(() => expect(router.url).toBe('/inicio'));
+      expect(login$).not.toHaveBeenCalled();
+      expect(googleLogin$).not.toHaveBeenCalled();
+      await harness.navigateByUrl('/login?apresentacao=1&retomarCadastro=1', LoginComponent);
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
+      expect(harness.routeNativeElement?.querySelector('.login-backdrop')).not.toBeNull();
+      expect(harness.routeNativeElement?.textContent).toContain('Entre com a mesma conta para continuar de onde parou.');
+    } finally {
+      if (original) Object.defineProperty(prototype, 'showModal', original);
+      else Reflect.deleteProperty(prototype, 'showModal');
     }
   });
 

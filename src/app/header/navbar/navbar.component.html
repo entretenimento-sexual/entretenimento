@@ -161,6 +161,9 @@
             <li class="navbar-item">
               <a
                 routerLink="/login"
+                [queryParams]="headerNavigation.loginQueryParams"
+                [state]="{ publicLoginTrigger: 'header' }"
+                data-public-login
                 class="navbar-link"
                 routerLinkActive="active"
                 #rlaLogin="routerLinkActive"
@@ -284,6 +287,9 @@
         @if (headerNavigation.showGuestLogin) {
           <a
             routerLink="/login"
+            [queryParams]="headerNavigation.loginQueryParams"
+            [state]="{ publicLoginTrigger: 'mobile-header' }"
+            data-public-login
             class="navbar-mobile-link"
             routerLinkActive="active"
             #rlaLoginMobile="routerLinkActive"

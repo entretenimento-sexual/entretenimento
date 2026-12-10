@@ -302,3 +302,61 @@
     animation: none;
   }
 }
+
+/* Modo modal: reutiliza o mesmo cartão e a própria página de apresentação. */
+:host(.login-presentation) {
+  display: block;
+}
+
+.public-login-dialog {
+  position: fixed;
+  inset: 0;
+  box-sizing: border-box;
+  margin: 0;
+  inline-size: 100%;
+  block-size: 100%;
+  max-inline-size: none;
+  max-block-size: none;
+  padding: max(var(--space-3), env(safe-area-inset-top)) max(var(--space-3), env(safe-area-inset-right))
+    max(var(--space-3), env(safe-area-inset-bottom)) max(var(--space-3), env(safe-area-inset-left));
+  border: 0;
+  background: transparent;
+  color: var(--text-color);
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+.public-login-dialog[open] {
+  display: grid;
+  align-content: safe center;
+  justify-items: center;
+}
+
+.public-login-dialog::backdrop {
+  background: rgb(0 0 0 / 55%);
+}
+
+:host .auth-container.login-layout.login-layout--modal {
+  isolation: auto;
+  padding: 0;
+  background: transparent;
+  justify-items: center;
+  align-content: start;
+  inline-size: min(100%, var(--public-auth-form-max-inline-size));
+}
+
+.public-login-close-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-end: var(--space-1);
+}
+
+.public-login-close {
+  min-block-size: var(--tap-target, 44px);
+  min-inline-size: var(--tap-target, 44px);
+}
+
+.public-login-close:focus-visible {
+  outline: var(--focus-ring);
+  outline-offset: var(--focus-offset, 2px);
+}

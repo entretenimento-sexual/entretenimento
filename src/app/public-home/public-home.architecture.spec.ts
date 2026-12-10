@@ -17,7 +17,9 @@ describe('Public home canonical boundary', () => {
     const css = source('src/app/public-home/public-home.component.css');
     expect(component).toContain('PLATFORM_INSTITUTIONAL_IDENTITY');
     expect(component).toContain('public-auth-presentation.css');
-    expect(component).not.toMatch(/firebase|Firestore|HttpClient|inject\(/i);
+    expect(component).not.toMatch(/firebase|Firestore|HttpClient/i);
+    expect(component).toContain('PUBLIC_LOGIN_MODAL_QUERY');
+    expect(component).toContain('restorePublicLoginFocus');
     expect(html).toContain('routerLink="/register"');
     expect(html).toContain('routerLink="/login"');
     expect(html).toContain('maiores de 18 anos');
@@ -96,7 +98,7 @@ describe('Public home canonical boundary', () => {
     const component = source('src/app/authentication/login-component/login-component.ts');
     const nav = source('src/app/header/navbar/navbar.component.ts');
     expect(login.match(/<picture\b/g)).toHaveLength(1);
-    expect(login).toContain('[routerLink]="publicHomeLink"');
+    expect(login).toContain('[routerLink]="presentationLogin() ? \'/register\' : publicHomeLink"');
     expect(login).not.toContain('Voltar à página inicial');
     expect(login).toContain('[formGroup]="loginForm"');
     expect(login).toContain('(ngSubmit)="login()"');
@@ -199,6 +201,23 @@ describe('Public home canonical boundary', () => {
     expect(signup).not.toMatch(/auth-container--email-link-step|\.auth-badge|\.form-kicker|\.form-subtitle|\.hint-row/);
   });
 
+  it('shares the existing login form and guards across direct and presentation modal access', () => {
+    const html = source('src/app/authentication/login-component/login-component.html');
+    const component = source('src/app/authentication/login-component/login-component.ts');
+    const module = source('src/app/authentication/authentication.module.ts');
+    const home = source('src/app/public-home/public-home.component.html');
+    expect(html.match(/\[formGroup\]="loginForm"/g)).toHaveLength(1);
+    expect(html.match(/<app-email-input-modal\b/g)).toHaveLength(1);
+    expect(html).toContain('<ng-template #loginSurface>');
+    expect(html).toContain('<app-public-home />');
+    expect(html).toContain('aria-labelledby="auth-intro-title"');
+    expect(html).toContain('[inert]="recoveryOpen"');
+    expect(component).toContain('dialog.showModal()');
+    expect(component).toContain('isPublicPresentationLoginQuery');
+    expect(module).toContain('PublicHomeComponent');
+    expect(home).toContain('[queryParams]="loginModalQuery"');
+  });
+
   it('routes signup discovery from login to the approved public home before the registration form', () => {
     const nav = source('src/app/header/navbar/navbar.component.html');
     const navComponent = source('src/app/header/navbar/navbar.component.ts');
@@ -210,7 +229,7 @@ describe('Public home canonical boundary', () => {
     expect(navComponent).toContain('this.headerNavigation = resolvePublicHeaderNavigation(url)');
     expect(navComponent).not.toMatch(/shouldShowSidebarToggle|recomputeSidebarToggleVisibility|sidebarOverlayBreakpoint|isOverlayViewport/);
     expect(nav).toContain('@if (showBrandLink)');
-    expect(login).toContain('<a [routerLink]="publicHomeLink">Cadastre-se</a>');
+    expect(login).toContain('<a [routerLink]="presentationLogin() ? \'/register\' : publicHomeLink">Cadastre-se</a>');
     expect(login).toContain('routerLink="/register/enviar-link"');
     expect(home.match(/routerLink="\/register"/g)).toHaveLength(2);
     expect(home).toContain('id="home-features"');

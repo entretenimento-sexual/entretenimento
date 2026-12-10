@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, resolvePublicHeaderNavigation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
+import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, isPublicPresentationLogin, PUBLIC_LOGIN_MODAL_QUERY, resolvePublicHeaderNavigation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
 describe('Public home preview route', () => {
   it('recognizes only the dedicated public preview path', () => {
@@ -21,22 +21,30 @@ describe('Public home preview route', () => {
   });
   it('centraliza ações públicas do header sem interferir nos guards de cadastro', () => {
     expect(resolvePublicHeaderNavigation('/inicio?preview=1')).toEqual({
-      isPublicAuthRoute: true, showGuestLogin: true, brandLink: 'authenticated',
+      isPublicAuthRoute: true, showGuestLogin: true, loginQueryParams: PUBLIC_LOGIN_MODAL_QUERY, brandLink: 'authenticated',
     });
     for (const url of ['/login?retomarCadastro=1', '/register', '/register/enviar-link', '/register/welcome', '/register/aceitar-termos', '/adulto/verificar-idade', '/post-verification/action', '/__/auth/action']) {
       expect(resolvePublicHeaderNavigation(url)).toEqual({
-        isPublicAuthRoute: true, showGuestLogin: false, brandLink: 'always',
+        isPublicAuthRoute: true, showGuestLogin: false, loginQueryParams: null, brandLink: 'always',
       });
     }
     for (const url of ['/register/continuar-por-email?oobCode=private', '/register/definir-senha']) {
       expect(resolvePublicHeaderNavigation(url)).toEqual({
-        isPublicAuthRoute: true, showGuestLogin: false, brandLink: 'none',
+        isPublicAuthRoute: true, showGuestLogin: false, loginQueryParams: null, brandLink: 'none',
       });
     }
     expect(resolvePublicHeaderNavigation('/politica-de-cookies').showGuestLogin).toBe(false);
     expect(resolvePublicHeaderNavigation('/dashboard/principal')).toEqual({
-      isPublicAuthRoute: false, showGuestLogin: true, brandLink: 'always',
+      isPublicAuthRoute: false, showGuestLogin: true, loginQueryParams: null, brandLink: 'always',
     });
+  });
+  it('usa o modo modal exclusivamente para entrada voluntária pela apresentação', () => {
+    expect(isPublicPresentationLogin('/login?apresentacao=1')).toBe(true);
+    expect(resolvePublicHeaderNavigation('/login?apresentacao=1')).toEqual(resolvePublicHeaderNavigation('/inicio'));
+    for (const url of ['/login', '/login?apresentacao=0', '/register?apresentacao=1', '/login?apresentacao=1&reason=session-ended', '/login?apresentacao=1&retomarCadastro=1', '/login?apresentacao=1&redirectTo=%2Fconta']) {
+      expect(isPublicPresentationLogin(url)).toBe(false);
+    }
+    expect(publicLegalQueryParams('/login?apresentacao=1')).toEqual({ retorno: '/login' });
   });
   it('keeps legal returns within the public journey', () => {
     expect(publicLegalReturnPath('/register/enviar-link?token=private')).toBe('/register/enviar-link');

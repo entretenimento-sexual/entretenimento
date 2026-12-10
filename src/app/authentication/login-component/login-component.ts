@@ -1,5 +1,5 @@
 import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
-import { PUBLIC_HOME_PATH } from '../../public-home/public-home-route';
+import { PUBLIC_HOME_PATH, isPublicPresentationLoginQuery, type PublicLoginTrigger } from '../../public-home/public-home-route';
 // src/app/authentication/login-component/login-component.ts
 // -----------------------------------------------------------------------------
 // LoginComponent
@@ -18,8 +18,12 @@ import {
   ChangeDetectorRef,
   Component,
   DestroyRef,
+  ElementRef,
+  Injector,
   OnInit,
   Input,
+  ViewChild,
+  afterNextRender,
   inject,
 } from '@angular/core';
 import { Location } from '@angular/common';
@@ -40,7 +44,7 @@ import {
   switchMap,
   timeout,
 } from 'rxjs/operators';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 
 import { AuthFacade } from 'src/app/core/services/autentication/auth/auth.facade';
 import { EmailInputModalService } from 'src/app/core/services/autentication/email-input-modal.service';
@@ -76,10 +80,85 @@ type LoginAction =
   styleUrls: ['../../../styles/public-auth-presentation.css', '../../../styles/public-auth-form.css', './login-component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
   standalone: false,
+  host: { '[class.login-presentation]': 'presentationLogin()' },
 })
 export class LoginComponent implements OnInit {
   protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   protected readonly publicHomeLink = '/' + PUBLIC_HOME_PATH;
+  protected readonly presentationLogin = toSignal(
+    inject(ActivatedRoute).queryParamMap.pipe(map(isPublicPresentationLoginQuery), distinctUntilChanged()),
+    { initialValue: false }
+  );
+  private readonly injector = inject(Injector);
+  protected closingPresentation = false;
+  protected presentationCloseError = '';
+
+  @ViewChild('presentationDialog')
+  private set presentationDialog(ref: ElementRef<HTMLDialogElement> | undefined) {
+    if (!ref) return;
+    const dialog = ref.nativeElement;
+    afterNextRender(() => {
+      if (!dialog.isConnected || dialog.open) return;
+      if (typeof dialog.showModal === 'function') {
+        try {
+          dialog.showModal();
+          return;
+        } catch (error) {
+          this.applicationError.report(error, {
+            feature: 'login', operation: 'openPresentationDialog',
+            fallbackMessage: 'Não foi possível abrir a janela de entrada.',
+            presentation: { surface: 'none', severity: 'warning' },
+          });
+        }
+      }
+      // Compatibilidade: o formulário continua acessível na rota direta.
+      this.navigateFromPresentation('/login');
+    }, { injector: this.injector });
+  }
+
+  protected get canClosePresentation(): boolean {
+    return !this.isLoading && !this.isRetryingRegistration &&
+      this.sharedSessionStatus !== 'opening' && !this.closingPresentation;
+  }
+
+  protected cancelPresentation(event: Event, recoveryOpen: boolean): void {
+    event.preventDefault();
+    if (!recoveryOpen) this.closePresentation();
+  }
+
+  protected closePresentation(): void {
+    if (!this.canClosePresentation) return;
+    const state = this.location.getState() as { publicLoginTrigger?: unknown } | null;
+    const raw = state?.publicLoginTrigger;
+    const restorePublicLoginFocus: PublicLoginTrigger =
+      raw === 'header' || raw === 'mobile-header' ? raw : 'hero';
+    this.navigateFromPresentation(this.publicHomeLink, { restorePublicLoginFocus });
+  }
+
+  private navigateFromPresentation(target: string, state?: { restorePublicLoginFocus: PublicLoginTrigger }): void {
+    if (this.closingPresentation) return;
+    this.closingPresentation = true;
+    this.presentationCloseError = '';
+    defer(() => this.router.navigateByUrl(target, { replaceUrl: true, state })).pipe(
+      map(navigated => {
+        if (!navigated) throw new Error('A navegação da janela de entrada foi interrompida.');
+      }),
+      catchError((error: unknown) => {
+        this.applicationError.report(error, {
+          feature: 'login', operation: 'navigateFromPresentation',
+          fallbackMessage: 'Não foi possível abrir a página solicitada.',
+          presentation: { surface: 'none', severity: 'warning' },
+        });
+        this.presentationCloseError = 'Não foi possível abrir a página solicitada. Tente novamente.';
+        return of(void 0);
+      }),
+      finalize(() => {
+        this.closingPresentation = false;
+        this.cdr.markForCheck();
+      }),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe();
+  }
   loginForm!: FormGroup;
   @Input() reason?: string;
   @Input() retomarCadastro?: string;

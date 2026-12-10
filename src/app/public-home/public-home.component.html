@@ -15,7 +15,8 @@
       <p class="home-age">Exclusivo para maiores de 18 anos.</p>
       <div class="home-actions">
         <a class="app-action app-action--primary" routerLink="/register">Criar minha conta</a>
-        <a class="app-action app-action--secondary" routerLink="/login">Já tenho cadastro</a>
+        <a #publicLoginTrigger class="app-action app-action--secondary" routerLink="/login"
+          [queryParams]="loginModalQuery" [state]="{ publicLoginTrigger: 'hero' }">Já tenho cadastro</a>
       </div>
     </div>
   </div>

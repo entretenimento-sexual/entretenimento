@@ -3,6 +3,20 @@ import { isRegistrationEmailLinkStep } from '../register-module/data-access/regi
 
 /** Rota de homologação pública; a raiz permanece no login até aceite manual. */
 export const PUBLIC_HOME_PATH = 'inicio';
+export const PUBLIC_LOGIN_MODAL_QUERY = { apresentacao: '1' } as const;
+export type PublicLoginTrigger = 'header' | 'mobile-header' | 'hero';
+
+/** Somente a apresentação do login pode mudar; parâmetros de sessão têm prioridade. */
+export function isPublicPresentationLoginQuery(params: { get(name: string): string | null; has(name: string): boolean }): boolean {
+  return params.get('apresentacao') === PUBLIC_LOGIN_MODAL_QUERY.apresentacao &&
+    !['reason', 'retomarCadastro', 'redirectTo'].some(key => params.has(key));
+}
+
+export function isPublicPresentationLogin(url: string | null | undefined): boolean {
+  if (normalizePath(url) !== '/login') return false;
+  const query = (url ?? '').split('#', 1)[0].split('?').slice(1).join('?');
+  return isPublicPresentationLoginQuery(new URLSearchParams(query));
+}
 
 export function isPublicHomeRoute(url: string | null | undefined): boolean {
   return (url ?? '').split(/[?#]/, 1)[0] === '/' + PUBLIC_HOME_PATH;
@@ -73,14 +87,15 @@ export function shouldHideFooter(url: string | null | undefined): boolean {
 /** Política de apresentação do header; não substitui guards nem autoriza acesso. */
 export function resolvePublicHeaderNavigation(url: string | null | undefined) {
   const path = normalizePath(url);
-  const home = isPublicHomeRoute(path);
+  const home = isPublicHomeRoute(path) || isPublicPresentationLogin(url);
   const registration = inRegistrationFlow(path);
   const emailStep = isRegistrationEmailLinkStep(path);
   const legal = isPublicLegalDocument(path);
   return {
     isPublicAuthRoute: home || registration,
     // O formulário é dono das ações de entrada e recuperação em suas etapas.
-    showGuestLogin: !registration && !legal,
+    showGuestLogin: home || (!registration && !legal),
+    loginQueryParams: home ? PUBLIC_LOGIN_MODAL_QUERY : null,
     // Logo estático na própria apresentação e em retornos sensíveis por e-mail.
     brandLink: emailStep ? 'none' : home ? 'authenticated' : 'always',
   } as const;

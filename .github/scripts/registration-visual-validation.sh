@@ -1214,7 +1214,7 @@ async (page) => {
             ? brand.tagName !== 'A' || brand.getAttribute('href') !== '/inicio'
             : brand.tagName !== 'SPAN' || brand.hasAttribute('href')) return false;
         const links = Array.from(navbars[0].querySelectorAll('.navbar-menu a'), link => link.getAttribute('href'));
-        return JSON.stringify(links) === JSON.stringify(expectedLogin ? ['/login'] : []);
+        return JSON.stringify(links) === JSON.stringify(expectedLogin ? ['/login?apresentacao=1'] : []);
       }, { expectedLogin, expectedBrand }, { timeout: 10000 });
       if (mobile) {
         const toggle = navbar.locator('.account-mobile-toggle');
@@ -1222,7 +1222,7 @@ async (page) => {
         const panel = navbar.locator('#navbar-mobile-panel');
         await panel.waitFor({ state: 'visible' });
         const links = await panel.locator('a').evaluateAll(items => items.map(item => item.getAttribute('href')));
-        if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login'] : [])) {
+        if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login?apresentacao=1'] : [])) {
           throw new Error('Redundant or missing mobile header link');
         }
         await toggle.click();
@@ -1233,6 +1233,63 @@ async (page) => {
       await page.screenshot({ path: out + '/header-failure.png', fullPage: true });
       throw new Error('Public header contract failed: ' + JSON.stringify({ path, mobile, expectedLogin, expectedBrand, state }) + '; ' + error.message);
     }
+  };
+  const checkModal = async (width, mode, first, exerciseRecovery, returnFocus, closeWithEscape) => {
+    await page.waitForURL(url => url.pathname === '/login' && url.searchParams.get('apresentacao') === '1');
+    const dialog = page.locator('dialog.public-login-dialog');
+    await page.waitForFunction(() => document.querySelector('dialog.public-login-dialog')?.matches(':modal') === true);
+    await dialog.locator('.form-container').waitFor({ state: 'visible' });
+    const state = await page.evaluate(() => {
+      const dialog = document.querySelector('dialog.public-login-dialog');
+      const form = dialog.querySelector('.form-container');
+      const rect = form.getBoundingClientRect();
+      return {
+        home: document.querySelectorAll('app-public-home').length,
+        forms: document.querySelectorAll('.login-layout form.form').length,
+        footers: document.querySelectorAll('.public-footer').length,
+        backdrops: document.querySelectorAll('.login-backdrop').length,
+        modal: dialog.matches(':modal'),
+        width: rect.width,
+        left: rect.left,
+        right: rect.right,
+        viewport: innerWidth,
+        focusInside: dialog.contains(document.activeElement),
+      };
+    });
+    if (state.home !== 1 || state.forms !== 1 || state.footers !== 1 || state.backdrops !== 0 ||
+        !state.modal || !state.focusInside || state.left < -1 || state.right > state.viewport + 1 || state.width <= 0) {
+      throw new Error('Presentation login did not reuse the single accessible modal surface: ' + JSON.stringify(state));
+    }
+    const modalMetrics = await metrics(login());
+    if (modalMetrics.overflow || JSON.stringify(first.card) !== JSON.stringify(modalMetrics.card) ||
+        JSON.stringify(first.control) !== JSON.stringify(modalMetrics.control) ||
+        JSON.stringify(first.submit) !== JSON.stringify(modalMetrics.submit)) {
+      throw new Error('Modal changed canonical login controls: ' + JSON.stringify({ first, modalMetrics }));
+    }
+    for (let index = 0; index < 12; index++) {
+      await page.keyboard.press('Tab');
+      const inside = await dialog.evaluate(el => el.contains(document.activeElement));
+      if (!inside) throw new Error('Keyboard focus escaped the modal');
+    }
+    if (exerciseRecovery) {
+      const forgot = dialog.getByRole('button', { name: 'Abrir recuperação de senha' });
+      await forgot.click();
+      const recovery = dialog.locator('app-email-input-modal [role="dialog"]');
+      await recovery.waitFor({ state: 'visible' });
+      await page.waitForFunction(() => document.querySelector('dialog .form-container')?.inert === true);
+      await page.waitForFunction(() => document.activeElement?.id === 'password-recovery-email');
+      await page.keyboard.press('Escape');
+      await recovery.waitFor({ state: 'detached' });
+      await page.waitForFunction(() => document.querySelector('dialog.public-login-dialog')?.matches(':modal') &&
+        !document.querySelector('dialog .form-container')?.inert &&
+        document.activeElement?.classList.contains('forgot-password'));
+    }
+    await page.screenshot({ path: out + '/' + width + '-' + mode + '-login-modal.png', fullPage: true });
+    if (closeWithEscape) await page.keyboard.press('Escape');
+    else await dialog.getByRole('button', { name: 'Fechar janela de entrada' }).click();
+    await route('/inicio');
+    await dialog.waitFor({ state: 'detached' });
+    await page.waitForFunction(selector => document.activeElement?.matches(selector), returnFocus, { timeout: 10000 });
   };
   const docs = [
     ['Termos e Condições', '/termos-e-condicoes', 'Fechar', 'button'],
@@ -1271,10 +1328,10 @@ async (page) => {
         await route('/inicio');
         await checkHeader('/inicio', mobile, true, false);
         if (mobile) await navbar.locator('.account-mobile-toggle').click();
-        await clickLink(mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu'), 'Entrar', '/login');
-        await checkHeader('/login', mobile, false, true);
-        await navbar.locator('a.navbar-brand').click();
-        await route('/inicio');
+        await (mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu')).getByRole('link', { name: 'Entrar', exact: true }).click();
+        await checkModal(width, mode + '-header', first, true,
+          mobile ? 'app-navbar .account-mobile-toggle' : 'app-navbar .navbar-menu a[data-public-login]', true);
+        await checkHeader('/inicio', mobile, true, false);
         await page.locator('.home-final a[href="/register"]').click();
         await route('/register');
         await checkHeader('/register', mobile, false, true);
@@ -1289,6 +1346,10 @@ async (page) => {
       await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-home.png', fullPage: true });
       if (!dark && !contrast) await checkDocs('/inicio');
+      await page.locator('.home-actions').getByRole('link', { name: 'Já tenho cadastro', exact: true }).click();
+      await checkModal(width, mode, first, false, '.home-actions a[href="/login?apresentacao=1"]', false);
+      await checkHeader('/inicio', mobile, true, false);
+      await assertFooter(canonicalFooter);
       await page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }).click();
       await route('/register');
       const second = await metrics(signup());
@@ -1305,12 +1366,12 @@ async (page) => {
       await clickLink(signup().locator('.login-redirect'), 'Entrar', '/login');
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;

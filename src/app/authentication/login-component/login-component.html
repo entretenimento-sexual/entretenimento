@@ -1,5 +1,18 @@
 <!-- src/app/authentication/login-component/login-component.html -->
-<div class="auth-container login-layout">
+@let recoveryOpen = presentationLogin() && (emailInputModalService.state$ | async)?.isOpen === true;
+@if (presentationLogin()) {
+  <app-public-home />
+  <dialog #presentationDialog class="public-login-dialog" aria-labelledby="auth-intro-title"
+    (cancel)="cancelPresentation($event, recoveryOpen)">
+    <ng-container [ngTemplateOutlet]="loginSurface" />
+  </dialog>
+} @else {
+  <ng-container [ngTemplateOutlet]="loginSurface" />
+}
+
+<ng-template #loginSurface>
+<div class="auth-container login-layout" [class.login-layout--modal]="presentationLogin()">
+  @if (!presentationLogin()) {
   <picture class="login-backdrop" aria-hidden="true">
     <source media="(width < 52rem), (aspect-ratio <= 7/5)"
       [attr.srcset]="ambientScene.portraitSrcset"
@@ -7,7 +20,18 @@
     <source [attr.srcset]="ambientScene.desktopSrc" type="image/webp" />
     <img [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
   </picture>
-  <div class="form-container">
+  }
+  <div class="form-container" [inert]="recoveryOpen">
+    @if (presentationLogin()) {
+      <div class="public-login-close-row">
+        <button type="button" class="app-action app-action--ghost public-login-close"
+          (click)="closePresentation()" [disabled]="!canClosePresentation" autofocus
+          aria-label="Fechar janela de entrada">Fechar</button>
+      </div>
+      @if (presentationCloseError) {
+        <p role="alert" class="alert alert-error">{{ presentationCloseError }}</p>
+      }
+    }
   @let registrationTarget = registrationRetryTarget;
   @let sessionUid = sessionUid$ | async;
   @let hasRegistrationSession = registrationTarget !== null && !!sessionUid;
@@ -188,7 +212,7 @@
           <a routerLink="/register/enviar-link">Receber novo link</a>
         } @else {
           Não tem conta?
-          <a [routerLink]="publicHomeLink">Cadastre-se</a>
+          <a [routerLink]="presentationLogin() ? '/register' : publicHomeLink">Cadastre-se</a>
         }
       </p>
     </form>
@@ -205,3 +229,4 @@
 
   <app-email-input-modal></app-email-input-modal>
 </div>
+</ng-template>

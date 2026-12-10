@@ -167,12 +167,17 @@ describe('NavbarComponent', () => {
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
     expect(page.querySelector('a.navbar-brand')).toBeNull();
-    const login = page.querySelector<HTMLAnchorElement>('.navbar-menu a[href="/login"]');
+    const login = page.querySelector<HTMLAnchorElement>('.navbar-menu a[href="/login?apresentacao=1"]');
     expect(login?.textContent?.trim()).toBe('Entrar');
     login!.click();
-    await vi.waitFor(() => expect(router.url).toBe('/login'));
+    await vi.waitFor(() => expect(router.url).toBe('/login?apresentacao=1'));
     fixture.detectChanges();
     expect(component.isPublicAuthRoute).toBe(true);
+    // A rota modal preserva a apresentação ao fundo; o dialog nativo torna-a inerte.
+    expect(page.querySelector('.navbar-menu a[href="/login?apresentacao=1"]')).not.toBeNull();
+    expect(page.querySelector('a.navbar-brand')).toBeNull();
+    await router.navigateByUrl('/login');
+    fixture.detectChanges();
     expect(page.querySelectorAll('.navbar-menu a')).toHaveLength(0);
     const brand = page.querySelector<HTMLAnchorElement>('a.navbar-brand');
     expect(brand?.getAttribute('href')).toBe('/inicio');
@@ -186,12 +191,14 @@ describe('NavbarComponent', () => {
     component.toggleMobileMenu();
     fixture.detectChanges();
     const page = fixture.nativeElement as HTMLElement;
-    const link = page.querySelector<HTMLAnchorElement>('.navbar-mobile-panel a[href="/login"]');
+    const link = page.querySelector<HTMLAnchorElement>('.navbar-mobile-panel a[href="/login?apresentacao=1"]');
     expect(link?.textContent?.trim()).toBe('Entrar');
     link!.click();
-    await vi.waitFor(() => expect(router.url).toBe('/login'));
+    await vi.waitFor(() => expect(router.url).toBe('/login?apresentacao=1'));
     fixture.detectChanges();
     expect(component.isMobileMenuOpen).toBe(false);
+    await router.navigateByUrl('/login');
+    fixture.detectChanges();
     component.toggleMobileMenu();
     fixture.detectChanges();
     expect(page.querySelectorAll('.navbar-mobile-panel a')).toHaveLength(0);
