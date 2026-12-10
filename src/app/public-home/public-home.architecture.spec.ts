@@ -159,4 +159,15 @@ describe('Public home canonical boundary', () => {
     expect(login).toContain('(click)="togglePasswordVisibility()"');
     expect(login).toContain('[attr.aria-pressed]="isPasswordVisible');
   });
+
+  it('keeps the email-first signup card aligned with login and blends the reserved portrait edge', () => {
+    const variables = source('src/styles/variables.css');
+    const signup = source('src/app/register-module/register.component.css');
+    const login = source('src/app/authentication/login-component/login-component.css');
+    expect(variables).toContain('--public-auth-form-max-inline-size: 440px;');
+    expect(login).toContain('inline-size: min(100%, var(--public-auth-form-max-inline-size));');
+    expect(signup).toMatch(/\.auth-container\.signup-layout\.auth-container--email-link-step \.form-container\s*\{[^}]*max-inline-size: var\(--public-auth-form-max-inline-size\);/);
+    expect(signup).toContain('var(--public-presentation-base) var(--signup-photo-top),');
+    expect(signup).toContain('inset-block-start: var(--signup-photo-top);');
+  });
 });

@@ -54,6 +54,7 @@
   position: absolute;
   inset: 0;
   background: linear-gradient(to bottom, var(--public-presentation-base),
+    var(--public-presentation-base) var(--signup-photo-top),
     transparent calc(var(--signup-photo-top) + 2rem));
 }
 
@@ -812,6 +813,12 @@
   .auth-container:not(.auth-container--stage-detail) .form-container {
     inline-size: min(100%, clamp(440px, 26vw, 510px));
     max-inline-size: 510px;
+  }
+
+  /* O primeiro passo por e-mail não precisa da largura do formulário legado. */
+  .auth-container.signup-layout.auth-container--email-link-step .form-container {
+    inline-size: min(100%, var(--public-auth-form-max-inline-size));
+    max-inline-size: var(--public-auth-form-max-inline-size);
   }
 }
 

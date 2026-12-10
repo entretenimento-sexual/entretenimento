@@ -57,7 +57,7 @@
 .form-container {
   position: relative;
   box-sizing: border-box;
-  inline-size: min(100%, 440px);
+  inline-size: min(100%, var(--public-auth-form-max-inline-size));
   min-inline-size: 0;
   --login-control-height: max(var(--control-height, 44px), var(--tap-target, 44px));
   padding: clamp(1rem, 2vw, 1.375rem);
