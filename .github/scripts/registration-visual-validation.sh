@@ -370,6 +370,12 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   if (!metrics.formVisible || !metrics.submitVisible || !metrics.formHeight || metrics.formHeight > 435) {
     throw new Error('Mobile initial registration form is incomplete');
   }
+  // In the normal 390x844 entry, the decoration must not postpone the
+  // first form; keep the existing portrait, control and footer assertions.
+  if (metrics.viewportWidth === 390 && metrics.viewportHeight === 844 &&
+      (metrics.formStart > 310 || metrics.formBottom > metrics.viewportHeight + 1)) {
+    throw new Error('Mobile signup must prioritize the complete first form: ' + JSON.stringify(metrics));
+  }
   if (metrics.formWidth < metrics.viewportWidth * 0.85) {
     throw new Error('Mobile form card is not using the available viewport width');
   }

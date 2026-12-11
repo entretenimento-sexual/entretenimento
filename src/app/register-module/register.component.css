@@ -637,6 +637,12 @@
 }
 
 @media (max-width: 600px) {
+  /* A fotografia continua atrás do header, mas deixa de competir com
+     a primeira ação de cadastro. Manter a mesma faixa entre etapas. */
+  .auth-container.signup-layout {
+    --signup-portrait-band: clamp(36vw, 24svh, min(60vw, 15rem));
+  }
+
   .auth-container.auth-container--stage-detail {
     padding-inline: 1rem;
   }
