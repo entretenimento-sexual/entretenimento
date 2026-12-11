@@ -5,9 +5,10 @@ import { describe, expect, it } from 'vitest';
 const source = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8');
 
 describe('Public home canonical boundary', () => {
-  it('keeps the root login and guest-only preview separate', () => {
+  it('redirects the root to the canonical guest-only presentation and preserves technical login', () => {
     const routes = source('src/app/app-routing.module.ts');
-    expect(routes).toMatch(/path: '',\s*redirectTo: 'login',\s*pathMatch: 'full'/);
+    expect(routes).toMatch(/path: '',\s*redirectTo: PUBLIC_HOME_PATH,\s*pathMatch: 'full'/);
+    expect(routes).toMatch(/path: 'login',[\s\S]*?AuthenticationModule\),\s*canMatch: \[guestOnlyCanMatch\],\s*canActivate: \[guestOnlyCanActivate\]/);
     expect(routes).toMatch(/path: PUBLIC_HOME_PATH,[\s\S]*?PublicHomeComponent\),\s*canActivate: \[guestOnlyCanActivate\]/);
   });
 

@@ -56,7 +56,7 @@ const routes: Routes = [
     children: [
       {
         path: '',
-        redirectTo: 'login',
+        redirectTo: PUBLIC_HOME_PATH,
         pathMatch: 'full',
       },
 

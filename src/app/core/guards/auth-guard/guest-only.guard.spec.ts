@@ -12,6 +12,7 @@ import { ApplicationErrorService } from '../../services/error-handler/applicatio
 import { ErrorNotificationService } from '../../services/error-handler/error-notification.service';
 import { REGISTER_FLOW_WAIT_MS } from 'src/app/register-module/data-access/post-auth-navigation.service';
 import { guestOnlyCanActivate, guestOnlyCanMatch } from './guest-only.guard';
+import { PUBLIC_HOME_PATH } from '../../../public-home/public-home-route';
 
 @Component({ template: '' })
 class RouteFixtureComponent {}
@@ -41,6 +42,9 @@ describe('guestOnlyGuard e recuperação de navegação', () => {
     TestBed.configureTestingModule({
       providers: [
         provideRouter([
+          { path: '', redirectTo: PUBLIC_HOME_PATH, pathMatch: 'full' },
+          { path: PUBLIC_HOME_PATH, component: RouteFixtureComponent, canActivate: [guestOnlyCanActivate] },
+          { path: 'dashboard/principal', component: RouteFixtureComponent },
           { path: 'register', ...guarded, children: [{ path: 'welcome', component: RouteFixtureComponent }] },
           { path: 'login', ...guarded },
           { path: 'conta', component: RouteFixtureComponent },
@@ -69,6 +73,19 @@ describe('guestOnlyGuard e recuperação de navegação', () => {
   afterEach(() => {
     vi.useRealTimers();
     TestBed.resetTestingModule();
+  });
+
+  it('abre a apresentação pela raiz para visitante sem sessão', async () => {
+    uid$.next(null);
+    expect(await router.navigateByUrl('/')).toBe(true);
+    expect(router.url).toBe('/' + PUBLIC_HOME_PATH);
+  });
+
+  it('encaminha a sessão autenticada da raiz ao produto sem mostrar apresentação', async () => {
+    uid$.next('user-a');
+    appUser$.next({ uid: 'user-a', profileCompleted: true });
+    expect(await router.navigateByUrl('/')).toBe(true);
+    expect(router.url).toBe('/dashboard/principal');
   });
 
   it('abre o login de recuperação por ambos os guards sem esperar pelo SDK', async () => {

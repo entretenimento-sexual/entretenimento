@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, isPublicPresentationLogin, PUBLIC_LOGIN_MODAL_QUERY, resolvePublicHeaderNavigation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
-describe('Public home preview route', () => {
-  it('recognizes only the dedicated public preview path', () => {
+describe('Canonical public home route', () => {
+  it('recognizes only the canonical public presentation path', () => {
     expect(PUBLIC_HOME_PATH).toBe('inicio');
     expect(isPublicHomeRoute('/inicio')).toBe(true);
     expect(isPublicHomeRoute('/inicio?preview=1#home-title')).toBe(true);

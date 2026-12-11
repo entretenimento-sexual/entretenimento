@@ -1,7 +1,7 @@
 import { inRegistrationFlow, isPublicLegalDocument, normalizePath } from '../core/services/autentication/auth/auth.types';
 import { isRegistrationEmailLinkStep } from '../register-module/data-access/register-flow.model';
 
-/** Rota de homologação pública; a raiz permanece no login até aceite manual. */
+/** Entrada pública oficial; login direto permanece disponível para recuperação e redirecionamentos. */
 export const PUBLIC_HOME_PATH = 'inicio';
 export const PUBLIC_LOGIN_MODAL_QUERY = { apresentacao: '1' } as const;
 export type PublicLoginTrigger = 'header' | 'mobile-header' | 'hero';

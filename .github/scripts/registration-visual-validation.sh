@@ -1306,6 +1306,8 @@ async (page) => {
       return {
         home: document.querySelectorAll('app-public-home').length,
         forms: document.querySelectorAll('.login-layout form.form').length,
+        emails: dialog.querySelectorAll('input[formcontrolname="email"]').length,
+        passwords: dialog.querySelectorAll('input[formcontrolname="password"]').length,
         footers: document.querySelectorAll('.public-footer').length,
         backdrops: document.querySelectorAll('.login-backdrop').length,
         modal: dialog.matches(':modal'),
@@ -1316,7 +1318,8 @@ async (page) => {
         focusInside: dialog.contains(document.activeElement),
       };
     });
-    if (state.home !== 1 || state.forms !== 1 || state.footers !== 1 || state.backdrops !== 0 ||
+    if (state.home !== 1 || state.forms !== 1 || state.emails !== 1 || state.passwords !== 1 ||
+        state.footers !== 1 || state.backdrops !== 0 ||
         !state.modal || !state.focusInside || state.left < -1 || state.right > state.viewport + 1 || state.width <= 0) {
       throw new Error('Presentation login did not reuse the single accessible modal surface: ' + JSON.stringify(state));
     }
@@ -1342,7 +1345,7 @@ async (page) => {
           });
           trace.push(focus);
           if (!focus.inside) {
-            await page.screenshot({ path: out + '/' + width + '-' + mode + '-focus-failure.png', fullPage: true });
+            await page.screenshot({ path: out + '/' + width + '-' + mode + '-focus-failure.png', fullPage: false });
             throw new Error('Keyboard focus escaped ' + label + ': ' + JSON.stringify({ key, index, trace }));
           }
         }
@@ -1367,7 +1370,9 @@ async (page) => {
         document.activeElement?.classList.contains('forgot-password'));
       await assertFocusCycle(dialog.locator('.form-container'), 'restored login modal', 12);
     }
-    await page.screenshot({ path: out + '/' + width + '-' + mode + '-login-modal.png', fullPage: true });
+    // Dialog is viewport-fixed; capture the actual viewport, not a stitched
+    // full-document image that can repeat fixed content during capture.
+    await page.screenshot({ path: out + '/' + width + '-' + mode + '-login-modal.png', fullPage: false });
     if (closeWithEscape) await page.keyboard.press('Escape');
     else await dialog.getByRole('button', { name: 'Fechar janela de entrada' }).click();
     await route('/inicio');
@@ -1394,8 +1399,10 @@ async (page) => {
     const mobile = width === 390;
     await page.setViewportSize({ width, height });
     await page.goto(base + '/');
-    await page.waitForURL(url => url.pathname + url.search + url.hash === '/login');
-    await route('/login');
+    await page.waitForURL(url => url.pathname + url.search + url.hash === '/inicio');
+    await route('/inicio');
+    await checkHeader('/inicio', mobile, true, false);
+    await footerSignature();
     for (const [dark, contrast] of [[false, false], [true, false], [false, true], [true, true]]) {
       const mode = (dark ? 'dark' : 'light') + (contrast ? '-contrast' : '');
       await page.goto(base + '/login');
@@ -1472,12 +1479,12 @@ async (page) => {
       await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true, canonicalAuthLinks: true };
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true, canonicalAuthLinks: true, canonicalPublicEntry: true };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true,"canonicalAuthLinks":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true,"canonicalAuthLinks":true,"canonicalPublicEntry":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;
