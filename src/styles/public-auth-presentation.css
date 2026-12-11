@@ -10,8 +10,10 @@
   --primary-color: var(--public-presentation-accent);
   --button-text-color: var(--public-presentation-on-accent);
   --on-primary-color: var(--button-text-color);
-  --danger-color: #ffabb4;
-  --success-color: #a4e3bd;
+  --public-auth-ambient-danger: #ffabb4;
+  --public-auth-ambient-success: #a4e3bd;
+  --danger-color: var(--public-auth-ambient-danger);
+  --success-color: var(--public-auth-ambient-success);
   --primary-hover: var(--public-presentation-hover);
   --focus-ring: 2px solid var(--primary-color);
 
@@ -64,6 +66,66 @@
 :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container button[type="submit"].app-action--primary {
   background: var(--primary-color);
   color: var(--button-text-color);
+}
+
+/* Experiência de ingresso mobile: o cartão pertence à cena pública, como
+   o hero. No tema claro, os campos conservam a superfície clara escolhida;
+   no escuro, conservam a superfície escura. Alto contraste não usa a cena. */
+@media (max-width: 600px) {
+  :host-context(html:not(.high-contrast)) .auth-container.signup-layout .form-container {
+    background: var(--public-presentation-card-dark);
+    border-color: var(--public-presentation-border);
+    box-shadow: none;
+  }
+
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container {
+    --background-color: var(--public-presentation-base);
+    --surface-color: var(--public-presentation-surface);
+    --surface-border: var(--public-presentation-border);
+    --text-color: var(--public-presentation-text);
+    --text-muted: var(--public-presentation-muted);
+    --primary-color: var(--public-presentation-accent);
+    --button-text-color: var(--public-presentation-on-accent);
+    --primary-hover: var(--public-presentation-hover);
+    --danger-color: var(--public-auth-ambient-danger);
+    --success-color: var(--public-auth-ambient-success);
+    --public-form-fill: var(--surface-color);
+    color-scheme: dark;
+    background: var(--public-presentation-card-dark);
+  }
+
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container .app-control {
+    --danger-color: var(--public-form-light-danger);
+    --success-color: var(--public-form-light-success);
+    --primary-color: var(--public-form-light-accent);
+    background: var(--public-form-light-field);
+    color: var(--public-form-light-text);
+    color-scheme: light;
+  }
+
+  /* Controles sobrepostos ao campo claro precisam manter contraste com ele,
+     sem recolorir os estados de validação do cartão escuro. */
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container .toggle-input {
+    --primary-color: var(--public-form-light-accent);
+    --focus-ring: 2px solid var(--public-form-light-accent);
+    color: var(--public-form-light-text);
+  }
+
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container .nickname-indicator {
+    --primary-color: var(--public-form-light-accent);
+    --success-color: var(--public-form-light-success);
+    --danger-color: var(--public-form-light-danger);
+  }
+
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container .app-control::placeholder {
+    color: var(--public-form-light-muted);
+  }
+
+  :host-context(html:not(.high-contrast)) .auth-container.signup-layout .form-container button[type="submit"].app-action--primary,
+  :host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container.signup-layout .form-container button[type="submit"].app-action--primary {
+    background: var(--public-presentation-accent);
+    color: var(--public-presentation-on-accent);
+  }
 }
 
 :host-context(html.high-contrast) :is(.form-container, .public-hero-surface) {

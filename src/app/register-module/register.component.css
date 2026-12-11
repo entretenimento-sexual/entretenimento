@@ -643,6 +643,12 @@
     --signup-portrait-band: clamp(36vw, 24svh, min(60vw, 15rem));
   }
 
+  :host-context(html:not(.high-contrast)) .signup-layout .form-container > app-register-progress {
+    --register-progress-inactive-border: var(--public-presentation-border-dark);
+    --register-progress-compact-gap: var(--space-1);
+    margin-block-end: var(--space-2);
+  }
+
   .auth-container.auth-container--stage-detail {
     padding-inline: 1rem;
   }

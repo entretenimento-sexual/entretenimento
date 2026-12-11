@@ -85,7 +85,7 @@
 .register-progress--compact {
   grid-template-columns: auto minmax(0, 1fr);
   column-gap: 0.75rem;
-  row-gap: 0.5rem;
+  row-gap: var(--register-progress-compact-gap, 0.5rem);
   padding-block-end: 0;
   border: 0;
 }
@@ -105,6 +105,10 @@
 .register-progress--compact .summary,
 .register-progress--compact .next {
   font-size: 0.75rem;
+}
+
+.register-progress--compact .stage:not(.stage--done, [aria-current='step']) {
+  border-color: var(--register-progress-inactive-border, var(--surface-border, currentColor));
 }
 
 .register-progress--compact .marker {

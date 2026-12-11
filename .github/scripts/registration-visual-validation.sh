@@ -382,6 +382,37 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   if (metrics.firstInputWidth < metrics.viewportWidth * 0.70) {
     throw new Error('Mobile form controls are compressed into a narrow column');
   }
+  const appearance = await page.evaluate(() => {
+    const card = document.querySelector('.signup-layout .form-container');
+    const submit = card.querySelector('button[type=submit]');
+    const input = card.querySelector('input.app-control');
+    const token = name => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(' + name + ')';
+      card.append(probe);
+      const color = getComputedStyle(probe).color;
+      probe.remove();
+      return color;
+    };
+    const light = !document.documentElement.classList.contains('dark-mode');
+    return {
+      card: getComputedStyle(card).backgroundColor,
+      expectedCard: token('--public-presentation-card-dark'),
+      text: getComputedStyle(card).color,
+      expectedText: token('--public-presentation-text'),
+      submit: getComputedStyle(submit).backgroundColor,
+      expectedSubmit: token('--public-presentation-accent'),
+      submitText: getComputedStyle(submit).color,
+      expectedSubmitText: token('--public-presentation-on-accent'),
+      field: getComputedStyle(input).backgroundColor,
+      expectedField: light ? token('--public-form-light-field') : null,
+    };
+  });
+  if (appearance.card !== appearance.expectedCard || appearance.text !== appearance.expectedText ||
+      appearance.submit !== appearance.expectedSubmit || appearance.submitText !== appearance.expectedSubmitText ||
+      (appearance.expectedField !== null && appearance.field !== appearance.expectedField)) {
+    throw new Error('Mobile signup ambient presentation diverged: ' + JSON.stringify(appearance));
+  }
   await page.getByRole('link', { name: 'Política de Privacidade' }).press('Enter');
   await page.waitForURL(url => url.pathname === '/politica-de-privacidade' &&
     url.searchParams.get('retorno') === '/register', { timeout: 10000 });
@@ -1523,11 +1554,46 @@ async (page) => {
       await checkHeader('/register', mobile, false, true);
       await assertFooter(canonicalFooter);
       await page.screenshot({ path: out + '/' + width + '-' + mode + '-register.png', fullPage: true });
-      if (first.overflow || second.overflow || Math.abs(first.width - second.width) > 2 ||
-          JSON.stringify(first.card) !== JSON.stringify(second.card) ||
-          JSON.stringify(first.control) !== JSON.stringify(second.control) ||
-          JSON.stringify(first.submit) !== JSON.stringify(second.submit)) {
+      // Only the intentional mobile ambient palette may differ. Preserve
+      // all dimensions, typography, and the full desktop/contrast contract.
+      const ambientSignup = mobile && !contrast;
+      const geometry = ({ card, control, submit }) => ({
+        card: { borderRadius: card.borderRadius, paddingTop: card.paddingTop, paddingRight: card.paddingRight },
+        control: { height: control.height, borderRadius: control.borderRadius, fontFamily: control.fontFamily, fontSize: control.fontSize },
+        submit,
+      });
+      const comparable = ambientSignup
+        ? JSON.stringify(geometry(first)) === JSON.stringify(geometry(second))
+        : JSON.stringify(first.card) === JSON.stringify(second.card) &&
+          JSON.stringify(first.control) === JSON.stringify(second.control) &&
+          JSON.stringify(first.submit) === JSON.stringify(second.submit);
+      if (first.overflow || second.overflow || Math.abs(first.width - second.width) > 2 || !comparable) {
         throw new Error('Public forms diverge: ' + JSON.stringify({ width, mode, first, second }));
+      }
+      if (ambientSignup) {
+        const palette = await signup().locator('.form-container').evaluate(card => {
+          const submit = card.querySelector('button[type=submit]');
+          const input = card.querySelector('input.app-control');
+          const token = name => {
+            const probe = document.createElement('span');
+            probe.style.color = 'var(' + name + ')';
+            card.append(probe);
+            const color = getComputedStyle(probe).color;
+            probe.remove();
+            return color;
+          };
+          return {
+            card: getComputedStyle(card).backgroundColor === token('--public-presentation-card-dark'),
+            text: getComputedStyle(card).color === token('--public-presentation-text'),
+            submit: getComputedStyle(submit).backgroundColor === token('--public-presentation-accent') &&
+              getComputedStyle(submit).color === token('--public-presentation-on-accent'),
+            fields: getComputedStyle(input).color === token(document.documentElement.classList.contains('dark-mode')
+              ? '--public-presentation-text' : '--public-form-light-text'),
+          };
+        });
+        if (Object.values(palette).some(value => !value)) {
+          throw new Error('Mobile signup ambient palette failed: ' + JSON.stringify({ mode, palette }));
+        }
       }
       if (!dark && !contrast) await checkDocs('/register');
       await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
