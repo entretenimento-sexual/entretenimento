@@ -33,9 +33,9 @@ export class PublicHomeComponent {
   }
   protected readonly institution = PLATFORM_INSTITUTIONAL_IDENTITY;
   protected readonly features = [
-    { icon: 'connections', title: 'Conexões e encontros', description: 'Conheça pessoas com desejos, interesses e fantasias compatíveis com os seus.' },
-    { icon: 'communities', title: 'Comunidades', description: 'Descubra espaços de conversa sobre interesses e preferências em comum.' },
-    { icon: 'chat', title: 'Conversas privadas', description: 'Converse, estabeleça confiança e descubra afinidades no seu ritmo.' },
-    { icon: 'media', title: 'Expresse-se', description: 'Compartilhe suas experiências e descubra conteúdos de acordo com seus interesses.' },
+    { icon: 'connections', title: 'Afinidades e conexões', description: 'Descubra pessoas com interesses e fantasias em comum, sem limitar a conexão a um único tipo de relacionamento.' },
+    { icon: 'communities', title: 'Comunidades de interesse', description: 'Explore temas que despertam sua curiosidade e troque experiências com pessoas que compartilham seus interesses.' },
+    { icon: 'chat', title: 'Conversas privadas', description: 'Conheça melhor suas conexões, converse com respeito e construa confiança no seu próprio ritmo.' },
+    { icon: 'media', title: 'Expressão pessoal', description: 'Compartilhe fotos e experiências conforme suas escolhas e descubra conteúdos relacionados aos seus interesses.' },
   ] as const;
 }
