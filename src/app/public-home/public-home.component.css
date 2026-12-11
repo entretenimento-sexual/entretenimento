@@ -72,11 +72,21 @@
 .home-copy h1 {
   margin: 0;
   overflow-wrap: anywhere;
+  text-wrap: balance;
 }
 
-.home-slogan { font-weight: var(--font-weight-label); }
-.home-copy p { line-height: 1.65; }
+.home-slogan {
+  font-weight: var(--font-weight-label);
+  letter-spacing: 0.025em;
+  color: var(--public-accent);
+}
+.home-copy p {
+  line-height: 1.65;
+  font-size: var(--font-size-base);
+  max-inline-size: 53ch;
+}
 .home-age { font-size: var(--font-size-help, 0.875rem); }
+.home-copy .home-age { font-size: var(--font-size-help); }
 
 .home-actions {
   display: flex;
@@ -86,30 +96,56 @@
 }
 .home-actions .app-action, .home-final .app-action {
   max-inline-size: 100%;
+  min-block-size: max(44px, var(--action-min-size));
+  padding-inline: clamp(1rem, 2vw, 1.5rem);
   text-align: center;
   overflow-wrap: anywhere;
 }
 .home-actions .app-action--secondary { color: var(--text-color); }
 
 .home-section, .home-values__inner {
-  padding-block: clamp(2rem, 6vw, 4rem);
+  padding-block: clamp(2.5rem, 6vw, 4.75rem);
 }
 .home-heading, .home-final { text-align: center; }
-.home-heading p { max-inline-size: 55ch; margin-inline: auto; }
+.home-heading p {
+  max-inline-size: 55ch;
+  margin-inline: auto;
+  line-height: 1.65;
+  text-wrap: pretty;
+}
 .home-heading h2, .home-values h2, .home-final h2 {
   margin-block: 0 var(--space-2, 0.5rem);
-  font-size: clamp(1.5rem, 3vw, 2.25rem);
-  line-height: 1.2;
+  font-family: 'Baskervville', Georgia, serif;
+  font-weight: 400;
+  font-size: clamp(1.8rem, 3.4vw, 2.6rem);
+  letter-spacing: -0.025em;
+  line-height: 1.16;
+  text-wrap: balance;
 }
 .home-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-3, 1rem);
-  margin-block-start: var(--space-3, 1rem);
+  margin-block-start: var(--space-4);
 }
-.home-feature { min-inline-size: 0; padding: clamp(1rem, 2vw, 1.5rem); }
-.home-feature h3 { margin-block: 0 var(--space-2, 0.5rem); }
-.home-feature p { margin: 0; line-height: 1.6; }
+.home-feature {
+  min-inline-size: 0;
+  padding: clamp(1.25rem, 2.8vw, 2rem);
+  box-shadow: none;
+  border: 1px solid var(--surface-border);
+  border-radius: var(--surface-radius-md);
+  background: var(--surface-color);
+}
+.home-feature h3 {
+  margin-block: 0 var(--space-2, 0.5rem);
+  font-size: var(--font-size-card-title);
+  font-weight: var(--font-weight-label);
+}
+.home-feature p {
+  margin: 0;
+  line-height: 1.65;
+  max-inline-size: 60ch;
+}
 
 .home-values {
   background: var(--surface-color);
@@ -121,15 +157,10 @@
   gap: clamp(1rem, 4vw, 3rem);
   align-items: center;
 }
-.home-statement {
-  font-size: clamp(1.5rem, 3.2vw, 2.5rem);
-  line-height: 1.3;
-  font-weight: var(--font-weight-title);
-}
 .home-values__list {
   display: flex;
   flex-wrap: wrap;
-  gap: 0.5rem 1.5rem;
+  gap: var(--space-2);
   padding-inline-start: 0;
   list-style: none;
   margin-block-start: var(--space-3);
@@ -144,29 +175,19 @@
 .home-final p { margin-block: var(--space-3, 1rem); }
 
 .public-hero-surface.home-hero .home-copy h1 {
-  font-size: clamp(2.35rem, 4.3vw, 3.7rem);
+  font-size: clamp(2.35rem, 4.5vw, 3.9rem);
   line-height: 1.08;
   margin-block: var(--space-2) var(--space-3);
 }
-.home-copy p { font-size: var(--font-size-base); }
-.home-copy .home-age { font-size: var(--font-size-help); }
-.home-slogan { color: var(--public-accent); }
-.home-actions .app-action, .home-final .app-action {
-  min-block-size: max(44px, var(--action-min-size));
-}
-.home-feature {
-  box-shadow: none;
-  border: 1px solid var(--surface-border);
-}
-.home-feature h3 {
-  font-size: var(--font-size-card-title);
-  font-weight: var(--font-weight-label);
-}
 .home-feature-icon {
-  inline-size: 2rem;
-  block-size: 2rem;
+  box-sizing: border-box;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0.5rem;
+  border-radius: var(--surface-radius-sm);
   color: var(--public-home-icon, var(--public-presentation-icon-light));
-  margin-block-end: var(--space-2);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+  margin-block-end: var(--space-3);
 }
 .home-statement {
   box-sizing: border-box;
@@ -176,6 +197,8 @@
   font-family: 'Baskervville', Georgia, serif;
   font-weight: 400;
   font-size: clamp(1.8rem, 3.5vw, 2.8rem);
+  line-height: 1.3;
+  text-wrap: balance;
 }
 .home-final {
   border: 0;
@@ -226,7 +249,14 @@
   .home-actions { flex-direction: column; align-items: stretch; }
 }
 
-/* As áreas informativas acompanham o tema, sem alterar o produto autenticado. */
+/* As áreas informativas acompanham o tema, sem alterar o produto autenticado.
+   O claro usa a mesma família quente dos formulários públicos. */
+:host-context(html:not(.dark-mode):not(.high-contrast)) {
+  --background-color: var(--public-form-light-surface);
+  --surface-color: var(--public-form-light-field);
+  --surface-border: color-mix(in srgb, var(--public-form-light-border) 35%, var(--public-form-light-field));
+  --text-color: var(--public-form-light-text);
+}
 :host-context(html.dark-mode:not(.high-contrast)) {
   --background-color: var(--public-presentation-reading-dark);
   --surface-color: var(--public-presentation-card-dark);
@@ -236,4 +266,9 @@
 }
 :host-context(html.high-contrast) .home-feature-icon {
   color: var(--text-color);
+  background: transparent;
+  border: 1px solid currentColor;
+}
+:host-context(html.high-contrast) .home-feature {
+  border-color: currentColor;
 }
