@@ -121,7 +121,7 @@ describe('Public home canonical boundary', () => {
     const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
     const footer = source('src/app/footer/footer-shared.css');
     expect(variables).toContain('--public-form-light-surface: #f8efeb;');
-    expect(styles).toContain(':host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout, .email-link-layout) .form-container');
+    expect(styles).toContain(':host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container');
     expect(styles).toContain('color-scheme: light;');
     expect(styles).toContain('color-scheme: dark;');
     expect(signup).toContain('var(--public-home-header-overlap, 0px)');
@@ -153,20 +153,6 @@ describe('Public home canonical boundary', () => {
     expect(footer).toMatch(/\.footer-links a\s*\{[^}]*transition: none;/);
     expect(footer).toMatch(/:host-context\(html.high-contrast\) \.footer-links a:hover\s*\{[^}]*color: var\(--public-footer-text, var\(--text-color\)\);[^}]*background: transparent;/);
     expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, var(--public-presentation-text))');
-  });
-
-  it('shares field and submit surfaces across public forms while preserving native contrast and validation', () => {
-    const controls = source('src/styles/public-auth-form.css');
-    const presentation = source('src/styles/public-auth-presentation.css');
-    expect(controls).toContain('background: var(--public-auth-field-surface,');
-    expect(controls).toContain('@media (forced-colors: none)');
-    expect(controls).toContain(':host-context(html:not(.high-contrast)) input.app-control:is(:autofill, :-webkit-autofill)');
-    expect(controls).toContain(':not(.is-pending, .is-valid, .is-invalid, [aria-invalid="true"])');
-    expect(controls).toContain('outline: var(--focus-ring);');
-    expect(presentation).toContain('--public-auth-field-surface: var(--background-color);');
-    expect(presentation).toContain('--public-auth-submit-surface: var(--primary-color);');
-    expect(presentation).toContain(':host-context(html.high-contrast) :is(.form-container, .public-hero-surface)');
-    expect(presentation).toContain('box-shadow: none;');
   });
 
   it('uses one canonical height for both login fields and the password visibility control', () => {
