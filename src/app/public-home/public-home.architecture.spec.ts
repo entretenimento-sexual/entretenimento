@@ -53,6 +53,18 @@ describe('Public home canonical boundary', () => {
     expect(source('src/app/register-module/email-link/email-link-registration-page.component.html')).not.toMatch(/<app-footer\b/);
   });
 
+  it('keeps public features editorial and static instead of reusing interactive product cards', () => {
+    const html = source('src/app/public-home/public-home.component.html');
+    const css = source('src/app/public-home/public-home.component.css');
+    expect(html).toContain('<article class="home-feature">');
+    expect(html).not.toContain('app-card home-feature');
+    expect(html).toContain('<ul class="home-values__list" aria-label="Princípios da comunidade">');
+    expect(css).toMatch(/\.home-feature\s*\{[^}]*grid-template-columns: auto minmax\(0, 1fr\);/);
+    expect(css).toMatch(/\.home-values__list li\s*\{[^}]*display: inline-flex;/);
+    expect(css).toContain('min-inline-size: min(100%, 14rem);');
+    expect(css).toContain(':host-context(html.high-contrast) .home-values__list li::before');
+  });
+
   it('shares one photo with the public header and restores normal flow in contrast and expanded menus', () => {
     const shell = source('src/app/layout/layout-shell/layout-shell.component.html');
     const shellStyles = source('src/app/layout/layout-shell/layout-shell.component.css');
