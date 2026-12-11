@@ -284,6 +284,36 @@
 @media (max-width: 35rem) {
   .home-grid { grid-template-columns: minmax(0, 1fr); }
   .home-actions { flex-direction: column; align-items: stretch; }
+  .home-final .app-action { inline-size: 100%; }
+}
+
+/* Telas compactas: reduzir a reserva decorativa, nunca os alvos de toque.
+   O conteúdo conserva fluxo natural com zoom, texto ampliado e teclado. */
+@media (max-width: 35rem) and (max-height: 43.75rem) {
+  .home-hero__inner {
+    min-block-size: 0;
+    padding-block: calc(clamp(4.5rem, 22vw, 7rem) + var(--public-home-header-overlap, 0px)) var(--space-4);
+  }
+  .public-hero-surface.home-hero .home-copy h1 {
+    font-size: clamp(2rem, 9vw, 2.35rem);
+  }
+  .home-copy p {
+    margin-block: var(--space-1);
+  }
+  .home-actions {
+    margin-block-start: var(--space-2);
+  }
+  .home-hero::after {
+    background: linear-gradient(to bottom,
+      var(--public-presentation-base) 0,
+      color-mix(in srgb, var(--public-presentation-base) 85%, transparent) var(--header-height),
+      color-mix(in srgb, var(--public-presentation-base) 40%, transparent) calc(var(--header-height) + 1rem),
+      var(--public-presentation-base) calc(var(--public-home-header-overlap, 0px) + clamp(4.5rem, 22vw, 7rem)),
+      var(--public-presentation-base) 100%);
+  }
+  :host-context(html.high-contrast) .home-hero__inner {
+    padding-block: var(--space-4);
+  }
 }
 
 /* As áreas informativas acompanham o tema, sem alterar o produto autenticado.

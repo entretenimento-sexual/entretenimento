@@ -1527,12 +1527,63 @@ async (page) => {
       await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
     }
   }
-  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true, canonicalAuthLinks: true, canonicalPublicEntry: true };
+  // Narrow/short devices exercise the public entry separately from the
+  // full two-viewport registration and authentication journey above.
+  for (const [width, height] of [[360, 640], [320, 568]]) {
+    await page.setViewportSize({ width, height });
+    await page.goto(base + '/inicio');
+    await route('/inicio');
+    for (const [dark, contrast] of [[false, false], [true, false], [false, true], [true, true]]) {
+      await setTheme(dark, contrast, true);
+      await checkHeader('/inicio', true, true, false);
+      await page.evaluate(async () => {
+        await document.fonts.ready;
+        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      });
+      const state = await page.evaluate(() => {
+        const hero = document.querySelector('.home-hero');
+        const actions = Array.from(hero.querySelectorAll('.home-actions a'));
+        const final = document.querySelector('.home-final a');
+        const header = document.querySelector('app-navbar .navbar');
+        const rect = node => node.getBoundingClientRect().toJSON();
+        return {
+          viewportWidth: innerWidth, viewportHeight: innerHeight,
+          scrollWidth: document.documentElement.scrollWidth,
+          header: rect(header), title: rect(hero.querySelector('h1')),
+          actions: actions.map(node => ({ href: node.getAttribute('href'), ...rect(node) })),
+          final: { href: final.getAttribute('href'), ...rect(final) },
+        };
+      });
+      const targets = [...state.actions, state.final];
+      const mode = (dark ? 'dark' : 'light') + (contrast ? '-contrast' : '');
+      if (state.scrollWidth > state.viewportWidth + 1 || state.actions.length !== 2 ||
+          state.actions[0].href !== '/register' || state.actions[1].href !== '/login?apresentacao=1' ||
+          state.final.href !== '/register' ||
+          state.title.top < state.header.bottom - 2 ||
+          targets.some(target => target.height < 44 || target.width < 44 ||
+            target.left < -1 || target.right > state.viewportWidth + 1) ||
+          (width === 360 && state.actions[0].bottom > height + 1)) {
+        await page.screenshot({ path: out + '/' + width + '-' + mode + '-compact-failure.png', fullPage: true });
+        throw new Error('Compact public entry geometry failed: ' + JSON.stringify({ width, height, mode, state }));
+      }
+      // The smallest viewport may scroll; every action must still be reachable.
+      for (const selector of ['.home-actions a[href="/register"]', '.home-actions a[href="/login?apresentacao=1"]', '.home-final a[href="/register"]']) {
+        const action = page.locator(selector);
+        await action.scrollIntoViewIfNeeded();
+        await action.click({ trial: true });
+      }
+      await footerSignature();
+      await page.evaluate(() => window.scrollTo({ top: 0, left: 0, behavior: 'instant' }));
+      await page.screenshot({ path: out + '/' + width + '-' + mode + '-compact-home.png', fullPage: true });
+    }
+  }
+  return { status: 'PUBLIC_JOURNEY_PASS', viewports: 2, themes: 4, legalDocuments: 4, canonicalFooter: true, canonicalHeader: true, canonicalLoginModal: true, keyboardFocus: true, canonicalAuthLinks: true, canonicalPublicEntry: true, compactEntryViewports: 2 };
 }
 PLAYWRIGHT
 )
 CHECK_JOURNEY=${CHECK_JOURNEY//__REGISTRATION_CONFIGURATION__/$REGISTRATION_CONFIGURATION}
-bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true,"canonicalAuthLinks":true,"canonicalPublicEntry":true}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
+bash "$REGISTRATION_CLI" --expect-result '{"status":"PUBLIC_JOURNEY_PASS","viewports":2,"themes":4,"legalDocuments":4,"canonicalFooter":true,"canonicalHeader":true,"canonicalLoginModal":true,"keyboardFocus":true,"canonicalAuthLinks":true,"canonicalPublicEntry":true,"compactEntryViewports":2}' run-code "$CHECK_JOURNEY" | tee "$OUT/journey.log"
 bash "$REGISTRATION_CLI" close
 ;;
 *) echo "Unknown registration visual phase: ${1:-}" >&2; exit 2 ;;
