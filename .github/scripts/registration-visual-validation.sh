@@ -385,17 +385,48 @@ bash "$REGISTRATION_CLI" run-code "async (page) => {
   await page.locator('.public-footer').waitFor({ state: 'visible' });
 
   await page.setViewportSize({ width: 390, height: 500 });
-  await page.evaluate(() => window.scrollTo(0, 0));
-  const initialPhotoBottom = await page.locator('.signup-image').evaluate(el => el.getBoundingClientRect().bottom);
-  await page.locator('.public-footer').scrollIntoViewIfNeeded();
-  const scrolled = await page.evaluate(() => {
-    const photo = document.querySelector('.signup-image').getBoundingClientRect();
-    const footer = document.querySelector('.public-footer').getBoundingClientRect();
-    return { y: window.scrollY, height: innerHeight, photoBottom: photo.bottom, footerTop: footer.top, footerBottom: footer.bottom };
+  await page.locator('.signup-image').waitFor({ state: 'visible' });
+  await page.locator('.signup-scene:not(.signup-scene--inactive) .signup-backdrop').evaluate(image => image.decode());
+  await page.evaluate(async () => {
+    await document.fonts.ready;
+    window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
   });
-  if (scrolled.y <= 0 || Math.abs(scrolled.photoBottom + scrolled.y - initialPhotoBottom) > 2 ||
+  // Read document geometry only after viewport units, fonts and scroll
+  // anchoring have settled; do not compare pre-resize and post-resize values.
+  const settledGeometry = async () => page.evaluate(async () => {
+    const read = () => {
+      const photo = document.querySelector('.signup-image').getBoundingClientRect();
+      const footer = document.querySelector('.public-footer').getBoundingClientRect();
+      return { y: window.scrollY, width: innerWidth, height: innerHeight,
+        photoTop: photo.top, photoBottom: photo.bottom, footerTop: footer.top,
+        footerBottom: footer.bottom, documentHeight: document.documentElement.scrollHeight };
+    };
+    let previous = read();
+    let stable = 0;
+    const deadline = performance.now() + 3000;
+    while (performance.now() < deadline) {
+      await new Promise(resolve => requestAnimationFrame(resolve));
+      const current = read();
+      stable = current.width === 390 && current.height === 500 &&
+        Object.keys(current).every(key => Math.abs(current[key] - previous[key]) < 0.25)
+        ? stable + 1 : 0;
+      if (stable >= 4) return current;
+      previous = current;
+    }
+    throw new Error('Registration scroll geometry did not settle: ' + JSON.stringify(previous));
+  });
+  const initial = await settledGeometry();
+  if (Math.abs(initial.y) > 1 || Math.abs(initial.photoTop) > 2 ||
+      Math.abs(initial.photoBottom - initial.footerTop) > 2) {
+    throw new Error('Registration scroll baseline is invalid: ' + JSON.stringify(initial));
+  }
+  await page.locator('.public-footer').scrollIntoViewIfNeeded();
+  const scrolled = await settledGeometry();
+  const documentPhotoDelta = Math.abs(scrolled.photoBottom + scrolled.y - initial.photoBottom - initial.y);
+  if (scrolled.y <= 0 || documentPhotoDelta > 2 ||
       Math.abs(scrolled.photoBottom - scrolled.footerTop) > 2 || scrolled.footerBottom > scrolled.height + 1) {
-    throw new Error('The photo must scroll with the document and end before the reachable institutional footer: ' + JSON.stringify(scrolled));
+    throw new Error('The photo must scroll with the document and end before the reachable institutional footer: ' +
+      JSON.stringify({ initial, scrolled, documentPhotoDelta }));
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.evaluate(() => window.scrollTo(0, 0));
