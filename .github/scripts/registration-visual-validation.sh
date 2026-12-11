@@ -592,9 +592,26 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
     }
     const checkPhoto = async (filename) => {
       const photo = page.locator('.email-link-photo');
-      await photo.evaluate(image => image.decode());
+      // A seleção responsiva de picture é assíncrona após resize. decode()
+      // sozinho pode observar a fonte anterior ou ainda sem currentSrc.
+      try {
+        await page.waitForFunction(expected => {
+          const image = document.querySelector('.email-link-photo');
+          return image?.complete && image.naturalWidth > 0 &&
+            !!image.currentSrc && new URL(image.currentSrc).pathname.endsWith('/' + expected);
+        }, filename, { timeout: 10000 });
+        await photo.evaluate(image => image.decode());
+      } catch (error) {
+        const state = await page.evaluate(() => {
+          const image = document.querySelector('.email-link-photo');
+          return { source: image?.currentSrc, complete: image?.complete,
+            naturalWidth: image?.naturalWidth, viewport: innerWidth,
+            portrait: matchMedia('(orientation: portrait)').matches };
+        });
+        throw new Error('Link return photo did not settle: ' + JSON.stringify({ filename, state }) + '; ' + error.message);
+      }
       const metrics = await photo.evaluate(image => ({
-        asset: new URL(image.currentSrc).pathname,
+        asset: image.currentSrc ? new URL(image.currentSrc).pathname : '',
         photo: image.getBoundingClientRect().toJSON(),
         navbarBottom: document.querySelector('app-navbar').getBoundingClientRect().bottom,
         footerTop: document.querySelector('.public-footer').getBoundingClientRect().top,
@@ -603,13 +620,13 @@ if [ "$SIGNUP_CONFIGURATION" = "dev-emu" ]; then
         pageWidth: document.documentElement.scrollWidth,
         objectFit: getComputedStyle(image).objectFit,
       }));
-      if (!metrics.asset.endsWith(filename) || metrics.objectFit !== 'cover' ||
+      if (!metrics.asset.endsWith('/' + filename) || metrics.objectFit !== 'cover' ||
           Math.abs(metrics.photo.top - metrics.navbarBottom) > 2 ||
           Math.abs(metrics.photo.bottom - metrics.footerTop) > 2 ||
           metrics.photo.bottom < metrics.viewportHeight - 2 ||
           Math.abs(metrics.photo.left) > 2 || Math.abs(metrics.photo.right - metrics.viewport) > 2 ||
           metrics.pageWidth > metrics.viewport + 1) {
-        throw new Error('Link return photo must cover the viewport below the navbar and end before the institutional footer');
+        throw new Error('Link return photo must cover the viewport below the navbar and end before the institutional footer: ' + JSON.stringify({ filename, metrics }));
       }
     };
     await checkPhoto('signup-email-link-wide.webp');
