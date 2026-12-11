@@ -467,19 +467,68 @@
 :host(.public-home-header) .navbar-container {
   /* A altura da barra e a reserva da composição usam o mesmo token. */
   min-block-size: var(--header-height);
-}
-:host(.public-home-header) .navbar-container {
   max-inline-size: 72rem;
   margin-inline: auto;
   padding-inline: clamp(1rem, 5vw, 3rem);
 }
+:host(.public-home-header) .navbar-menu {
+  gap: var(--space-1);
+}
 :host(.public-home-header) :is(.navbar-link, .dark-toggle, .contrast-toggle, .hamburger-btn, .navbar-brand) {
   min-block-size: var(--tap-target);
+}
+:host(.public-home-header) :is(.dark-toggle, .contrast-toggle, .account-mobile-toggle) {
+  box-sizing: border-box;
+  min-inline-size: var(--tap-target);
+  padding: 0;
+  font-size: 1rem;
+  line-height: 1;
+}
+:host(.public-home-header) .navbar-item a.navbar-link[data-public-login] {
+  min-inline-size: var(--tap-target);
+  padding-inline: var(--space-3);
+  font-weight: var(--font-weight-action);
 }
 :host(.public-home-header) :is(.navbar-link, .dark-toggle, .contrast-toggle, .hamburger-btn, .navbar-brand, .navbar-mobile-link):focus-visible {
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
 }
 :host(.public-home-header) .navbar-mobile-panel {
+  box-sizing: border-box;
+  padding-inline: clamp(1rem, 5vw, 3rem);
   background: var(--header-bg);
+}
+:host(.public-home-header) .navbar-mobile-actions {
+  margin-block-start: 0;
+  padding-block-start: var(--space-2);
+}
+:host(.public-home-header) .navbar-mobile-actions:first-child {
+  border-block-start: 0;
+  padding-block-start: 0;
+}
+
+/* Acabamento cromático restrito ao header público. Os tokens canônicos
+   já restauram bordas sólidas e fundo transparente no alto contraste. */
+@media (forced-colors: none) {
+  :host(.public-home-header) .navbar-item a.navbar-link[data-public-login],
+  :host(.public-home-header) .navbar-mobile-link[data-public-login] {
+    border-color: var(--surface-border);
+    background: var(--header-hover-bg);
+  }
+  :host(.public-home-header) :is(.appearance-toggle, .account-mobile-toggle) {
+    border-color: var(--surface-border);
+  }
+  :host(.public-home-header) .navbar-item a.navbar-link[data-public-login]:is(:hover, :focus-visible, .active),
+  :host(.public-home-header) .navbar-mobile-link[data-public-login]:is(:hover, :focus-visible, .active),
+  :host(.public-home-header) :is(.appearance-toggle, .account-mobile-toggle):is(:hover, :focus-visible) {
+    border-color: var(--primary-color);
+    background: var(--header-hover-bg);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  :host(.public-home-header) :is(.navbar-link, .appearance-toggle, .account-mobile-toggle),
+  :host(.public-home-header) :is(.navbar-link, .appearance-toggle, .account-mobile-toggle):active {
+    transition: none;
+    transform: none;
+  }
 }

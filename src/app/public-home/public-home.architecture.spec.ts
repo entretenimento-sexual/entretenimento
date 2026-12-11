@@ -71,6 +71,15 @@ describe('Public home canonical boundary', () => {
     expect(source('src/app/header/navbar/navbar.component.ts')).toContain('[attr.data-mobile-menu-open]');
   });
 
+  it('keeps the public header controls accessible and the refinement scoped to the public host', () => {
+    const nav = source('src/app/header/navbar/navbar.component.css');
+    expect(nav).toMatch(/:host\(\.public-home-header\) :is\(\.dark-toggle, \.contrast-toggle, \.account-mobile-toggle\)\s*\{[^}]*min-inline-size: var\(--tap-target\);/);
+    expect(nav).toContain(':host(.public-home-header) .navbar-item a.navbar-link[data-public-login]');
+    expect(nav).toContain('@media (forced-colors: none)');
+    expect(nav).toContain('@media (prefers-reduced-motion: reduce)');
+    expect(nav).toMatch(/:host\(\.public-home-header\) :is\([^}]*\):focus-visible\s*\{[^}]*outline: var\(--focus-ring\);/);
+  });
+
   it('normalizes Bootstrap navbar padding and reserves the same safe area in the public shell', () => {
     const nav = source('src/app/header/navbar/navbar.component.css');
     const shell = source('src/app/layout/layout-shell/layout-shell.component.css');
