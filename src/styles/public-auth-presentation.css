@@ -32,14 +32,28 @@
   line-height: 1.1;
 }
 
+.form-container {
+  --public-auth-field-surface: color-mix(in oklab, var(--background-color) 94%, white 6%);
+  --public-auth-submit-surface: linear-gradient(110deg, var(--public-presentation-hover), var(--primary-color));
+}
+
 .form-container button[type="submit"].app-action--primary {
-  background: linear-gradient(110deg, #ffd1b7, var(--primary-color));
+  background: var(--public-auth-submit-surface);
   color: var(--button-text-color);
+}
+
+:host-context(html:not(.high-contrast)) .form-container {
+  box-shadow: 0 12px 32px color-mix(in srgb, var(--public-presentation-base) 24%, transparent),
+    0 2px 8px color-mix(in srgb, var(--public-presentation-base) 12%, transparent);
+}
+
+:host-context(html:not(.high-contrast)) .form-container button[type="submit"].app-action--primary:is(:hover, :focus-visible):not(:disabled, [aria-disabled="true"]) {
+  background: var(--primary-hover);
 }
 
 /* O hero mantém sua ambientação. Somente os formulários adotam a
    superfície clara quando o usuário escolhe esse tema. */
-:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container {
+:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout, .email-link-layout) .form-container {
   --background-color: var(--public-form-light-field);
   --surface-color: var(--public-form-light-surface);
   --surface-border: var(--public-form-light-border);
@@ -51,19 +65,10 @@
   --danger-color: var(--public-form-light-danger);
   --success-color: var(--public-form-light-success);
   --public-form-fill: var(--surface-color);
+  --public-auth-field-surface: var(--background-color);
+  --public-auth-submit-surface: var(--primary-color);
   color-scheme: light;
   background: var(--surface-color);
-}
-
-:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container .app-control {
-  background: var(--background-color);
-  color: var(--text-color);
-  border-color: var(--surface-border);
-}
-
-:host-context(html:not(.dark-mode):not(.high-contrast)) .auth-container:is(.login-layout, .signup-layout) .form-container button[type="submit"].app-action--primary {
-  background: var(--primary-color);
-  color: var(--button-text-color);
 }
 
 :host-context(html.high-contrast) :is(.form-container, .public-hero-surface) {
@@ -79,6 +84,8 @@
   --success-color: inherit;
   --primary-hover: inherit;
   --focus-ring: inherit;
+  --public-auth-field-surface: var(--background-color);
+  --public-auth-submit-surface: var(--primary-color);
   color-scheme: inherit;
   background: var(--surface-color);
   color: var(--text-color);
