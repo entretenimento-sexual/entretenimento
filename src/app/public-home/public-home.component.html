@@ -1,4 +1,7 @@
-<section class="home-hero public-hero-surface" aria-labelledby="home-title">
+<section class="home-hero public-hero-surface"
+  [class.home-hero--registration]="registrationContent() !== null"
+  [attr.aria-labelledby]="registrationContent() ? null : 'home-title'"
+  [attr.aria-label]="registrationContent() ? 'Criar minha conta' : null">
   <picture class="home-picture" aria-hidden="true"
     [style.--home-desktop-position]="ambientScene.homeDesktopPosition"
     [style.--home-mobile-position]="ambientScene.homeMobilePosition"
@@ -8,17 +11,26 @@
       <img [src]="ambientScene.fallbackSrc" alt="" decoding="async" />
   </picture>
   <div class="home-hero__inner home-width">
+    @if (registrationContent(); as content) {
+      <div class="home-registration">
+        <ng-container [ngTemplateOutlet]="content" />
+        <a class="home-registration-back app-action app-action--secondary" routerLink="/inicio"
+          [state]="{ restorePublicRegistrationFocus: true }">Voltar à apresentação</a>
+      </div>
+    } @else {
     <div class="home-copy">
       <p class="home-slogan">Conexões reais. Desejos em comum.</p>
       <h1 id="home-title">Seus desejos fazem parte de quem você é.</h1>
       <p>Conheça pessoas que compartilham seus interesses e fantasias. Explore sua sexualidade com liberdade, respeito e consentimento.</p>
       <p class="home-age">Exclusivo para maiores de 18 anos.</p>
       <div class="home-actions">
-        <a class="app-action app-action--primary" routerLink="/register">Criar minha conta</a>
+        <a #publicRegisterTrigger class="app-action app-action--primary" routerLink="/register"
+          [queryParams]="registerPresentationQuery">Criar minha conta</a>
         <a #publicLoginTrigger class="app-action app-action--secondary" routerLink="/login"
           [queryParams]="loginModalQuery" [state]="{ publicLoginTrigger: 'hero' }">Já tenho cadastro</a>
       </div>
     </div>
+    }
   </div>
 </section>
 
@@ -59,11 +71,13 @@
   </div>
 </section>
 
+@if (!registrationContent()) {
 <section class="home-final public-hero-surface" aria-labelledby="home-final-title">
   <div class="home-section home-width">
   <h2 id="home-final-title">Suas fantasias. Suas escolhas.</h2>
   <p>Explore seus interesses e descubra novas possibilidades no seu ritmo.</p>
-  <a class="app-action app-action--primary" routerLink="/register" [attr.aria-label]="'Criar minha conta — ' + institution.displayName">Criar minha conta</a>
+  <a class="app-action app-action--primary" routerLink="/register" [queryParams]="registerPresentationQuery" [attr.aria-label]="'Criar minha conta — ' + institution.displayName">Criar minha conta</a>
   <p class="home-age">Exclusivo para maiores de 18 anos.</p>
   </div>
 </section>
+}

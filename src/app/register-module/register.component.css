@@ -668,3 +668,17 @@
 :host-context(html.high-contrast) .signup-image {
   display: none;
 }
+
+/* Variante experimental: a ambientação e a fotografia pertencem à home.
+   O formulário conserva seu template, largura e controles canônicos. */
+.auth-container.signup-layout.signup-layout--integrated {
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  gap: 0;
+  align-content: start;
+  background: transparent;
+}
+.signup-layout.signup-layout--integrated > .form-container {
+  grid-column: 1;
+  justify-self: start;
+}

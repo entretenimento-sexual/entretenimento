@@ -1218,6 +1218,36 @@ async (page) => {
       }
     }
   };
+  const integratedRegisterHref = '/register?apresentacao=1';
+  const checkIntegratedRegister = async (link, width, mode) => {
+    if (await link.getAttribute('href') !== integratedRegisterHref) {
+      throw new Error('Public signup must link to the integrated presentation');
+    }
+    await link.click();
+    await page.waitForURL(url => url.pathname + url.search === integratedRegisterHref);
+    await page.locator('app-register app-public-home .home-registration .form-container').waitFor({ state: 'visible' });
+    const state = await page.evaluate(() => ({
+      registrations: document.querySelectorAll('app-register').length,
+      homes: document.querySelectorAll('app-public-home').length,
+      forms: document.querySelectorAll('app-register form').length,
+      photos: document.querySelectorAll('app-public-home .home-picture').length,
+      duplicatePhotos: document.querySelectorAll('.signup-image').length,
+      navbars: document.querySelectorAll('app-navbar').length,
+      footers: document.querySelectorAll('.public-footer').length,
+      overflow: document.documentElement.scrollWidth > document.documentElement.clientWidth + 1,
+      control: document.querySelector('app-register input.app-control')?.getBoundingClientRect().height,
+      submit: document.querySelector('app-register button[type=submit]')?.getBoundingClientRect().height,
+    }));
+    if (state.registrations !== 1 || state.homes !== 1 || state.forms !== 1 ||
+        state.photos !== 1 || state.duplicatePhotos !== 0 || state.navbars !== 1 ||
+        state.footers !== 1 || state.overflow || !(state.control >= 44) || !(state.submit >= 44)) {
+      throw new Error('Integrated public registration failed: ' + JSON.stringify({ width, mode, state }));
+    }
+    await page.screenshot({ path: out + '/' + width + '-' + mode + '-integrated-register.png', fullPage: true });
+    await page.getByRole('link', { name: 'Voltar à apresentação', exact: true }).click();
+    await route('/inicio');
+    await page.waitForFunction(() => document.activeElement?.matches('.home-actions a[href="/register?apresentacao=1"]'));
+  };
   const clickLink = async (scope, name, path) => {
     await scope.getByRole('link', { name, exact: true }).click();
     await route(path);
@@ -1530,7 +1560,8 @@ async (page) => {
         }
         await page.goto(base + '/inicio');
         await checkHeader('/inicio', mobile, true, false);
-        await page.locator('.home-final a[href="/register"]').click();
+        await checkIntegratedRegister(page.locator('.home-final a[href="/register?apresentacao=1"]'), width, mode + '-final');
+        await page.goto(base + '/register');
         await route('/register');
         await checkHeader('/register', mobile, false, true);
         await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);
@@ -1548,7 +1579,8 @@ async (page) => {
       await checkModal(width, mode, first, false, '.home-actions a[href="/login?apresentacao=1"]', false);
       await checkHeader('/inicio', mobile, true, false);
       await assertFooter(canonicalFooter);
-      await page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }).click();
+      await checkIntegratedRegister(page.locator('.home-actions').getByRole('link', { name: 'Criar minha conta', exact: true }), width, mode);
+      await page.goto(base + '/register');
       await route('/register');
       const second = await metrics(signup());
       await checkHeader('/register', mobile, false, true);
@@ -1630,8 +1662,8 @@ async (page) => {
       const targets = [...state.actions, state.final];
       const mode = (dark ? 'dark' : 'light') + (contrast ? '-contrast' : '');
       if (state.scrollWidth > state.viewportWidth + 1 || state.actions.length !== 2 ||
-          state.actions[0].href !== '/register' || state.actions[1].href !== '/login?apresentacao=1' ||
-          state.final.href !== '/register' ||
+          state.actions[0].href !== integratedRegisterHref || state.actions[1].href !== '/login?apresentacao=1' ||
+          state.final.href !== integratedRegisterHref ||
           state.title.top < state.header.bottom - 2 ||
           targets.some(target => target.height < 44 || target.width < 44 ||
             target.left < -1 || target.right > state.viewportWidth + 1) ||
@@ -1640,7 +1672,7 @@ async (page) => {
         throw new Error('Compact public entry geometry failed: ' + JSON.stringify({ width, height, mode, state }));
       }
       // The smallest viewport may scroll; every action must still be reachable.
-      for (const selector of ['.home-actions a[href="/register"]', '.home-actions a[href="/login?apresentacao=1"]', '.home-final a[href="/register"]']) {
+      for (const selector of ['.home-actions a[href="/register?apresentacao=1"]', '.home-actions a[href="/login?apresentacao=1"]', '.home-final a[href="/register?apresentacao=1"]']) {
         const action = page.locator(selector);
         await action.scrollIntoViewIfNeeded();
         await action.click({ trial: true });

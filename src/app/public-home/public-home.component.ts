@@ -1,14 +1,14 @@
 import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
-import { ChangeDetectionStrategy, Component, ElementRef, afterNextRender, inject, viewChild } from '@angular/core';
-import { DOCUMENT } from '@angular/common';
+import { ChangeDetectionStrategy, Component, ElementRef, TemplateRef, afterNextRender, inject, input, viewChild } from '@angular/core';
+import { DOCUMENT, NgTemplateOutlet } from '@angular/common';
 import { Router, RouterLink } from '@angular/router';
-import { PUBLIC_LOGIN_MODAL_QUERY } from './public-home-route';
+import { PUBLIC_LOGIN_MODAL_QUERY, PUBLIC_REGISTER_PRESENTATION_QUERY } from './public-home-route';
 import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/platform-institutional-identity.generated';
 
 @Component({
   selector: 'app-public-home',
   standalone: true,
-  imports: [RouterLink],
+  imports: [RouterLink, NgTemplateOutlet],
   templateUrl: './public-home.component.html',
   styleUrls: ['../../styles/public-auth-presentation.css', './public-home.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
@@ -16,12 +16,20 @@ import { PLATFORM_INSTITUTIONAL_IDENTITY } from '@core/domain/platform-identity/
 export class PublicHomeComponent {
   protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   protected readonly loginModalQuery = PUBLIC_LOGIN_MODAL_QUERY;
+  protected readonly registerPresentationQuery = PUBLIC_REGISTER_PRESENTATION_QUERY;
+  readonly registrationContent = input<TemplateRef<unknown> | null>(null);
+  private readonly publicRegisterTrigger = viewChild<ElementRef<HTMLAnchorElement>>('publicRegisterTrigger');
   private readonly publicLoginTrigger = viewChild<ElementRef<HTMLAnchorElement>>('publicLoginTrigger');
 
   constructor() {
     const router = inject(Router);
     const document = inject(DOCUMENT);
-    const restore = router.currentNavigation()?.extras.state?.['restorePublicLoginFocus'];
+    const navigationState = router.currentNavigation()?.extras.state;
+    if (navigationState?.['restorePublicRegistrationFocus'] === true) {
+      afterNextRender(() => this.publicRegisterTrigger()?.nativeElement.focus());
+      return;
+    }
+    const restore = navigationState?.['restorePublicLoginFocus'];
     if (restore !== 'hero' && restore !== 'header' && restore !== 'mobile-header') return;
     afterNextRender(() => {
       const headerSelector = restore === 'header' ? 'app-navbar .navbar-menu a[data-public-login]' :

@@ -5,7 +5,9 @@ import { describe, beforeEach, it, expect, vi } from 'vitest';
 import { ReactiveFormsModule } from '@angular/forms';
 import { MatTooltip, MatTooltipModule } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
-import { Router } from '@angular/router';
+import { ActivatedRoute, convertToParamMap, Router } from '@angular/router';
+import { CommonModule } from '@angular/common';
+import { PublicHomeComponent } from '../public-home/public-home.component';
 import { RouterTestingModule } from '@angular/router/testing';
 import { BehaviorSubject, of, Subject, throwError } from 'rxjs';
 import { Auth } from '@angular/fire/auth';
@@ -60,14 +62,18 @@ describe('RegisterComponent', () => {
   let registerService: MockRegisterService;
   let errorNotification: MockErrorNotificationService;
   let router: Router;
+  let publicQuery: BehaviorSubject<ReturnType<typeof convertToParamMap>>;
   let authUser: BehaviorSubject<Pick<User, 'uid' | 'email' | 'emailVerified'> | null>;
 
   beforeEach(async () => {
+    publicQuery = new BehaviorSubject(convertToParamMap({}));
     authUser = new BehaviorSubject<Pick<User, 'uid' | 'email' | 'emailVerified'> | null>(null);
     window.sessionStorage.removeItem(SIGNUP_DRAFT_KEY);
     await TestBed.configureTestingModule({
       declarations: [RegisterComponent],
       imports: [
+        CommonModule,
+        PublicHomeComponent,
         ReactiveFormsModule,
         MatTooltipModule,
         RegistrationFeedbackTooltipDirective,
@@ -91,6 +97,7 @@ describe('RegisterComponent', () => {
       schemas: [NO_ERRORS_SCHEMA],
     }).compileComponents();
 
+    vi.spyOn(TestBed.inject(ActivatedRoute), 'queryParamMap', 'get').mockReturnValue(publicQuery.asObservable());
     fixture = TestBed.createComponent(RegisterComponent);
     component = fixture.componentInstance;
 
@@ -101,6 +108,29 @@ describe('RegisterComponent', () => {
     vi.spyOn(router, 'navigate').mockResolvedValue(true);
 
     fixture.detectChanges();
+  });
+
+  it('reuses the registration form inside the public hero without duplicating the original scene', () => {
+    const form = component.form;
+    const view = fixture.nativeElement as HTMLElement;
+    expect(view.querySelectorAll('form')).toHaveLength(1);
+    expect(view.querySelector('.signup-image')).not.toBeNull();
+    component.form.patchValue({ email: 'draft@example.com' });
+    publicQuery.next(convertToParamMap({ apresentacao: '1' }));
+    fixture.detectChanges();
+    expect(component.form).toBe(form);
+    expect(view.querySelectorAll('form')).toHaveLength(1);
+    expect(view.querySelectorAll('app-public-home .home-picture')).toHaveLength(1);
+    expect(view.querySelector('.signup-image')).toBeNull();
+    expect(view.querySelector('.home-registration-back')?.textContent).toContain('Voltar à apresentação');
+    expect(component.form.get('email')?.value).toBe('draft@example.com');
+    publicQuery.next(convertToParamMap({}));
+    fixture.detectChanges();
+    expect(component.form).toBe(form);
+    expect(view.querySelectorAll('form')).toHaveLength(1);
+    expect(view.querySelector('.signup-image')).not.toBeNull();
+    expect(view.querySelector('app-public-home')).toBeNull();
+    expect(component.form.get('email')?.value).toBe('draft@example.com');
   });
 
   it('should create', () => {

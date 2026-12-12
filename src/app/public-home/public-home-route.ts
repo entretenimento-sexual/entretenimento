@@ -4,6 +4,13 @@ import { isRegistrationEmailLinkStep } from '../register-module/data-access/regi
 /** Entrada pública oficial; login direto permanece disponível para recuperação e redirecionamentos. */
 export const PUBLIC_HOME_PATH = 'inicio';
 export const PUBLIC_LOGIN_MODAL_QUERY = { apresentacao: '1' } as const;
+export const PUBLIC_REGISTER_PRESENTATION_QUERY = { apresentacao: '1' } as const;
+
+/** Opt-in exclusivamente visual, sem transportar parâmetros do fluxo de segurança. */
+export function isPublicPresentationRegisterQuery(params: { get(name: string): string | null; keys: readonly string[] }): boolean {
+  return params.get('apresentacao') === PUBLIC_REGISTER_PRESENTATION_QUERY.apresentacao &&
+    params.keys.length === 1 && params.keys[0] === 'apresentacao';
+}
 export type PublicLoginTrigger = 'header' | 'mobile-header' | 'hero';
 
 /** Somente a apresentação do login pode mudar; parâmetros de sessão têm prioridade. */

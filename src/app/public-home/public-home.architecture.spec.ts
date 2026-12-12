@@ -214,6 +214,17 @@ describe('Public home canonical boundary', () => {
     expect(signup).toContain('inset-block-start: var(--signup-photo-top);');
   });
 
+  it('reuses the guarded register form in the home presentation, retaining the direct route', () => {
+    const home = source('src/app/public-home/public-home.component.html');
+    const signup = source('src/app/register-module/register.component.html');
+    expect(home.match(/\[queryParams\]="registerPresentationQuery"/g)).toHaveLength(2);
+    expect(home).toContain('[ngTemplateOutlet]="content"');
+    expect(signup.match(/\[formGroup\]="form"/g)).toHaveLength(1);
+    expect(signup).toContain('<app-public-home [registrationContent]="integratedRegistration" />');
+    expect(signup.match(/\[ngTemplateOutlet\]="registrationForm"/g)).toHaveLength(2);
+    expect(source('src/app/register-module/register.component.ts')).toContain('!this.opensEmailStep && isPublicPresentationRegisterQuery');
+  });
+
   it('makes both initial signup modes continuous with the public header without a second image', () => {
     const signup = source('src/app/register-module/register.component.css');
     const template = source('src/app/register-module/register.component.html');

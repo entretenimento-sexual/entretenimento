@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { convertToParamMap } from '@angular/router';
+import { isPublicPresentationRegisterQuery } from './public-home-route';
 import { isPublicHomeRoute, PUBLIC_HOME_PATH, usesPublicAmbientPresentation, isPublicPresentationLogin, PUBLIC_LOGIN_MODAL_QUERY, resolvePublicHeaderNavigation, shouldHideFooter, publicLegalReturnPath, publicLegalReturnDestination, publicLegalQueryParams, publicLegalQueryParamsFromReturn } from './public-home-route';
 
 describe('Canonical public home route', () => {
@@ -45,6 +47,13 @@ describe('Canonical public home route', () => {
       expect(isPublicPresentationLogin(url)).toBe(false);
     }
     expect(publicLegalQueryParams('/login?apresentacao=1')).toEqual({ retorno: '/login' });
+  });
+  it('opts into the integrated signup only with the explicit presentation parameter', () => {
+    expect(isPublicPresentationRegisterQuery(convertToParamMap({ apresentacao: '1' }))).toBe(true);
+    for (const params of [{}, { apresentacao: '0' }, { apresentacao: '1', reason: 'session-ended' },
+      { apresentacao: '1', redirectTo: '/conta' }, { apresentacao: '1', oobCode: 'private' }]) {
+      expect(isPublicPresentationRegisterQuery(convertToParamMap(params))).toBe(false);
+    }
   });
   it('keeps legal returns within the public journey', () => {
     expect(publicLegalReturnPath('/register/enviar-link?token=private')).toBe('/register/enviar-link');

@@ -24,6 +24,7 @@ import {
   Validators,
 } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
+import { isPublicPresentationRegisterQuery } from '../public-home/public-home-route';
 
 import { Auth, user } from '@angular/fire/auth';
 import type { User } from 'firebase/auth';
@@ -145,8 +146,15 @@ export class RegisterComponent {
   protected readonly offline = toSignal(this.networkStatus.isOffline$, {
     initialValue: !this.networkStatus.isOnlineSnapshot(),
   });
+  private readonly route = inject(ActivatedRoute);
   protected readonly opensEmailStep = this.emailLinkPreview &&
-    inject(ActivatedRoute).snapshot.data['requestRegistrationLink'] === true;
+    this.route.snapshot.data['requestRegistrationLink'] === true;
+  private readonly presentationParams = toSignal(this.route.queryParamMap, {
+    initialValue: this.route.snapshot.queryParamMap,
+  });
+  protected readonly presentationRegistration = computed(() =>
+    !this.opensEmailStep && isPublicPresentationRegisterQuery(this.presentationParams())
+  );
   private readonly destroyRef = inject(DestroyRef);
   private readonly injector = inject(Injector);
   private readonly sectionHeading = viewChild<ElementRef<HTMLElement>>('sectionHeading');
@@ -155,6 +163,7 @@ export class RegisterComponent {
   constructor(private readonly auth: Auth) {
     this.setupNicknameAvailabilityPipeline();
     this.restoreSignupDraft();
+    if (this.presentationRegistration()) this.focusSectionAfterRender();
     this.form.valueChanges.pipe(takeUntilDestroyed(this.destroyRef))
       .subscribe(() => this.saveSignupDraft());
   }

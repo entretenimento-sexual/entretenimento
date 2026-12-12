@@ -1,4 +1,7 @@
 <!-- src/app/register-module/register.component.html -->
+@if (presentationRegistration()) {
+  <app-public-home [registrationContent]="integratedRegistration" />
+} @else {
 <div class="auth-container signup-layout"
   [class.auth-container--initial-stage]="sectionIndex() === 0"
   [class.auth-container--stage-detail]="!emailLinkPreview && sectionIndex() > 0">
@@ -22,6 +25,17 @@
     }
   </div>
 
+  <ng-container [ngTemplateOutlet]="registrationForm" />
+</div>
+}
+
+<ng-template #integratedRegistration>
+  <div class="auth-container signup-layout signup-layout--integrated">
+    <ng-container [ngTemplateOutlet]="registrationForm" />
+  </div>
+</ng-template>
+
+<ng-template #registrationForm>
   <div class="form-container">
     @if (emailLinkPreview) {
       <span class="sr-only" role="status">{{ signupResumption()?.title }}</span>
@@ -388,7 +402,7 @@
     </form>
     }
   </div>
-</div>
+</ng-template>
 
 <div *ngIf="creating()" class="rg-overlay" role="status" aria-live="assertive" aria-label="Criando sua conta">
   <div class="rg-card">
