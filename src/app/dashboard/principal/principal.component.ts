@@ -50,6 +50,7 @@ import { PublicPhotoCardComponent } from 'src/app/media/shared/components/public
 import { PublicVideoCardComponent } from 'src/app/media/shared/components/public-video-card/public-video-card.component';
 import { PublicMixedMediaViewerLauncherService } from 'src/app/media/shared/services/public-mixed-media-viewer-launcher.service';
 import { ImageFallbackDirective } from 'src/app/shared/directives/image-fallback.directive';
+import { ContentStateComponent } from 'src/app/shared/content-state/content-state.component';
 import { PAGE_SIZES } from 'src/app/shared/pagination/page.constants';
 import * as P from 'src/app/store/actions/actions.interactions/friends/friends-pagination.actions';
 import {
@@ -86,6 +87,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
     CommonModule,
     RouterModule,
     ImageFallbackDirective,
+    ContentStateComponent,
     UserIntentStatusComposerComponent,
     UserIntentStatusRadarComponent,
     HotPlacesWidgetComponent,

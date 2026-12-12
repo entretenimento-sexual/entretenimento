@@ -255,6 +255,73 @@ describe('PrincipalComponent', () => {
     expect(fixture.debugElement.query(By.css('.feed-stream'))).toBeTruthy();
   });
 
+  it('mantém itens autorizados quando parte das atualizações falha e permite tentar novamente', () => {
+    const video = createVideo();
+    const state: PrincipalFeedState = {
+      status: 'ready',
+      items: [{ id: 'profile-video:owner-2:video-1', kind: 'profile-video', video }],
+      photos: [],
+      videos: [video],
+      failedSources: ['photos'],
+    };
+    const refresh = TestBed.inject(PrincipalFeedService).refresh;
+
+    feedStateSubject.next(state);
+    fixture.detectChanges();
+
+    const notice = fixture.debugElement.query(By.css('.feed-partial-state'));
+    expect(notice).toBeTruthy();
+    expect(notice.nativeElement.querySelector('.content-state__copy').textContent)
+      .toContain('Atualizações parcialmente disponíveis');
+    expect(notice.nativeElement.querySelector('[role="status"]').textContent)
+      .toContain('Atualizações parcialmente disponíveis');
+    expect(fixture.debugElement.queryAll(By.css('app-public-video-card'))).toHaveLength(1);
+    expect(refresh).not.toHaveBeenCalled();
+
+    notice.query(By.css('button')).nativeElement.click();
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    feedStateSubject.next({ ...state, failedSources: [] });
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.feed-partial-state'))).toBeNull();
+    expect(fixture.debugElement.queryAll(By.css('app-public-video-card'))).toHaveLength(1);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('distingue vazio confirmado de vazio com falha parcial, sem revelar fontes internas', () => {
+    const stream = fixture.debugElement.query(By.css('.feed-stream')).nativeElement as HTMLElement;
+    expect(stream.textContent).toContain('Nada novo agora.');
+
+    feedStateSubject.next({ ...EMPTY_FEED_STATE, failedSources: ['compatibility'] });
+    fixture.detectChanges();
+
+    const notice = fixture.debugElement.query(By.css('.feed-partial-state'));
+    expect(notice).toBeTruthy();
+    expect(notice.nativeElement.querySelector('[role="alert"]').textContent)
+      .toContain('Não foi possível verificar todas as atualizações');
+    expect(stream.textContent).not.toContain('Nada novo agora.');
+    expect(stream.textContent).not.toContain('compatibility');
+
+    notice.query(By.css('button')).nativeElement.click();
+    expect(TestBed.inject(PrincipalFeedService).refresh).toHaveBeenCalledTimes(1);
+
+    feedStateSubject.next(EMPTY_FEED_STATE);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.feed-partial-state'))).toBeNull();
+    expect(stream.textContent).toContain('Nada novo agora.');
+  });
+
+  it('não duplica o aviso nem a ação de retry quando o fluxo inteiro falha', () => {
+    feedStateSubject.next({ ...EMPTY_FEED_STATE, status: 'error', failedSources: ['photos', 'videos'] });
+    fixture.detectChanges();
+    const stream = fixture.debugElement.query(By.css('.feed-stream'));
+    expect(stream.query(By.css('.feed-partial-state'))).toBeNull();
+    expect(stream.queryAll(By.css('button'))).toHaveLength(1);
+    expect(stream.nativeElement.textContent).toContain('Não foi possível atualizar agora.');
+    stream.query(By.css('button')).nativeElement.click();
+    expect(TestBed.inject(PrincipalFeedService).refresh).toHaveBeenCalledTimes(1);
+  });
+
   it('renderiza atividade recente da Comunidade com deep-link para a publicação', () => {
     const feedItems: PrincipalFeedItem[] = [{
       id: 'community-post:community-1:post-1',

@@ -222,6 +222,22 @@
         aria-label="Atualizações"
         [attr.aria-busy]="feed.status === 'loading' ? 'true' : null"
       >
+        @if (feed.failedSources.length > 0 && (feed.status === 'ready' || feed.status === 'empty')) {
+          <app-content-state
+            class="feed-partial-state"
+            [state]="feed.status === 'empty' ? 'error' : 'stale'"
+            [title]="feed.status === 'empty'
+              ? 'Não foi possível verificar todas as atualizações'
+              : 'Atualizações parcialmente disponíveis'"
+            [message]="feed.status === 'empty'
+              ? 'Algumas informações não puderam ser consultadas.'
+              : 'Algumas informações não puderam ser atualizadas. O conteúdo disponível continua sendo exibido.'"
+            actionLabel="Tentar novamente"
+            [compact]="true"
+            (action)="retryFeed()"
+          />
+        }
+
         @if (feed.status === 'loading') {
           <div class="feed-state feed-state--loading app-card app-card--flat" role="status">
             <span class="feed-state__pulse" aria-hidden="true"></span>
@@ -233,9 +249,11 @@
             <button type="button" class="app-action app-action--ghost" (click)="retryFeed()">Tentar novamente</button>
           </div>
         } @else if (feed.status === 'empty') {
-          <div class="feed-state app-card app-card--flat" role="status">
-            Nada novo agora.
-          </div>
+          @if (!feed.failedSources.length) {
+            <div class="feed-state app-card app-card--flat" role="status">
+              Nada novo agora.
+            </div>
+          }
         } @else {
           @for (item of feed.items; track trackFeedItem($index, item)) {
             @switch (item.kind) {
