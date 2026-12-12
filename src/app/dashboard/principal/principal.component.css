@@ -81,14 +81,15 @@
 }
 
 .feed-create-bar__media-action.app-action {
-  width: var(--tap-target, 44px);
   min-width: var(--tap-target, 44px);
-  height: var(--tap-target, 44px);
   min-height: var(--tap-target, 44px);
-  padding: 0;
-  border-radius: 50%;
+  padding: 6px 10px;
+  gap: 6px;
+  border-radius: var(--control-radius, 12px);
   color: var(--primary-color, #ff6262);
-  font-size: 1.05rem;
+  font-size: 0.82rem;
+  white-space: normal;
+  text-align: center;
 }
 
 .social-space-card__link:focus-visible {
@@ -186,14 +187,21 @@
   white-space: nowrap;
 }
 
-.connection-item--all .connection-item__avatar {
-  border-style: dashed;
-  color: var(--primary-color, #ff6262);
+.connections-feed__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
 }
 
-.connections-feed__toggle {
-  justify-self: center;
+.connections-feed__toggle,
+.connections-feed__all {
   min-height: var(--tap-target, 44px);
+}
+
+.connections-feed__all {
+  gap: 6px;
 }
 
 .connections-feed--loading {
@@ -423,7 +431,7 @@
 
 }
 
-@media (max-width: 520px) {
+@media (max-width: 600px) {
   .feed-create-bar {
     grid-template-columns: auto minmax(0, 1fr);
     padding: 10px;
@@ -437,13 +445,13 @@
   }
 
   .feed-create-bar__actions a {
-    width: auto;
+    min-width: 0;
     min-height: var(--tap-target, 44px);
-    height: var(--tap-target, 44px);
-    border-radius: var(--control-radius, 12px);
     background: color-mix(in srgb, var(--surface-color, #fff) 90%, var(--text-color, #17191c) 10%);
   }
+}
 
+@media (max-width: 520px) {
   .profile-checklist__summary {
     align-items: stretch;
     flex-direction: column;

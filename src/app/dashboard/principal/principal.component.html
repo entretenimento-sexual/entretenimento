@@ -6,7 +6,7 @@
 >
   <div class="principal-feed">
     <div class="principal-primary">
-      <section class="feed-create-bar app-card app-card--flat" aria-label="Criar publicação">
+      <section class="feed-create-bar app-card app-card--flat" aria-label="Meu momento e mídias">
         @if (profileLink$ | async; as profileLink) {
           <a
             class="feed-create-bar__avatar"
@@ -34,13 +34,13 @@
         <button
           type="button"
           class="feed-create-bar__prompt app-action app-action--ghost"
-          aria-label="Publicar status"
+          aria-label="Meu momento de 12 horas"
           (click)="openStatusComposer()"
         >
-          Compartilhar agora
+          Meu momento (12h)
         </button>
 
-        <div class="feed-create-bar__actions" aria-label="Adicionar mídia">
+        <div class="feed-create-bar__actions" role="group" aria-label="Mídias">
           @if (photoUploadLink$ | async; as photoUploadLink) {
             <a
               class="feed-create-bar__media-action app-action app-action--ghost"
@@ -49,6 +49,7 @@
               title="Adicionar foto"
             >
               <i class="fas fa-image" aria-hidden="true"></i>
+              <span>Adicionar foto</span>
             </a>
           }
 
@@ -60,6 +61,7 @@
               title="Gerenciar vídeos"
             >
               <i class="fas fa-video" aria-hidden="true"></i>
+              <span>Gerenciar vídeos</span>
             </a>
           }
         </div>
@@ -75,7 +77,7 @@
       @if (items$ | async; as friends) {
         @if (friends.length) {
           <section class="connections-feed app-card app-card--flat" aria-label="Conexões">
-            <div class="connections-strip" role="list">
+            <div id="today-connections-preview" class="connections-strip" role="list">
               @for (
                 friend of (expanded() ? friends : friends.slice(0, 7));
                 track trackFriend($index, friend)
@@ -112,29 +114,29 @@
                 }
               }
 
+            </div>
+
+            <div class="connections-feed__actions">
+              @if (friends.length > 7) {
+                <button
+                  type="button"
+                  class="connections-feed__toggle app-action app-action--ghost"
+                  [attr.aria-expanded]="expanded() ? 'true' : 'false'"
+                  aria-controls="today-connections-preview"
+                  (click)="toggleExpand()"
+                >
+                  {{ expanded() ? 'Mostrar menos' : 'Mostrar mais' }}
+                </button>
+              }
               <a
-                class="connection-item connection-item--all"
-                role="listitem"
+                class="connections-feed__all app-action app-action--ghost"
                 routerLink="/dashboard/friends/list"
                 aria-label="Ver todas as conexões"
               >
-                <span class="connection-item__avatar" aria-hidden="true">
-                  <i class="fas fa-arrow-right"></i>
-                </span>
-                <span class="connection-item__name">Ver todas</span>
+                Ver todas
+                <i class="fas fa-arrow-right" aria-hidden="true"></i>
               </a>
             </div>
-
-            @if (friends.length > 7) {
-              <button
-                type="button"
-                class="connections-feed__toggle app-action app-action--ghost"
-                [attr.aria-expanded]="expanded() ? 'true' : 'false'"
-                (click)="toggleExpand()"
-              >
-                {{ expanded() ? 'Menos' : 'Mais' }}
-              </button>
-            }
           </section>
         } @else if (loading$ | async) {
           <section

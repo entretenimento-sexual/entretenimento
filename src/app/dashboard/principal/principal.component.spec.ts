@@ -19,6 +19,7 @@ import { PrivacyDebugLoggerService } from '../../core/services/privacy/privacy-d
 import { VenueService } from '../../core/services/venues/venue.service';
 import { PublicMixedMediaViewerLauncherService } from '../../media/shared/services/public-mixed-media-viewer-launcher.service';
 import { selectCurrentUser, selectCurrentUserUid } from '../../store/selectors/selectors.user/user.selectors';
+import { selectFriendsPageItems } from '../../store/selectors/selectors.interactions/friends/pagination.selectors';
 import { PrincipalComponent } from './principal.component';
 import { PrincipalFeedItem, PrincipalFeedState } from './principal-feed.model';
 import { PrincipalFeedService } from './principal-feed.service';
@@ -226,6 +227,48 @@ describe('PrincipalComponent', () => {
     expect(photoLink?.getAttribute('href')).toBe(
       '/media/perfil/u1/fotos/upload'
     );
+  });
+
+  it('identifica o momento de 12 horas e diferencia as ações de mídia', () => {
+    const root = fixture.nativeElement as HTMLElement;
+    const prompt = root.querySelector('.feed-create-bar__prompt');
+    expect(prompt?.textContent).toContain('Meu momento (12h)');
+    expect(prompt?.getAttribute('aria-label')).toBe('Meu momento de 12 horas');
+    expect(root.querySelector('a[aria-label="Adicionar foto"]')?.textContent).toContain('Adicionar foto');
+    const video = root.querySelector('a[aria-label="Gerenciar vídeos"]');
+    expect(video?.textContent).toContain('Gerenciar vídeos');
+    expect(video?.getAttribute('href')).toBe('/media/perfil/u1/videos');
+  });
+
+  it('mantém a lista completa acessível fora da prévia horizontal e preserva a expansão local', () => {
+    const friends = Array.from({ length: 9 }, (_, i) => ({
+      uid: 'friend-' + i,
+      nickname: 'Amigo ' + i,
+    }));
+    store.overrideSelector(selectFriendsPageItems('u1'), friends);
+    store.refreshState();
+    fixture.detectChanges();
+
+    const section = (fixture.nativeElement as HTMLElement).querySelector('.connections-feed')!;
+    const preview = section.querySelector('.connections-strip')!;
+    const all = section.querySelector('a[aria-label="Ver todas as conexões"]')!;
+    const toggle = section.querySelector<HTMLButtonElement>('.connections-feed__toggle')!;
+    expect(preview.querySelectorAll('.connection-item')).toHaveLength(7);
+    expect(preview.contains(all)).toBe(false);
+    expect(all.getAttribute('href')).toBe('/dashboard/friends/list');
+    expect(toggle.getAttribute('aria-controls')).toBe(preview.id);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(preview.querySelectorAll('.connection-item')).toHaveLength(9);
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(section.querySelector('a[aria-label="Ver todas as conexões"]')).toBe(all);
+
+    toggle.click();
+    fixture.detectChanges();
+    expect(preview.querySelectorAll('.connection-item')).toHaveLength(7);
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
   });
 
   it('materializa o editor de status somente quando solicitado', async () => {
