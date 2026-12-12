@@ -692,30 +692,31 @@ const profileVideoGalleryPolicy = read(
 
 requireIncludes(profileVideosComponent, [
   'return resolveProfileVideoGalleryState(item).label;',
-  'filterProfileVideoGallery(items, filter)',
-], 'profile video delegates labels and filters to the canonical gallery policy');
+  'return resolveProfileVideoGalleryState(item).explanation;',
+], 'profile video delegates exceptional state copy to the canonical policy');
 
 requireIncludes(profileVideoGalleryPolicy, [
-  "category: 'in-progress', label: 'Preparando'",
-  "category: 'in-progress', label: 'Finalizando'",
+  "category: 'published', label: null, explanation: null",
+  "category: 'in-progress', label: 'Preparando vídeo'",
+  "category: 'in-progress', label: 'Finalizando publicação'",
   "category: 'in-progress', label: 'Em análise de segurança'",
   "category: 'unavailable', label: 'Em revisão'",
-  "category: 'unavailable', label: 'Indisponível'",
-  "category: 'published', label: 'Publicado'",
-  'resolveProfileVideoGalleryState(item).category === filter',
-], 'profile video meaningful state labels and canonical classification');
+  "category: 'unavailable', label: 'Publicação não aprovada'",
+  "category: 'unavailable', label: 'Falha no processamento'",
+  "category: 'unavailable', label: 'Publicação indisponível'",
+], 'profile video distinguishes exceptional states without redundant published badges');
 
 requireIncludes(profileVideosTemplate, [
-  "setGalleryFilter('all')",
-  "setGalleryFilter('published')",
-  "setGalleryFilter('in-progress')",
-  "setGalleryFilter('unavailable')",
-  'Em andamento',
-  'Indisponíveis',
-], 'profile video gallery exposes publication lifecycle categories');
+  '@for (item of items; track trackByVideoId($index, item))',
+  '@if (publicationLabel(item); as publicationStatus)',
+  'class="profile-videos__helper" role="status"',
+  '{{ publicationExplanation(item) }}',
+], 'profile video shows contextual accessible explanations without filtering the gallery');
 
-forbidIncludes(profileVideosTemplate, 'Não publicados',
-  'profile video gallery must not expose ambiguous unpublished storage');
+for (const forbidden of ['setGalleryFilter(', 'profile-videos__filters', 'Não publicados', 'Nenhum vídeo nesta categoria.']) {
+  forbidIncludes(profileVideosTemplate, forbidden,
+    'profile video gallery must not expose permanent administrative filters');
+}
 
 
 requireIncludes(profileVideosTemplate, [
@@ -798,12 +799,12 @@ requireIncludes(videoEditorComponent, [
 ], 'video editor must remain collapsed after file reset');
 
 requireIncludes(profileVideosTemplate, [
-  'title="Vídeos do perfil"',
+  'title="Meus vídeos"',
   'Nenhum vídeo adicionado ainda.',
 ], 'profile video canonical page copy');
 
 for (const forbidden of [
-  'title="Meus vídeos"',
+  'title="Vídeos do perfil"',
   'Você ainda não publicou nenhum vídeo.',
 ]) {
   forbidIncludes(

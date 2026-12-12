@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { IProfileVideoViewItem } from '../state/profile-video-library.models';
 import {
   canPlayPublishedVideo,
-  filterProfileVideoGallery,
   resolveProfileVideoGalleryState,
 } from './profile-video-gallery.policy';
 
@@ -15,18 +14,17 @@ const entry = (
   publication: { isPublished: true, moderationStatus, visibility },
 } as unknown as IProfileVideoViewItem);
 
-describe('owner video gallery filters', () => {
+describe('owner video gallery exceptional states', () => {
   const ready = entry('ready');
   const pending = entry('pending', 'PENDING_REVIEW');
   const privateItem = entry('restricted', 'APPROVED', 'PRIVATE');
   const friendsItem = entry('friends', 'APPROVED', 'FRIENDS');
-  const items = [ready, pending, privateItem, friendsItem];
-
-  it('preserves the chronological order received from the canonical library', () => {
-    expect(filterProfileVideoGallery(items, 'all')).toEqual(items);
-    expect(filterProfileVideoGallery(items, 'published')).toEqual([ready, friendsItem]);
-    expect(filterProfileVideoGallery(items, 'in-progress')).toEqual([pending]);
-    expect(filterProfileVideoGallery(items, 'unavailable')).toEqual([privateItem]);
+  it('omits redundant status and explanation for approved public and friends videos', () => {
+    for (const item of [ready, friendsItem]) {
+      expect(resolveProfileVideoGalleryState(item)).toEqual({
+        category: 'published', label: null, explanation: null,
+      });
+    }
   });
 
   it('classifies processing, finalization, moderation and legacy records without implying private storage', () => {
@@ -51,17 +49,24 @@ describe('owner video gallery filters', () => {
     const rejected = withState('ready', 'REJECTED');
     const abandoned = withState('ready', 'PRIVATE', false);
     const missing = { ...ready, publication: null };
-    const mixed = [processing, ready, flagged, finalizing, failed, hidden, rejected, abandoned, missing, pending, friendsItem];
-    expect(filterProfileVideoGallery(mixed, 'published')).toEqual([ready, friendsItem]);
-    expect(filterProfileVideoGallery(mixed, 'in-progress')).toEqual([processing, finalizing, pending]);
-    expect(filterProfileVideoGallery(mixed, 'unavailable')).toEqual([flagged, failed, hidden, rejected, abandoned, missing]);
-    expect(resolveProfileVideoGalleryState(processing).label).toBe('Preparando');
-    expect(resolveProfileVideoGalleryState(finalizing).label).toBe('Finalizando');
-    expect(resolveProfileVideoGalleryState(pending).label).toBe('Em análise de segurança');
-    expect(resolveProfileVideoGalleryState(flagged).label).toBe('Em revisão');
-    expect(resolveProfileVideoGalleryState(failed).label).toBe('Indisponível');
-    expect(resolveProfileVideoGalleryState(missing).label).toBe('Indisponível');
-    expect(resolveProfileVideoGalleryState(friendsItem).label).toBe('Publicado');
+    const expected = [
+      [processing, 'in-progress', 'Preparando vídeo'],
+      [finalizing, 'in-progress', 'Finalizando publicação'],
+      [pending, 'in-progress', 'Em análise de segurança'],
+      [flagged, 'unavailable', 'Em revisão'],
+      [hidden, 'unavailable', 'Em revisão'],
+      [rejected, 'unavailable', 'Publicação não aprovada'],
+      [failed, 'unavailable', 'Falha no processamento'],
+      [abandoned, 'unavailable', 'Publicação indisponível'],
+      [missing, 'unavailable', 'Publicação indisponível'],
+      [privateItem, 'unavailable', 'Publicação indisponível'],
+    ] as const;
+    for (const [item, category, label] of expected) {
+      const state = resolveProfileVideoGalleryState(item);
+      expect(state.category).toBe(category);
+      expect(state.label).toBe(label);
+      expect(state.explanation).toBeTruthy();
+    }
     expect(canPlayPublishedVideo(finalizing)).toBe(false);
     expect(canPlayPublishedVideo(flagged)).toBe(false);
   });

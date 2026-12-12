@@ -10,8 +10,6 @@
 @let canUpload = (canUpload$ | async) === true;
 @let libraryStatus = (videoLibraryStatus$ | async);
 @let libraryError = (videoLibraryError$ | async);
-@let galleryFilter = (galleryFilter$ | async) || 'all';
-@let galleryItems = (galleryItems$ | async) || [];
 
 <section class="profile-videos" aria-label="Vídeos">
   @if (isOwner$ | async) {
@@ -435,26 +433,8 @@
           </button>
         </div>
       } @else if (items.length > 0) {
-        <nav class="profile-videos__filters" aria-label="Filtrar meus vídeos">
-          <button type="button" class="app-action app-action--ghost"
-            [attr.aria-pressed]="galleryFilter === 'all'"
-            [class.profile-videos__filter--active]="galleryFilter === 'all'"
-            (click)="setGalleryFilter('all')">Todos</button>
-          <button type="button" class="app-action app-action--ghost"
-            [attr.aria-pressed]="galleryFilter === 'published'"
-            [class.profile-videos__filter--active]="galleryFilter === 'published'"
-            (click)="setGalleryFilter('published')">Publicados</button>
-          <button type="button" class="app-action app-action--ghost"
-            [attr.aria-pressed]="galleryFilter === 'in-progress'"
-            [class.profile-videos__filter--active]="galleryFilter === 'in-progress'"
-            (click)="setGalleryFilter('in-progress')">Em andamento</button>
-          <button type="button" class="app-action app-action--ghost"
-            [attr.aria-pressed]="galleryFilter === 'unavailable'"
-            [class.profile-videos__filter--active]="galleryFilter === 'unavailable'"
-            (click)="setGalleryFilter('unavailable')">Indisponíveis</button>
-        </nav>
         <div class="profile-videos__grid" aria-label="Meus vídeos">
-          @for (item of galleryItems; track trackByVideoId($index, item)) {
+          @for (item of items; track trackByVideoId($index, item)) {
             <article
               class="profile-videos__card"
               [appPrivateVideoPreviewVisibility]="item.video.id"
@@ -511,16 +491,14 @@
                 <div class="profile-videos__title-row">
                   <strong>{{ displayVideoTitle(item) }}</strong>
 
-                  @if (publicationLabel(item); as publicationStatus) {
-                    <span
-                      class="profile-videos__publication-chip"
-                      [class.profile-videos__publication-chip--pending]="publicationStatus === 'Preparando' || publicationStatus === 'Finalizando' || publicationStatus === 'Em análise de segurança'"
-                      [class.profile-videos__publication-chip--review]="publicationStatus === 'Em revisão'"
-                    >
-                      {{ publicationStatus }}
-                    </span>
-                  }
                 </div>
+
+                @if (publicationLabel(item); as publicationStatus) {
+                  <p class="profile-videos__helper" role="status">
+                    <strong>{{ publicationStatus }}.</strong>
+                    {{ publicationExplanation(item) }}
+                  </p>
+                }
 
                 @if (processingFailureFeedback(item.video); as failure) {
                   <p class="profile-videos__helper" role="status">
@@ -539,7 +517,8 @@
                 @if (
                   item.publication?.moderationReason &&
                   (item.publication?.moderationStatus === 'FLAGGED' ||
-                    item.publication?.moderationStatus === 'HIDDEN')
+                    item.publication?.moderationStatus === 'HIDDEN' ||
+                    item.publication?.moderationStatus === 'REJECTED')
                 ) {
                   <p class="profile-videos__helper" role="status">
                     {{ item.publication?.moderationReason }}
@@ -551,11 +530,6 @@
             </article>
           }
         </div>
-        @if (galleryItems.length === 0) {
-          <p class="profile-videos__upload-status" role="status">
-            Nenhum vídeo nesta categoria.
-          </p>
-        }
       } @else {
         <p class="profile-videos__upload-status" role="status">
           Nenhum vídeo adicionado ainda.

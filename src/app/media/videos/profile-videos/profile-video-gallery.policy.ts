@@ -1,11 +1,10 @@
 import type { IProfileVideoViewItem } from '../state/profile-video-library.models';
 
-/** Sorting is owned by the library (newest first); this policy only filters. */
-export type ProfileVideoGalleryFilter = 'all' | 'published' | 'in-progress' | 'unavailable';
-
+/** Presentation of exceptional states; the library retains chronological ordering. */
 type ProfileVideoGalleryState = {
-  category: Exclude<ProfileVideoGalleryFilter, 'all'>;
-  label: string;
+  category: 'published' | 'in-progress' | 'unavailable';
+  label: string | null;
+  explanation: string | null;
 };
 
 export function canPlayPublishedVideo(item: IProfileVideoViewItem): boolean {
@@ -21,43 +20,61 @@ export function resolveProfileVideoGalleryState(
   item: IProfileVideoViewItem
 ): ProfileVideoGalleryState {
   if (canPlayPublishedVideo(item)) {
-    return { category: 'published', label: 'Publicado' };
+    return { category: 'published', label: null, explanation: null };
   }
 
   const publication = item.publication;
   const moderation = publication?.moderationStatus;
-  if (item.video.status === 'failed' || moderation === 'REJECTED') {
-    return { category: 'unavailable', label: 'Indisponível' };
+  if (moderation === 'REJECTED') {
+    return {
+      category: 'unavailable', label: 'Publicação não aprovada',
+      explanation: 'Este vídeo não foi aprovado para distribuição pela plataforma.',
+    };
+  }
+  if (item.video.status === 'failed') {
+    return {
+      category: 'unavailable', label: 'Falha no processamento',
+      explanation: 'Não foi possível preparar este vídeo para publicação.',
+    };
   }
   if (moderation === 'FLAGGED' || moderation === 'HIDDEN') {
-    return { category: 'unavailable', label: 'Em revisão' };
+    return {
+      category: 'unavailable', label: 'Em revisão',
+      explanation: 'A distribuição deste vídeo está temporariamente suspensa para análise.',
+    };
   }
   // A missing or unsupported publication is not an owner-only storage option.
   if (!publication ||
       (publication.visibility !== 'PUBLIC' && publication.visibility !== 'FRIENDS')) {
-    return { category: 'unavailable', label: 'Indisponível' };
+    return {
+      category: 'unavailable', label: 'Publicação indisponível',
+      explanation: 'Este vídeo não está disponível para outras pessoas. Se o problema persistir, entre em contato com o suporte.',
+    };
   }
   if (moderation === 'PENDING_REVIEW') {
-    return { category: 'in-progress', label: 'Em análise de segurança' };
+    return {
+      category: 'in-progress', label: 'Em análise de segurança',
+      explanation: 'O vídeo está sendo analisado antes de ser disponibilizado.',
+    };
   }
   if (publication.publishWhenReady === true || publication.isPublished === true) {
     if (['uploaded', 'queued', 'processing'].includes(item.video.status)) {
-      return { category: 'in-progress', label: 'Preparando' };
+      return {
+        category: 'in-progress', label: 'Preparando vídeo',
+        explanation: 'Seu vídeo está sendo processado. A publicação é automática após as verificações necessárias.',
+      };
     }
     if (item.video.status === 'ready' &&
         (moderation === 'PRIVATE' || moderation === 'APPROVED')) {
-      return { category: 'in-progress', label: 'Finalizando' };
+      return {
+        category: 'in-progress', label: 'Finalizando publicação',
+        explanation: 'O vídeo está pronto e a plataforma está concluindo a publicação.',
+      };
     }
   }
-  return { category: 'unavailable', label: 'Indisponível' };
+  return {
+      category: 'unavailable', label: 'Publicação indisponível',
+      explanation: 'Este vídeo não está disponível para outras pessoas. Se o problema persistir, entre em contato com o suporte.',
+    };
 }
 
-export function filterProfileVideoGallery(
-  items: readonly IProfileVideoViewItem[],
-  filter: ProfileVideoGalleryFilter
-): IProfileVideoViewItem[] {
-  if (filter === 'all') return [...items];
-  return items.filter((item) =>
-    resolveProfileVideoGalleryState(item).category === filter
-  );
-}
