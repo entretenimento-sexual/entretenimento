@@ -5,10 +5,10 @@
 
 .profile-videos {
   display: grid;
-  gap: clamp(14px, 2vw, 22px);
+  gap: clamp(12px, 1.4vw, 16px);
   width: min(100%, var(--content-wide, 1180px));
   margin-inline: auto;
-  padding: clamp(12px, 2vw, 24px);
+  padding: clamp(10px, 1.2vw, 16px) clamp(12px, 2vw, 24px);
   /* Owner library columns must respond to the actual profile panel width. */
   container: owner-video-library / inline-size;
 }
@@ -459,8 +459,8 @@ html.high-contrast .profile-videos__progress-track {
 }
 
 .profile-videos .profile-videos__body {
-  gap: 9px;
-  padding: 12px 13px 13px;
+  gap: 6px;
+  padding: 10px 12px;
 }
 
 .profile-videos .profile-videos__title-row {
@@ -515,8 +515,8 @@ html.high-contrast .profile-videos__progress-track {
   }
 
   .profile-videos .profile-videos__body {
-    gap: 9px;
-    padding: 12px;
+    gap: 6px;
+    padding: 10px 12px;
   }
 
 }

@@ -17,6 +17,8 @@
 
 .app-page-heading__with-back .app-page-title {
   min-width: 0;
+  margin: 0;
+  align-self: center;
   overflow-wrap: anywhere;
 }
 
@@ -28,6 +30,15 @@
   min-width: var(--tap-target, 44px);
   min-height: var(--tap-target, 44px);
   padding: 0;
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.app-page-back:hover,
+.app-page-back:focus-visible {
+  border-color: var(--surface-border);
+  background: color-mix(in oklab, var(--text-color) 8%, transparent);
 }
 
 .app-page-back:focus-visible {

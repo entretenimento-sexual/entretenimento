@@ -187,6 +187,17 @@ describe('Canonical UI boundary', () => {
     expect(styles).toContain('display: none;');
   });
 
+  it('mantém retorno compacto sem reduzir o alvo de toque nem ocultar o foco', () => {
+    const styles = source('src/app/shared/page-header/page-header.component.css');
+    const backStyle = styles.match(/\.app-page-back\s*\{([^}]+)\}/u)?.[1] ?? '';
+    expect(backStyle).toContain('min-width: var(--tap-target, 44px)');
+    expect(backStyle).toContain('min-height: var(--tap-target, 44px)');
+    expect(backStyle).toContain('border-color: transparent');
+    expect(styles).toContain('.app-page-back:focus-visible');
+    expect(styles).toContain('outline: var(--focus-ring, 2px solid currentColor)');
+    expect(styles).toMatch(/\.app-page-heading__with-back \.app-page-title\s*\{[^}]*margin: 0;/u);
+  });
+
   it('mantém PageHeader como autoridade das páginas migradas', () => {
     const violations = CANONICAL_HEADER_TEMPLATES.flatMap((path) => {
       const value = source(path);
