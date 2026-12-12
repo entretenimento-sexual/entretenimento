@@ -1,78 +1,60 @@
 /* src/app/dashboard/principal/principal.layout.css
-   --------------------------------------------------------------------------
-   Organização responsiva complementar da home.
-
-   Desktop amplo:
-   - mantém o feed com largura confortável;
-   - usa uma coluna lateral compacta para conexões e conclusão do perfil;
-   - reduz a sequência de cartões antes da primeira publicação.
-
-   Tablet/mobile:
-   - retorna para uma única coluna na ordem natural de uso;
-   - não altera os contratos ou a lógica dos componentes.
-   -------------------------------------------------------------------------- */
+   Independent columns keep auxiliary cards from expanding feed rows.
+   Mobile follows DOM order; no visual reordering of focusable elements. */
 
 .principal-feed {
-  grid-template-columns: minmax(0, 720px) minmax(260px, 300px);
-  grid-template-areas:
-    'create connections'
-    'composer connections'
-    'radar checklist'
-    'stream checklist'
-    'stream hot-places';
-  column-gap: 18px;
-  align-items: start;
-  width: min(100%, 1038px);
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  width: min(100%, 720px);
 }
 
-.feed-create-bar {
-  grid-area: create;
+.principal-primary,
+.principal-secondary {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3, 12px);
+  min-width: 0;
 }
 
-.feed-block--composer {
-  grid-area: composer;
+.principal-secondary:empty {
+  display: none;
 }
 
+/* Compact connections without shrinking the canonical action targets. */
 .connections-feed {
-  grid-area: connections;
+  padding: 10px;
 }
 
-.profile-checklist {
-  grid-area: checklist;
+.connections-strip {
+  gap: 8px;
 }
 
-app-user-intent-status-radar {
-  grid-area: radar;
+.connection-item {
+  flex-basis: 58px;
 }
 
-app-hot-places-widget {
-  grid-area: hot-places;
-}
-
-.feed-stream {
-  grid-area: stream;
+.connection-item__avatar {
+  width: 52px;
+  height: 52px;
 }
 
 @media (min-width: 1081px) {
-  .connections-feed {
-    padding: 11px 10px 9px;
+  .principal-feed {
+    flex-direction: row;
+    align-items: flex-start;
+    justify-content: center;
+    column-gap: 18px;
+    width: min(100%, 1038px);
   }
 
-  .connections-strip {
-    gap: 8px;
+  .principal-primary {
+    flex: 1 1 720px;
+    max-width: 720px;
   }
 
-  .connection-item {
-    flex-basis: 58px;
-  }
-
-  .connection-item__avatar {
-    width: 52px;
-    height: 52px;
-  }
-
-  .connection-item__name {
-    font-size: 0.67rem;
+  .principal-secondary {
+    flex: 0 0 clamp(260px, 28%, 300px);
   }
 
   .profile-checklist__summary {
@@ -102,18 +84,9 @@ app-hot-places-widget {
   }
 }
 
-@media (max-width: 1080px) {
-  .principal-feed {
-    grid-template-columns: minmax(0, 720px);
-    grid-template-areas:
-      'create'
-      'composer'
-      'connections'
-      'checklist'
-      'radar'
-      'hot-places'
-      'stream';
-    width: min(100%, 720px);
-    column-gap: 0;
+@media (max-width: 720px) {
+  .principal-primary,
+  .principal-secondary {
+    gap: 9px;
   }
 }

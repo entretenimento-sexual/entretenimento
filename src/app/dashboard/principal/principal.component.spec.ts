@@ -245,14 +245,24 @@ describe('PrincipalComponent', () => {
     ).toBeTruthy();
   });
 
-  it('mantém radar, locais atuais e fluxo misto na coluna principal', () => {
-    expect(
-      fixture.debugElement.query(By.css('app-user-intent-status-radar'))
-    ).toBeTruthy();
-    expect(
-      fixture.debugElement.query(By.css('app-hot-places-widget'))
-    ).toBeTruthy();
-    expect(fixture.debugElement.query(By.css('.feed-stream'))).toBeTruthy();
+  it('prioriza ações sociais e publicações antes das informações complementares na ordem do DOM', () => {
+    const root = fixture.debugElement.query(By.css('.principal-feed')).nativeElement as HTMLElement;
+    const primary = root.querySelector('.principal-primary') as HTMLElement;
+    const secondary = root.querySelector('.principal-secondary') as HTMLElement;
+    const create = primary.querySelector('.feed-create-bar') as HTMLElement;
+    const radar = primary.querySelector('app-user-intent-status-radar') as HTMLElement;
+    const stream = primary.querySelector('.feed-stream') as HTMLElement;
+
+    expect(Array.from(root.children)).toEqual([primary, secondary]);
+    expect(create).toBeTruthy();
+    expect(radar).toBeTruthy();
+    expect(stream).toBeTruthy();
+    expect(create.compareDocumentPosition(radar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(radar.compareDocumentPosition(stream) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(secondary.querySelector('app-hot-places-widget')).toBeTruthy();
+    expect(primary.querySelector('.profile-checklist')).toBeNull();
+    expect(primary.querySelector('app-hot-places-widget')).toBeNull();
+    expect(secondary.querySelector('.feed-stream')).toBeNull();
   });
 
   it('mantém itens autorizados quando parte das atualizações falha e permite tentar novamente', () => {

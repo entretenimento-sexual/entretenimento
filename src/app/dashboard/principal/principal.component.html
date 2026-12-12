@@ -5,445 +5,450 @@
   aria-label="Início"
 >
   <div class="principal-feed">
-    <section class="feed-create-bar app-card app-card--flat" aria-label="Criar publicação">
-      @if (profileLink$ | async; as profileLink) {
-        <a
-          class="feed-create-bar__avatar"
-          [routerLink]="profileLink"
-          [attr.aria-label]="'Abrir perfil de ' + (currentUser.nickname || 'usuário')"
-        >
-          @if (currentUser.photoURL) {
-            <img
-              [appProfileAvatar]="currentUser.photoURL"
-              alt=""
-              width="48"
-              height="48"
-              decoding="async"
-              referrerpolicy="no-referrer"
-              appImageFallback
-            />
-          } @else {
-            <span aria-hidden="true">
-              {{ (currentUser.nickname || '?').slice(0, 1).toUpperCase() }}
-            </span>
-          }
-        </a>
-      }
-
-      <button
-        type="button"
-        class="feed-create-bar__prompt app-action app-action--ghost"
-        aria-label="Publicar status"
-        (click)="openStatusComposer()"
-      >
-        Compartilhar agora
-      </button>
-
-      <div class="feed-create-bar__actions" aria-label="Adicionar mídia">
-        @if (photoUploadLink$ | async; as photoUploadLink) {
+    <div class="principal-primary">
+      <section class="feed-create-bar app-card app-card--flat" aria-label="Criar publicação">
+        @if (profileLink$ | async; as profileLink) {
           <a
-            class="feed-create-bar__media-action app-action app-action--ghost"
-            [routerLink]="photoUploadLink"
-            aria-label="Adicionar foto"
-            title="Adicionar foto"
+            class="feed-create-bar__avatar"
+            [routerLink]="profileLink"
+            [attr.aria-label]="'Abrir perfil de ' + (currentUser.nickname || 'usuário')"
           >
-            <i class="fas fa-image" aria-hidden="true"></i>
-          </a>
-        }
-
-        @if (videoLibraryLink$ | async; as videoLibraryLink) {
-          <a
-            class="feed-create-bar__media-action app-action app-action--ghost"
-            [routerLink]="videoLibraryLink"
-            aria-label="Gerenciar vídeos"
-            title="Gerenciar vídeos"
-          >
-            <i class="fas fa-video" aria-hidden="true"></i>
-          </a>
-        }
-      </div>
-    </section>
-
-    @if (statusComposerVisible()) {
-      <app-user-intent-status-composer
-        class="feed-block feed-block--composer"
-        [user]="currentUser"
-      />
-    }
-
-    @if (items$ | async; as friends) {
-      @if (friends.length) {
-        <section class="connections-feed app-card app-card--flat" aria-label="Conexões">
-          <div class="connections-strip" role="list">
-            @for (
-              friend of (expanded() ? friends : friends.slice(0, 7));
-              track trackFriend($index, friend)
-            ) {
-              @if (friendUid(friend); as friendId) {
-                <a
-                  class="connection-item"
-                  role="listitem"
-                  [routerLink]="['/outro-perfil', friendId]"
-                  [attr.aria-label]="'Abrir perfil de ' + friendName(friend)"
-                >
-                  <span
-                    class="connection-item__avatar"
-                    [class.connection-item__avatar--online]="friendOnline(friend)"
-                  >
-                    @if (friendPhoto(friend); as photo) {
-                      <img
-                        [appProfileAvatar]="photo"
-                        alt=""
-                        width="66"
-                        height="66"
-                        loading="lazy"
-                        decoding="async"
-                        referrerpolicy="no-referrer"
-                        appImageFallback
-                      />
-                    } @else {
-                      <span aria-hidden="true">{{ friendInitial(friend) }}</span>
-                    }
-                  </span>
-
-                  <span class="connection-item__name">{{ friendName(friend) }}</span>
-                </a>
-              }
-            }
-
-            <a
-              class="connection-item connection-item--all"
-              role="listitem"
-              routerLink="/dashboard/friends/list"
-              aria-label="Ver todas as conexões"
-            >
-              <span class="connection-item__avatar" aria-hidden="true">
-                <i class="fas fa-arrow-right"></i>
+            @if (currentUser.photoURL) {
+              <img
+                [appProfileAvatar]="currentUser.photoURL"
+                alt=""
+                width="48"
+                height="48"
+                decoding="async"
+                referrerpolicy="no-referrer"
+                appImageFallback
+              />
+            } @else {
+              <span aria-hidden="true">
+                {{ (currentUser.nickname || '?').slice(0, 1).toUpperCase() }}
               </span>
-              <span class="connection-item__name">Ver todas</span>
-            </a>
-          </div>
+            }
+          </a>
+        }
 
-          @if (friends.length > 7) {
-            <button
-              type="button"
-              class="connections-feed__toggle app-action app-action--ghost"
-              [attr.aria-expanded]="expanded() ? 'true' : 'false'"
-              (click)="toggleExpand()"
+        <button
+          type="button"
+          class="feed-create-bar__prompt app-action app-action--ghost"
+          aria-label="Publicar status"
+          (click)="openStatusComposer()"
+        >
+          Compartilhar agora
+        </button>
+
+        <div class="feed-create-bar__actions" aria-label="Adicionar mídia">
+          @if (photoUploadLink$ | async; as photoUploadLink) {
+            <a
+              class="feed-create-bar__media-action app-action app-action--ghost"
+              [routerLink]="photoUploadLink"
+              aria-label="Adicionar foto"
+              title="Adicionar foto"
             >
-              {{ expanded() ? 'Menos' : 'Mais' }}
-            </button>
+              <i class="fas fa-image" aria-hidden="true"></i>
+            </a>
           }
-        </section>
-      } @else if (loading$ | async) {
-        <section
-          class="connections-feed connections-feed--loading app-card app-card--flat"
-          role="status"
-          aria-live="polite"
-        >
-          Carregando conexões…
-        </section>
-      }
-    }
 
-    @if (profileChecklist$ | async; as checklist) {
-      @if (!checklist.isComplete) {
-        <section
-          class="profile-checklist app-card app-card--flat"
-          aria-label="Pendências do perfil"
-        >
-          <div class="profile-checklist__summary">
-            <div class="profile-checklist__copy">
-              <strong>{{ checklist.progress }}% concluído</strong>
+          @if (videoLibraryLink$ | async; as videoLibraryLink) {
+            <a
+              class="feed-create-bar__media-action app-action app-action--ghost"
+              [routerLink]="videoLibraryLink"
+              aria-label="Gerenciar vídeos"
+              title="Gerenciar vídeos"
+            >
+              <i class="fas fa-video" aria-hidden="true"></i>
+            </a>
+          }
+        </div>
+      </section>
+
+      @if (statusComposerVisible()) {
+        <app-user-intent-status-composer
+          class="feed-block feed-block--composer"
+          [user]="currentUser"
+        />
+      }
+
+      @if (items$ | async; as friends) {
+        @if (friends.length) {
+          <section class="connections-feed app-card app-card--flat" aria-label="Conexões">
+            <div class="connections-strip" role="list">
+              @for (
+                friend of (expanded() ? friends : friends.slice(0, 7));
+                track trackFriend($index, friend)
+              ) {
+                @if (friendUid(friend); as friendId) {
+                  <a
+                    class="connection-item"
+                    role="listitem"
+                    [routerLink]="['/outro-perfil', friendId]"
+                    [attr.aria-label]="'Abrir perfil de ' + friendName(friend)"
+                  >
+                    <span
+                      class="connection-item__avatar"
+                      [class.connection-item__avatar--online]="friendOnline(friend)"
+                    >
+                      @if (friendPhoto(friend); as photo) {
+                        <img
+                          [appProfileAvatar]="photo"
+                          alt=""
+                          width="66"
+                          height="66"
+                          loading="lazy"
+                          decoding="async"
+                          referrerpolicy="no-referrer"
+                          appImageFallback
+                        />
+                      } @else {
+                        <span aria-hidden="true">{{ friendInitial(friend) }}</span>
+                      }
+                    </span>
+
+                    <span class="connection-item__name">{{ friendName(friend) }}</span>
+                  </a>
+                }
+              }
+
+              <a
+                class="connection-item connection-item--all"
+                role="listitem"
+                routerLink="/dashboard/friends/list"
+                aria-label="Ver todas as conexões"
+              >
+                <span class="connection-item__avatar" aria-hidden="true">
+                  <i class="fas fa-arrow-right"></i>
+                </span>
+                <span class="connection-item__name">Ver todas</span>
+              </a>
             </div>
 
-            <div class="profile-checklist__actions">
-              @if (checklist.firstPending) {
-                <a
-                  class="feed-action app-action app-action--primary"
-                  [routerLink]="checklist.firstPending.routerLink"
-                >
-                  {{ checklist.firstPending.actionLabel }}
-                </a>
-              }
-
+            @if (friends.length > 7) {
               <button
                 type="button"
-                class="feed-action app-action app-action--ghost"
-                [attr.aria-expanded]="checklistDetailsOpen() ? 'true' : 'false'"
-                (click)="toggleChecklistDetails()"
+                class="connections-feed__toggle app-action app-action--ghost"
+                [attr.aria-expanded]="expanded() ? 'true' : 'false'"
+                (click)="toggleExpand()"
               >
-                {{ checklistDetailsOpen() ? 'Ocultar' : checklist.pending + ' pendências' }}
+                {{ expanded() ? 'Menos' : 'Mais' }}
               </button>
-            </div>
-          </div>
-
-          <div
-            class="profile-checklist__bar"
-            role="progressbar"
-            [attr.aria-valuenow]="checklist.progress"
-            aria-valuemin="0"
-            aria-valuemax="100"
+            }
+          </section>
+        } @else if (loading$ | async) {
+          <section
+            class="connections-feed connections-feed--loading app-card app-card--flat"
+            role="status"
+            aria-live="polite"
           >
-            <span [style.width.%]="checklist.progress"></span>
-          </div>
-
-          @if (checklistDetailsOpen()) {
-            <div class="profile-checklist__items" aria-label="Etapas pendentes do perfil">
-              @for (item of checklist.pendingItems; track item.id) {
-                <a
-                  class="profile-checklist__item"
-                  [routerLink]="item.routerLink"
-                >
-                  <span class="profile-checklist__status" aria-hidden="true">!</span>
-                  <strong>{{ item.title }}</strong>
-                  <span>{{ item.actionLabel }}</span>
-                </a>
-              }
-            </div>
-          }
-        </section>
-      }
-    }
-
-    <app-user-intent-status-radar
-      class="feed-block"
-      [user]="currentUser"
-    />
-
-    @if (!venuesEnabled) {
-      <app-hot-places-widget class="feed-block" />
-    }
-
-    @if (feedState$ | async; as feed) {
-      <section
-        class="feed-stream"
-        role="feed"
-        aria-label="Atualizações"
-        [attr.aria-busy]="feed.status === 'loading' ? 'true' : null"
-      >
-        @if (feed.failedSources.length > 0 && (feed.status === 'ready' || feed.status === 'empty')) {
-          <app-content-state
-            class="feed-partial-state"
-            [state]="feed.status === 'empty' ? 'error' : 'stale'"
-            [title]="feed.status === 'empty'
-              ? 'Não foi possível verificar todas as atualizações'
-              : 'Atualizações parcialmente disponíveis'"
-            [message]="feed.status === 'empty'
-              ? 'Algumas informações não puderam ser consultadas.'
-              : 'Algumas informações não puderam ser atualizadas. O conteúdo disponível continua sendo exibido.'"
-            actionLabel="Tentar novamente"
-            [compact]="true"
-            (action)="retryFeed()"
-          />
+            Carregando conexões…
+          </section>
         }
+      }
 
-        @if (feed.status === 'loading') {
-          <div class="feed-state feed-state--loading app-card app-card--flat" role="status">
-            <span class="feed-state__pulse" aria-hidden="true"></span>
-            <span>Atualizando…</span>
-          </div>
-        } @else if (feed.status === 'error') {
-          <div class="feed-state app-card app-card--flat" role="status">
-            <span>Não foi possível atualizar agora.</span>
-            <button type="button" class="app-action app-action--ghost" (click)="retryFeed()">Tentar novamente</button>
-          </div>
-        } @else if (feed.status === 'empty') {
-          @if (!feed.failedSources.length) {
-            <div class="feed-state app-card app-card--flat" role="status">
-              Nada novo agora.
-            </div>
+      <app-user-intent-status-radar
+        class="feed-block"
+        [user]="currentUser"
+      />
+
+
+      @if (feedState$ | async; as feed) {
+        <section
+          class="feed-stream"
+          role="feed"
+          aria-label="Atualizações"
+          [attr.aria-busy]="feed.status === 'loading' ? 'true' : null"
+        >
+          @if (feed.failedSources.length > 0 && (feed.status === 'ready' || feed.status === 'empty')) {
+            <app-content-state
+              class="feed-partial-state"
+              [state]="feed.status === 'empty' ? 'error' : 'stale'"
+              [title]="feed.status === 'empty'
+                ? 'Não foi possível verificar todas as atualizações'
+                : 'Atualizações parcialmente disponíveis'"
+              [message]="feed.status === 'empty'
+                ? 'Algumas informações não puderam ser consultadas.'
+                : 'Algumas informações não puderam ser atualizadas. O conteúdo disponível continua sendo exibido.'"
+              actionLabel="Tentar novamente"
+              [compact]="true"
+              (action)="retryFeed()"
+            />
           }
-        } @else {
-          @for (item of feed.items; track trackFeedItem($index, item)) {
-            @switch (item.kind) {
-              @case ('profile-photo') {
-                <div class="feed-entry" role="article">
-                  <app-public-photo-card
-                    [photo]="item.photo"
-                    variant="feed"
-                    (preview)="openPhoto(item.photo, feed.items)"
-                  />
-                </div>
-              }
 
-              @case ('profile-video') {
-                <div class="feed-entry" role="article">
-                  <app-public-video-card
-                    [video]="item.video"
-                    [viewerUid]="currentUser.uid"
-                    variant="feed"
-                    [opening]="isVideoOpening(item.video)"
-                    (preview)="openVideo(item.video, feed.items)"
-                  />
-                </div>
-              }
+          @if (feed.status === 'loading') {
+            <div class="feed-state feed-state--loading app-card app-card--flat" role="status">
+              <span class="feed-state__pulse" aria-hidden="true"></span>
+              <span>Atualizando…</span>
+            </div>
+          } @else if (feed.status === 'error') {
+            <div class="feed-state app-card app-card--flat" role="status">
+              <span>Não foi possível atualizar agora.</span>
+              <button type="button" class="app-action app-action--ghost" (click)="retryFeed()">Tentar novamente</button>
+            </div>
+          } @else if (feed.status === 'empty') {
+            @if (!feed.failedSources.length) {
+              <div class="feed-state app-card app-card--flat" role="status">
+                Nada novo agora.
+              </div>
+            }
+          } @else {
+            @for (item of feed.items; track trackFeedItem($index, item)) {
+              @switch (item.kind) {
+                @case ('profile-photo') {
+                  <div class="feed-entry" role="article">
+                    <app-public-photo-card
+                      [photo]="item.photo"
+                      variant="feed"
+                      (preview)="openPhoto(item.photo, feed.items)"
+                    />
+                  </div>
+                }
 
-              @case ('community-post') {
-                <article class="social-space-card app-card app-card--flat app-card--media" role="article">
-                  <a
-                    class="social-space-card__link"
-                    [routerLink]="feedItemRoute(item)"
-                    [queryParams]="feedItemQueryParams(item)"
-                    [attr.aria-label]="'Abrir publicação em ' + item.space.name"
-                  >
-                    <header class="social-space-card__header">
-                      <span class="social-space-card__avatar">
-                        @if (item.space.avatarUrl; as avatarUrl) {
-                          <img
-                            [src]="avatarUrl"
-                            alt=""
-                            appImageFallback
-                          />
-                        } @else {
-                          <span aria-hidden="true">
-                            {{ item.space.name.slice(0, 1).toUpperCase() }}
-                          </span>
-                        }
-                      </span>
+                @case ('profile-video') {
+                  <div class="feed-entry" role="article">
+                    <app-public-video-card
+                      [video]="item.video"
+                      [viewerUid]="currentUser.uid"
+                      variant="feed"
+                      [opening]="isVideoOpening(item.video)"
+                      (preview)="openVideo(item.video, feed.items)"
+                    />
+                  </div>
+                }
 
-                      <span class="social-space-card__identity">
-                        <strong>{{ item.space.name }}</strong>
-                        <small>Publicação da Comunidade · {{ item.post.author.label }}</small>
-                      </span>
-                    </header>
+                @case ('community-post') {
+                  <article class="social-space-card app-card app-card--flat app-card--media" role="article">
+                    <a
+                      class="social-space-card__link"
+                      [routerLink]="feedItemRoute(item)"
+                      [queryParams]="feedItemQueryParams(item)"
+                      [attr.aria-label]="'Abrir publicação em ' + item.space.name"
+                    >
+                      <header class="social-space-card__header">
+                        <span class="social-space-card__avatar">
+                          @if (item.space.avatarUrl; as avatarUrl) {
+                            <img
+                              [src]="avatarUrl"
+                              alt=""
+                              appImageFallback
+                            />
+                          } @else {
+                            <span aria-hidden="true">
+                              {{ item.space.name.slice(0, 1).toUpperCase() }}
+                            </span>
+                          }
+                        </span>
 
-                    @if (item.post.image; as image) {
-                      <img
-                        class="social-space-card__cover"
-                        [src]="image.url"
-                        [alt]="image.alt"
-                        appImageFallback
-                      />
-                    }
+                        <span class="social-space-card__identity">
+                          <strong>{{ item.space.name }}</strong>
+                          <small>Publicação da Comunidade · {{ item.post.author.label }}</small>
+                        </span>
+                      </header>
 
-                    @if (item.post.text) {
-                      <p>{{ item.post.text }}</p>
-                    }
-
-                    <footer class="social-space-card__metrics">
-                      <span>{{ item.post.metrics.reactionCount }} reações</span>
-                      <span>{{ item.post.metrics.commentCount }} comentários</span>
-                    </footer>
-                  </a>
-                </article>
-              }
-
-              @case ('community') {
-                <article class="social-space-card app-card app-card--flat app-card--media" role="article">
-                  <a
-                    class="social-space-card__link"
-                    [routerLink]="feedItemRoute(item)"
-                    [attr.aria-label]="'Abrir comunidade ' + item.space.name"
-                  >
-                    <header class="social-space-card__header">
-                      <span class="social-space-card__avatar">
-                        @if (item.space.avatarUrl; as avatarUrl) {
-                          <img
-                            [src]="avatarUrl"
-                            alt=""
-                            width="44"
-                            height="44"
-                            loading="lazy"
-                            decoding="async"
-                            referrerpolicy="no-referrer"
-                            appImageFallback
-                          />
-                        } @else {
-                          <span aria-hidden="true">
-                            {{ item.space.name.slice(0, 1).toUpperCase() }}
-                          </span>
-                        }
-                      </span>
-
-                      <span class="social-space-card__identity">
-                        <strong>{{ item.space.name }}</strong>
-                        <small>{{ feedItemLabel(item) }}</small>
-                      </span>
-                    </header>
-
-                    @if (item.space.coverUrl; as coverUrl) {
-                      <img
-                        class="social-space-card__cover"
-                        [src]="coverUrl"
-                        [alt]="'Capa de ' + item.space.name"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    }
-
-                    @if (item.space.description) {
-                      <p>{{ item.space.description }}</p>
-                    }
-
-                    <footer class="social-space-card__metrics">
-                      <span>{{ item.space.metrics.memberCount }} membros</span>
-                      @if (item.space.metrics.postCount > 0) {
-                        <span>{{ item.space.metrics.postCount }} publicações</span>
+                      @if (item.post.image; as image) {
+                        <img
+                          class="social-space-card__cover"
+                          [src]="image.url"
+                          [alt]="image.alt"
+                          appImageFallback
+                        />
                       }
-                    </footer>
-                  </a>
-                </article>
-              }
 
-              @case ('venue') {
-                <article class="social-space-card app-card app-card--flat app-card--media" role="article">
-                  <a
-                    class="social-space-card__link"
-                    [routerLink]="feedItemRoute(item)"
-                    [attr.aria-label]="'Abrir local ' + item.space.name"
-                  >
-                    <header class="social-space-card__header">
-                      <span class="social-space-card__avatar social-space-card__avatar--venue">
-                        @if (item.space.avatarUrl; as avatarUrl) {
-                          <img
-                            [src]="avatarUrl"
-                            alt=""
-                            width="44"
-                            height="44"
-                            loading="lazy"
-                            decoding="async"
-                            referrerpolicy="no-referrer"
-                            appImageFallback
-                          />
-                        } @else {
-                          <i class="fas fa-location-dot" aria-hidden="true"></i>
-                        }
-                      </span>
-
-                      <span class="social-space-card__identity">
-                        <strong>{{ item.space.name }}</strong>
-                        <small>{{ feedItemLabel(item) }}</small>
-                      </span>
-                    </header>
-
-                    @if (item.space.coverUrl; as coverUrl) {
-                      <img
-                        class="social-space-card__cover"
-                        [src]="coverUrl"
-                        [alt]="'Imagem de ' + item.space.name"
-                        loading="lazy"
-                        decoding="async"
-                      />
-                    }
-
-                    @if (item.space.description) {
-                      <p>{{ item.space.description }}</p>
-                    }
-
-                    <footer class="social-space-card__metrics">
-                      <span>{{ item.space.metrics.memberCount }} acompanhando</span>
-                      @if (item.space.metrics.mediaCount > 0) {
-                        <span>{{ item.space.metrics.mediaCount }} mídias</span>
+                      @if (item.post.text) {
+                        <p>{{ item.post.text }}</p>
                       }
-                    </footer>
-                  </a>
-                </article>
+
+                      <footer class="social-space-card__metrics">
+                        <span>{{ item.post.metrics.reactionCount }} reações</span>
+                        <span>{{ item.post.metrics.commentCount }} comentários</span>
+                      </footer>
+                    </a>
+                  </article>
+                }
+
+                @case ('community') {
+                  <article class="social-space-card app-card app-card--flat app-card--media" role="article">
+                    <a
+                      class="social-space-card__link"
+                      [routerLink]="feedItemRoute(item)"
+                      [attr.aria-label]="'Abrir comunidade ' + item.space.name"
+                    >
+                      <header class="social-space-card__header">
+                        <span class="social-space-card__avatar">
+                          @if (item.space.avatarUrl; as avatarUrl) {
+                            <img
+                              [src]="avatarUrl"
+                              alt=""
+                              width="44"
+                              height="44"
+                              loading="lazy"
+                              decoding="async"
+                              referrerpolicy="no-referrer"
+                              appImageFallback
+                            />
+                          } @else {
+                            <span aria-hidden="true">
+                              {{ item.space.name.slice(0, 1).toUpperCase() }}
+                            </span>
+                          }
+                        </span>
+
+                        <span class="social-space-card__identity">
+                          <strong>{{ item.space.name }}</strong>
+                          <small>{{ feedItemLabel(item) }}</small>
+                        </span>
+                      </header>
+
+                      @if (item.space.coverUrl; as coverUrl) {
+                        <img
+                          class="social-space-card__cover"
+                          [src]="coverUrl"
+                          [alt]="'Capa de ' + item.space.name"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      }
+
+                      @if (item.space.description) {
+                        <p>{{ item.space.description }}</p>
+                      }
+
+                      <footer class="social-space-card__metrics">
+                        <span>{{ item.space.metrics.memberCount }} membros</span>
+                        @if (item.space.metrics.postCount > 0) {
+                          <span>{{ item.space.metrics.postCount }} publicações</span>
+                        }
+                      </footer>
+                    </a>
+                  </article>
+                }
+
+                @case ('venue') {
+                  <article class="social-space-card app-card app-card--flat app-card--media" role="article">
+                    <a
+                      class="social-space-card__link"
+                      [routerLink]="feedItemRoute(item)"
+                      [attr.aria-label]="'Abrir local ' + item.space.name"
+                    >
+                      <header class="social-space-card__header">
+                        <span class="social-space-card__avatar social-space-card__avatar--venue">
+                          @if (item.space.avatarUrl; as avatarUrl) {
+                            <img
+                              [src]="avatarUrl"
+                              alt=""
+                              width="44"
+                              height="44"
+                              loading="lazy"
+                              decoding="async"
+                              referrerpolicy="no-referrer"
+                              appImageFallback
+                            />
+                          } @else {
+                            <i class="fas fa-location-dot" aria-hidden="true"></i>
+                          }
+                        </span>
+
+                        <span class="social-space-card__identity">
+                          <strong>{{ item.space.name }}</strong>
+                          <small>{{ feedItemLabel(item) }}</small>
+                        </span>
+                      </header>
+
+                      @if (item.space.coverUrl; as coverUrl) {
+                        <img
+                          class="social-space-card__cover"
+                          [src]="coverUrl"
+                          [alt]="'Imagem de ' + item.space.name"
+                          loading="lazy"
+                          decoding="async"
+                        />
+                      }
+
+                      @if (item.space.description) {
+                        <p>{{ item.space.description }}</p>
+                      }
+
+                      <footer class="social-space-card__metrics">
+                        <span>{{ item.space.metrics.memberCount }} acompanhando</span>
+                        @if (item.space.metrics.mediaCount > 0) {
+                          <span>{{ item.space.metrics.mediaCount }} mídias</span>
+                        }
+                      </footer>
+                    </a>
+                  </article>
+                }
               }
             }
           }
+        </section>
+      }
+    </div>
+
+    <aside class="principal-secondary" aria-label="Informações complementares">
+      @if (profileChecklist$ | async; as checklist) {
+        @if (!checklist.isComplete) {
+          <section
+            class="profile-checklist app-card app-card--flat"
+            aria-label="Pendências do perfil"
+          >
+            <div class="profile-checklist__summary">
+              <div class="profile-checklist__copy">
+                <strong>{{ checklist.progress }}% concluído</strong>
+              </div>
+
+              <div class="profile-checklist__actions">
+                @if (checklist.firstPending) {
+                  <a
+                    class="feed-action app-action app-action--primary"
+                    [routerLink]="checklist.firstPending.routerLink"
+                  >
+                    {{ checklist.firstPending.actionLabel }}
+                  </a>
+                }
+
+                <button
+                  type="button"
+                  class="feed-action app-action app-action--ghost"
+                  [attr.aria-expanded]="checklistDetailsOpen() ? 'true' : 'false'"
+                  (click)="toggleChecklistDetails()"
+                >
+                  {{ checklistDetailsOpen() ? 'Ocultar' : checklist.pending + ' pendências' }}
+                </button>
+              </div>
+            </div>
+
+            <div
+              class="profile-checklist__bar"
+              role="progressbar"
+              [attr.aria-valuenow]="checklist.progress"
+              aria-valuemin="0"
+              aria-valuemax="100"
+            >
+              <span [style.width.%]="checklist.progress"></span>
+            </div>
+
+            @if (checklistDetailsOpen()) {
+              <div class="profile-checklist__items" aria-label="Etapas pendentes do perfil">
+                @for (item of checklist.pendingItems; track item.id) {
+                  <a
+                    class="profile-checklist__item"
+                    [routerLink]="item.routerLink"
+                  >
+                    <span class="profile-checklist__status" aria-hidden="true">!</span>
+                    <strong>{{ item.title }}</strong>
+                    <span>{{ item.actionLabel }}</span>
+                  </a>
+                }
+              </div>
+            }
+          </section>
         }
-      </section>
-    }
+      }
+
+      @if (!venuesEnabled) {
+        <app-hot-places-widget class="feed-block" />
+      }
+    </aside>
   </div>
 </section>
