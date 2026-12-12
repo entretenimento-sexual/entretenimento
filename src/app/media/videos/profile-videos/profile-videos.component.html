@@ -14,7 +14,7 @@
 <section class="profile-videos" aria-label="Vídeos">
   @if (isOwner$ | async) {
     @if (viewItems$ | async; as items) {
-      <app-page-header title="Meus vídeos">
+      <app-page-header title="Meus vídeos" backRoute="/perfil" backLabel="Voltar ao perfil">
         <button
           page-actions
           type="button"
@@ -39,17 +39,6 @@
           }
         </button>
       </app-page-header>
-
-      <nav class="profile-videos__navigation" aria-label="Navegação do próprio perfil">
-        <a
-          class="app-action app-action--ghost"
-          routerLink="/perfil"
-          aria-label="Voltar ao meu perfil"
-        >
-          <i class="fas fa-arrow-left" aria-hidden="true"></i>
-          <span>Voltar ao perfil</span>
-        </a>
-      </nav>
 
         <dialog
           #uploadDialog

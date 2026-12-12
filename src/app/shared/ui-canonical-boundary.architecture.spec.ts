@@ -1997,7 +1997,9 @@ describe('Canonical UI boundary', () => {
       'src/app/media/videos/profile-videos/profile-videos-settings.component.css'
     );
 
-    expect(videos).toContain('<app-page-header title="Vídeos do perfil">');
+    expect(videos).toContain('<app-page-header title="Meus vídeos" backRoute="/perfil" backLabel="Voltar ao perfil">');
+    expect(videos).not.toContain('profile-videos__navigation');
+    expect(styles).not.toContain('.profile-videos__navigation');
     expect(videos).not.toContain('<h1>Meus vídeos</h1>');
     expect(videos).not.toContain('video-settings-description');
     expect(videos).not.toContain(

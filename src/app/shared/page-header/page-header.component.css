@@ -6,3 +6,47 @@
 .app-page-actions:empty {
   display: none;
 }
+
+/* Optional compact navigation; unmodified headers keep their existing layout. */
+.app-page-heading__with-back {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2, 8px);
+  min-width: 0;
+}
+
+.app-page-heading__with-back .app-page-title {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.app-page-back {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 auto;
+  min-width: var(--tap-target, 44px);
+  min-height: var(--tap-target, 44px);
+  padding: 0;
+}
+
+.app-page-back:focus-visible {
+  outline: var(--focus-ring, 2px solid currentColor);
+  outline-offset: 2px;
+}
+
+@media (max-width: 720px) {
+  .app-page-header--with-back {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: var(--space-2, 8px);
+  }
+
+  .app-page-header--with-back .app-page-actions {
+    width: auto;
+    justify-content: flex-end;
+    margin-inline-start: auto;
+    max-width: 100%;
+  }
+}

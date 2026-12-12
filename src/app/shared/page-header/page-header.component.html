@@ -1,6 +1,20 @@
-<header class="app-page-header">
+<header class="app-page-header" [class.app-page-header--with-back]="backRoute()">
   <div class="app-page-heading">
-    <h1 class="app-page-title">{{ title() }}</h1>
+    @if (backRoute(); as route) {
+      <div class="app-page-heading__with-back">
+        <a
+          class="app-page-back app-action app-action--ghost"
+          [routerLink]="route"
+          [attr.aria-label]="backLabel()"
+          [attr.title]="backLabel()"
+        >
+          <i class="fas fa-arrow-left" aria-hidden="true"></i>
+        </a>
+        <h1 class="app-page-title">{{ title() }}</h1>
+      </div>
+    } @else {
+      <h1 class="app-page-title">{{ title() }}</h1>
+    }
 
     @if (subtitle()) {
       <p class="app-page-lead">{{ subtitle() }}</p>
