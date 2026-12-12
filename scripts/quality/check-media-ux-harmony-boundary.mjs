@@ -686,12 +686,36 @@ for (const forbidden of [
   );
 }
 
+const profileVideoGalleryPolicy = read(
+  'src/app/media/videos/profile-videos/profile-video-gallery.policy.ts'
+);
+
 requireIncludes(profileVideosComponent, [
-  "return 'Preparando'",
-  "return 'Finalizando'",
-  "return 'Em revisão'",
-  "return 'Indisponível'",
-], 'profile video meaningful state labels');
+  'return resolveProfileVideoGalleryState(item).label;',
+  'filterProfileVideoGallery(items, filter)',
+], 'profile video delegates labels and filters to the canonical gallery policy');
+
+requireIncludes(profileVideoGalleryPolicy, [
+  "category: 'in-progress', label: 'Preparando'",
+  "category: 'in-progress', label: 'Finalizando'",
+  "category: 'in-progress', label: 'Em análise de segurança'",
+  "category: 'unavailable', label: 'Em revisão'",
+  "category: 'unavailable', label: 'Indisponível'",
+  "category: 'published', label: 'Publicado'",
+  'resolveProfileVideoGalleryState(item).category === filter',
+], 'profile video meaningful state labels and canonical classification');
+
+requireIncludes(profileVideosTemplate, [
+  "setGalleryFilter('all')",
+  "setGalleryFilter('published')",
+  "setGalleryFilter('in-progress')",
+  "setGalleryFilter('unavailable')",
+  'Em andamento',
+  'Indisponíveis',
+], 'profile video gallery exposes publication lifecycle categories');
+
+forbidIncludes(profileVideosTemplate, 'Não publicados',
+  'profile video gallery must not expose ambiguous unpublished storage');
 
 
 requireIncludes(profileVideosTemplate, [
