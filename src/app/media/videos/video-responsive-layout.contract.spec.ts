@@ -59,8 +59,13 @@ describe('Media video responsive layout contracts', () => {
   it('provides explicit return routes from private and public video galleries', () => {
     const owner = css('./profile-videos/profile-videos.component.html');
     const visitor = css('./public-profile-videos/public-profile-videos.component.html');
-    expect(owner).toContain('routerLink="/perfil"');
-    expect(owner).toContain('aria-label="Voltar ao meu perfil"');
+    const header = css('../../shared/page-header/page-header.component.html');
+    expect(owner).toContain('backRoute="/perfil"');
+    expect(owner).toContain('backLabel="Voltar ao perfil"');
+    expect(owner).not.toContain('profile-videos__navigation');
+    expect(header).toContain('[routerLink]="route"');
+    expect(header).toContain('[attr.aria-label]="backLabel()"');
+    expect(header).toContain('[attr.title]="backLabel()"');
     expect(visitor).toContain('aria-label="Seções do perfil visitado"');
     expect(visitor).toContain('<app-page-header title="Vídeos"></app-page-header>');
     expect(visitor).toContain('public-videos-page__gallery-return');
