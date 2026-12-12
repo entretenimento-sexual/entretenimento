@@ -16,7 +16,7 @@
 <section class="profile-videos" aria-label="Vídeos">
   @if (isOwner$ | async) {
     @if (viewItems$ | async; as items) {
-      <app-page-header title="Vídeos do perfil">
+      <app-page-header title="Meus vídeos">
         <button
           page-actions
           type="button"
@@ -445,9 +445,13 @@
             [class.profile-videos__filter--active]="galleryFilter === 'published'"
             (click)="setGalleryFilter('published')">Publicados</button>
           <button type="button" class="app-action app-action--ghost"
-            [attr.aria-pressed]="galleryFilter === 'not-published'"
-            [class.profile-videos__filter--active]="galleryFilter === 'not-published'"
-            (click)="setGalleryFilter('not-published')">Não publicados</button>
+            [attr.aria-pressed]="galleryFilter === 'in-progress'"
+            [class.profile-videos__filter--active]="galleryFilter === 'in-progress'"
+            (click)="setGalleryFilter('in-progress')">Em andamento</button>
+          <button type="button" class="app-action app-action--ghost"
+            [attr.aria-pressed]="galleryFilter === 'unavailable'"
+            [class.profile-videos__filter--active]="galleryFilter === 'unavailable'"
+            (click)="setGalleryFilter('unavailable')">Indisponíveis</button>
         </nav>
         <div class="profile-videos__grid" aria-label="Meus vídeos">
           @for (item of galleryItems; track trackByVideoId($index, item)) {
@@ -510,7 +514,7 @@
                   @if (publicationLabel(item); as publicationStatus) {
                     <span
                       class="profile-videos__publication-chip"
-                      [class.profile-videos__publication-chip--pending]="publicationStatus === 'Preparando'"
+                      [class.profile-videos__publication-chip--pending]="publicationStatus === 'Preparando' || publicationStatus === 'Finalizando' || publicationStatus === 'Em análise de segurança'"
                       [class.profile-videos__publication-chip--review]="publicationStatus === 'Em revisão'"
                     >
                       {{ publicationStatus }}
