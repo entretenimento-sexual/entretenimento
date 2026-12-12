@@ -121,6 +121,7 @@ describe('Public home canonical boundary', () => {
     const nav = source('src/app/header/navbar/navbar.component.ts');
     expect(login.match(/<picture\b/g)).toHaveLength(1);
     expect(login).toContain('[routerLink]="presentationLogin() ? \'/register\' : publicHomeLink"');
+    expect(login).toContain('[queryParams]="presentationLogin() ? registerPresentationQuery : null"');
     expect(login).not.toContain('Voltar à página inicial');
     expect(login).toContain('[formGroup]="loginForm"');
     expect(login).toContain('(ngSubmit)="login()"');
@@ -131,6 +132,7 @@ describe('Public home canonical boundary', () => {
     expect(styles).toContain('.login-backdrop::after');
     expect(styles).toContain(':host-context(html.high-contrast) .login-backdrop');
     expect(component).toContain("publicHomeLink = '/' + PUBLIC_HOME_PATH");
+    expect(component).toContain('registerPresentationQuery = PUBLIC_REGISTER_PRESENTATION_QUERY');
     expect(nav).toContain("this.isAuthenticated ? ['/dashboard', 'principal'] : ['/' + PUBLIC_HOME_PATH]");
   });
 
@@ -281,7 +283,7 @@ describe('Public home canonical boundary', () => {
     expect(navComponent).toContain('this.headerNavigation = resolvePublicHeaderNavigation(url)');
     expect(navComponent).not.toMatch(/shouldShowSidebarToggle|recomputeSidebarToggleVisibility|sidebarOverlayBreakpoint|isOverlayViewport/);
     expect(nav).toContain('@if (showBrandLink)');
-    expect(login).toContain('<a [routerLink]="presentationLogin() ? \'/register\' : publicHomeLink">Cadastre-se</a>');
+    expect(login).toMatch(/<a \[routerLink\]="presentationLogin\(\) \? '\/register' : publicHomeLink"\s+\[queryParams\]="presentationLogin\(\) \? registerPresentationQuery : null">Cadastre-se<\/a>/);
     expect(login).toContain('routerLink="/register/enviar-link"');
     expect(home.match(/routerLink="\/register"/g)).toHaveLength(2);
     expect(home).toContain('id="home-features"');

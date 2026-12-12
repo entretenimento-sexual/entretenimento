@@ -196,7 +196,7 @@ describe('LoginComponent e sessão compartilhada', () => {
       expect(trap.injector.get(CdkTrapFocus).enabled).toBe(true);
       expect(trap.nativeElement.classList.contains('form-container')).toBe(true);
       expect(page.querySelector('.login-backdrop')).toBeNull();
-      expect(page.querySelector('.register-link a')?.getAttribute('href')).toBe('/register');
+      expect(page.querySelector('.register-link a')?.getAttribute('href')).toBe('/register?apresentacao=1');
       const close = page.querySelector<HTMLButtonElement>('.public-login-close');
       expect(close).not.toBeNull();
       close!.click();
@@ -219,6 +219,14 @@ describe('LoginComponent e sessão compartilhada', () => {
       expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
       expect(harness.routeNativeElement?.querySelectorAll('form.form')).toHaveLength(1);
       expect(harness.routeDebugElement!.query(By.directive(CdkTrapFocus)).injector.get(CdkTrapFocus).enabled).toBe(false);
+      await harness.navigateByUrl('/login?apresentacao=1', LoginComponent);
+      harness.detectChanges();
+      const register = harness.routeNativeElement!.querySelector<HTMLAnchorElement>('.register-link a')!;
+      expect(register.getAttribute('href')).toBe('/register?apresentacao=1');
+      register.click();
+      await vi.waitFor(() => expect(router.url).toBe('/register?apresentacao=1'));
+      harness.detectChanges();
+      expect(harness.routeNativeElement?.querySelector('dialog.public-login-dialog')).toBeNull();
       expect(login$).not.toHaveBeenCalled();
       expect(googleLogin$).not.toHaveBeenCalled();
     } finally {

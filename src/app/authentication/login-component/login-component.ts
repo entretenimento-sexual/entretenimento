@@ -1,5 +1,5 @@
 import { PUBLIC_AMBIENT_SCENE } from '@core/domain/platform-identity/public-ambient-scene';
-import { PUBLIC_HOME_PATH, isPublicPresentationLoginQuery, type PublicLoginTrigger } from '../../public-home/public-home-route';
+import { PUBLIC_HOME_PATH, PUBLIC_REGISTER_PRESENTATION_QUERY, isPublicPresentationLoginQuery, type PublicLoginTrigger } from '../../public-home/public-home-route';
 // src/app/authentication/login-component/login-component.ts
 // -----------------------------------------------------------------------------
 // LoginComponent
@@ -84,6 +84,7 @@ type LoginAction =
 export class LoginComponent implements OnInit {
   protected readonly ambientScene = PUBLIC_AMBIENT_SCENE;
   protected readonly publicHomeLink = '/' + PUBLIC_HOME_PATH;
+  protected readonly registerPresentationQuery = PUBLIC_REGISTER_PRESENTATION_QUERY;
   protected readonly presentationLogin = toSignal(
     inject(ActivatedRoute).queryParamMap.pipe(map(isPublicPresentationLoginQuery), distinctUntilChanged()),
     { initialValue: false }

@@ -1178,6 +1178,7 @@ async (page) => {
   };
   const route = async path => {
     await page.waitForURL(url => url.pathname === path);
+    const integrated = path === '/register' && new URL(page.url()).search === '?apresentacao=1';
     // The URL can change before Angular finishes activating the destination.
     // Legal routes are outside LayoutShell and recreate it on return.
     const surface = {
@@ -1191,17 +1192,17 @@ async (page) => {
         // A mudança da URL precede a desmontagem da superfície anterior.
         // Não escolher uma das instâncias: exigir cardinalidade canônica e
         // ausência do login de apresentação antes de certificar /inicio.
-        await page.waitForFunction(({ path, surface }) => {
+        await page.waitForFunction(({ path, surface, integrated }) => {
           if (document.querySelectorAll(surface).length !== 1) return false;
           if (document.querySelectorAll('app-navbar[data-navigation-settled="true"] .navbar-brand app-logo').length !== 1) return false;
           const expected = path === '/inicio' ? 'app-public-home' :
             path === '/login' ? 'app-login-component' : 'app-register';
           return ['app-public-home', 'app-login-component', 'app-register'].every(selector =>
-            document.querySelectorAll(selector).length === (selector === expected ? 1 : 0)) &&
+            document.querySelectorAll(selector).length === (selector === expected || (integrated && selector === 'app-public-home') ? 1 : 0)) &&
             !document.querySelector('dialog.public-login-dialog') &&
             document.querySelectorAll('.public-footer').length === 1 &&
             document.querySelectorAll('app-root > app-footer .public-footer').length === 1;
-        }, { path, surface }, { timeout: 10000 });
+        }, { path, surface, integrated }, { timeout: 10000 });
         await page.locator(surface).waitFor({ state: 'visible' });
         await page.locator('app-navbar .navbar-brand app-logo').waitFor({ state: 'visible' });
       } catch (error) {
@@ -1223,13 +1224,14 @@ async (page) => {
     }
   };
   const integratedRegisterHref = '/register?apresentacao=1';
-  const checkIntegratedRegister = async (link, width, mode) => {
+  const checkIntegratedRegister = async (link, width, mode, returnToPresentation = true) => {
     if (await link.getAttribute('href') !== integratedRegisterHref) {
       throw new Error('Public signup must link to the integrated presentation');
     }
     await link.click();
     await page.waitForURL(url => url.pathname + url.search === integratedRegisterHref);
     await page.locator('app-register app-public-home .home-registration .form-container').waitFor({ state: 'visible' });
+    await route('/register');
     await waitPublicNavigation();
     const state = await page.evaluate(() => ({
       registrations: document.querySelectorAll('app-register').length,
@@ -1249,9 +1251,11 @@ async (page) => {
       throw new Error('Integrated public registration failed: ' + JSON.stringify({ width, mode, state }));
     }
     await page.screenshot({ path: out + '/' + width + '-' + mode + '-integrated-register.png', fullPage: true });
-    await page.getByRole('link', { name: 'Voltar à apresentação', exact: true }).click();
-    await route('/inicio');
-    await page.waitForFunction(() => document.activeElement?.matches('.home-actions a[href="/register?apresentacao=1"]'));
+    if (returnToPresentation) {
+      await page.getByRole('link', { name: 'Voltar à apresentação', exact: true }).click();
+      await route('/inicio');
+      await page.waitForFunction(() => document.activeElement?.matches('.home-actions a[href="/register?apresentacao=1"]'));
+    }
   };
   const clickLink = async (scope, name, path) => {
     await scope.getByRole('link', { name, exact: true }).click();
@@ -1628,13 +1632,13 @@ async (page) => {
         await checkModal(width, mode + '-header', first, true,
           mobile ? 'app-navbar .account-mobile-toggle' : 'app-navbar .navbar-menu a[data-public-login]', true);
         await checkHeader('/inicio', mobile, true, false);
-        // O cadastro deve sair do modal pela ação existente, sem deixar a
-        // apresentação, o diálogo ou uma segunda superfície montados.
+        // O cadastro voluntário deve sair do modal para a apresentação integrada,
+        // sem deixar o diálogo, o login ou uma segunda superfície montados.
         await page.locator('.home-actions').getByRole('link', { name: 'Já tenho cadastro', exact: true }).click();
         await page.waitForURL(url => url.pathname === '/login' && url.search === '?apresentacao=1');
         const dialog = page.locator('dialog.public-login-dialog');
         await page.waitForFunction(() => document.querySelector('dialog.public-login-dialog')?.matches(':modal') === true);
-        await followAuthLink(dialog, 'Cadastre-se', '/register');
+        await checkIntegratedRegister(dialog.getByRole('link', { name: 'Cadastre-se', exact: true }), width, mode + '-modal', false);
         await checkHeader('/register', mobile, false, true);
         await assertFooter(canonicalFooter);
         await followAuthLink(signup().locator('.login-redirect'), 'Entrar', signupLoginHref);

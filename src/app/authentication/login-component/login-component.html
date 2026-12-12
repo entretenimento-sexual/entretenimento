@@ -213,7 +213,8 @@
           <a routerLink="/register/enviar-link">Receber novo link</a>
         } @else {
           Não tem conta?
-          <a [routerLink]="presentationLogin() ? '/register' : publicHomeLink">Cadastre-se</a>
+          <a [routerLink]="presentationLogin() ? '/register' : publicHomeLink"
+            [queryParams]="presentationLogin() ? registerPresentationQuery : null">Cadastre-se</a>
         }
       </p>
     </form>
