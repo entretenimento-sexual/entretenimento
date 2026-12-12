@@ -345,6 +345,14 @@
   inline-size: min(100%, var(--public-auth-form-max-inline-size));
 }
 
+/* O fundo sólido de alto contraste pertence exclusivamente ao cartão.
+   A regra da página direta não deve pintar o invólucro retangular do modal.
+   Não recortar o conteúdo: preservar contornos de foco e rolagem nativa. */
+:host-context(html.high-contrast) .auth-container.login-layout.login-layout--modal {
+  background: transparent;
+  padding: 0;
+}
+
 .public-login-close-row {
   display: flex;
   justify-content: flex-end;

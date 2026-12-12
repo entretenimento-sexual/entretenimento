@@ -240,6 +240,12 @@ describe('Public home canonical boundary', () => {
     expect(signup).not.toMatch(/auth-container--email-link-step|\.auth-badge|\.form-kicker|\.form-subtitle|\.hint-row/);
   });
 
+  it('keeps the high-contrast login modal wrapper transparent without changing the direct page', () => {
+    const login = source('src/app/authentication/login-component/login-component.css');
+    expect(login).toMatch(/:host-context\(html\.high-contrast\) \.auth-container\.login-layout\.login-layout--modal\s*\{[^}]*background: transparent;[^}]*padding: 0;/);
+    expect(login).toMatch(/:host-context\(html\.high-contrast\) \.auth-container\.login-layout\s*\{[^}]*background: var\(--background-color\);/);
+  });
+
   it('shares the existing login form and guards across direct and presentation modal access', () => {
     const html = source('src/app/authentication/login-component/login-component.html');
     const component = source('src/app/authentication/login-component/login-component.ts');

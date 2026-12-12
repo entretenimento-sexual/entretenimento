@@ -1495,6 +1495,37 @@ async (page) => {
         !state.modal || !state.focusInside || state.left < -1 || state.right > state.viewport + 1 || state.width <= 0) {
       throw new Error('Presentation login did not reuse the single accessible modal surface: ' + JSON.stringify(state));
     }
+    // The native dialog and its layout wrapper must not paint a second
+    // rectangular surface behind the rounded card, including high contrast.
+    // Check computed values rather than masking the corners with overflow.
+    const surfaces = await dialog.evaluate(element => {
+      const layout = element.querySelector('.login-layout--modal');
+      const card = layout.querySelector('.form-container');
+      const dialogStyle = getComputedStyle(element);
+      const layoutStyle = getComputedStyle(layout);
+      const cardStyle = getComputedStyle(card);
+      const rect = node => node.getBoundingClientRect().toJSON();
+      return {
+        contrast: document.documentElement.classList.contains('high-contrast'),
+        dialogBackground: dialogStyle.backgroundColor,
+        dialogImage: dialogStyle.backgroundImage,
+        layoutBackground: layoutStyle.backgroundColor,
+        layoutImage: layoutStyle.backgroundImage,
+        cardBackground: cardStyle.backgroundColor,
+        cardRadius: parseFloat(cardStyle.borderTopLeftRadius),
+        card: rect(card),
+        layout: rect(layout),
+      };
+    });
+    const transparent = 'rgba(0, 0, 0, 0)';
+    if (surfaces.dialogBackground !== transparent || surfaces.dialogImage !== 'none' ||
+        surfaces.layoutBackground !== transparent || surfaces.layoutImage !== 'none' ||
+        !(surfaces.cardRadius > 0) ||
+        (surfaces.contrast && surfaces.cardBackground === transparent) ||
+        surfaces.card.left < surfaces.layout.left - 1 || surfaces.card.right > surfaces.layout.right + 1) {
+      await page.screenshot({ path: out + '/' + width + '-' + mode + '-modal-surface-failure.png', fullPage: false });
+      throw new Error('Login modal has a redundant or invalid painted surface: ' + JSON.stringify({ width, mode, surfaces }));
+    }
     const modalMetrics = await metrics(login());
     if (modalMetrics.overflow || JSON.stringify(first.card) !== JSON.stringify(modalMetrics.card) ||
         JSON.stringify(first.control) !== JSON.stringify(modalMetrics.control) ||
