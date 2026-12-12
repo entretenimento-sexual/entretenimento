@@ -318,8 +318,8 @@ export const publishPhoto = onCall<PublishPhotoRequest>(
     const scoreBreakdown = buildUnassessedPhotoScoreBreakdown();
     const batch = db.batch();
 
-    // Somente uploads pendentes do feed exigem confirmação no documento privado.
-    // Não gerar um update extra para publicações fora deste fluxo.
+    // Confirma o upload pendente junto à publicação, inclusive fora do feed.
+    // Registros legados sem marcação não exigem atualização adicional.
     if (privatePhoto.feedPublicationPending === true) {
       if (!privatePhotoSnap.updateTime) {
         throw new HttpsError('failed-precondition', 'Versão da foto indisponível.');

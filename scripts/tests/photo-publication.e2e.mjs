@@ -261,6 +261,15 @@ async function run() {
       mode: 'create',
     });
 
+    // No publishToFeed flag: ordinary profile uploads must also expire if abandoned.
+    const sourcePhotoRef = adminDb.doc(`users/${ownerUid}/photos/${photoId}`);
+    const pendingSource = await readDocumentData(sourcePhotoRef);
+    assert.equal(pendingSource?.feedPublicationPending, true);
+    assert.equal(
+      pendingSource?.feedPublicationExpiresAtMs,
+      pendingSource?.createdAt.toMillis() + 2 * 60 * 60 * 1000
+    );
+
     const publishPhoto = httpsCallable(clientFunctions, 'publishPhoto');
     const publicationResponse = await publishPhoto({
       ownerUid,
@@ -289,6 +298,10 @@ async function run() {
     assert.ok(initialPublication);
     assert.ok(initialPublicPhoto);
     assert.equal(initialPublication.isPublished, true);
+    const confirmedSource = await readDocumentData(sourcePhotoRef);
+    assert.ok(confirmedSource);
+    assert.equal(confirmedSource.feedPublicationPending, undefined);
+    assert.equal(confirmedSource.feedPublicationExpiresAtMs, undefined);
     assert.equal(initialPublication.sourceStoragePath, resolvedOriginalPath);
     assert.equal(initialPublication.moderationStatus, 'APPROVED');
     assert.equal(initialPublication.safetyScore, null);
@@ -362,6 +375,11 @@ async function run() {
       fileName: 'edited.png',
       mode: 'replace',
     });
+
+    const replacedSource = await readDocumentData(sourcePhotoRef);
+    assert.ok(replacedSource);
+    assert.equal(replacedSource.feedPublicationPending, undefined);
+    assert.equal(replacedSource.feedPublicationExpiresAtMs, undefined);
 
     const synchronizedPublication = await waitFor(
       'publicação apontar para o arquivo editado',

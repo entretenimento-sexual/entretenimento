@@ -298,10 +298,10 @@ export const registerPrivatePhotoUpload = onCall<
         transaction.create(photoRef, {
           ...criticalPayload,
           createdAt: Timestamp.fromMillis(now),
-          ...(publishToFeed ? {
-            feedPublicationPending: true,
-            feedPublicationExpiresAtMs: now + FAILED_FEED_PHOTO_TTL_MS,
-          } : {}),
+          // Every new photo is a temporary publication source, not a private library.
+          // Keep the existing fields for compatibility with the cleanup worker.
+          feedPublicationPending: true,
+          feedPublicationExpiresAtMs: now + FAILED_FEED_PHOTO_TTL_MS,
         });
       } else {
         transaction.update(photoRef, criticalPayload);

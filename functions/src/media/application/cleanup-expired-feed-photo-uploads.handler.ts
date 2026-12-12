@@ -5,7 +5,7 @@ import { db, FieldValue } from '../../firebaseApp';
 import { deleteProfilePhotoResources } from './delete-profile-photo.handler';
 import { isExpiredFeedPhotoPending, isBenignFeedPhotoDeletionRace } from './failed-feed-photo.policy';
 
-/** Recupera uploads registrados mas nunca confirmados pelo feed. */
+/** Recupera uploads de fotos registrados cuja publicação nunca foi confirmada. */
 export async function runExpiredFeedPhotoCleanupOnce(): Promise<void> {
   const now = Date.now();
   const snapshot = await db.collectionGroup('photos')
