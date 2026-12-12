@@ -49,6 +49,7 @@
     "body-parser": "2.4.0",
     "glob": "14.0.6",
     "minimatch": "11.0.10",
-    "websocket-driver": "0.8.3"
+    "websocket-driver": "0.8.3",
+    "protobufjs": "7.6.6"
   }
 }
