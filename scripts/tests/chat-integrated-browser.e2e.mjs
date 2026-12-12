@@ -758,6 +758,100 @@ async function certifyProfileBlockFromUi() {
     await screenshot(recipient,recipientContext+'-revoked');
     await reconcilePendingTransportEvidence(row=>row.context===recipientContext,15_000);
     pass('received block denies direct profile reentry in an independent authenticated session');
+    // The reverse block is a defensive authenticated SDK action: the received
+    // denial deliberately hides the visited-profile action menu.
+    currentPhase=context+': reciprocal block';
+    const friendRefs=[db.doc('users/'+viewer+'/friends/'+peer),db.doc('users/'+peer+'/friends/'+viewer)];
+    const assertNoFriendship=async()=>{
+      const edges=await Promise.all(friendRefs.map(ref=>ref.get()));
+      assert.ok(edges.every(edge=>!edge.exists),'Unblock must not create a friendship for unrelated users');
+    };
+    await assertNoFriendship();
+    await signInWithEmailAndPassword(auth,email(peer),password);
+    const reverse=(await httpsCallable(functions,'blockUser')({targetUid:viewer})).data;
+    assert.equal(reverse.status,'blocked');
+    assert.equal(reverse.changed,true);
+    const assertAccess=async(leftBlocked,rightBlocked,mediaAvailable)=>{
+      const refs=[blockRef,reverseRef,
+        db.doc('public_media_access/'+viewer+'/owners/'+peer),
+        db.doc('public_media_access/'+peer+'/owners/'+viewer),
+        db.doc('direct_chat_access/'+viewer+'/peers/'+peer),
+        db.doc('direct_chat_access/'+peer+'/peers/'+viewer)];
+      const states=await Promise.all(refs.map(ref=>ref.get()));
+      assert.deepEqual(states.slice(0,2).map(state=>state.data()?.isBlocked),[leftBlocked,rightBlocked]);
+      assert.deepEqual(states.slice(2,4).map(state=>state.data()?.available),[mediaAvailable,mediaAvailable]);
+      assert.deepEqual(states.slice(4).map(state=>state.data()?.available),[false,false],
+        'Without friendship, unblocking must not grant direct chat');
+      await assertNoFriendship();
+    };
+    await assertAccess(true,true,false);
+    const unblockFromList=async(browserPage,targetUid)=>{
+      await enterMountedRoute(browserPage,browserPage.getByRole('link',{name:'Abrir a lista dos meus perfis bloqueados',exact:true}),'/friends/blocked');
+      const item=browserPage.locator('.friend-blocked__item').filter({
+        has:browserPage.getByText('Identificador final: '+targetUid.slice(-8),{exact:true})
+      });
+      const action=item.getByRole('button',{name:/^Desbloquear perfil /});
+      await action.waitFor({state:'visible'});
+      const before=mountedDocumentNumbers.get(browserPage);
+      await action.click();
+      const confirmation=browserPage.locator('app-confirmation-dialog').getByRole('dialog',{name:'Desbloquear perfil?',exact:true});
+      await confirmation.waitFor({state:'visible'});
+      const [result]=await Promise.all([
+        browserPage.waitForResponse(value=>{
+          const req=value.request(),url=new URL(req.url());
+          return url.hostname==='127.0.0.1'&&url.port==='15001'&&
+            url.pathname.split('/').at(-1)==='unblockUser'&&req.method()==='POST';
+        }),
+        confirmation.getByRole('button',{name:'Desbloquear',exact:true}).click(),
+      ]);
+      assert.equal(result.status(),200,'Real unblock callable failed');
+      const payload=(await result.json()).result;
+      assert.equal(payload?.targetUid,targetUid);
+      assert.equal(payload?.status,'unblocked');
+      assert.equal(payload?.changed,true);
+      await browserPage.getByText('Nenhum perfil bloqueado',{exact:true}).waitFor({state:'visible'});
+      assert.equal(await item.count(),0,'Own block remained in reactive list');
+      assert.equal(mountedDocumentNumbers.get(browserPage),before,'Unblock must update list without reload');
+    };
+    const settleProfileTransport=async(browserPage,contextName)=>{
+      const documentNumber=mountedDocumentNumbers.get(browserPage);
+      const accepts=row=>row.context===contextName&&row.document===documentNumber;
+      await until(contextName+' profile document transport',async()=>{
+        await reconcilePendingTransportEvidence(accepts,1000);
+        return pendingAttempts.filter(accepts);
+      },rows=>['inbound','outbound'].every(direction=>rows.some(row=>row.direction===direction&&row.httpStatus===200))&&
+        summarizePendingAttempts(rows).unsettled===0&&summarizePendingAttempts(rows).httpFailures===0,85_000);
+    };
+    currentPhase=context+': unilateral unblock';
+    await unblockFromList(page,peer);
+    await assertAccess(false,true,false);
+    await reconcilePendingTransportEvidence(row=>row.context===context,15_000);
+    await page.goto(BASE+'/perfil/'+peer);
+    await page.waitForURL(url=>url.pathname==='/perfil/'+peer);
+    await page.getByText('Perfil indisponível',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await page.locator('#profile-heading').count(),0,'Reverse block must prevent unilateral restoration');
+    assert.equal(await page.getByRole('button',{name:'Mais ações para este perfil',exact:true}).count(),0);
+    await settleProfileTransport(page,context);
+    pass('unilateral UI unblock preserves reverse block and bilateral access denial');
+
+    currentPhase=context+': bilateral restoration';
+    await unblockFromList(recipient,viewer);
+    await assertAccess(false,false,true);
+    await reconcilePendingTransportEvidence(row=>row.context===recipientContext,15_000);
+    await Promise.all([page.goto(BASE+'/perfil/'+peer),recipient.goto(BASE+ownerPath)]);
+    await Promise.all([
+      page.getByRole('heading',{name:peerName,exact:true}).waitFor({state:'visible'}),
+      recipient.getByRole('heading',{name:ownerName,exact:true}).waitFor({state:'visible'}),
+    ]);
+    await Promise.all([settleProfileTransport(page,context),settleProfileTransport(recipient,recipientContext)]);
+    assert.equal(await page.getByRole('button',{name:'Conversar com '+peerName,exact:true}).count(),0);
+    assert.equal(await recipient.getByRole('button',{name:'Conversar com '+ownerName,exact:true}).count(),0);
+    await assertAccess(false,false,true);
+    const restoredAccounting=summarizePendingAttempts(pendingAttempts.filter(row=>row.context===context||row.context===recipientContext));
+    assert.equal(restoredAccounting.rateLimited,0);
+    assert.equal(restoredAccounting.httpFailures,0);
+    assert.equal(restoredAccounting.unsettled,0);
+    pass('bilateral UI unblock restores eligible profiles without creating friendship or chat permission');
   } finally {
     try { await reconcilePendingTransportEvidence(row=>row.context===context||row.context===recipientContext); }
     finally {
