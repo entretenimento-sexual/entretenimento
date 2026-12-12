@@ -110,7 +110,7 @@
             <section class="profile-card app-card" aria-label="Fotos do perfil">
               @if (uid; as currentUid) {
                 <app-user-photo-manager
-                  title="Minhas fotos"
+                  title="Fotos"
                   mode="summary"
                   [limit]="6"
                   [showSort]="false"
@@ -133,23 +133,18 @@
                       id="profile-video-entry-title"
                       class="app-section-title"
                     >
-                      <a
-                        class="profile-media-entry__link"
-                        [routerLink]="['/media', 'perfil', currentUid, 'videos']"
-                      >
-                        Meus vídeos
-                      </a>
+                      Vídeos
                     </h2>
                   </div>
-                  <nav class="app-section-actions" aria-label="Acessos às galerias de vídeo">
+                  <div class="app-section-actions">
                     <a
                       class="app-action app-action--ghost"
-                      [routerLink]="['/media', 'perfil', currentUid, 'videos-publicos']"
-                      aria-label="Ver minha galeria pública de vídeos como visitante"
+                      [routerLink]="['/media', 'perfil', currentUid, 'videos']"
+                      aria-label="Ver todos os meus vídeos"
                     >
-                      Ver galeria pública
+                      Ver todos
                     </a>
-                  </nav>
+                  </div>
                 </header>
               </section>
             }

@@ -1649,10 +1649,12 @@ describe('Canonical UI boundary', () => {
       'src/app/user-profile/user-profile-view/user-profile-view.component.css'
     );
 
-    expect(profile).toContain('profile-media-entry__link');
-    expect(profile).not.toContain('aria-label="Gerenciar meus vídeos"');
-    expect(profile).not.toContain('>\n                      Gerenciar\n                    </a>');
-    expect(profileStyles).toContain('.profile-media-entry__link');
+    expect(profile).toContain("[routerLink]=\"['/media', 'perfil', currentUid, 'videos']\"");
+    expect(profile).toContain('aria-label="Ver todos os meus vídeos"');
+    expect(profile).not.toContain("'videos-publicos'");
+    expect(profile).not.toContain('Ver galeria pública');
+    expect(profile).not.toContain('profile-media-entry__link');
+    expect(profileStyles).not.toContain('.profile-media-entry__link');
   });
 
   it('mantém Conexões exclusivas sem CTA de perfil duplicado', () => {

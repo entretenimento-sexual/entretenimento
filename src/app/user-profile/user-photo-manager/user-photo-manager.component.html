@@ -21,10 +21,12 @@
     <header class="photo-manager__summary app-section-header">
       <div class="photo-manager__copy app-section-heading">
         <h3 class="app-section-title">{{ title() }}</h3>
-        <p class="app-section-meta">
-          {{ photos.length }}
-          {{ photos.length === 1 ? 'foto carregada' : 'fotos carregadas' }}
-        </p>
+        @if (!isSummaryMode()) {
+          <p class="app-section-meta">
+            {{ photos.length }}
+            {{ photos.length === 1 ? 'foto carregada' : 'fotos carregadas' }}
+          </p>
+        }
       </div>
 
       <div class="photo-manager__toolbar app-section-actions">
@@ -54,7 +56,7 @@
 
         @if (galleryLink(); as link) {
           <a class="photo-manager__link app-action app-action--ghost" [routerLink]="link">
-            Ver galeria
+            {{ isSummaryMode() ? 'Ver todas' : 'Ver galeria' }}
           </a>
         }
 

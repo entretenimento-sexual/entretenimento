@@ -196,9 +196,12 @@ const boundaries = [
       'class="profile-card app-card profile-media-entry"',
       'class="app-section-header"',
       'class="app-section-title"',
-      'Meus vídeos',
+      'aria-label="Ver todos os meus vídeos"',
+      'Ver todos',
     ],
     forbidden: [
+      'Ver galeria pública',
+      "'videos-publicos'",
       'Minha presença',
       'Biblioteca privada',
       'Privados por padrão',

@@ -210,12 +210,16 @@ describe('UserProfileViewComponent', () => {
     expect(fixture.nativeElement.querySelector('.edit-row')).toBeNull();
   });
 
-  it('permite ao proprietário abrir a mesma galeria pública vista por visitantes', () => {
-    const link = fixture.nativeElement.querySelector(
-      'a[aria-label="Ver minha galeria pública de vídeos como visitante"]'
-    ) as HTMLAnchorElement | null;
-    expect(link).toBeTruthy();
-    expect(link?.getAttribute('href')).toBe('/media/perfil/test-uid/videos-publicos');
+  it('oferece uma única entrada de vídeos com gestão para o proprietário', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const section = host.querySelector('.profile-media-entry')!;
+    const links = section.querySelectorAll('a');
+    expect(links).toHaveLength(1);
+    expect(links[0].getAttribute('href')).toBe('/media/perfil/test-uid/videos');
+    expect(links[0].getAttribute('aria-label')).toBe('Ver todos os meus vídeos');
+    expect(section.querySelector('h2')?.textContent?.trim()).toBe('Vídeos');
+    expect(section.textContent).not.toContain('Ver galeria pública');
+    expect(host.querySelector('app-user-photo-manager')?.getAttribute('title')).toBe('Fotos');
   });
 
   it('prioriza identidade junto ao nickname e mídias antes das comunidades', () => {

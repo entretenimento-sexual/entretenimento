@@ -100,6 +100,19 @@ describe('UserPhotoManagerComponent', () => {
     expect(component).toBeTruthy();
   });
 
+  it('não duplica o estado vazio com uma contagem de carregamento no resumo', () => {
+    fixture.componentRef.setInput('mode', 'summary');
+    fixture.detectChanges();
+
+    const host = fixture.nativeElement as HTMLElement;
+    expect(host.querySelector('.app-section-meta')).toBeNull();
+    expect(host.textContent).toContain('Nenhuma foto publicada');
+
+    fixture.componentRef.setInput('mode', 'manager');
+    fixture.detectChanges();
+    expect(host.querySelector('.app-section-meta')?.textContent).toMatch(/0\s+fotos carregadas/);
+  });
+
   it('abre confirmação canônica antes de excluir', async () => {
     component.userId = 'u1';
 
