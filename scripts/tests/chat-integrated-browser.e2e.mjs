@@ -654,13 +654,15 @@ async function certifyProfileBlockFromUi() {
   const context='profile-block-ui';
   const viewer=uid('profile-block-owner'), peer=uid('profile-block-peer');
   const peerName='Browser UI Block Peer '+id;
+  const ownerName='Browser UI Block Owner '+id;
+  const recipientContext=context+'-recipient';
   currentPhase=context+': seed';
   for(const user of [viewer,peer]) {
     await adminAuth.createUser({uid:user,email:email(user),password,emailVerified:true});
     await until('UI block registration seed',()=>db.doc('users/'+user).get(),snap=>snap.exists);
   }
   await seedPublicMediaCompliance(db,[viewer,peer]);
-  for(const [user,nickname] of [[viewer,'Browser UI Block Owner '+id],[peer,peerName]]) {
+  for(const [user,nickname] of [[viewer,ownerName],[peer,peerName]]) {
     const profile={uid:user,nickname,nicknameNormalized:nickname.toLowerCase(),gender:'mulher',
       identityCode:'mulher',identityCatalogVersion:1,orientation:'bissexual',role:'free',
       municipio:'Rio de Janeiro',estado:'RJ',createdAt:new Date(),updatedAt:new Date()};
@@ -675,6 +677,7 @@ async function certifyProfileBlockFromUi() {
     return url.hostname==='127.0.0.1'&&url.port==='15001'&&
       url.pathname.split('/').at(-1)==='blockUser'&&request.method()==='POST';
   };
+  let recipient;
   let blockRequests=0;
   page.on('request',request=>{if(isBlockRequest(request)) blockRequests++;});
   const dialog=page.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
@@ -703,6 +706,23 @@ async function certifyProfileBlockFromUi() {
       summarizePendingAttempts(rows).unsettled===0&&summarizePendingAttempts(rows).httpFailures===0,15_000);
     assert.equal(mountedDocumentNumbers.get(page),document,'Profile document replaced during bootstrap');
     assert.equal((await blockRef.get()).exists,false,'Initial block must not exist');
+    // Independent authenticated recipient: establish that the exact profile
+    // was accessible before the mutation, without reading another user's blocks.
+    currentPhase=context+': recipient baseline';
+    recipient=await newPage(recipientContext,{width:1440,height:1000});
+    const ownerPath='/perfil/'+viewer;
+    await recipient.goto(BASE+'/login?redirectTo='+encodeURIComponent(ownerPath));
+    await loginFromCurrentPage(recipient,peer);
+    await recipient.waitForURL(url=>url.pathname===ownerPath);
+    await recipient.getByRole('heading',{name:ownerName,exact:true}).waitFor({state:'visible'});
+    const recipientDocument=mountedDocumentNumbers.get(recipient);
+    assert.ok(Number.isInteger(recipientDocument)&&recipientDocument>0,'Recipient profile document required');
+    const recipientReads=row=>row.context===recipientContext&&row.document===recipientDocument;
+    await until(context+' recipient canonical read baseline',async()=>{
+      await reconcilePendingTransportEvidence(recipientReads,1000);
+      return pendingAttempts.filter(recipientReads);
+    },rows=>['inbound','outbound'].every(direction=>rows.some(row=>row.direction===direction&&row.httpStatus===200))&&
+      summarizePendingAttempts(rows).unsettled===0&&summarizePendingAttempts(rows).httpFailures===0,15_000);
     currentPhase=context+': cancel';
     await openConfirmation();
     await dialog.getByRole('button',{name:'Cancelar',exact:true}).click();
@@ -725,9 +745,24 @@ async function certifyProfileBlockFromUi() {
     assert.equal(mountedDocumentNumbers.get(page),document,'Block must revoke profile without document reload');
     await screenshot(page,context+'-revoked');
     pass('visited profile UI cancellation and confirmed block revoke profile without reload');
+    // Explicit new access, not a claim of immediate received-block convergence.
+    currentPhase=context+': recipient direct reentry';
+    await recipient.goto(BASE+ownerPath);
+    await recipient.waitForURL(url=>url.pathname===ownerPath);
+    await recipient.getByText('Perfil indisponível',{exact:true}).waitFor({state:'visible',timeout:60_000});
+    assert.equal(await recipient.locator('#profile-heading').count(),0,'Received block must hide profile identity');
+    assert.equal(await recipient.getByRole('heading',{name:ownerName,exact:true}).count(),0,'Received block must not disclose owner nickname');
+    assert.equal(await recipient.getByRole('button',{name:'Mais ações para este perfil',exact:true}).count(),0,'Received block must revoke profile actions');
+    assert.notEqual(mountedDocumentNumbers.get(recipient),recipientDocument,'Recipient must exercise a new document access');
+    assert.equal((await reverseRef.get()).exists,false,'Received denial must not create a reciprocal block');
+    await screenshot(recipient,recipientContext+'-revoked');
+    await reconcilePendingTransportEvidence(row=>row.context===recipientContext,15_000);
+    pass('received block denies direct profile reentry in an independent authenticated session');
   } finally {
-    try { await reconcilePendingTransportEvidence(row=>row.context===context); }
-    finally { await page.context().close(); }
+    try { await reconcilePendingTransportEvidence(row=>row.context===context||row.context===recipientContext); }
+    finally {
+      await Promise.all([page.context().close(),...(recipient?[recipient.context().close()]:[])]);
+    }
   }
 }
 
