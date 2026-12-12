@@ -100,8 +100,13 @@ export class NavbarComponent implements OnInit, OnDestroy {
   /**
    * Novo estado do menu mobile do próprio navbar.
    */
-  public isMobileMenuViewport = false;
-  public isMobileMenuOpen = false;
+  private readonly mobileMenuViewport = signal(false);
+  private readonly mobileMenuOpen = signal(false);
+
+  public get isMobileMenuViewport(): boolean { return this.mobileMenuViewport(); }
+  public set isMobileMenuViewport(value: boolean) { this.mobileMenuViewport.set(value); }
+  public get isMobileMenuOpen(): boolean { return this.mobileMenuOpen(); }
+  public set isMobileMenuOpen(value: boolean) { this.mobileMenuOpen.set(value); }
 
   public readonly unreadNotificationsCount$ = inject(AppNotificationService)
     .currentUserUnreadCount$;
@@ -196,9 +201,7 @@ export class NavbarComponent implements OnInit, OnDestroy {
         tap(matches => {
           this.isMobileMenuViewport = matches;
 
-          if (!matches && this.isMobileMenuOpen) {
-            this.isMobileMenuOpen = false;
-          }
+          if (!matches) this.closeMobileMenu();
 
           this.logNavbar('mobileMenu breakpoint changed', {
             matches,
@@ -393,17 +396,18 @@ export class NavbarComponent implements OnInit, OnDestroy {
         .subscribe();
     }
 
+    // Fechar na partida, não na conclusão tardia de uma navegação.
+    // A superfície de destino pode receber interação antes de NavigationEnd.
     this.router.events
       .pipe(
-        filter(e => e instanceof NavigationEnd),
-        startWith(null),
+        filter(e => e instanceof NavigationStart || e instanceof NavigationEnd),
         takeUntilDestroyed(this.destroyRef)
       )
-      .subscribe(() => {
-        this.syncRouteUiFlags(this.router.url);
-
-        if (this.isMobileMenuOpen) {
-          this.isMobileMenuOpen = false;
+      .subscribe(event => {
+        if (event instanceof NavigationStart) {
+          this.closeMobileMenu();
+        } else {
+          this.syncRouteUiFlags(this.router.url);
         }
       });
 
@@ -530,11 +534,17 @@ export class NavbarComponent implements OnInit, OnDestroy {
   }
 
   toggleMobileMenu(): void {
-    this.isMobileMenuOpen = !this.isMobileMenuOpen;
+    if (!this.isMobileMenuViewport) return;
+    // O menu de conta público não deve alterar o estado da sidebar
+    // autenticada, inclusive durante a mudança de breakpoint.
+    if (!this.isMobileMenuOpen && this.isAuthenticated && !this.isPublicAuthRoute && this.isSidebarOpen) {
+      this.onToggleSidebar();
+    }
+    this.mobileMenuOpen.update(open => !open);
   }
 
   closeMobileMenu(): void {
-    this.isMobileMenuOpen = false;
+    this.mobileMenuOpen.set(false);
   }
 
   get homeLink(): any[] {

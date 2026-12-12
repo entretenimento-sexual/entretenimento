@@ -1,7 +1,7 @@
 // src/app/header/navbar/navbar.component.spec.ts
 import { Component } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Router } from '@angular/router';
+import { NavigationEnd, NavigationStart, Router } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { BreakpointObserver } from '@angular/cdk/layout';
 import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
@@ -194,6 +194,50 @@ describe('NavbarComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.getAttribute('data-navigation-settled')).toBe('true');
     expect(fixture.nativeElement.querySelector('a.navbar-brand')?.getAttribute('href')).toBe('/inicio');
+  });
+
+  it('mantém a interação pública independente do estado da sidebar', async () => {
+    await router.navigateByUrl('/inicio');
+    component.isMobileMenuViewport = true;
+    component.isSidebarOpen = true;
+    fixture.detectChanges();
+    const page = fixture.nativeElement as HTMLElement;
+    const toggle = page.querySelector<HTMLButtonElement>('.account-mobile-toggle')!;
+    toggle.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(page.querySelector('#navbar-mobile-panel a[href="/login?apresentacao=1"]')).not.toBeNull();
+    expect(sidebar.toggleSidebar).not.toHaveBeenCalled();
+    page.querySelector<HTMLButtonElement>('#navbar-mobile-panel .navbar-mobile-actions button')!.click();
+    fixture.detectChanges();
+    expect(toggle.getAttribute('aria-expanded')).toBe('true');
+    expect(component.isDarkMode()).toBe(true);
+    toggle.click();
+    fixture.detectChanges();
+    expect(page.querySelector('#navbar-mobile-panel')).toBeNull();
+  });
+
+  it('fecha o menu no início de uma navegação real', async () => {
+    await router.navigateByUrl('/inicio');
+    component.isMobileMenuViewport = true;
+    component.toggleMobileMenu();
+    fixture.detectChanges();
+    const close = vi.spyOn(component, 'closeMobileMenu');
+    const observed: boolean[] = [];
+    const subscription = router.events.subscribe(event => {
+      if (event instanceof NavigationStart || event instanceof NavigationEnd) {
+        observed.push(component.isMobileMenuOpen);
+      }
+    });
+    try {
+      await router.navigateByUrl('/register?apresentacao=1');
+      fixture.detectChanges();
+      expect(observed).toEqual([false, false]);
+      expect(close).toHaveBeenCalledTimes(1);
+      expect(fixture.nativeElement.querySelector('#navbar-mobile-panel')).toBeNull();
+    } finally {
+      subscription.unsubscribe();
+    }
   });
 
   it('usa a mesma política no painel mobile e fecha o painel ao navegar', async () => {

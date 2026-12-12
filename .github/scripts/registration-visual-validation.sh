@@ -1387,6 +1387,10 @@ async (page) => {
       mobileLinks: Array.from(document.querySelectorAll('app-navbar #navbar-mobile-panel a'), link => link.getAttribute('href')),
       mobileOpen: document.querySelector('app-navbar')?.getAttribute('data-mobile-menu-open'),
       navigationSettled: document.querySelector('app-navbar')?.getAttribute('data-navigation-settled'),
+      viewport: innerWidth,
+      mobileBreakpoint: matchMedia('(max-width: 860px)').matches,
+      toggleExpanded: document.querySelector('app-navbar .account-mobile-toggle')?.getAttribute('aria-expanded'),
+      panelPresent: !!document.querySelector('app-navbar #navbar-mobile-panel'),
     }));
     try {
       // Bounded condition-based assertion, not a fixed sleep: the exact
@@ -1408,7 +1412,13 @@ async (page) => {
         if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
         const panel = navbar.locator('#navbar-mobile-panel');
         await panel.waitFor({ state: 'visible' });
-        const links = await panel.locator('a').evaluateAll(items => items.map(item => item.getAttribute('href')));
+        // Observe the open state and its links in the same DOM snapshot,
+        // so a disappearing panel cannot be mistaken for an empty menu.
+        const opened = await readHeader();
+        if (opened.mobileOpen !== 'true' || opened.toggleExpanded !== 'true' || !opened.panelPresent) {
+          throw new Error('Mobile panel closed after activation: ' + JSON.stringify(opened));
+        }
+        const links = opened.mobileLinks;
         if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login?apresentacao=1'] : [])) {
           throw new Error('Redundant or missing mobile header link');
         }
