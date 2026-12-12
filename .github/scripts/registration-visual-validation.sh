@@ -1178,7 +1178,9 @@ async (page) => {
   };
   const route = async path => {
     await page.waitForURL(url => url.pathname === path);
-    const integrated = path === '/register' && new URL(page.url()).search === '?apresentacao=1';
+    // URL globals are only available in the browser context of the certification runner.
+    const integrated = path === '/register' &&
+      await page.evaluate(() => location.search === '?apresentacao=1');
     // The URL can change before Angular finishes activating the destination.
     // Legal routes are outside LayoutShell and recreate it on return.
     const surface = {
