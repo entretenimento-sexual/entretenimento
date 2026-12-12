@@ -497,7 +497,7 @@ async function enterNotifications(page) {
 async function enterFriendsList(page) {
   if(new URL(page.url()).pathname!=='/dashboard/principal')
     await enterMountedRoute(page,page.locator('#app-sidebar').getByRole('link',{name:'Ir para Hoje',exact:true}),'/dashboard/principal');
-  await enterMountedRoute(page,page.getByRole('listitem',{name:'Ver todas as conexões',exact:true}),'/dashboard/friends/list');
+  await enterMountedRoute(page,page.getByRole('link',{name:'Ver todas as conexões',exact:true}),'/dashboard/friends/list');
   await page.locator('app-friend-list-page').waitFor({state:'visible'});
 }
 const composer = page => page.locator('.chat-shell__composer-main textarea');
@@ -1066,7 +1066,7 @@ async function certifyFriendsPagination() {
     assert.equal(await page.evaluate(()=>window.__friendsPaginationDocument),true,'Remote observer reloaded');
     await acceptingPage.locator('#app-sidebar').getByRole('link',{name:'Ir para Hoje',exact:true}).click();
     await acceptingPage.waitForURL(url=>url.pathname==='/dashboard/principal');
-    await acceptingPage.getByRole('listitem',{name:'Ver todas as conexões',exact:true}).click();
+    await acceptingPage.getByRole('link',{name:'Ver todas as conexões',exact:true}).click();
     await acceptingPage.waitForURL(url=>url.pathname==='/dashboard/friends/list');
     await acceptingPage.locator('.friend-cards-item').filter({hasText:names.get(owner)}).waitFor({state:'visible',timeout:30_000});
     assert.equal(await acceptingPage.locator('.friend-cards-item').count(),1,'Unexpected actor friendships');
@@ -1277,7 +1277,7 @@ async function certifySpaLifecycle() {
   const activity=route=>page.locator('app-user-activity-hub a[href="'+route+'"]');
   const home=()=>side('Ir para Hoje');
   const requests=()=>activity('/friends/requests');
-  const cards=()=>page.getByRole('listitem',{name:'Ver todas as conexões',exact:true});
+  const cards=()=>page.getByRole('link',{name:'Ver todas as conexões',exact:true});
   const marker='spa-document-'+id; // ephemeral browser-only test sentinel
   const sameDocument=async()=>assert.equal(await page.evaluate(()=>window.__chatSpaLifecycleDocument),marker,'SPA navigation replaced document');
   const mark=()=>page.evaluate(value=>{window.__chatSpaLifecycleDocument=value;},marker);
