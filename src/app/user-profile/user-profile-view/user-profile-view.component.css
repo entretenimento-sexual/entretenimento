@@ -34,6 +34,7 @@
 }
 
 .profile-card--hero {
+  container: own-profile-hero / inline-size;
   background:
     linear-gradient(135deg, color-mix(in oklab, var(--primary-color) 7%, transparent), transparent 42%),
     var(--surface-color);
@@ -70,6 +71,7 @@
 
 .category-title {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: clamp(1.65rem, 4vw, 2.45rem);
   line-height: 1.05;
   font-weight: 900;
@@ -77,9 +79,15 @@
 }
 
 .profile-actions {
-  display: grid;
-  grid-template-columns: 1fr;
+  display: flex;
+  flex-wrap: wrap;
   gap: 0.55rem;
+  min-width: 0;
+}
+
+.profile-actions .app-action {
+  flex: 1 1 auto;
+  min-height: var(--tap-target, 44px);
 }
 
 .profile-grid {
@@ -89,6 +97,7 @@
 }
 
 .profile-block {
+  min-width: 0;
   padding: var(--space-3, 16px);
   border: 1px solid var(--surface-border, color-mix(in oklab, var(--text-color) 11%, transparent));
   border-radius: 16px;
@@ -137,3 +146,28 @@
   outline-offset: var(--focus-offset, 2px);
 }
 
+/* Adapt to the actual content surface, including an expanded app sidebar. */
+@container own-profile-hero (min-width: 640px) {
+  .profile-header {
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .profile-actions {
+    justify-content: flex-end;
+  }
+
+  .profile-actions .app-action {
+    flex: 0 0 auto;
+  }
+
+  .profile-grid {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
+    align-items: start;
+  }
+
+  /* The shared social-link disclosure needs its full available width. */
+  .profile-block--social {
+    grid-column: 1 / -1;
+  }
+}

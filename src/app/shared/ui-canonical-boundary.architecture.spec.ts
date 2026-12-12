@@ -914,6 +914,19 @@ describe('Canonical UI boundary', () => {
     expect(styles).not.toContain('.profile-lead');
   });
 
+  it('adapta o perfil próprio à largura real do painel sem reduzir os alvos de interação', () => {
+    const styles = source(
+      'src/app/user-profile/user-profile-view/user-profile-view.component.css'
+    );
+    expect(styles).toContain('container: own-profile-hero / inline-size');
+    expect(styles).toContain('@container own-profile-hero (min-width: 640px)');
+    expect(styles).toContain('grid-template-columns: minmax(0, 1fr) auto');
+    expect(styles).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr)');
+    expect(styles).toMatch(/\.profile-block--social\s*\{[^}]*grid-column: 1 \/ -1;/u);
+    expect(styles).toMatch(/\.profile-actions \.app-action\s*\{[^}]*min-height: var\(--tap-target, 44px\);/u);
+    expect(styles).toMatch(/\.category-title\s*\{[^}]*overflow-wrap: anywhere;/u);
+  });
+
   it('mantém Online Users com facades de localização, feed e acesso', () => {
     const component = source(
       'src/app/dashboard/online/online-users/online-users.component.ts'
