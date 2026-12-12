@@ -24,7 +24,11 @@
 @let savingDisplayDateId = (savingDisplayDateId$ | async);
 
 <section class="photos-page container-wide" aria-label="Fotos do perfil">
-  <app-page-header title="Fotos do perfil">
+  <app-page-header
+    [title]="isOwner ? 'Minhas fotos' : 'Fotos do perfil'"
+    [backRoute]="isOwner ? '/perfil' : null"
+    backLabel="Voltar ao perfil"
+  >
     @if (ownerUid && isOwner) {
       <div page-actions class="actions">
         <button
@@ -33,7 +37,7 @@
           (click)="openUpload(ownerUid)"
           aria-label="Adicionar nova foto"
         >
-          + Adicionar foto
+          Adicionar foto
         </button>
       </div>
     }

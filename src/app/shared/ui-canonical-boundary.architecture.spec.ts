@@ -2033,11 +2033,16 @@ describe('Canonical UI boundary', () => {
 
     expect(upload).toContain('<app-page-header title="Adicionar foto">');
     expect(upload).not.toContain('Escolha, ajuste e confirme antes de enviar.');
-    expect(profilePhotos).toContain('<app-page-header title="Fotos do perfil">');
+    expect(profilePhotos).toContain('<app-page-header');
+    expect(profilePhotos).toContain("[title]=\"isOwner ? 'Minhas fotos' : 'Fotos do perfil'\"");
+    expect(profilePhotos).toContain("[backRoute]=\"isOwner ? '/perfil' : null\"");
+    expect(profilePhotos).toContain('backLabel="Voltar ao perfil"');
+    expect(profilePhotos).toContain('(click)="openUpload(ownerUid)"');
+    expect(profilePhotos).not.toContain('routerLink="/perfil"');
     expect(profilePhotos).not.toContain(
       'Revise as fotos adicionadas, publique quando estiverem prontas'
     );
-    expect(profilePhotos).not.toContain('Voltar ao perfil');
+    expect(profilePhotos).not.toContain('>Voltar ao perfil<');
   });
 
   it('mantém Checkout e Comunidades sem contexto repetido', () => {
