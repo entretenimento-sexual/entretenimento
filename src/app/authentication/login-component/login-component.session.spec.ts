@@ -160,10 +160,11 @@ describe('LoginComponent e sessão compartilhada', () => {
       expect(home.querySelectorAll('.home-feature')).toHaveLength(4);
       expect(home.querySelector('#home-values-title')).not.toBeNull();
       expect(home.querySelector('#home-final-title')).not.toBeNull();
-      const createAccount = home.querySelector<HTMLAnchorElement>('.home-actions a[href="/register"]');
+      const createAccount = home.querySelector<HTMLAnchorElement>('.home-actions a[href="/register?apresentacao=1"]');
       expect(createAccount?.textContent?.trim()).toBe('Criar minha conta');
+      expect(home.querySelector('.home-final a')?.getAttribute('href')).toBe('/register?apresentacao=1');
       createAccount!.click();
-      await vi.waitFor(() => expect(router.url).toBe('/register'));
+      await vi.waitFor(() => expect(router.url).toBe('/register?apresentacao=1'));
       expect(login$).not.toHaveBeenCalled();
     }
   });

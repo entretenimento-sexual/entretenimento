@@ -72,6 +72,7 @@ import { PUBLIC_HOME_PATH, resolvePublicHeaderNavigation } from '../../public-ho
   standalone: false,
   host: {
     '[attr.data-mobile-menu-open]': "isMobileMenuViewport && isMobileMenuOpen ? 'true' : null",
+    '[attr.data-navigation-settled]': "navigationSettled ? 'true' : null",
   },
 })
 export class NavbarComponent implements OnInit, OnDestroy {
@@ -132,6 +133,13 @@ export class NavbarComponent implements OnInit, OnDestroy {
    * Aqui os links horizontais somem e entram no painel dropdown.
    */
   private readonly mobileMenuBreakpoint = '(max-width: 860px)';
+
+  // A superfície pode ser montada antes de NavigationEnd. Expor o estado
+  // real do Router permite certificar o menu após a conclusão da navegação,
+  // sem temporizadores ou uma segunda fonte de verdade.
+  protected get navigationSettled(): boolean {
+    return this.router.navigated && this.router.currentNavigation() === null;
+  }
 
   private readonly debugNavbar = localStorage.getItem('debug.navbar') === '1';
   private _logSeq = 0;

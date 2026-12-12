@@ -1173,6 +1173,9 @@ CHECK_JOURNEY=$(cat <<'PLAYWRIGHT'
 async (page) => {
   const base = 'http://127.0.0.1:4200';
   const out = 'artifacts/__REGISTRATION_CONFIGURATION__/public-journey';
+  const waitPublicNavigation = async () => {
+    await page.locator('app-navbar[data-navigation-settled="true"]').waitFor({ state: 'visible', timeout: 10000 });
+  };
   const route = async path => {
     await page.waitForURL(url => url.pathname === path);
     // The URL can change before Angular finishes activating the destination.
@@ -1190,7 +1193,7 @@ async (page) => {
         // ausência do login de apresentação antes de certificar /inicio.
         await page.waitForFunction(({ path, surface }) => {
           if (document.querySelectorAll(surface).length !== 1) return false;
-          if (document.querySelectorAll('app-navbar .navbar-brand app-logo').length !== 1) return false;
+          if (document.querySelectorAll('app-navbar[data-navigation-settled="true"] .navbar-brand app-logo').length !== 1) return false;
           const expected = path === '/inicio' ? 'app-public-home' :
             path === '/login' ? 'app-login-component' : 'app-register';
           return ['app-public-home', 'app-login-component', 'app-register'].every(selector =>
@@ -1210,6 +1213,7 @@ async (page) => {
           registrations: document.querySelectorAll('app-register').length,
           dialogs: document.querySelectorAll('dialog.public-login-dialog').length,
           navbars: document.querySelectorAll('app-navbar').length,
+          navigationSettled: document.querySelector('app-navbar')?.getAttribute('data-navigation-settled'),
           footers: document.querySelectorAll('.public-footer').length,
           focus: document.activeElement?.tagName,
         }));
@@ -1226,6 +1230,7 @@ async (page) => {
     await link.click();
     await page.waitForURL(url => url.pathname + url.search === integratedRegisterHref);
     await page.locator('app-register app-public-home .home-registration .form-container').waitFor({ state: 'visible' });
+    await waitPublicNavigation();
     const state = await page.evaluate(() => ({
       registrations: document.querySelectorAll('app-register').length,
       homes: document.querySelectorAll('app-public-home').length,
@@ -1324,13 +1329,19 @@ async (page) => {
   const login = () => page.locator('.login-layout');
   const signup = () => page.locator('.signup-layout');
   const setTheme = async (dark, contrast, mobile) => {
+    await waitPublicNavigation();
     const navbar = page.locator('app-navbar');
     const state = await page.evaluate(() => ({
       dark: document.documentElement.classList.contains('dark-mode'),
       contrast: document.documentElement.classList.contains('high-contrast'),
     }));
     if (state.dark !== dark || state.contrast !== contrast) {
-      if (mobile) await navbar.locator('.account-mobile-toggle').click();
+      if (mobile) {
+        const toggle = navbar.locator('.account-mobile-toggle');
+        await toggle.waitFor({ state: 'visible' });
+        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
+        await navbar.locator('#navbar-mobile-panel').waitFor({ state: 'visible' });
+      }
       const scope = mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu');
       if (state.dark !== dark) {
         await scope.getByRole('button', { name: dark ? 'Usar modo escuro' : 'Usar modo claro', exact: true }).click();
@@ -1375,13 +1386,14 @@ async (page) => {
       desktopLinks: Array.from(document.querySelectorAll('app-navbar .navbar-menu a'), link => link.getAttribute('href')),
       mobileLinks: Array.from(document.querySelectorAll('app-navbar #navbar-mobile-panel a'), link => link.getAttribute('href')),
       mobileOpen: document.querySelector('app-navbar')?.getAttribute('data-mobile-menu-open'),
+      navigationSettled: document.querySelector('app-navbar')?.getAttribute('data-navigation-settled'),
     }));
     try {
       // Bounded condition-based assertion, not a fixed sleep: the exact
       // contract must become true after Angular has mounted the surface.
       await page.waitForFunction(({ expectedLogin, expectedBrand }) => {
         const navbars = document.querySelectorAll('app-navbar');
-        if (navbars.length !== 1) return false;
+        if (navbars.length !== 1 || navbars[0].getAttribute('data-navigation-settled') !== 'true') return false;
         const brands = navbars[0].querySelectorAll('.navbar-brand');
         if (brands.length !== 1) return false;
         const brand = brands[0];

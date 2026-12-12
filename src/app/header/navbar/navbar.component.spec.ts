@@ -185,6 +185,17 @@ describe('NavbarComponent', () => {
     await vi.waitFor(() => expect(router.url).toBe('/inicio'));
   });
 
+  it('expõe a conclusão real da navegação no header público', async () => {
+    await router.navigateByUrl('/inicio');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.getAttribute('data-navigation-settled')).toBe('true');
+
+    await router.navigateByUrl('/register?apresentacao=1');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.getAttribute('data-navigation-settled')).toBe('true');
+    expect(fixture.nativeElement.querySelector('a.navbar-brand')?.getAttribute('href')).toBe('/inicio');
+  });
+
   it('usa a mesma política no painel mobile e fecha o painel ao navegar', async () => {
     await router.navigateByUrl('/inicio');
     component.isMobileMenuViewport = true;
