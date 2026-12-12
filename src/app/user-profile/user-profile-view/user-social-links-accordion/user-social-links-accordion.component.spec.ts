@@ -160,6 +160,29 @@ describe('SocialLinksAccordionComponent', () => {
     expect(text).not.toContain('Abrir edição completa');
   });
 
+  it('recolhe redes vazias apenas quando solicitado e preserva acesso à gestão', () => {
+    linksSvc.watchSocialLinks.mockReturnValue(of(null));
+    const emptyFixture = TestBed.createComponent(SocialLinksAccordionComponent);
+    emptyFixture.componentRef.setInput('uid', 'u1');
+    emptyFixture.componentRef.setInput('isOwner', true);
+    emptyFixture.componentRef.setInput('compact', true);
+    emptyFixture.componentRef.setInput('collapseWhenEmpty', true);
+    emptyFixture.detectChanges();
+
+    const details = emptyFixture.nativeElement.querySelector('details') as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.querySelector('summary')?.textContent).toContain('Minhas redes');
+    expect(details.querySelector('button')?.textContent).toContain('Gerenciar redes');
+    details.open = true;
+    emptyFixture.detectChanges();
+    expect(details.open).toBe(true);
+
+    fixture.componentRef.setInput('compact', true);
+    fixture.componentRef.setInput('collapseWhenEmpty', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('details').open).toBe(true);
+  });
+
   it('deve mostrar variante compacta sem aviso repetitivo para visitante', () => {
     const visitedFixture = TestBed.createComponent(
       SocialLinksAccordionComponent

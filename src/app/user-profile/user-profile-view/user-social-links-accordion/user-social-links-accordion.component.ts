@@ -55,6 +55,7 @@ export class SocialLinksAccordionComponent implements OnInit, OnDestroy {
   readonly uid = input<string | null | undefined>(null);
   readonly isOwner = input<boolean>(false);
   readonly compact = input<boolean>(false);
+  readonly collapseWhenEmpty = input<boolean>(false);
   readonly hideWhenEmpty = input<boolean>(false);
 
   socialLinks: IUserSocialLinks | null = null;

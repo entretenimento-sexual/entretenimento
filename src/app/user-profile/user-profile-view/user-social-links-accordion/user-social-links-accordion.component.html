@@ -13,7 +13,7 @@
     class="social-links-accordion"
     [class.social-links-accordion--compact]="compact()"
     [class.social-links-accordion--managed]="canManage()"
-    [open]="compact() || anyLinks()"
+    [open]="anyLinks() || (compact() && !collapseWhenEmpty())"
   >
     <summary class="social-links-summary">
       <span class="social-links-title">

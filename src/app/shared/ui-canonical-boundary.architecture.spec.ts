@@ -921,8 +921,8 @@ describe('Canonical UI boundary', () => {
     expect(styles).toContain('container: own-profile-hero / inline-size');
     expect(styles).toContain('@container own-profile-hero (min-width: 640px)');
     expect(styles).toContain('grid-template-columns: minmax(0, 1fr) auto');
-    expect(styles).toContain('grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr)');
-    expect(styles).toMatch(/\.profile-block--social\s*\{[^}]*grid-column: 1 \/ -1;/u);
+    expect(styles).toMatch(/\.profile-grid\s*\{[^}]*grid-template-columns: 1fr;/u);
+    expect(styles).toMatch(/\.profile-avatar\s*\{[^}]*border-radius: 50%;/u);
     expect(styles).toMatch(/\.profile-actions \.app-action\s*\{[^}]*min-height: var\(--tap-target, 44px\);/u);
     expect(styles).toMatch(/\.category-title\s*\{[^}]*overflow-wrap: anywhere;/u);
   });

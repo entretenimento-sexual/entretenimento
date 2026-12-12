@@ -9,9 +9,7 @@
 .profile-page {
   width: 100%;
   min-height: calc(100dvh - var(--header-height, 100px));
-  background:
-    radial-gradient(circle at top left, color-mix(in oklab, var(--primary-color) 8%, transparent), transparent 30rem),
-    var(--background-color);
+  background: var(--background-color);
   color: var(--text-color);
 }
 
@@ -35,9 +33,8 @@
 
 .profile-card--hero {
   container: own-profile-hero / inline-size;
-  background:
-    linear-gradient(135deg, color-mix(in oklab, var(--primary-color) 7%, transparent), transparent 42%),
-    var(--surface-color);
+  background: var(--surface-color);
+  box-shadow: none;
 }
 
 .profile-header {
@@ -59,10 +56,9 @@
   height: clamp(74px, 16vw, 90px);
   flex: 0 0 clamp(74px, 16vw, 90px);
   object-fit: cover;
-  border-radius: 24px;
-  border: 1px solid color-mix(in oklab, var(--primary-color) 24%, var(--surface-border));
+  border-radius: 50%;
+  border: 1px solid var(--surface-border);
   background: var(--input-background);
-  box-shadow: 0 12px 28px color-mix(in oklab, black 14%, transparent);
 }
 
 .profile-title {
@@ -72,10 +68,10 @@
 .category-title {
   margin: 0;
   overflow-wrap: anywhere;
-  font-size: clamp(1.65rem, 4vw, 2.45rem);
-  line-height: 1.05;
-  font-weight: 900;
-  letter-spacing: -0.045em;
+  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+  line-height: 1.2;
+  font-weight: var(--font-weight-title, 750);
+  letter-spacing: -0.025em;
 }
 
 .profile-actions {
@@ -96,12 +92,19 @@
   grid-template-columns: 1fr;
 }
 
+.profile-details {
+  margin-top: 4px;
+  font-size: 0.88rem;
+}
+
 .profile-block {
   min-width: 0;
-  padding: var(--space-3, 16px);
-  border: 1px solid var(--surface-border, color-mix(in oklab, var(--text-color) 11%, transparent));
-  border-radius: 16px;
-  background: color-mix(in oklab, var(--background-color) 97%, white 3%);
+  padding-block-start: var(--space-2, 8px);
+  border-block-start: 1px solid var(--surface-border);
+}
+
+.profile-block--social {
+  padding-block-start: 4px;
 }
 
 .block-title {
@@ -161,13 +164,4 @@
     flex: 0 0 auto;
   }
 
-  .profile-grid {
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1.5fr);
-    align-items: start;
-  }
-
-  /* The shared social-link disclosure needs its full available width. */
-  .profile-block--social {
-    grid-column: 1 / -1;
-  }
 }

@@ -218,6 +218,19 @@ describe('UserProfileViewComponent', () => {
     expect(link?.getAttribute('href')).toBe('/media/perfil/test-uid/videos-publicos');
   });
 
+  it('prioriza identidade junto ao nickname e mídias antes das comunidades', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const identity = host.querySelector('.profile-title .profile-details');
+    const photos = host.querySelector('app-user-photo-manager')!;
+    const videos = host.querySelector('.profile-media-entry')!;
+    const communities = host.querySelector('app-profile-my-communities')!;
+    expect(identity).toBeTruthy();
+    expect(identity?.textContent).toContain('Perfil criado em:');
+    expect(photos.compareDocumentPosition(videos) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(videos.compareDocumentPosition(communities) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(host.querySelector('app-social-links-accordion details')?.hasAttribute('open')).toBe(false);
+  });
+
   it('expõe Minhas comunidades no perfil próprio', () => {
     expect(
       fixture.nativeElement.querySelector('[data-testid="profile-my-communities"]')
