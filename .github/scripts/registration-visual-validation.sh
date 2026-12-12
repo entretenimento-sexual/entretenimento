@@ -1328,6 +1328,47 @@ async (page) => {
   };
   const login = () => page.locator('.login-layout');
   const signup = () => page.locator('.signup-layout');
+  // Every mobile menu operation completes only when the button, host and
+  // conditional panel agree. A click finishing does not imply Angular has
+  // rendered its state change. Never retry a failed activation or force clicks.
+  const setMobileMenu = async (open, context) => {
+    await waitPublicNavigation();
+    const navbar = page.locator('app-navbar');
+    const toggle = navbar.locator('.account-mobile-toggle');
+    await toggle.waitFor({ state: 'visible' });
+    const snapshot = () => navbar.evaluate(node => ({
+      expanded: node.querySelector('.account-mobile-toggle')?.getAttribute('aria-expanded'),
+      hostOpen: node.getAttribute('data-mobile-menu-open'),
+      panels: node.querySelectorAll('#navbar-mobile-panel').length,
+      navigation: node.getAttribute('data-navigation-settled'),
+      viewport: innerWidth,
+      scrollY,
+      theme: document.documentElement.getAttribute('data-theme'),
+      contrast: document.documentElement.getAttribute('data-hc'),
+    }));
+    const before = await snapshot();
+    if (!['true', 'false'].includes(before.expanded) ||
+        before.hostOpen !== (before.expanded === 'true' ? 'true' : null) ||
+        before.panels !== (before.expanded === 'true' ? 1 : 0)) {
+      throw new Error('Mobile menu started in an inconsistent state: ' + JSON.stringify({ context, before }));
+    }
+    try {
+      if (before.expanded !== String(open)) await toggle.click();
+      await page.waitForFunction(open => {
+        const navbar = document.querySelector('app-navbar');
+        const toggle = navbar?.querySelector('.account-mobile-toggle');
+        return navbar?.getAttribute('data-navigation-settled') === 'true' &&
+          toggle?.getAttribute('aria-expanded') === String(open) &&
+          navbar.getAttribute('data-mobile-menu-open') === (open ? 'true' : null) &&
+          navbar.querySelectorAll('#navbar-mobile-panel').length === (open ? 1 : 0);
+      }, open, { timeout: 10000 });
+      await navbar.locator('#navbar-mobile-panel').waitFor({ state: open ? 'visible' : 'detached', timeout: 10000 });
+    } catch (error) {
+      throw new Error('Mobile menu did not settle: ' + JSON.stringify({
+        context, requested: open, before, after: await snapshot(), path: page.url(),
+      }) + '; ' + error.message);
+    }
+  };
   const setTheme = async (dark, contrast, mobile) => {
     await waitPublicNavigation();
     const navbar = page.locator('app-navbar');
@@ -1336,23 +1377,21 @@ async (page) => {
       contrast: document.documentElement.classList.contains('high-contrast'),
     }));
     if (state.dark !== dark || state.contrast !== contrast) {
-      if (mobile) {
-        const toggle = navbar.locator('.account-mobile-toggle');
-        await toggle.waitFor({ state: 'visible' });
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-        await navbar.locator('#navbar-mobile-panel').waitFor({ state: 'visible' });
-      }
+      if (mobile) await setMobileMenu(true, 'appearance-open');
       const scope = mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu');
       if (state.dark !== dark) {
         await scope.getByRole('button', { name: dark ? 'Usar modo escuro' : 'Usar modo claro', exact: true }).click();
+        // The opposite label confirms the Angular view caught up with the
+        // synchronous root class mutation, not only that the click returned.
+        await scope.getByRole('button', { name: dark ? 'Usar modo claro' : 'Usar modo escuro', exact: true }).waitFor({ state: 'visible' });
       }
       if (state.contrast !== contrast) {
         await scope.getByRole('button', { name: contrast ? 'Ativar alto contraste' : 'Desativar alto contraste', exact: true }).click();
-      }
-      if (mobile && await navbar.getAttribute('data-mobile-menu-open') === 'true') {
-        await navbar.locator('.account-mobile-toggle').click();
+        await scope.getByRole('button', { name: contrast ? 'Desativar alto contraste' : 'Ativar alto contraste', exact: true }).waitFor({ state: 'visible' });
       }
     }
+    // Also normalize the menu when the desired appearance was already set.
+    if (mobile) await setMobileMenu(false, 'appearance-close');
     await page.waitForFunction(([dark, contrast]) =>
       document.documentElement.classList.contains('dark-mode') === dark &&
       document.documentElement.classList.contains('high-contrast') === contrast, [dark, contrast]);
@@ -1408,10 +1447,7 @@ async (page) => {
         return JSON.stringify(links) === JSON.stringify(expectedLogin ? ['/login?apresentacao=1'] : []);
       }, { expectedLogin, expectedBrand }, { timeout: 10000 });
       if (mobile) {
-        const toggle = navbar.locator('.account-mobile-toggle');
-        if (await toggle.getAttribute('aria-expanded') !== 'true') await toggle.click();
-        const panel = navbar.locator('#navbar-mobile-panel');
-        await panel.waitFor({ state: 'visible' });
+        await setMobileMenu(true, 'header-open:' + path);
         // Observe the open state and its links in the same DOM snapshot,
         // so a disappearing panel cannot be mistaken for an empty menu.
         const opened = await readHeader();
@@ -1422,8 +1458,7 @@ async (page) => {
         if (JSON.stringify(links) !== JSON.stringify(expectedLogin ? ['/login?apresentacao=1'] : [])) {
           throw new Error('Redundant or missing mobile header link');
         }
-        await toggle.click();
-        await panel.waitFor({ state: 'detached' });
+        await setMobileMenu(false, 'header-close:' + path);
       }
     } catch (error) {
       const state = await readHeader();
@@ -1557,7 +1592,7 @@ async (page) => {
         await navbar.locator('a.navbar-brand').click();
         await route('/inicio');
         await checkHeader('/inicio', mobile, true, false);
-        if (mobile) await navbar.locator('.account-mobile-toggle').click();
+        if (mobile) await setMobileMenu(true, 'header-login');
         await (mobile ? navbar.locator('#navbar-mobile-panel') : navbar.locator('.navbar-menu')).getByRole('link', { name: 'Entrar', exact: true }).click();
         await checkModal(width, mode + '-header', first, true,
           mobile ? 'app-navbar .account-mobile-toggle' : 'app-navbar .navbar-menu a[data-public-login]', true);
