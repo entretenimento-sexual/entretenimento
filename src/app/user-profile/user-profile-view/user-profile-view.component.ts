@@ -28,6 +28,7 @@ import { ContentStateComponent } from 'src/app/shared/content-state/content-stat
 import { CapitalizePipe } from 'src/app/shared/pipes/capitalize.pipe';
 import { DateFormatPipe } from 'src/app/shared/pipes/date-format.pipe';
 import { UserPhotoManagerComponent } from '../user-photo-manager/user-photo-manager.component';
+import { OwnProfileVideoPreviewComponent } from './own-profile-video-preview/own-profile-video-preview.component';
 import {
   OwnProfileContentStateVm,
   OwnProfileContextFacade,
@@ -47,6 +48,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
     RouterModule,
     ContentStateComponent,
     UserPhotoManagerComponent,
+    OwnProfileVideoPreviewComponent,
     SocialLinksAccordionComponent,
     ProfileMyCommunitiesComponent,
     ProfileOfficialCommunitiesComponent,

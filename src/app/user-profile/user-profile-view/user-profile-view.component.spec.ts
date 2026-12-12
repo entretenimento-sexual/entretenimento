@@ -10,6 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { ProfileMyCommunitiesComponent } from '../../community/profile-my-communities/profile-my-communities.component';
 import { UserProfileViewComponent } from './user-profile-view.component';
+import { OwnProfileVideoPreviewComponent } from './own-profile-video-preview/own-profile-video-preview.component';
 import { UserPhotoManagerComponent } from '../user-photo-manager/user-photo-manager.component';
 import { AccessControlService } from '../../core/services/autentication/auth/access-control.service';
 import { AuthSessionService } from '../../core/services/autentication/auth/auth-session.service';
@@ -58,6 +59,15 @@ class MockUserPhotoManagerComponent {
   template: '<span data-testid="profile-my-communities">Minhas comunidades</span>',
 })
 class MockProfileMyCommunitiesComponent {}
+
+@Component({
+  selector: 'app-own-profile-video-preview',
+  standalone: true,
+  template: '',
+})
+class MockOwnProfileVideoPreviewComponent {
+  @Input() ownerUid = '';
+}
 
 class MockCurrentUserStoreService {
   user$ = new BehaviorSubject<any | null | undefined>(CURRENT_USER);
@@ -173,12 +183,13 @@ describe('UserProfileViewComponent', () => {
 
     TestBed.overrideComponent(UserProfileViewComponent, {
       remove: {
-        imports: [UserPhotoManagerComponent, ProfileMyCommunitiesComponent],
+        imports: [UserPhotoManagerComponent, ProfileMyCommunitiesComponent, OwnProfileVideoPreviewComponent],
       },
       add: {
         imports: [
           MockUserPhotoManagerComponent,
           MockProfileMyCommunitiesComponent,
+          MockOwnProfileVideoPreviewComponent,
         ],
       },
     });
@@ -218,6 +229,7 @@ describe('UserProfileViewComponent', () => {
     expect(links[0].getAttribute('href')).toBe('/media/perfil/test-uid/videos');
     expect(links[0].getAttribute('aria-label')).toBe('Ver todos os meus vídeos');
     expect(section.querySelector('h2')?.textContent?.trim()).toBe('Vídeos');
+    expect(section.querySelector('app-own-profile-video-preview')).toBeTruthy();
     expect(section.textContent).not.toContain('Ver galeria pública');
     expect(host.querySelector('app-user-photo-manager')?.getAttribute('title')).toBe('Fotos');
   });

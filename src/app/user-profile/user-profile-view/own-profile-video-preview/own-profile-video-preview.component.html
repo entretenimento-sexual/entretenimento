@@ -1,0 +1,35 @@
+@if (state$ | async; as state) {
+  @if (state.ownerUid === ownerUid()) {
+    @switch (state.status) {
+      @case ('loading') {
+        <app-content-state state="loading" message="Carregando vídeos..."
+          [compact]="true" [skeletonRows]="3" skeletonVariant="media-grid" />
+      }
+      @case ('error') {
+        <app-content-state state="error" title="Não foi possível carregar os vídeos"
+          actionLabel="Tentar novamente" [compact]="true" (action)="retry()" />
+      }
+      @case ('empty') {
+        <app-content-state state="empty" [compact]="true"
+          [message]="state.hasMore ? 'Acesse os vídeos para ver as demais publicações.' : 'Nenhum vídeo disponível para exibição.'"
+        />
+      }
+      @case ('ready') {
+        <div class="own-video-preview app-card-grid" role="list" aria-label="Prévia dos vídeos publicados">
+          @for (item of state.items; track item.id) {
+            <article class="own-video-preview__item app-card app-card--media" role="listitem">
+              <div class="own-video-preview__poster">
+                <i class="fas fa-film" aria-hidden="true"></i>
+                @if (item.posterUrl) {
+                  <img [src]="item.posterUrl" alt="" loading="lazy" decoding="async"
+                    referrerpolicy="no-referrer" (error)="posterFailed($event)" />
+                }
+              </div>
+              <p class="own-video-preview__title">{{ item.title || item.alt || 'Vídeo do perfil' }}</p>
+            </article>
+          }
+        </div>
+      }
+    }
+  }
+}
