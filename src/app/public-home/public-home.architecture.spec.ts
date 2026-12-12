@@ -178,6 +178,17 @@ describe('Public home canonical boundary', () => {
     expect(source('src/app/footer/copyright-footer/copyright-footer.component.css')).toContain('var(--public-footer-text, var(--public-presentation-text))');
   });
 
+  it('keeps the login module reactive without unused template-driven forms or Material card imports', () => {
+    const module = source('src/app/authentication/authentication.module.ts');
+    const login = source('src/app/authentication/login-component/login-component.html');
+    const recovery = source('src/app/authentication/email-input-modal/email-input-modal.component.ts');
+    expect(module).toContain('ReactiveFormsModule');
+    expect(module).not.toMatch(/\bFormsModule\b|\bMatCardModule\b/);
+    expect(login).not.toMatch(/\bngModel\b|<mat-card\b/);
+    expect(login).toContain('[formGroup]="loginForm"');
+    expect(recovery).toMatch(/imports:\s*\[[^\]]*\bFormsModule\b/);
+  });
+
   it('uses one canonical height for both login fields and the password visibility control', () => {
     const login = source('src/app/authentication/login-component/login-component.html');
     const styles = source('src/app/authentication/login-component/login-component.css');

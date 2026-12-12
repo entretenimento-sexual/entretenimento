@@ -150,7 +150,6 @@
   min-block-size: var(--public-auth-control-height);
   min-height: var(--public-auth-control-height);
   border-radius: var(--control-radius, 8px);
-  font-weight: var(--font-weight-action, 700);
 }
 
 .auth-divider {
