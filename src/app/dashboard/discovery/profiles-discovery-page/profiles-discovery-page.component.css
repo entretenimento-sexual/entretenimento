@@ -42,6 +42,76 @@
   gap: var(--discovery-gap);
 }
 
+.profiles-discovery-page__search {
+  display: grid;
+  gap: 0.45rem;
+  min-width: 0;
+  padding: 0.5rem clamp(0.6rem, 1.8vw, 1rem);
+}
+
+.profiles-discovery-page__search label {
+  font-weight: 650;
+}
+
+.profiles-discovery-page__search-controls {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  min-width: 0;
+}
+
+.profiles-discovery-page__search-input {
+  flex: 1 1 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: var(--tap-target, 44px);
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--surface-border);
+  border-radius: 0.65rem;
+  color: var(--text-color);
+  background: var(--surface-color);
+  font: inherit;
+  font-size: max(1rem, 16px);
+}
+
+.profiles-discovery-page__search-input:focus-visible,
+.profiles-discovery-page__search-result:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+.profiles-discovery-page__search p {
+  margin: 0;
+}
+
+.profiles-discovery-page__search-results {
+  display: grid;
+  gap: 0.4rem;
+  padding: 0;
+  margin: 0;
+  list-style: none;
+}
+
+.profiles-discovery-page__search-result {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.6rem;
+  min-height: var(--tap-target, 44px);
+  padding: 0.6rem 0.8rem;
+  color: var(--text-color);
+  text-decoration: none;
+}
+
+.profiles-discovery-page__search-result strong {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.profiles-discovery-page__search-result span {
+  flex: 0 0 auto;
+}
+
 .profiles-discovery-page__today > * {
   min-width: 0;
 }

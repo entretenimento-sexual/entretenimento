@@ -26,6 +26,7 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule } from '@angular/common';
+import { RouterLink } from '@angular/router';
 import { Observable } from 'rxjs';
 import { map, shareReplay } from 'rxjs/operators';
 
@@ -59,6 +60,7 @@ type DiscoveryLocationPermissionState = GeoPermissionState | 'checking';
   providers: [DiscoveryPublicProfilesFacade],
   imports: [
     CommonModule,
+    RouterLink,
     DiscoveryModeTabsComponent,
     OnlineUsersFullComponent,
     PublicProfilesListComponent,
@@ -163,6 +165,9 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
       return;
     }
 
+    if (normalizedMode !== this.activeMode()) {
+      this.publicProfilesFacade.setSearchTerm('');
+    }
     this.activeMode.set(normalizedMode);
   }
 

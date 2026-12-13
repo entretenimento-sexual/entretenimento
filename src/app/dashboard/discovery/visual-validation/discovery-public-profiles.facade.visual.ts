@@ -34,6 +34,28 @@ export class DiscoveryPublicProfilesFacade {
     this.resolveInitialState()
   );
 
+  private readonly searchTermSubject = new BehaviorSubject('');
+  readonly searchState$ = this.searchTermSubject.pipe(map((term) => {
+    const prefix = term.trim().toLocaleLowerCase('pt-BR');
+    const phase = !prefix ? 'idle' : prefix.length < 2 ? 'short' : 'ready';
+    return {
+      term,
+      phase,
+      profiles: phase === 'ready'
+        ? VISUAL_CARDS.filter((card) => card.nicknameNormalized?.startsWith(prefix))
+        : [],
+      errorMessage: null,
+    };
+  }));
+
+  setSearchTerm(term: string): void {
+    this.searchTermSubject.next(term);
+  }
+
+  retrySearch(): void {
+    this.searchTermSubject.next(this.searchTermSubject.value);
+  }
+
   readonly state$ = this.stateSubject.asObservable().pipe(
     shareReplay({ bufferSize: 1, refCount: true })
   );

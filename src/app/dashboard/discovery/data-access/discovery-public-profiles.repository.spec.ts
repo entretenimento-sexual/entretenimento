@@ -10,6 +10,33 @@ import { DiscoveryPublicProfilesRepository } from './discovery-public-profiles.r
 describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
   const request = { viewerUid: 'user-a', mode: 'all' as const, pageSize: 24 };
 
+  it('pesquisa por apelido na fronteira sem persistir e exclui o próprio perfil', () => {
+    const uid = new BehaviorSubject<string | null>('user-a');
+    const cache = { get: vi.fn(), set: vi.fn() };
+    const backend = { read$: vi.fn(() => of({
+      items: [{ uid: 'user-a', nickname: 'Ana' }, { uid: 'other', nickname: 'Anabel' }],
+      nextCursor: null, reachedEnd: true, fetchedAt: 1,
+    })) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+      { provide: CacheService, useValue: cache },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const output: string[][] = [];
+    repository.searchByNickname$('user-a', ' Ana ').subscribe(items => output.push(items.map(item => item.uid)));
+    expect(backend.read$).toHaveBeenCalledWith({
+      mode: 'all', pageSize: 24, filters: { nicknamePrefix: 'ana' },
+    });
+    expect(output).toEqual([['other']]);
+    expect(cache.get).not.toHaveBeenCalled();
+    expect(cache.set).not.toHaveBeenCalled();
+    uid.next('user-b');
+    repository.searchByNickname$('user-a', 'Ana').subscribe();
+    expect(backend.read$).toHaveBeenCalledTimes(1);
+  });
+
   it('força servidor sem emitir página persistida após invalidação', () => {
     const uid = new BehaviorSubject<string | null>('user-a');
     const cache = {

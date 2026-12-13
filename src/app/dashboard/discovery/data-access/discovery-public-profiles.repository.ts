@@ -136,6 +136,27 @@ export class DiscoveryPublicProfilesRepository {
     );
   }
 
+  /** Explicit nickname search is never persisted or mixed with recommendation pages. */
+  searchByNickname$(viewerUid: string, nickname: string): Observable<readonly PublicProfileCard[]> {
+    const nicknamePrefix = nickname.trim().toLocaleLowerCase('pt-BR');
+    if (nicknamePrefix.length < 2 || nicknamePrefix.length > 80) return of([]);
+
+    return this.access.authUid$.pipe(
+      take(1),
+      filter((uid) => uid === viewerUid),
+      switchMap(() => this.publicProfileRead.read$({
+        mode: 'all',
+        pageSize: 24,
+        filters: { nicknamePrefix },
+      }).pipe(
+        map((payload) => (payload.items ?? [])
+          .map((raw) => mapPublicProfileCard(raw))
+          .filter((card): card is PublicProfileCard => card !== null && card.uid !== viewerUid)),
+        takeUntil(this.access.authUid$.pipe(filter((uid) => uid !== viewerUid)))
+      ))
+    );
+  }
+
   private resolveCacheTtl(): number {
     return DISCOVERY_PAGE_CACHE_TTL_MS;
   }

@@ -1,7 +1,7 @@
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Store } from '@ngrx/store';
-import { BehaviorSubject, Observable, combineLatest, of } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, combineLatest, of, timer } from 'rxjs';
 import {
   catchError,
   concatMap,
@@ -65,6 +65,22 @@ export interface DiscoveryPublicProfilesState {
   readonly filteredByPreferences: boolean;
 }
 
+export interface DiscoveryNicknameSearchState {
+  readonly term: string;
+  readonly phase: 'idle' | 'short' | 'loading' | 'ready' | 'error';
+  readonly profiles: readonly PublicProfileCard[];
+  readonly errorMessage: string | null;
+}
+
+function nicknameSearchState(
+  term: string,
+  phase: DiscoveryNicknameSearchState['phase'],
+  profiles: readonly PublicProfileCard[] = [],
+  errorMessage: string | null = null
+): DiscoveryNicknameSearchState {
+  return { term, phase, profiles, errorMessage };
+}
+
 interface DiscoveryOwnBlockSnapshot {
   readonly viewerUid: string | null;
   readonly uids: readonly string[];
@@ -124,6 +140,8 @@ export class DiscoveryPublicProfilesFacade {
   private readonly friendshipService = inject(FriendshipService);
   private readonly repository = inject(DiscoveryPublicProfilesRepository);
   private readonly blockedRefreshSubject = new BehaviorSubject(0);
+  private readonly searchTermSubject = new Subject<string>();
+  private readonly searchRetrySubject = new Subject<void>();
 
   /**
    * Cada revisão salva recarrega a decisão de compatibilidade do servidor.
@@ -208,6 +226,69 @@ export class DiscoveryPublicProfilesFacade {
     }),
     shareReplay({ bufferSize: 1, refCount: true })
   );
+
+  /**
+   * Separate, explicit nickname lookup. The current authenticated viewer owns
+   * the term; a new request/session starts empty. Never reuse recommendation
+   * cache or expose old results during a new lookup or block revalidation.
+   */
+  readonly searchState$: Observable<DiscoveryNicknameSearchState> = this.request$.pipe(
+    switchMap((request) => !request
+      ? of(nicknameSearchState('', 'idle'))
+      : this.searchTermSubject.pipe(
+        startWith(''),
+        distinctUntilChanged(),
+        switchMap((term) => {
+          const prefix = term.trim().toLocaleLowerCase('pt-BR');
+          if (!prefix) return of(nicknameSearchState(term, 'idle'));
+          if (prefix.length < 2) return of(nicknameSearchState(term, 'short'));
+
+          return combineLatest([
+            this.ownBlockedUids$,
+            this.searchRetrySubject.pipe(startWith(void 0)),
+          ]).pipe(
+            switchMap(([blocks]) => {
+              if (blocks.viewerUid !== request.viewerUid || blocks.phase !== 'ready') {
+                return of(blocks.phase === 'error' && blocks.viewerUid === request.viewerUid
+                  ? nicknameSearchState(term, 'error', [], 'Não foi possível verificar a disponibilidade dos perfis.')
+                  : nicknameSearchState(term, 'loading'));
+              }
+
+              // Delay only dispatch, not cancellation or clearing stale results.
+              return timer(400).pipe(
+                switchMap(() => this.repository.searchByNickname$(request.viewerUid, prefix)),
+                map((profiles) => nicknameSearchState(term, 'ready',
+                  profiles.filter((profile) => profile.uid !== request.viewerUid && !blocks.uids.includes(profile.uid)))),
+                catchError((error) => {
+                  this.applicationError.report(error, {
+                    feature: 'discovery',
+                    operation: 'searchByNickname',
+                    fallbackMessage: 'Não foi possível pesquisar pessoas agora.',
+                    presentation: { surface: 'none', severity: 'error' },
+                    metadata: { scope: 'DiscoveryPublicProfilesFacade' },
+                  });
+                  return of(nicknameSearchState(term, 'error', [], 'Não foi possível pesquisar pessoas agora. Tente novamente.'));
+                }),
+                startWith(nicknameSearchState(term, 'loading'))
+              );
+            }),
+            startWith(nicknameSearchState(term, 'loading'))
+          );
+        })
+      )
+    ),
+    startWith(nicknameSearchState('', 'idle')),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  setSearchTerm(term: string): void {
+    this.searchTermSubject.next(term.slice(0, 80));
+  }
+
+  retrySearch(): void {
+    this.blockedRefreshSubject.next(this.blockedRefreshSubject.value + 1);
+    this.searchRetrySubject.next();
+  }
 
   private readonly onlinePresenceByUid$ = this.getOnlinePresenceByUid$().pipe(
     shareReplay({ bufferSize: 1, refCount: true })

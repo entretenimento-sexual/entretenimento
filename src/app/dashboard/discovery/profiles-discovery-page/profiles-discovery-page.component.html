@@ -72,18 +72,78 @@
 
     @switch (activeMode()) {
       @case ('all') {
-        <app-public-profiles-list
-          [profiles]="(publicProfilesFacade.profiles$ | async) ?? []"
-          [loading]="(publicProfilesFacade.loading$ | async) ?? false"
-          [loadingMore]="(publicProfilesFacade.loadingMore$ | async) ?? false"
-          [refreshing]="(publicProfilesFacade.refreshing$ | async) ?? false"
-          [hasMore]="(publicProfilesFacade.hasMore$ | async) ?? false"
-          [errorMessage]="(publicProfilesFacade.errorMessage$ | async) ?? null"
-          [emptyMessage]="(publicProfilesFacade.emptyMessage$ | async) ?? 'Nenhum perfil disponível agora.'"
-          [filteredByPreferences]="(publicProfilesFacade.filteredByPreferences$ | async) ?? false"
-          (loadMore)="publicProfilesFacade.loadMore()"
-          (retry)="publicProfilesFacade.retry()"
-        />
+        @if (publicProfilesFacade.searchState$ | async; as search) {
+          <section class="profiles-discovery-page__search" aria-label="Pesquisa de pessoas">
+            <label for="discovery-nickname-search">Buscar pessoas por apelido</label>
+            <div class="profiles-discovery-page__search-controls">
+              <input
+                id="discovery-nickname-search"
+                class="profiles-discovery-page__search-input"
+                type="search"
+                autocomplete="off"
+                maxlength="80"
+                placeholder="Digite o início do apelido"
+                [value]="search.term"
+                (input)="publicProfilesFacade.setSearchTerm($any($event.target).value)"
+                aria-describedby="discovery-search-help"
+              />
+              @if (search.term) {
+                <button type="button" class="app-action app-action--ghost"
+                  (click)="publicProfilesFacade.setSearchTerm('')">Limpar</button>
+              }
+            </div>
+            <small id="discovery-search-help">Digite pelo menos 2 caracteres. A pesquisa é separada das sugestões.</small>
+
+            @switch (search.phase) {
+              @case ('short') {
+                <p role="status">Digite mais um caractere para pesquisar.</p>
+              }
+              @case ('loading') {
+                <p role="status" aria-live="polite">Buscando pessoas...</p>
+              }
+              @case ('error') {
+                <p role="alert">{{ search.errorMessage }}</p>
+                <button type="button" class="app-action app-action--ghost"
+                  (click)="publicProfilesFacade.retrySearch()">Tentar novamente</button>
+              }
+              @case ('ready') {
+                <p role="status" aria-live="polite">
+                  {{ search.profiles.length ? search.profiles.length + ' resultado(s) nesta pesquisa.' : 'Nenhum perfil disponível para esse apelido.' }}
+                </p>
+                @if (search.profiles.length) {
+                  <ul class="profiles-discovery-page__search-results">
+                    @for (profile of search.profiles; track profile.uid) {
+                      <li>
+                        <a class="profiles-discovery-page__search-result app-card app-card--flat"
+                          [routerLink]="['/perfil', profile.uid]"
+                          [attr.aria-label]="'Ver perfil de ' + profile.nickname">
+                          <strong>{{ profile.nickname }}</strong>
+                          <span>Ver perfil <i class="fas fa-chevron-right" aria-hidden="true"></i></span>
+                        </a>
+                      </li>
+                    }
+                  </ul>
+                  <small>Refine o apelido para localizar outras pessoas.</small>
+                }
+              }
+            }
+          </section>
+
+          @if (search.phase === 'idle') {
+            <app-public-profiles-list
+              [profiles]="(publicProfilesFacade.profiles$ | async) ?? []"
+              [loading]="(publicProfilesFacade.loading$ | async) ?? false"
+              [loadingMore]="(publicProfilesFacade.loadingMore$ | async) ?? false"
+              [refreshing]="(publicProfilesFacade.refreshing$ | async) ?? false"
+              [hasMore]="(publicProfilesFacade.hasMore$ | async) ?? false"
+              [errorMessage]="(publicProfilesFacade.errorMessage$ | async) ?? null"
+              [emptyMessage]="(publicProfilesFacade.emptyMessage$ | async) ?? 'Nenhum perfil disponível agora.'"
+              [filteredByPreferences]="(publicProfilesFacade.filteredByPreferences$ | async) ?? false"
+              (loadMore)="publicProfilesFacade.loadMore()"
+              (retry)="publicProfilesFacade.retry()"
+            />
+          }
+        }
       }
 
       @case ('online') {

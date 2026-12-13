@@ -75,6 +75,9 @@ describe('ProfilesDiscoveryPageComponent', () => {
   let fixture: ComponentFixture<ProfilesDiscoveryPageComponent>;
 
   const facadeMock = {
+    searchState$: of({ term: '', phase: 'idle', profiles: [], errorMessage: null }),
+    setSearchTerm: vi.fn(),
+    retrySearch: vi.fn(),
     profiles$: of([]),
     loading$: of(false),
     loadingMore$: of(false),
@@ -182,6 +185,19 @@ describe('ProfilesDiscoveryPageComponent', () => {
       remounted.destroy();
     }
     expect(destroyedFacades).toHaveLength(2);
+  });
+
+  it('apresenta busca acessível e encaminha o apelido à facade', () => {
+    const input = fixture.nativeElement.querySelector('#discovery-nickname-search') as HTMLInputElement;
+    expect(input).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('label[for="discovery-nickname-search"]')).toBeTruthy();
+    input.value = 'zap';
+    input.dispatchEvent(new Event('input'));
+    expect(facadeMock.setSearchTerm).toHaveBeenCalledWith('zap');
+    component.onDiscoveryModeChange('online');
+    fixture.detectChanges();
+    expect(facadeMock.setSearchTerm).toHaveBeenCalledWith('');
+    expect(fixture.nativeElement.querySelector('#discovery-nickname-search')).toBeNull();
   });
 
   it('deve iniciar no modo padrão todos', () => {

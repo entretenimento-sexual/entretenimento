@@ -90,6 +90,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   };
 
   const repoMock = {
+    searchByNickname$: vi.fn(() => of<any[]>([])),
     invalidateViewerCache$: vi.fn(() => of(void 0)),
   };
 
@@ -170,6 +171,38 @@ describe('DiscoveryPublicProfilesFacade', () => {
     });
   });
 
+
+  it('pesquisa apenas com termo suficiente e descarta resultados anteriores imediatamente', () => {
+    vi.useFakeTimers();
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const oldRead = new Subject<any[]>();
+    const newRead = new Subject<any[]>();
+    repoMock.searchByNickname$.mockReturnValueOnce(oldRead.asObservable())
+      .mockReturnValueOnce(newRead.asObservable());
+    const states: any[] = [];
+    const sub = facade.searchState$.subscribe((state) => states.push(state));
+    try {
+      facade.setSearchTerm('a');
+      vi.advanceTimersByTime(500);
+      expect(repoMock.searchByNickname$).not.toHaveBeenCalled();
+      facade.setSearchTerm('Ana');
+      vi.advanceTimersByTime(400);
+      expect(repoMock.searchByNickname$).toHaveBeenCalledWith('viewer', 'ana');
+      facade.setSearchTerm('Bruno');
+      expect(states.at(-1).phase).toBe('loading');
+      oldRead.next([{ uid: 'old', nickname: 'Ana' }]);
+      expect(states.at(-1).profiles).toEqual([]);
+      vi.advanceTimersByTime(400);
+      newRead.next([{ uid: 'new', nickname: 'Bruno' }]);
+      expect(states.at(-1).profiles).toEqual([{ uid: 'new', nickname: 'Bruno' }]);
+      facade.setSearchTerm('');
+      expect(states.at(-1).phase).toBe('idle');
+      expect(states.at(-1).profiles).toEqual([]);
+    } finally {
+      sub.unsubscribe();
+      vi.useRealTimers();
+    }
+  });
 
   it('recarrega a compatibilidade quando a revisão salva do visitante muda', () => {
     TestBed.inject(DiscoveryPublicProfilesFacade);
