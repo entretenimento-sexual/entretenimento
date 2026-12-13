@@ -358,11 +358,29 @@ describe('OtherUserProfileViewComponent', () => {
     dialogPrototypeSpy?.mockRestore();
   });
 
-  it('ativa publicações sob demanda, sem manter o mosaico ou duplicar leituras sociais', () => {
+  it('abre publicações por padrão e alterna sem manter o mosaico ou duplicar leituras sociais', () => {
     const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
     const friendship = TestBed.inject(FriendshipService);
     const before = vi.mocked(friendship.watchFriends).mock.calls.length;
-    expect(pages.loadPhotoPage$).not.toHaveBeenCalled();
+    const nav = fixture.nativeElement.querySelector('.other-profile-page__sections') as HTMLElement;
+    const [publications, media] = Array.from(nav.querySelectorAll('button'));
+    expect(publications.getAttribute('aria-pressed')).toBe('true');
+    expect(media.getAttribute('aria-pressed')).toBe('false');
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
+    expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(1);
+    expect(pages.loadVideoPage$).toHaveBeenCalledTimes(1);
+    publications.click();
+    fixture.detectChanges();
+    expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(1);
+    expect(pages.loadVideoPage$).toHaveBeenCalledTimes(1);
+    media.click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).not.toBeNull();
+    expect(media.getAttribute('aria-pressed')).toBe('true');
+    vi.mocked(pages.loadPhotoPage$).mockClear();
+    vi.mocked(pages.loadVideoPage$).mockClear();
     vi.mocked(pages.loadPhotoPage$).mockReturnValue(of({
       items: [{ id: 'post', ownerUid: targetUid, publishedAt: 1000, visibility: 'PUBLIC', caption: 'Publicação real' } as IPublicPhotoItem],
       nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
@@ -382,6 +400,10 @@ describe('OtherUserProfileViewComponent', () => {
 
   it('abre a foto selecionada somente após hidratação nova e não abre outro item', () => {
     const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    component.showMediaShowcase();
+    fixture.detectChanges();
+    vi.mocked(pages.loadPhotoPage$).mockClear();
+    vi.mocked(pages.loadVideoPage$).mockClear();
     const access = TestBed.inject(PublicPhotoAccessService);
     const launcher = TestBed.inject(PublicPhotoViewerLauncherService);
     const photo = { id: 'post', ownerUid: targetUid, publishedAt: 1000, createdAt: 1000, orderIndex: 0,
@@ -403,6 +425,10 @@ describe('OtherUserProfileViewComponent', () => {
 
   it('não abre foto hidratada após revogação do perfil', () => {
     const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    component.showMediaShowcase();
+    fixture.detectChanges();
+    vi.mocked(pages.loadPhotoPage$).mockClear();
+    vi.mocked(pages.loadVideoPage$).mockClear();
     const access = TestBed.inject(PublicPhotoAccessService);
     const launcher = TestBed.inject(PublicPhotoViewerLauncherService);
     const photo = { id: 'post', ownerUid: targetUid, publishedAt: 1000, createdAt: 1000, orderIndex: 0,
@@ -425,6 +451,10 @@ describe('OtherUserProfileViewComponent', () => {
 
   it('renderiza vídeo no card canônico e abre somente o vídeo selecionado', () => {
     const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    component.showMediaShowcase();
+    fixture.detectChanges();
+    vi.mocked(pages.loadPhotoPage$).mockClear();
+    vi.mocked(pages.loadVideoPage$).mockClear();
     const launcher = TestBed.inject(PublicVideoViewerLauncherService);
     const video = { id: 'video', ownerUid: targetUid, mediaType: 'VIDEO', publishedAt: 1000,
       visibility: 'PUBLIC', moderationStatus: 'APPROVED', title: 'Vídeo real', durationMs: 10000,
@@ -443,6 +473,10 @@ describe('OtherUserProfileViewComponent', () => {
 
   it('revoga publicações pendentes quando a visibilidade do perfil termina', () => {
     const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    component.showMediaShowcase();
+    fixture.detectChanges();
+    vi.mocked(pages.loadPhotoPage$).mockClear();
+    vi.mocked(pages.loadVideoPage$).mockClear();
     const pending = new Subject<IPublicPhotoOwnerPage>();
     vi.mocked(pages.loadPhotoPage$).mockReturnValue(pending);
     component.showTimeline();
@@ -475,12 +509,15 @@ describe('OtherUserProfileViewComponent', () => {
     fixture.detectChanges();
 
     expect(component.userProfile?.uid).toBe(targetUid);
-    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
   });
 
   it('troca de perfil na mesma instância limpa a identidade antiga e preserva a rota atual', () => {
     const query = TestBed.inject(FirestoreUserQueryService);
     const profileA = component.userProfile!;
+    component.showMediaShowcase();
+    fixture.detectChanges();
     const pendingB$ = new Subject<IUserDados | null>();
     vi.mocked(query.getPublicUserById$).mockImplementation((uid) =>
       uid === 'profile-b'
@@ -501,6 +538,8 @@ describe('OtherUserProfileViewComponent', () => {
 
     expect(component.uid).toBe('profile-c');
     expect(component.userProfile?.nickname).toBe('Pessoa C');
+    expect(component.timelineSelected$.value).toBe(true);
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
 
     // An obsolete request may finish after the router has changed owners.
     pendingB$.next({ ...profileA, uid: 'profile-b', nickname: 'Pessoa B' });
@@ -919,14 +958,15 @@ describe('OtherUserProfileViewComponent', () => {
     const sidebar = content.querySelector(
       '.other-profile-page__sidebar'
     ) as HTMLElement;
-    const showcase = main.querySelector('app-profile-media-showcase');
+    const timeline = main.querySelector('.other-profile-page__timeline');
 
     expect(main).toBeTruthy();
     expect(sidebar).toBeTruthy();
-    expect(showcase).toBeTruthy();
+    expect(timeline).toBeTruthy();
     expect(sidebar.querySelector('#profile-details')).toBeTruthy();
     expect(content.classList.contains('other-profile-page__content--with-details')).toBe(true);
-    expect(content.querySelectorAll('app-profile-media-showcase')).toHaveLength(1);
+    expect(content.querySelectorAll('app-profile-media-showcase')).toHaveLength(0);
+    expect(content.querySelectorAll('.other-profile-page__timeline')).toHaveLength(1);
     expect(main.getAttribute('aria-label')).toBe('Mídias do perfil');
     expect(sidebar.getAttribute('aria-label')).toBe(
       'Informações do perfil'
@@ -942,7 +982,11 @@ describe('OtherUserProfileViewComponent', () => {
     expect(links[0].getAttribute('href')).toContain('fotos-publicas');
     expect(links[1].getAttribute('href')).toContain('videos-publicos');
     expect(links[2].getAttribute('href')).toBe('#profile-details');
-    expect(nav.querySelector('[aria-current="page"]')?.textContent).toContain('Perfil');
+    const buttons = Array.from(nav.querySelectorAll('button'));
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Publicações', 'Mídias']);
+    expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toContain('Publicações');
+    expect(buttons.every(button => button.getAttribute('aria-controls') === 'profile-media')).toBe(true);
+    expect(fixture.nativeElement.querySelector('.other-profile-page__media-switch')).toBeNull();
     expect(fixture.nativeElement.querySelector('#profile-media')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#profile-details')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#profile-details .other-profile-page__bio-text')?.textContent)

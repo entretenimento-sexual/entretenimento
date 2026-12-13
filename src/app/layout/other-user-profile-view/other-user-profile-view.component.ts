@@ -136,7 +136,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   private readonly failedTimelinePosters = new WeakSet<IPublicVideoItem>();
   readonly timelineOpening$ = new BehaviorSubject(false);
   readonly timelineViewerUid$: Observable<string | null>;
-  readonly timelineSelected$ = new BehaviorSubject(false);
+  readonly timelineSelected$ = new BehaviorSubject(true);
   readonly timelineState$: Observable<VisitedProfileTimelineState>;
 
   readonly friendshipInteractionState$: Observable<FriendshipInteractionState>;
@@ -269,7 +269,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     this.viewedProfileUid$.next(null);
     if (previousTargetUid !== targetUid) {
       this.optimisticBlockTarget$.next(null);
-      this.timelineSelected$.next(false);
+      this.timelineSelected$.next(true);
     }
     this.markView();
 

@@ -955,10 +955,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
     const searchItems=(await searchRead.json())?.result?.items;
     assert.ok(Array.isArray(searchItems)&&searchItems.some(item=>item.uid===target),'Real nickname search omitted target');
     const resultLink=actor.getByRole('link',{name:'Ver perfil de '+names.get(target),exact:true});
-    await enterMountedRoute(actor,resultLink,'/perfil/'+target);
-    await actor.getByRole('heading',{name:names.get(target),exact:true}).waitFor({state:'visible'});
-    const timelineButton=actor.getByRole('button',{name:'Publicações',exact:true});
-    await timelineButton.waitFor({state:'visible'});
+    // Publications are the initial view; register observers before navigation.
     const photoPage=actor.waitForResponse(response=>{
       const request=response.request();
       const data=request.postDataJSON()?.data;
@@ -969,8 +966,14 @@ async function certifyDiscoveryBlockAcrossTabs() {
       const data=request.postDataJSON()?.data;
       return endpoint(request,'getPublicMediaDiscovery')&&data?.mediaType==='VIDEO'&&data?.mode==='RECENT_BY_OWNERS'&&data?.ownerUids?.length===1&&data.ownerUids[0]===target;
     },{timeout:60_000});
-    await timelineButton.click();
-    const timelineResponses=await Promise.all([photoPage,videoPage]);
+    const [timelineResponses]=await Promise.all([
+      Promise.all([photoPage,videoPage]),
+      enterMountedRoute(actor,resultLink,'/perfil/'+target),
+    ]);
+    await actor.getByRole('heading',{name:names.get(target),exact:true}).waitFor({state:'visible'});
+    const timelineButton=actor.getByRole('button',{name:'Publicações',exact:true});
+    await timelineButton.waitFor({state:'visible'});
+    assert.equal(await actor.getByRole('button',{name:'Mídias',exact:true}).getAttribute('aria-pressed'),'false');
     for(const response of timelineResponses){
       assert.equal(response.status(),200,'Authorized owner page failed');
       const items=(await response.json())?.result?.items;

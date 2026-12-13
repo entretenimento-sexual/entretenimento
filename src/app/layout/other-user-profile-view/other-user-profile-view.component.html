@@ -186,11 +186,22 @@
       }
     </article>
 
+    @let timelineSelected = (timelineSelected$ | async) === true;
     <nav class="other-profile-page__sections" aria-label="Seções do perfil visitado">
-      <span class="other-profile-page__section-link other-profile-page__section-link--active" aria-current="page">
-        <i class="fas fa-user" aria-hidden="true"></i>
-        <span>Perfil</span>
-      </span>
+      <button type="button" class="other-profile-page__section-link"
+        [class.other-profile-page__section-link--active]="timelineSelected"
+        [attr.aria-pressed]="timelineSelected" aria-controls="profile-media"
+        (click)="showTimeline()">
+        <i class="fas fa-newspaper" aria-hidden="true"></i>
+        <span>Publicações</span>
+      </button>
+      <button type="button" class="other-profile-page__section-link"
+        [class.other-profile-page__section-link--active]="!timelineSelected"
+        [attr.aria-pressed]="!timelineSelected" aria-controls="profile-media"
+        (click)="showMediaShowcase()">
+        <i class="fas fa-th-large" aria-hidden="true"></i>
+        <span>Mídias</span>
+      </button>
       <a class="other-profile-page__section-link" [routerLink]="['/media', 'perfil', uid, 'fotos-publicas']">
         <i class="fas fa-images" aria-hidden="true"></i>
         <span>Fotos</span>
@@ -217,13 +228,6 @@
       >
         @if (friendshipInteractionState$ | async; as mediaRelation) {
           @if (mediaRelation.statusVerified && !mediaRelation.blockedByViewer) {
-            @let timelineSelected = (timelineSelected$ | async) === true;
-            <div class="other-profile-page__media-switch" role="group" aria-label="Visualização das mídias">
-              <button type="button" class="app-action app-action--secondary"
-                [attr.aria-pressed]="!timelineSelected" (click)="showMediaShowcase()">Mídias</button>
-              <button type="button" class="app-action app-action--secondary"
-                [attr.aria-pressed]="timelineSelected" (click)="showTimeline()">Publicações</button>
-            </div>
             @if (timelineSelected) {
               @if (timelineState$ | async; as timeline) {
                 <section class="other-profile-page__timeline" aria-labelledby="profile-timeline-heading"

@@ -63,7 +63,10 @@ describe('perfil público visitado: composição editorial', () => {
       .toBeLessThan(html.indexOf('aria-label="Redes sociais"'));
     expect(html).toContain('{{ profile.descricao }}');
     expect(html).toContain('class="other-profile-page__sections"');
-    expect(html).toContain('aria-current="page"');
+    expect(html).toContain('[attr.aria-pressed]="timelineSelected"');
+    expect(html).toContain('[attr.aria-pressed]="!timelineSelected"');
+    expect(html.match(/aria-controls="profile-media"/gu)).toHaveLength(2);
+    expect(html).not.toContain('other-profile-page__media-switch');
     expect(html).toContain("['/media', 'perfil', uid, 'fotos-publicas']");
     expect(html).toContain("['/media', 'perfil', uid, 'videos-publicos']");
     expect(html).toContain('href="#profile-details"');
