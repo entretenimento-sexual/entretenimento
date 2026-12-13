@@ -800,6 +800,9 @@ describe('OtherUserProfileViewComponent', () => {
     expect(main).toBeTruthy();
     expect(sidebar).toBeTruthy();
     expect(showcase).toBeTruthy();
+    expect(sidebar.querySelector('#profile-details')).toBeTruthy();
+    expect(content.classList.contains('other-profile-page__content--with-details')).toBe(true);
+    expect(content.querySelectorAll('app-profile-media-showcase')).toHaveLength(1);
     expect(main.getAttribute('aria-label')).toBe('Mídias do perfil');
     expect(sidebar.getAttribute('aria-label')).toBe(
       'Informações do perfil'

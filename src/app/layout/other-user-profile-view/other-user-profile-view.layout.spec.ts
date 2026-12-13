@@ -20,12 +20,18 @@ describe('perfil público visitado: composição editorial', () => {
     expect(html).toContain('title="Perfil indisponível"');
   });
 
-  it('prioriza a mídia em largura integral, sem reservar uma coluna lateral vazia', () => {
+  it('usa duas colunas apenas com espaço útil e informações autorizadas', () => {
     // Verifica a composição independentemente de LF/CRLF no checkout Windows.
     expect(css).toMatch(/grid-template-areas:\s*"main"\s*"sidebar"\s*;/u);
     expect(css).toContain('grid-template-columns: minmax(0, 1fr);');
     expect(css).not.toContain('.other-profile-page__hero::before');
     expect(css).not.toContain('grid-template-areas: "sidebar main"');
+    expect(html).toContain('[class.other-profile-page__content--with-details]="hasDescription || publishedPreferenceGroups.length > 0 || profile.distanciaKm != null"');
+    expect(css).toMatch(/@container visited-profile \(min-width: 960px\)\s*\{\s*\.other-profile-page__content--with-details\s*\{[^}]*grid-template-areas:\s*"main sidebar";[^}]*grid-template-columns:\s*minmax\(0, 3fr\) minmax\(0, 2fr\);/u);
+    expect(html.indexOf('id="profile-details"')).toBeGreaterThan(html.indexOf('class="other-profile-page__sidebar"'));
+    expect(html.indexOf('id="profile-details"')).toBeLessThan(html.indexOf('</aside>'));
+    expect(html.match(/<app-profile-media-showcase\b/gu)).toHaveLength(1);
+    expect(html.match(/<app-social-links-accordion\b/gu)).toHaveLength(1);
     expect(html).toContain('class="other-profile-page__hero"');
     expect(html).toContain('class="other-profile-page__main"');
     expect(html).toContain('class="other-profile-page__sidebar"');

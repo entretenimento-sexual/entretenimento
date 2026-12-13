@@ -206,7 +206,10 @@
     </nav>
 
 
-    <div class="other-profile-page__content">
+    <div
+      class="other-profile-page__content"
+      [class.other-profile-page__content--with-details]="hasDescription || publishedPreferenceGroups.length > 0 || profile.distanciaKm != null"
+    >
       <main
         id="profile-media"
         class="other-profile-page__main"
@@ -239,6 +242,56 @@
         class="other-profile-page__sidebar"
         aria-label="Informações do perfil"
       >
+        <section
+          id="profile-details"
+          class="other-profile-page__introduction app-card app-card--flat"
+          [class.other-profile-page__introduction--links-only]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
+          aria-labelledby="profile-about-heading"
+        >
+          <header class="other-profile-page__about-header">
+            <h2
+              id="profile-about-heading"
+              [class.visually-hidden]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
+            >Sobre</h2>
+            @if (profile.distanciaKm !== null && profile.distanciaKm !== undefined) {
+              <p class="other-profile-page__location">
+                <i class="fas fa-location-dot" aria-hidden="true"></i>
+                <span class="visually-hidden">Distância aproximada: </span>
+                {{ profile.distanciaKm | number:'1.0-0' }} km
+              </p>
+            }
+          </header>
+
+          @if (hasDescription) {
+            <p class="other-profile-page__bio-text">{{ profile.descricao }}</p>
+          }
+
+          @if (publishedPreferenceGroups.length > 0) {
+            <div class="other-profile-page__affinities-grid">
+              @for (group of publishedPreferenceGroups; track group.title) {
+                <section class="other-profile-page__affinities" [attr.aria-label]="group.title">
+                  <h3>{{ group.title }}</h3>
+                  <div class="other-profile-page__preference-cloud">
+                    @for (label of group.labels; track label) {
+                      <span class="other-profile-page__preference-chip app-chip">{{ label }}</span>
+                    }
+                  </div>
+                </section>
+              }
+            </div>
+          }
+
+          <app-social-links-accordion
+            class="other-profile-page__social"
+            [uid]="uid"
+            [isOwner]="false"
+            [compact]="true"
+            [hideWhenEmpty]="true"
+            aria-label="Redes sociais"
+          />
+
+        </section>
+
         @if (publicIntentContext$ | async; as intentContext) {
           <section
             class="other-profile-page__panel other-profile-page__intent-context app-card app-card--flat"
@@ -275,61 +328,8 @@
             [includePublicMemberships]="true"
           />
         }
-
-
       </aside>
     </div>
-
-    <section
-      id="profile-details"
-      class="other-profile-page__introduction app-card app-card--flat"
-      [class.other-profile-page__introduction--links-only]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
-      aria-labelledby="profile-about-heading"
-    >
-      <header class="other-profile-page__about-header">
-        <h2
-          id="profile-about-heading"
-          [class.visually-hidden]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
-        >Sobre</h2>
-        @if (profile.distanciaKm !== null && profile.distanciaKm !== undefined) {
-          <p class="other-profile-page__location">
-            <i class="fas fa-location-dot" aria-hidden="true"></i>
-            <span class="visually-hidden">Distância aproximada: </span>
-            {{ profile.distanciaKm | number:'1.0-0' }} km
-          </p>
-        }
-      </header>
-
-      @if (hasDescription) {
-        <p class="other-profile-page__bio-text">{{ profile.descricao }}</p>
-      }
-
-      @if (publishedPreferenceGroups.length > 0) {
-        <div class="other-profile-page__affinities-grid">
-          @for (group of publishedPreferenceGroups; track group.title) {
-            <section class="other-profile-page__affinities" [attr.aria-label]="group.title">
-              <h3>{{ group.title }}</h3>
-              <div class="other-profile-page__preference-cloud">
-                @for (label of group.labels; track label) {
-                  <span class="other-profile-page__preference-chip app-chip">{{ label }}</span>
-                }
-              </div>
-            </section>
-          }
-        </div>
-      }
-
-      <app-social-links-accordion
-        class="other-profile-page__social"
-        [uid]="uid"
-        [isOwner]="false"
-        [compact]="true"
-        [hideWhenEmpty]="true"
-        aria-label="Redes sociais"
-      />
-
-    </section>
-
   } @else if (profileLoadError) {
     <app-content-state
       state="error"

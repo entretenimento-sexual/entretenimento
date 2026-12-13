@@ -452,6 +452,34 @@
   min-width: 0;
 }
 
+.other-profile-page__sidebar > .other-profile-page__introduction {
+  grid-column: 1 / -1;
+}
+
+/* Keep one column unless there is actual authorized About content.
+   Desktop follows the DOM order; narrow shells keep media before details. */
+@container visited-profile (min-width: 960px) {
+  .other-profile-page__content--with-details {
+    grid-template-areas: "main sidebar";
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+  }
+
+  .other-profile-page__content--with-details .other-profile-page__sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .other-profile-page__content--with-details .other-profile-page__introduction {
+    padding: var(--space-3, 16px);
+    border: 1px solid var(--surface-border);
+    border-radius: 0.8rem;
+    background: var(--surface-color);
+  }
+
+  .other-profile-page__content--with-details .other-profile-page__affinities-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
 .other-profile-page__panel {
   display: grid;
   gap: 0.6rem;
