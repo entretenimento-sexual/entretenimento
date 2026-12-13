@@ -29,7 +29,6 @@ import {
   BehaviorSubject,
   Observable,
   combineLatest,
-  catchError,
   filter,
   map,
   merge,
@@ -82,10 +81,7 @@ import { isPublicVideoItem, type IPublicProfileMediaItem } from 'src/app/core/in
 import type { IPublicVideoItem } from 'src/app/core/interfaces/media/i-public-video-item';
 import { PublicPhotoCardComponent } from 'src/app/media/shared/components/public-photo-card/public-photo-card.component';
 import { PublicVideoCardComponent } from 'src/app/media/shared/components/public-video-card/public-video-card.component';
-import { PublicPhotoViewerLauncherService } from 'src/app/media/photos/photo-viewer/public-photo-viewer-launcher.service';
-import { PublicVideoViewerLauncherService } from 'src/app/media/videos/public-video-viewer/public-video-viewer-launcher.service';
-import { PublicPhotoAccessService } from 'src/app/core/services/media/public-photo-access.service';
-import { MediaApplicationErrorService } from 'src/app/core/services/media/media-application-error.service';
+import { PublicProfileTimelineViewerService } from 'src/app/media/shared/services/public-profile-timeline-viewer.service';
 
 interface FriendshipInteractionState {
   statusVerified: boolean;
@@ -136,10 +132,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   private readonly dialog = inject(MatDialog);
   private readonly chatAvailability = inject(DirectChatAvailabilityService);
   private readonly timeline = inject(VisitedProfileTimelineFacade);
-  private readonly timelinePhotoViewer = inject(PublicPhotoViewerLauncherService);
-  private readonly timelineVideoViewer = inject(PublicVideoViewerLauncherService);
-  private readonly timelinePhotoAccess = inject(PublicPhotoAccessService);
-  private readonly timelineMediaError = inject(MediaApplicationErrorService);
+  private readonly timelineViewer = inject(PublicProfileTimelineViewerService);
   private readonly failedTimelinePosters = new WeakSet<IPublicVideoItem>();
   readonly timelineOpening$ = new BehaviorSubject(false);
   readonly timelineViewerUid$: Observable<string | null>;
@@ -352,9 +345,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     combineLatest([this.authSession.authUser$, this.timelineState$]).pipe(
       take(1),
       switchMap(([viewer, state]) => {
-        if (!viewer || !viewer.emailVerified || !state.items.includes(item) ||
-            item.moderationStatus !== 'APPROVED' ||
-            (item.visibility !== 'PUBLIC' && item.visibility !== 'FRIENDS')) return of(void 0);
+        if (!viewer || !viewer.emailVerified || !state.items.includes(item)) return of(void 0);
 
         // Membership in the live window is only an invalidation fence.
         // The existing asset boundary must still authorize access.
@@ -364,37 +355,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
           this.timelineSelected$.pipe(filter(selected => !selected))
         );
 
-        const open$ = isPublicVideoItem(item)
-          ? item.visibility === 'PUBLIC'
-            ? this.timelineVideoViewer.open$({
-                items: [item], startIndex: 0, source: 'profile', closeOnUnsubscribe: true,
-              })
-            : of(void 0)
-          : of(item).pipe(
-              tap(photo => this.timelinePhotoAccess.invalidatePublicPhotoAccess(photo)),
-              switchMap(photo => this.timelinePhotoAccess.hydratePublicPhotoUrls$([photo])),
-              switchMap(photos => {
-                const selected = photos.find(photo => photo.ownerUid === item.ownerUid &&
-                  photo.id === item.id && photo.visibility === item.visibility &&
-                  photo.moderationStatus === 'APPROVED');
-                if (!selected) {
-                  this.errorNotification.showWarning('Esta publicação não está mais disponível.');
-                  return of(void 0);
-                }
-                return this.timelinePhotoViewer.open$({
-                  items: [selected], selected, source: 'profile', closeOnUnsubscribe: true,
-                });
-              })
-            );
-        return open$.pipe(takeUntil(revoked$));
-      }),
-      catchError(error => {
-        this.timelineMediaError.report(error, {
-          operation: 'openVisitedProfileTimelineMedia',
-          reasonHint: 'media_navigation_failed',
-          metadata: { scope: 'OtherUserProfileViewComponent' },
-        });
-        return of(void 0);
+        return this.timelineViewer.open$(item).pipe(takeUntil(revoked$));
       }),
       takeUntilDestroyed(this.destroyRef),
       finalize(() => this.timelineOpening$.next(false))
