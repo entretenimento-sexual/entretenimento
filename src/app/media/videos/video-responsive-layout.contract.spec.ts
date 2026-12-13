@@ -76,6 +76,18 @@ describe('Media video responsive layout contracts', () => {
     expect(visitor).toContain('aria-current="page"');
   });
 
+  it('opens the existing owner upload dialog once after an authorized profile shortcut', () => {
+    const owner = css('./profile-videos/profile-videos.component.ts');
+    const profile = css('../../user-profile/user-profile-view/user-profile-view.component.html');
+    expect(profile).toContain("[queryParams]=\"{ adicionar: '1' }\"");
+    expect(owner).toContain("params.get('adicionar') === '1'");
+    expect(owner).toContain('afterRenderEffect(() => {');
+    expect(owner).toContain('if (this.uploadEntryConsumed || !this.ownerForUploadEntry()) return;');
+    expect(owner).toContain('if (!dialog?.isConnected) return;');
+    expect(owner).toContain('this.uploadEntryConsumed = true;\n      this.openUploadDialog();');
+    expect(owner).toContain('dialog.showModal();');
+  });
+
   it('avoids empty action bars for visitors without sessions and announces the visible range', () => {
     const html = css('./public-profile-videos/public-profile-videos.component.html');
     const styles = css('./public-profile-videos/public-profile-videos.component.css');

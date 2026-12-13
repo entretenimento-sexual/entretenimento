@@ -20,7 +20,11 @@
   @if ((userPhotos$ | async); as photos) {
     <header class="photo-manager__summary app-section-header">
       <div class="photo-manager__copy app-section-heading">
-        <h3 class="app-section-title">{{ title() }}</h3>
+        @if (isSummaryMode()) {
+          <h2 class="app-section-title">{{ title() }}</h2>
+        } @else {
+          <h3 class="app-section-title">{{ title() }}</h3>
+        }
         @if (!isSummaryMode()) {
           <p class="app-section-meta">
             {{ photos.length }}
@@ -142,6 +146,12 @@
             (click)="loadMorePhotos()"
           >{{ gallery?.loadingMore ? 'Carregando fotos...' : 'Carregar mais fotos' }}</button>
         }
+      } @else if (isSummaryMode()) {
+        <app-content-state
+          state="empty"
+          message="Nenhuma foto publicada."
+          [compact]="true"
+        />
       } @else {
         <app-content-state
           state="empty"

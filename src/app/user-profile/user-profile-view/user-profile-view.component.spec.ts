@@ -225,9 +225,11 @@ describe('UserProfileViewComponent', () => {
     const host = fixture.nativeElement as HTMLElement;
     const section = host.querySelector('.profile-media-entry')!;
     const links = section.querySelectorAll('a');
-    expect(links).toHaveLength(1);
+    expect(links).toHaveLength(2);
     expect(links[0].getAttribute('href')).toBe('/media/perfil/test-uid/videos');
     expect(links[0].getAttribute('aria-label')).toBe('Ver todos os meus vídeos');
+    expect(links[1].getAttribute('href')).toBe('/media/perfil/test-uid/videos?adicionar=1');
+    expect(links[1].textContent?.trim()).toBe('Adicionar vídeo');
     expect(section.querySelector('h2')?.textContent?.trim()).toBe('Vídeos');
     expect(section.querySelector('app-own-profile-video-preview')).toBeTruthy();
     expect(section.textContent).not.toContain('Ver galeria pública');

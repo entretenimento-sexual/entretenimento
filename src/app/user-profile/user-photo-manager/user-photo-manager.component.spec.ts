@@ -106,10 +106,13 @@ describe('UserPhotoManagerComponent', () => {
 
     const host = fixture.nativeElement as HTMLElement;
     expect(host.querySelector('.app-section-meta')).toBeNull();
-    expect(host.textContent).toContain('Nenhuma foto publicada');
+    expect(host.querySelector('h2.app-section-title')).toBeTruthy();
+    expect(host.textContent).toContain('Nenhuma foto publicada.');
+    expect(host.textContent).not.toContain('Adicione fotos para deixar seu perfil mais completo.');
 
     fixture.componentRef.setInput('mode', 'manager');
     fixture.detectChanges();
+    expect(host.querySelector('h3.app-section-title')).toBeTruthy();
     expect(host.querySelector('.app-section-meta')?.textContent).toMatch(/0\s+fotos carregadas/);
   });
 

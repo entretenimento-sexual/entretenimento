@@ -5,6 +5,7 @@
 
 import { CommonModule } from '@angular/common';
 import {
+  afterRenderEffect,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -13,7 +14,7 @@ import {
   signal,
   viewChild,
 } from '@angular/core';
-import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { takeUntilDestroyed, toSignal } from '@angular/core/rxjs-interop';
 import {
   FormBuilder,
   ReactiveFormsModule,
@@ -273,6 +274,16 @@ export class ProfileVideosComponent {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  private readonly uploadRequested = toSignal(
+    this.route.queryParamMap.pipe(
+      map(params => params.get('adicionar') === '1'),
+      distinctUntilChanged()
+    ),
+    { initialValue: false }
+  );
+  private readonly ownerForUploadEntry = toSignal(this.isOwner$, { initialValue: false });
+  private uploadEntryConsumed = false;
+
   readonly uploadPolicyResult$: Observable<IMediaPolicyResult> = combineLatest([
     this.viewer$,
     this.ownerUid$,
@@ -305,6 +316,20 @@ export class ProfileVideosComponent {
   }
 
   constructor() {
+    // The profile shortcut opens the existing dialog only after its owner view
+    // has rendered. Closing it must not reopen it on later reactive updates.
+    afterRenderEffect(() => {
+      if (!this.uploadRequested()) {
+        this.uploadEntryConsumed = false;
+        return;
+      }
+      if (this.uploadEntryConsumed || !this.ownerForUploadEntry()) return;
+      const dialog = this.uploadDialogRef()?.nativeElement;
+      if (!dialog?.isConnected) return;
+      this.uploadEntryConsumed = true;
+      this.openUploadDialog();
+    });
+
     // Uma expiração de assinatura invalida imediatamente a seleção de Amigos.
     // Não alteramos a audiência para Público sem decisão expressa.
     this.canPublishToFriends$.pipe(takeUntilDestroyed(this.destroyRef))

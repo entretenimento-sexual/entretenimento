@@ -144,6 +144,13 @@
                     >
                       Ver todos
                     </a>
+                    <a
+                      class="app-action app-action--primary"
+                      [routerLink]="['/media', 'perfil', currentUid, 'videos']"
+                      [queryParams]="{ adicionar: '1' }"
+                    >
+                      Adicionar vídeo
+                    </a>
                   </div>
                 </header>
                 <app-own-profile-video-preview [ownerUid]="currentUid" />

@@ -73,6 +73,12 @@ describe('OwnProfileVideoPreviewComponent', () => {
     expect((await render()).textContent).toContain('atual');
   });
 
+  it('renders a compact empty state without suggesting a separate gallery', async () => {
+    const host = await render();
+    expect(host.textContent).toContain('Nenhum vídeo publicado para exibição.');
+    expect(host.querySelector('[role="list"]')).toBeNull();
+  });
+
   it('renders an actionable error and retries without reporting a duplicate notification', async () => {
     loadPage.mockReturnValueOnce(throwError(() => new Error('offline')));
     const host = await render();

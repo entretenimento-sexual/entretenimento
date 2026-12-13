@@ -131,7 +131,14 @@
 }
 
 .profile-media-entry {
-  padding-block: clamp(1rem, 2.2vw, 1.25rem);
+  display: grid;
+  gap: var(--space-3, 16px);
+}
+
+@media (max-width: 700px) {
+  .profile-media-entry {
+    gap: 12px;
+  }
 }
 
 /* Adapt to the actual content surface, including an expanded app sidebar. */
