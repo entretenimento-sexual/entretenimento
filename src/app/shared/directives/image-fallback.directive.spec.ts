@@ -3,10 +3,11 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { describe, beforeEach, expect, it } from 'vitest';
 
 import { ImageFallbackDirective } from './image-fallback.directive';
+import { ProfileAvatarDirective } from './profile-avatar.directive';
 
 @Component({
   standalone: true,
-  imports: [ImageFallbackDirective],
+  imports: [ImageFallbackDirective, ProfileAvatarDirective],
   template: `
     <span class="avatar-shell">
       <span class="avatar-initial" aria-hidden="true">A</span>
@@ -22,6 +23,8 @@ import { ImageFallbackDirective } from './image-fallback.directive';
       [src]="source"
       alt="Foto com marcador"
     />
+    <img class="profile-photo" [appProfileAvatar]="source" appImageFallback alt="" />
+    <img class="custom-photo" [appProfileAvatar]="source" appImageFallback="assets/custom.webp" alt="" />
   `,
 })
 class ImageFallbackHostComponent {
@@ -56,6 +59,21 @@ describe('ImageFallbackDirective', () => {
     markerPhoto.dispatchEvent(new Event('error'));
 
     expect(markerPhoto.getAttribute('src')).toBe('assets/imagem-padrao.webp');
+  });
+
+  it('usa placeholder neutro apenas no avatar e preserva fallback customizado', () => {
+    const avatar = fixture.nativeElement.querySelector('.profile-photo') as HTMLImageElement;
+    const custom = fixture.nativeElement.querySelector('.custom-photo') as HTMLImageElement;
+    avatar.dispatchEvent(new Event('error'));
+    custom.dispatchEvent(new Event('error'));
+    expect(avatar.getAttribute('src')).toBe('assets/profile-avatar-placeholder.svg');
+    expect(custom.getAttribute('src')).toBe('assets/custom.webp');
+
+    fixture.componentInstance.source = 'https://example.test/real.webp';
+    fixture.detectChanges();
+    avatar.dispatchEvent(new Event('load'));
+    expect(avatar.getAttribute('src')).toBe('https://example.test/real.webp');
+    expect(avatar.hasAttribute('data-image-fallback')).toBe(false);
   });
 
   it('oculta a tag se o próprio fallback falhar, evitando o ícone nativo de imagem quebrada', () => {

@@ -18,9 +18,9 @@
     >
       <img
         class="user-card__photo"
-        [appProfileAvatar]="profile.photoURL || 'assets/imagem-padrao.webp'"
+        [appProfileAvatar]="profile.photoURL"
         appImageFallback
-        [alt]="profile.nickname ? 'Foto de ' + profile.nickname : 'Foto do usuário'"
+        alt=""
         loading="lazy"
         decoding="async"
         referrerpolicy="no-referrer"

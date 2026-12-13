@@ -7,6 +7,12 @@ import {
   inject,
 } from '@angular/core';
 
+import { ProfileAvatarDirective } from './profile-avatar.directive';
+import {
+  DEFAULT_PROFILE_AVATAR,
+  resolveProfileAvatarSource,
+} from './profile-avatar-placeholder';
+
 const DEFAULT_IMAGE_FALLBACK = 'assets/imagem-padrao.webp';
 
 /**
@@ -31,21 +37,29 @@ export class ImageFallbackDirective {
   private readonly elementRef = inject<ElementRef<HTMLImageElement>>(ElementRef);
   private readonly renderer = inject(Renderer2);
 
-  private fallbackSource = DEFAULT_IMAGE_FALLBACK;
+  // Only images explicitly using the avatar resolver get the avatar default.
+  // Generic media and explicit custom fallbacks retain their existing contract.
+  private readonly profileAvatar = inject(ProfileAvatarDirective, { self: true, optional: true });
+  private fallbackSource: string | null = null;
 
   @Input()
   set appImageFallback(value: string | null | undefined) {
-    this.fallbackSource = String(value ?? '').trim() || DEFAULT_IMAGE_FALLBACK;
+    this.fallbackSource = String(value ?? '').trim() || null;
   }
 
   get appImageFallback(): string {
-    return this.fallbackSource;
+    if (this.profileAvatar) {
+      return this.fallbackSource
+        ? resolveProfileAvatarSource(this.fallbackSource)
+        : DEFAULT_PROFILE_AVATAR;
+    }
+    return this.fallbackSource ?? DEFAULT_IMAGE_FALLBACK;
   }
 
   @HostListener('error')
   onImageError(): void {
     const image = this.elementRef.nativeElement;
-    const fallback = this.fallbackSource;
+    const fallback = this.appImageFallback;
     const resolvedFallback = this.resolveUrl(fallback, image);
     const currentSource = image.currentSrc || image.src;
 
@@ -67,7 +81,7 @@ export class ImageFallbackDirective {
   onImageLoad(): void {
     const image = this.elementRef.nativeElement;
     const currentSource = image.currentSrc || image.src;
-    const resolvedFallback = this.resolveUrl(this.fallbackSource, image);
+    const resolvedFallback = this.resolveUrl(this.appImageFallback, image);
 
     this.renderer.removeStyle(image, 'visibility');
 

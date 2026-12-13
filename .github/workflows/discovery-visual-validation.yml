@@ -203,6 +203,17 @@ jobs:
             return metrics;
           }"
 
+          run_checked "$OUT/cards/avatar-placeholder.metrics.log" "async (page) => {
+            const avatar = page.locator('.public-profiles__item .user-card__photo').first();
+            await avatar.waitFor({ state: 'visible' });
+            const metrics = await avatar.evaluate(async (image) => {
+              await image.decode();
+              return { src: image.getAttribute('src'), width: image.naturalWidth, alt: image.getAttribute('alt') };
+            });
+            if (metrics.src !== 'assets/profile-avatar-placeholder.svg' || metrics.width < 1 || metrics.alt !== '') throw new Error('Discovery profile placeholder is not neutral, loaded and decorative');
+            return metrics;
+          }"
+
           run_checked "$OUT/cards/singleton.metrics.log" "async (page) => {
             const metrics = await page.evaluate(() => {
               const grid = document.querySelector('.public-profiles__grid.app-profile-grid');

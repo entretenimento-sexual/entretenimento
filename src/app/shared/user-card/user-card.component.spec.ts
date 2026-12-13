@@ -194,7 +194,21 @@ describe('UserCardComponent', () => {
     fixture.detectChanges();
 
     expect(image.getAttribute('data-image-fallback')).toBe('applied');
-    expect(image.src).toContain('/assets/imagem-padrao.webp');
+    expect(image.src).toContain('/assets/profile-avatar-placeholder.svg');
+  });
+
+  it('representa a ausência de foto com placeholder neutro sem duplicar o nome acessível', () => {
+    fixture.componentRef.setInput('user', { ...baseProfile, photoURL: 'assets/imagem-padrao.webp' });
+    fixture.detectChanges();
+    const image = fixture.nativeElement.querySelector('.user-card__photo') as HTMLImageElement;
+    const link = fixture.nativeElement.querySelector('.user-card__media') as HTMLAnchorElement;
+    expect(image.getAttribute('src')).toBe('assets/profile-avatar-placeholder.svg');
+    expect(image.getAttribute('alt')).toBe('');
+    expect(link.getAttribute('aria-label')).toContain(baseProfile.nickname);
+
+    fixture.componentRef.setInput('user', { ...baseProfile, photoURL: 'https://example.test/new-profile.webp' });
+    fixture.detectChanges();
+    expect(image.getAttribute('src')).toBe('https://example.test/new-profile.webp');
   });
 
   it('exibe presença visual somente quando o perfil está online', () => {

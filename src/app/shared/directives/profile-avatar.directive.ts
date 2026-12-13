@@ -9,7 +9,10 @@ import {
   parseProfileAvatarReference,
 } from 'src/app/core/services/image-handling/profile-avatar-read.service';
 
-const DEFAULT_AVATAR = 'assets/imagem-padrao.webp';
+import {
+  DEFAULT_PROFILE_AVATAR,
+  resolveProfileAvatarSource,
+} from './profile-avatar-placeholder';
 
 @Directive({
   selector: 'img[appProfileAvatar]',
@@ -20,11 +23,11 @@ export class ProfileAvatarDirective {
   private readonly injector = inject(Injector);
   private readonly source$ = new ReplaySubject<string>(1);
 
-  readonly src = signal(DEFAULT_AVATAR);
+  readonly src = signal(DEFAULT_PROFILE_AVATAR);
 
   @Input()
   set appProfileAvatar(source: string | null | undefined) {
-    this.source$.next(String(source ?? '').trim());
+    this.source$.next(resolveProfileAvatarSource(source));
   }
 
   constructor() {
@@ -32,12 +35,12 @@ export class ProfileAvatarDirective {
       distinctUntilChanged(),
       switchMap((source) => {
         const reference = parseProfileAvatarReference(source);
-        if (!reference) return of(source || DEFAULT_AVATAR);
-        this.src.set(DEFAULT_AVATAR);
+        if (!reference) return of(source);
+        this.src.set(DEFAULT_PROFILE_AVATAR);
 
         return this.injector.get(ProfileAvatarReadService).read$(reference).pipe(
           switchMap((blob) => {
-            if (!blob) return of(DEFAULT_AVATAR);
+            if (!blob) return of(DEFAULT_PROFILE_AVATAR);
             const url = URL.createObjectURL(blob);
             return concat(of(url), NEVER).pipe(
               finalize(() => URL.revokeObjectURL(url))
