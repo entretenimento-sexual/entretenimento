@@ -11,6 +11,8 @@
 
 .profiles-discovery-page {
   display: grid;
+  container: discovery-page / inline-size;
+  box-sizing: border-box;
   justify-items: center;
   gap: var(--discovery-gap);
   width: 100%;
@@ -93,10 +95,17 @@
 
 .profiles-discovery-page__search p {
   margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.profiles-discovery-page__search small {
+  color: var(--text-muted, var(--text-color));
+  line-height: 1.4;
 }
 
 .profiles-discovery-page__search-results {
   display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 20rem), 1fr));
   gap: 0.4rem;
   padding: 0;
   margin: 0;
@@ -121,6 +130,7 @@
 
 .profiles-discovery-page__search-result span {
   flex: 0 0 auto;
+  font-size: 0.82rem;
 }
 
 .profiles-discovery-page__today > * {
@@ -257,17 +267,39 @@
   }
 
   .profiles-discovery-page__location-notice {
-    grid-template-columns: auto minmax(0, 1fr);
     margin-inline: 0.6rem;
+  }
+}
+
+/* Follow the usable discovery column, not the window or shell width. */
+@container discovery-page (max-width: 640px) {
+  .profiles-discovery-page__location-notice {
+    grid-template-columns: auto minmax(0, 1fr);
   }
 
   .profiles-discovery-page__location-controls {
     grid-column: 1 / -1;
     width: 100%;
+    flex-wrap: wrap;
   }
 
   .profiles-discovery-page__location-action {
     flex: 1 1 auto;
+    white-space: normal;
+  }
+}
+
+@container discovery-page (max-width: 340px) {
+  .profiles-discovery-page__search-controls {
+    flex-wrap: wrap;
+  }
+
+  .profiles-discovery-page__search-controls .profiles-discovery-page__search-clear {
+    margin-inline-start: auto;
+  }
+
+  .profiles-discovery-page__search-result {
+    flex-wrap: wrap;
   }
 }
 

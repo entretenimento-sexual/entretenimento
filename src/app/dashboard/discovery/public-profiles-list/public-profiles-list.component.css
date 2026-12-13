@@ -7,6 +7,7 @@
 
 .public-profiles {
   position: relative;
+  container: discovery-profile-list / inline-size;
   width: 100%;
   min-width: 0;
 }
@@ -152,6 +153,26 @@
   background: var(--background-color);
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+/* Retain the shared card and grid; adapt their existing tokens in narrow shells. */
+@container discovery-profile-list (max-width: 470px) {
+  .public-profiles__grid.app-profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .public-profiles__grid > .public-profiles__item {
+    height: auto;
+    max-width: 100%;
+    --user-card-media-min-height: 0;
+    --user-card-media-max-height: none;
+    --user-card-media-height: clamp(158px, 52cqi, 188px);
+  }
+
+  .public-profiles__inline-error {
+    align-items: flex-start;
+    flex-direction: column;
+  }
 }
 
 @media (max-width: 470px) {
