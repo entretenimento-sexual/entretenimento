@@ -217,4 +217,10 @@ describe('perfil público visitado: composição editorial', () => {
     expect(mosaicCss).toContain('@container profile-media-mosaic (max-width: 900px)');
     expect(mosaicCss).toContain('min-height: var(--tap-target, 44px)');
   });
+  it('limita a timeline à largura canônica do Feed sem modificar o mosaico', () => {
+    expect(css).toMatch(/\.other-profile-page__timeline\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);[^}]*inline-size:\s*100%;[^}]*max-inline-size:\s*var\(--content-feed, 704px\);[^}]*margin-inline:\s*auto;/u);
+    expect(html.match(/\[showRecommendationContext\]="false"/gu)).toHaveLength(2);
+    expect(html).toContain('Somente amigos');
+    expect(html.match(/\(preview\)="openTimelineMedia\(item\)"/gu)).toHaveLength(2);
+  });
 });

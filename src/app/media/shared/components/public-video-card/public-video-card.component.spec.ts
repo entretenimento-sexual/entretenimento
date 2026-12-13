@@ -109,6 +109,24 @@ describe('PublicVideoCardComponent', () => {
     fixture.detectChanges();
   });
 
+  it('oculta apenas o contexto de recomendação quando solicitado na timeline', () => {
+    fixture.componentRef.setInput('variant', 'feed');
+    fixture.componentRef.setInput('recommendationSource', 'profile');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Do perfil');
+
+    fixture.componentRef.setInput('showRecommendationContext', false);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.public-video-card__context'))).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Do perfil');
+    expect(fixture.debugElement.query(By.css('.public-video-card__preview'))).toBeTruthy();
+    expect(fixture.debugElement.query(By.css('app-public-media-engagement-actions'))).toBeTruthy();
+
+    fixture.componentRef.setInput('showRecommendationContext', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Do perfil');
+  });
+
   it('renderiza a variante feed com ação acessível e métricas', () => {
     const card = fixture.debugElement.query(By.css('.public-video-card--feed'));
     const preview = fixture.debugElement.query(By.css('.public-video-card__preview'));

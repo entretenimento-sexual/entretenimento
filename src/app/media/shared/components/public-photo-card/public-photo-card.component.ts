@@ -51,6 +51,7 @@ export class PublicPhotoCardComponent {
   readonly viewerUid = input<string | null>(null);
   readonly engagementActions = input(false);
   readonly recommendationSource = input<PublicMediaRecommendationSource>(null);
+  readonly showRecommendationContext = input(true);
   readonly continuationContext =
     input<IPublicMediaContinuationContext | null>(null);
 

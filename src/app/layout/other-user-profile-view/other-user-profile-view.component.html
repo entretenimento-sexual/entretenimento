@@ -246,6 +246,7 @@
                             @if (isTimelineVideo(item)) {
                               <app-public-video-card
                                 [video]="item" variant="feed" recommendationSource="profile"
+                                [showRecommendationContext]="false"
                                 [viewerUid]="viewerUid"
                                 [engagementActions]="item.visibility === 'PUBLIC' && (item.reactionsEnabled || item.commentsEnabled)"
                                 [opening]="(timelineOpening$ | async) === true"
@@ -257,6 +258,7 @@
                             } @else {
                               <app-public-photo-card
                                 [photo]="item" variant="feed" recommendationSource="profile"
+                                [showRecommendationContext]="false"
                                 [viewerUid]="viewerUid"
                                 [engagementActions]="item.visibility === 'PUBLIC' && (item.reactionsEnabled === true || item.commentsEnabled === true)"
                                 (preview)="openTimelineMedia(item)"

@@ -68,6 +68,24 @@ describe('PublicPhotoCardComponent', () => {
     fixture.detectChanges();
   });
 
+  it('oculta apenas o contexto de recomendação quando solicitado na timeline', () => {
+    fixture.componentRef.setInput('variant', 'feed');
+    fixture.componentRef.setInput('recommendationSource', 'profile');
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Do perfil');
+
+    fixture.componentRef.setInput('showRecommendationContext', false);
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.feed-card-context'))).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Do perfil');
+    expect(fixture.debugElement.query(By.css('.photo-card-link--feed'))).toBeTruthy();
+    expect(fixture.debugElement.query(By.css('app-public-media-engagement-actions'))).toBeTruthy();
+
+    fixture.componentRef.setInput('showRecommendationContext', true);
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Do perfil');
+  });
+
   it('agrupa avatar, autor e horário em uma identidade compacta', () => {
     const header = fixture.debugElement.query(By.css('.feed-card-header'));
     const owner = fixture.debugElement.query(By.css('.feed-card-owner'))

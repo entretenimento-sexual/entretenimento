@@ -55,12 +55,14 @@
               />
             }
 
-            <app-public-media-recommendation-badge
-              class="feed-card-context"
-              [source]="resolvedRecommendationSource()"
-              [ownerUid]="item.ownerUid"
-              [continuationContext]="continuationContext()"
-            />
+            @if (showRecommendationContext()) {
+              <app-public-media-recommendation-badge
+                class="feed-card-context"
+                [source]="resolvedRecommendationSource()"
+                [ownerUid]="item.ownerUid"
+                [continuationContext]="continuationContext()"
+              />
+            }
           </span>
         </span>
       </a>

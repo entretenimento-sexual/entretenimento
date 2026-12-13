@@ -55,12 +55,14 @@
             {{ getPublishedLabel(item) }}
           </time>
 
-          <app-public-media-recommendation-badge
-            class="public-video-card__context"
-            [source]="resolvedRecommendationSource()"
-            [ownerUid]="item.ownerUid"
-            [continuationContext]="continuationContext()"
-          />
+          @if (showRecommendationContext()) {
+            <app-public-media-recommendation-badge
+              class="public-video-card__context"
+              [source]="resolvedRecommendationSource()"
+              [ownerUid]="item.ownerUid"
+              [continuationContext]="continuationContext()"
+            />
+          }
         </span>
       </a>
     </header>
