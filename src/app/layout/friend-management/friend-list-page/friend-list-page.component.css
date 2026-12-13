@@ -2,6 +2,7 @@
 :host {
   display: block;
   min-width: 0;
+  container: friends-page / inline-size;
 }
 
 .friends-page {
@@ -46,7 +47,7 @@
 
 .friends-controls {
   display: grid;
-  grid-template-columns: minmax(220px, 1fr) minmax(180px, 240px) auto;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 240px) auto;
   gap: 12px;
   align-items: center;
   padding: 12px;
@@ -89,9 +90,9 @@
   border-radius: 999px;
 }
 
-@media (max-width: 900px) {
+@container friends-page (max-width: 900px) {
   .friends-controls {
-    grid-template-columns: 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .friends-page__metrics {
@@ -103,12 +104,13 @@
   }
 }
 
-@media (max-width: 640px) {
+@container friends-page (max-width: 640px) {
   .friends-page {
     gap: 12px;
   }
 
   .friends-controls {
+    grid-template-columns: minmax(0, 1fr);
     padding: 12px;
   }
 

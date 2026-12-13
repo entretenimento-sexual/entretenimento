@@ -2,6 +2,7 @@
 :host {
   display: block;
   min-width: 0;
+  container: friend-requests / inline-size;
 }
 
 .friend-requests {
@@ -101,6 +102,7 @@
 
 .request-card__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
@@ -120,8 +122,8 @@
   font-size: clamp(1rem, 1.4vw, 1.16rem);
   font-weight: 900;
   line-height: 1.15;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .request-card__presence {
@@ -247,8 +249,11 @@
 
 .request-action.app-action {
   gap: 7px;
-  min-height: 44px;
+  min-height: var(--tap-target, 44px);
+  min-width: 0;
   font-size: 0.84rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
   font-weight: 850;
 }
 
@@ -293,7 +298,7 @@
   }
 }
 
-@media (max-width: 680px) {
+@container friend-requests (max-width: 680px) {
   .friend-requests {
     gap: 10px;
   }
@@ -340,7 +345,7 @@
   }
 }
 
-@media (max-width: 390px) {
+@container friend-requests (max-width: 390px) {
   .request-card {
     grid-template-columns: 56px minmax(0, 1fr);
     padding: 9px;
@@ -356,6 +361,10 @@
 
   .request-card__meta {
     font-size: 0.74rem;
+  }
+
+  .request-card__actions {
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .request-action.app-action {

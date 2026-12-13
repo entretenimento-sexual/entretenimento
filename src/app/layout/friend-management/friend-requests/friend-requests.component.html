@@ -2,6 +2,8 @@
 @let inboundCount = (inboundCount$ | async) ?? 0;
 @let outboundCount = (outboundCount$ | async) ?? 0;
 @let cancelingIds = (cancelingOutboundRequestIds$ | async) || [];
+@let loadingInbound = (loadingInbound$ | async) === true;
+@let loadingOutbound = (loadingOutbound$ | async) === true;
 
 <section
   class="friend-requests"
@@ -23,7 +25,7 @@
         </span>
       </ng-template>
 
-      @if (loadingInbound$ | async) {
+      @if (loadingInbound) {
         <app-content-state
           state="loading"
           message="Carregando solicitações recebidas..."
@@ -33,14 +35,14 @@
       }
 
       @if (inbound$ | async; as requests) {
-        @if (requests.length === 0) {
+        @if (requests.length === 0 && !loadingInbound) {
           <app-content-state
             state="empty"
             title="Nenhuma solicitação recebida"
             message="Novos convites aparecerão aqui para você responder."
             [compact]="true"
           />
-        } @else {
+        } @else if (requests.length > 0) {
           <ul class="request-list">
             @for (req of requests; track trackById($index, req)) {
               <li>
@@ -233,7 +235,7 @@
         </span>
       </ng-template>
 
-      @if (loadingOutbound$ | async) {
+      @if (loadingOutbound) {
         <app-content-state
           state="loading"
           message="Carregando solicitações enviadas..."
@@ -243,14 +245,14 @@
       }
 
       @if (outbound$ | async; as sent) {
-        @if (sent.length === 0) {
+        @if (sent.length === 0 && !loadingOutbound) {
           <app-content-state
             state="empty"
             title="Nenhuma solicitação enviada"
             message="Explore perfis públicos para iniciar uma nova conexão."
             [compact]="true"
           />
-        } @else {
+        } @else if (sent.length > 0) {
           <ul class="request-list">
             @for (req of sent; track trackById($index, req)) {
               <li>

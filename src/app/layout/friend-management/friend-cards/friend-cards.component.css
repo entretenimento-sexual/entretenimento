@@ -1,5 +1,7 @@
 .friend-cards {
   width: 100%;
+  min-width: 0;
+  container: friend-cards / inline-size;
 }
 
 .friend-list.compact {
@@ -12,7 +14,7 @@
 
 .friend-cards-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   /* mobile: 1 coluna */
   gap: 12px;
   /* espaço confortável para toque */
@@ -33,15 +35,15 @@
    Breakpoints
    ============================================================ */
 
-/* >= 420px: começa a permitir 2 colunas se couber */
-@media (min-width: 420px) {
+/* Duas colunas a partir de 500px úteis. */
+@container friend-cards (min-width: 500px) {
   .friend-cards-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 
-/* >= 700px: 3 colunas no modo full (se houver espaço) */
-@media (min-width: 700px) {
+/* Três colunas no modo full a partir de 760px úteis. */
+@container friend-cards (min-width: 760px) {
   .friend-list.full .friend-cards-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
     gap: 14px;
@@ -53,8 +55,8 @@
   }
 }
 
-/* >= 1024px: 4 colunas no modo full (página) */
-@media (min-width: 1024px) {
+/* Quatro colunas no modo full a partir de 1040px úteis. */
+@container friend-cards (min-width: 1040px) {
   .friend-list.full .friend-cards-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 16px;

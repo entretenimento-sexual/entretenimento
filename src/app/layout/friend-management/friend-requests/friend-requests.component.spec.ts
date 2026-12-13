@@ -77,6 +77,20 @@ describe('FriendRequestsComponent', () => {
     );
   });
 
+  it('não apresenta lista vazia durante o carregamento de solicitações recebidas', () => {
+    store.overrideSelector(selectRequestsLoading, true);
+    store.refreshState();
+    fixture.detectChanges();
+    const element = fixture.nativeElement as HTMLElement;
+    expect(element.textContent).toContain('Carregando solicitações recebidas...');
+    expect(element.textContent).not.toContain('Nenhuma solicitação recebida');
+
+    store.overrideSelector(selectRequestsLoading, false);
+    store.refreshState();
+    fixture.detectChanges();
+    expect(element.textContent).toContain('Nenhuma solicitação recebida');
+  });
+
   it('bloqueia somente após confirmação no diálogo da plataforma', async () => {
     const dispatch = vi.spyOn(store, 'dispatch');
 
