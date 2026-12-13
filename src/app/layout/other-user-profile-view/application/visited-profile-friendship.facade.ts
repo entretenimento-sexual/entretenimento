@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import type { User } from 'firebase/auth';
 import { BehaviorSubject, Observable, combineLatest, of } from 'rxjs';
 import {
   catchError,
@@ -21,6 +22,13 @@ export interface VisitedProfileFriendshipRelation {
   /** Only the authenticated owner's block observer can verify this action. */
   blockStatusVerified: boolean;
   blockedByViewer: boolean;
+}
+
+export interface ScopedVisitedProfileFriendshipRelation {
+  readonly viewer: User | null;
+  readonly viewerUid: string;
+  readonly targetUid: string;
+  readonly relation: VisitedProfileFriendshipRelation;
 }
 
 const EMPTY_RELATION: VisitedProfileFriendshipRelation = {
@@ -50,6 +58,15 @@ export class VisitedProfileFriendshipFacade {
     viewerUid$: Observable<string>,
     targetUid$: Observable<string>
   ): Observable<VisitedProfileFriendshipRelation> {
+    return this.observeScoped$(viewerUid$, targetUid$).pipe(
+      map(({ relation }) => relation)
+    );
+  }
+
+  observeScoped$(
+    viewerUid$: Observable<string>,
+    targetUid$: Observable<string>
+  ): Observable<ScopedVisitedProfileFriendshipRelation> {
     return combineLatest([
       viewerUid$.pipe(distinctUntilChanged()),
       targetUid$.pipe(distinctUntilChanged()),
@@ -66,6 +83,7 @@ export class VisitedProfileFriendshipFacade {
           safeViewerUid === safeTargetUid
         ) {
           return of({
+            viewer: user,
             viewerUid: safeViewerUid,
             targetUid: safeTargetUid,
             relation: EMPTY_RELATION,
@@ -111,7 +129,8 @@ export class VisitedProfileFriendshipFacade {
           map(([outboundRequests, friends, blocked]) => {
             const blockedByViewer = blocked === true;
             return {
-              viewerUid: safeViewerUid,
+              viewer: user,
+            viewerUid: safeViewerUid,
               targetUid: safeTargetUid,
               relation: {
                 // A known outgoing block disables all social actions.
@@ -137,6 +156,7 @@ export class VisitedProfileFriendshipFacade {
           }),
           // Before every new listener emits, revoke the previous state.
           startWith({
+            viewer: user,
             viewerUid: safeViewerUid,
             targetUid: safeTargetUid,
             relation: EMPTY_RELATION,
@@ -148,6 +168,7 @@ export class VisitedProfileFriendshipFacade {
       // otherwise the UI may keep a previous profile's accessibility label.
       distinctUntilChanged(
         (a, b) =>
+          a.viewer === b.viewer &&
           a.viewerUid === b.viewerUid &&
           a.targetUid === b.targetUid &&
           a.relation.isFriend === b.relation.isFriend &&
@@ -156,7 +177,6 @@ export class VisitedProfileFriendshipFacade {
           a.relation.blockStatusVerified === b.relation.blockStatusVerified &&
           a.relation.blockedByViewer === b.relation.blockedByViewer
       ),
-      map(({ relation }) => relation),
       shareReplay({ bufferSize: 1, refCount: true })
     );
   }

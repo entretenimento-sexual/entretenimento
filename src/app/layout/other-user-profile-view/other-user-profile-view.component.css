@@ -728,3 +728,47 @@ app-profile-media-showcase {
     min-width: 0;
   }
 }
+
+/* Exclusive media views share the existing profile column. */
+.other-profile-page__media-switch {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-block-end: 0.75rem;
+}
+.other-profile-page__media-switch > .app-action {
+  min-height: var(--tap-target, 44px);
+  width: auto;
+}
+.other-profile-page__media-switch > [aria-pressed="true"] {
+  border-color: var(--primary-color);
+  font-weight: 650;
+}
+.other-profile-page__timeline {
+  display: grid;
+  gap: 0.75rem;
+  min-width: 0;
+}
+.other-profile-page__timeline-list {
+  display: grid;
+  gap: 0.75rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.other-profile-page__timeline-item {
+  min-width: 0;
+  padding: 0.8rem;
+  overflow-wrap: anywhere;
+}
+.other-profile-page__timeline-item h3,
+.other-profile-page__timeline-item p {
+  margin: 0;
+}
+.other-profile-page__timeline-item article {
+  display: grid;
+  gap: 0.35rem;
+}
+.other-profile-page__timeline > .app-action {
+  min-height: var(--tap-target, 44px);
+}

@@ -217,6 +217,49 @@
       >
         @if (friendshipInteractionState$ | async; as mediaRelation) {
           @if (mediaRelation.statusVerified && !mediaRelation.blockedByViewer) {
+            @let timelineSelected = (timelineSelected$ | async) === true;
+            <div class="other-profile-page__media-switch" role="group" aria-label="Visualização das mídias">
+              <button type="button" class="app-action app-action--secondary"
+                [attr.aria-pressed]="!timelineSelected" (click)="showMediaShowcase()">Mídias</button>
+              <button type="button" class="app-action app-action--secondary"
+                [attr.aria-pressed]="timelineSelected" (click)="showTimeline()">Publicações</button>
+            </div>
+            @if (timelineSelected) {
+              @if (timelineState$ | async; as timeline) {
+                <section class="other-profile-page__timeline" aria-labelledby="profile-timeline-heading"
+                  [attr.aria-busy]="timeline.status === 'loading'">
+                  <h2 id="profile-timeline-heading" class="app-section-title">Publicações</h2>
+                  @if (timeline.status === 'unavailable') {
+                    <app-content-state state="empty" message="Publicações indisponíveis." [compact]="true" />
+                  } @else if (timeline.status === 'error') {
+                    <app-content-state state="error" message="Não foi possível carregar as publicações."
+                      actionLabel="Tentar novamente" (action)="retryTimeline()" [compact]="true" />
+                  } @else {
+                    @if (timeline.items.length) {
+                      <ol class="other-profile-page__timeline-list">
+                        @for (item of timeline.items; track timelineItemKey(item)) {
+                          <li class="app-card app-card--flat other-profile-page__timeline-item">
+                            <article>
+                              <h3>{{ timelineItemTitle(item) }}</h3>
+                              <p>{{ item.publishedAt | date:'dd/MM/yyyy HH:mm' }}</p>
+                              <p>{{ item.mediaType === 'VIDEO' ? 'Vídeo' : 'Foto' }} · {{ item.visibility === 'FRIENDS' ? 'Amigos' : 'Pública' }}</p>
+                            </article>
+                          </li>
+                        }
+                      </ol>
+                    }
+                    @if (timeline.status === 'loading') {
+                      <app-content-state state="loading" message="Carregando publicações..." [compact]="true" />
+                    } @else if (timeline.hasMore) {
+                      <button type="button" class="app-action app-action--secondary"
+                        (click)="loadMoreTimeline()">Carregar mais publicações</button>
+                    } @else if (!timeline.items.length) {
+                      <app-content-state state="empty" message="Nenhuma publicação disponível." [compact]="true" />
+                    }
+                  }
+                </section>
+              }
+            } @else {
             <app-profile-media-showcase
           [ownerUid]="uid || ''"
           [profileName]="displayName"
@@ -227,6 +270,7 @@
             coverPhotoId: profile.coverPhotoId
           }"
             />
+            }
           } @else {
             <app-content-state
               state="empty"

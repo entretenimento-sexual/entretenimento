@@ -64,6 +64,7 @@ import { ContentStateComponent } from '../../shared/content-state/content-state.
 import {
   VisitedProfileFriendshipFacade,
   VisitedProfileFriendshipRelation,
+  type ScopedVisitedProfileFriendshipRelation,
 } from './application/visited-profile-friendship.facade';
 import { VisitedProfileInteractionOrchestrator } from './application/visited-profile-interaction.orchestrator';
 import {
@@ -75,6 +76,8 @@ import {
   type VisitedProfileBootstrapResult,
 } from './application/visited-profile-bootstrap.orchestrator';
 import { VisitedProfileAffinityPresenter } from './application/visited-profile-affinity.presenter';
+import { VisitedProfileTimelineFacade, type VisitedProfileTimelineState } from './application/visited-profile-timeline.facade';
+import { isPublicVideoItem, type IPublicProfileMediaItem } from 'src/app/core/interfaces/media/i-public-profile-media-item';
 
 interface FriendshipInteractionState {
   statusVerified: boolean;
@@ -97,7 +100,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
   styleUrls: ['./other-user-profile-view.component.css'],
   standalone: true,
   changeDetection: ChangeDetectionStrategy.OnPush,
-  providers: [VisitedProfileFriendshipFacade, VisitedProfileInteractionOrchestrator, VisitedProfileIntentContextFacade, VisitedProfileBootstrapOrchestrator, VisitedProfileAffinityPresenter],
+  providers: [VisitedProfileFriendshipFacade, VisitedProfileInteractionOrchestrator, VisitedProfileIntentContextFacade, VisitedProfileBootstrapOrchestrator, VisitedProfileAffinityPresenter, VisitedProfileTimelineFacade],
   imports: [
     ProfileAvatarDirective,
     CommonModule,
@@ -122,6 +125,9 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   readonly blockActionBusy$ = new BehaviorSubject(false);
   private readonly dialog = inject(MatDialog);
   private readonly chatAvailability = inject(DirectChatAvailabilityService);
+  private readonly timeline = inject(VisitedProfileTimelineFacade);
+  readonly timelineSelected$ = new BehaviorSubject(false);
+  readonly timelineState$: Observable<VisitedProfileTimelineState>;
 
   readonly friendshipInteractionState$: Observable<FriendshipInteractionState>;
   readonly directChatAvailable$: Observable<boolean>;
@@ -149,7 +155,23 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     private readonly applicationError: ApplicationErrorService,
     private readonly errorNotification: ErrorNotificationService
   ) {
-    this.friendshipInteractionState$ = this.buildFriendshipInteractionStateStream();
+    const scopedRelation$ = this.buildScopedFriendshipRelationStream();
+    this.friendshipInteractionState$ = this.buildFriendshipInteractionStateStream(scopedRelation$);
+    this.timelineState$ = this.timeline.observe$(combineLatest([
+      scopedRelation$, this.timelineSelected$,
+    ]).pipe(
+      map(([scoped, selected]) => selected && scoped.viewer &&
+        scoped.viewer.uid === scoped.viewerUid &&
+        scoped.targetUid === this.viewedProfileUid$.value
+        ? {
+            viewer: scoped.viewer,
+            ownerUid: scoped.targetUid,
+            statusVerified: scoped.relation.statusVerified && scoped.relation.blockStatusVerified,
+            blockedByViewer: scoped.relation.blockedByViewer,
+            isFriend: scoped.relation.isFriend,
+          }
+        : null)
+    ));
     this.directChatAvailable$ = combineLatest([
       this.viewedProfileUid$, this.friendshipInteractionState$, this.authSession.uid$,
     ]).pipe(
@@ -234,7 +256,10 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     this.profilePhotoFailed = false;
     // Clear previous owner's friendship/intent context during navigation.
     this.viewedProfileUid$.next(null);
-    if (previousTargetUid !== targetUid) this.optimisticBlockTarget$.next(null);
+    if (previousTargetUid !== targetUid) {
+      this.optimisticBlockTarget$.next(null);
+      this.timelineSelected$.next(false);
+    }
     this.markView();
 
     return this.authSession.uid$.pipe(
@@ -262,12 +287,28 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
+    this.timelineSelected$.complete();
     this.profileRefreshSubject.complete();
     this.viewedProfileUid$.complete();
     this.friendRequestBusy$.complete();
     this.directChatBusy$.complete();
     this.optimisticBlockTarget$.complete();
     this.blockActionBusy$.complete();
+  }
+
+  showTimeline(): void { this.timelineSelected$.next(true); }
+  showMediaShowcase(): void { this.timelineSelected$.next(false); }
+  loadMoreTimeline(): void { this.timeline.loadMore(); }
+  retryTimeline(): void { this.timeline.retry(); }
+
+  timelineItemKey(item: IPublicProfileMediaItem): string {
+    return (isPublicVideoItem(item) ? 'VIDEO:' : 'PHOTO:') + item.id;
+  }
+
+  timelineItemTitle(item: IPublicProfileMediaItem): string {
+    return isPublicVideoItem(item)
+      ? item.title || 'Vídeo'
+      : item.caption || 'Fotografia';
   }
 
   /** Normalização única da identidade pública, sem acesso a /users. */
@@ -556,7 +597,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     return this.intentContextFacade.observe$(viewerUid$, targetUid$);
   }
 
-  private buildFriendshipInteractionStateStream(): Observable<FriendshipInteractionState> {
+  private buildScopedFriendshipRelationStream(): Observable<ScopedVisitedProfileFriendshipRelation> {
     const viewerUid$ = this.authSession.uid$.pipe(
       map((uid) => (uid ?? '').trim()),
       distinctUntilChanged()
@@ -568,11 +609,12 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     );
 
     return combineLatest([
-      this.visitedFriendship.observe$(viewerUid$, targetUid$),
+      this.visitedFriendship.observeScoped$(viewerUid$, targetUid$),
       this.optimisticBlockTarget$,
     ]).pipe(
-      map(([relation, optimisticTarget]) => {
-        const effectiveRelation = optimisticTarget && optimisticTarget === this.uid
+      map(([scoped, optimisticTarget]) => {
+        const relation = scoped.relation;
+        const effectiveRelation = optimisticTarget && optimisticTarget === scoped.targetUid
           ? {
               ...relation,
               statusVerified: true,
@@ -583,8 +625,17 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
               hasPendingOutboundRequest: false,
             }
           : relation;
-        return this.buildFriendshipInteractionState(effectiveRelation);
+        return { ...scoped, relation: effectiveRelation };
       }),
+      shareReplay({ bufferSize: 1, refCount: true })
+    );
+  }
+
+  private buildFriendshipInteractionStateStream(
+    scopedRelation$: Observable<ScopedVisitedProfileFriendshipRelation>
+  ): Observable<FriendshipInteractionState> {
+    return scopedRelation$.pipe(
+      map(({ relation }) => this.buildFriendshipInteractionState(relation)),
       shareReplay({ bufferSize: 1, refCount: true })
     );
   }

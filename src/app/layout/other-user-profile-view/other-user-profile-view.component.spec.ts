@@ -7,7 +7,10 @@ import { MatDialog } from '@angular/material/dialog';
 import { ActivatedRoute, Router, convertToParamMap, type ParamMap } from '@angular/router';
 import { RouterTestingModule } from '@angular/router/testing';
 import { Store } from '@ngrx/store';
-import { BehaviorSubject, Subject, of, throwError } from 'rxjs';
+import { BehaviorSubject, Subject, of, throwError, map } from 'rxjs';
+import { PublicMediaOwnerPageQueryService } from '../../core/services/media/public-media-owner-page-query.service';
+import type { IPublicPhotoItem } from '../../core/interfaces/media/i-public-photo-item';
+import type { IPublicPhotoOwnerPage } from '../../core/interfaces/media/i-public-media-owner-page';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IUserDados } from '../../core/interfaces/iuser-dados';
@@ -77,6 +80,7 @@ describe('OtherUserProfileViewComponent', () => {
         { provide: DirectChatAvailabilityService, useValue: { observeForCurrentUser$: vi.fn(() => of(true)) } },
         { provide: PublicProfileVisibilityService, useValue: {
           watch$: vi.fn(() => profileVisible$.asObservable()),
+          watchMediaIndex$: vi.fn(() => profileVisible$.pipe(map(available => ({ available, mediaRevision: 0 })))),
         } },
         { provide: MatDialog, useValue: { open: dialogOpen } },
         {
@@ -148,6 +152,13 @@ describe('OtherUserProfileViewComponent', () => {
           },
         },
         {
+          provide: PublicMediaOwnerPageQueryService,
+          useValue: {
+            loadPhotoPage$: vi.fn(() => of({ items: [], nextCursor: null, hasMore: false, failed: false, loadedAt: 0 })),
+            loadVideoPage$: vi.fn(() => of({ items: [], nextCursor: null, hasMore: false, failed: false, loadedAt: 0 })),
+          },
+        },
+        {
           provide: MediaPublicPreviewQueryService,
           useValue: {
             getProfilePublicMediaPreview$: vi.fn(() => of({
@@ -168,7 +179,7 @@ describe('OtherUserProfileViewComponent', () => {
           provide: AuthSessionService,
           useValue: {
             uid$: viewerSession$.asObservable(),
-            authUser$: of({ uid: viewerUid }),
+            authUser$: of({ uid: viewerUid, emailVerified: true }),
             ready$: of(true),
           },
         },
@@ -334,6 +345,47 @@ describe('OtherUserProfileViewComponent', () => {
 
   afterEach(() => {
     dialogPrototypeSpy?.mockRestore();
+  });
+
+  it('ativa publicações sob demanda, sem manter o mosaico ou duplicar leituras sociais', () => {
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const friendship = TestBed.inject(FriendshipService);
+    const before = vi.mocked(friendship.watchFriends).mock.calls.length;
+    expect(pages.loadPhotoPage$).not.toHaveBeenCalled();
+    vi.mocked(pages.loadPhotoPage$).mockReturnValue(of({
+      items: [{ id: 'post', ownerUid: targetUid, publishedAt: 1000, visibility: 'PUBLIC', caption: 'Publicação real' } as IPublicPhotoItem],
+      nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
+    }));
+    component.showTimeline();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline-list').textContent).toContain('Publicação real');
+    expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(1);
+    expect(pages.loadVideoPage$).toHaveBeenCalledTimes(1);
+    expect(friendship.watchFriends).toHaveBeenCalledTimes(before);
+    component.showMediaShowcase();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).not.toBeNull();
+  });
+
+  it('revoga publicações pendentes quando a visibilidade do perfil termina', () => {
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const pending = new Subject<IPublicPhotoOwnerPage>();
+    vi.mocked(pages.loadPhotoPage$).mockReturnValue(pending);
+    component.showTimeline();
+    fixture.detectChanges();
+    expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(1);
+    profileVisible$.next(false);
+    fixture.detectChanges();
+    pending.next({
+      items: [{ id: 'stale', ownerUid: targetUid, publishedAt: 1000, visibility: 'PUBLIC', caption: 'Não mostrar' } as IPublicPhotoItem],
+      nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
+    });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).toBeNull();
+    expect(fixture.nativeElement.textContent).not.toContain('Não mostrar');
+    expect(pages.loadVideoPage$).not.toHaveBeenCalled();
   });
 
   it('revoga o perfil aberto e recupera a projeção ao reativar, sem refresh', () => {
