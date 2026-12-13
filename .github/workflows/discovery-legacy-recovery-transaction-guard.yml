@@ -5,6 +5,10 @@ on:
     branches: [main]
     paths:
       - 'scripts/maintenance/discovery-legacy-recovery-transaction.policy.mjs'
+      - 'scripts/dev/discovery-legacy-local-sanitation.policy.mjs'
+      - 'scripts/dev/sanitize-discovery-legacy-local.mjs'
+      - 'scripts/tests/discovery-legacy-local-sanitation.policy.test.mjs'
+      - 'docs/operations/discovery-legacy-local-sanitation.md'
       - 'scripts/maintenance/discovery-legacy-owner-fence.policy.mjs'
       - 'scripts/maintenance/discovery-legacy-owner-fence-race.exercise.mjs'
       - 'scripts/tests/discovery-legacy-owner-fence.policy.test.mjs'
@@ -119,6 +123,9 @@ jobs:
 
       - name: Verify isolated-only write, idempotence, conflicts and rollback
         run: node --test scripts/tests/discovery-legacy-recovery-transaction.policy.test.mjs
+
+      - name: Verify local sanitation guard and checkpoint scope
+        run: node --test scripts/tests/discovery-legacy-local-sanitation.policy.test.mjs
 
       - name: Preserve B1 readonly policy regression
         run: node --test scripts/tests/discovery-legacy-recovery-rehearsal.policy.test.mjs

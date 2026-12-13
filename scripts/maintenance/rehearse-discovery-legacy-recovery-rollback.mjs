@@ -10,6 +10,7 @@ import net from 'node:net';
 import { spawn } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { createRequire } from 'node:module';
+import { pathToFileURL } from 'node:url';
 
 import {
   PROJECT_ID, ISOLATED_FIRESTORE, EMULATOR_PORT, WEBSOCKET_PORT,
@@ -262,9 +263,9 @@ async function executeExercise(db) {
   });
 }
 
-async function main() {
-  // Check flags and environment BEFORE launching Java or importing Admin SDK.
-  assertIsolatedRollbackInvocation(process.env, process.argv.slice(2));
+async function withIsolatedImport(exercise) {
+  // All callers use the same isolated-only environment guard.
+  assertIsolatedRollbackInvocation(process.env, ['--isolated-rollback-test']);
   assertInputs();
   if (!(await portFree(EMULATOR_PORT)) ||
       !(await portFree(WEBSOCKET_PORT))) {
@@ -310,7 +311,7 @@ async function main() {
     app = sdk.initializeApp({ projectId: PROJECT_ID },
       'legacy-recovery-rollback-isolated');
     db = requireFunctions('firebase-admin/firestore').getFirestore(app);
-    result = await executeExercise(db);
+    result = await exercise(db);
   } finally {
     if (db) {
       try { await db.terminate(); } catch { /* generic CLI failure only */ }
@@ -329,11 +330,26 @@ async function main() {
   if (originalExportHash !== await fingerprintExport()) {
     throw new Error('ORIGINAL_EXPORT_CHANGED');
   }
+  return result;
+}
+
+// Narrow read-only entry point for the separately authorized local operation.
+// No private data is printed or serialized, and no callback is caller-supplied.
+export async function readIsolatedIncidentForLocalSanitation() {
+  return withIsolatedImport(async db => {
+    const { candidates } = await loadCandidates(db);
+    return candidates;
+  });
+}
+
+async function main() {
+  assertIsolatedRollbackInvocation(process.env, process.argv.slice(2));
+  const result = await withIsolatedImport(executeExercise);
   // Emit only aggregate counts, after both rollback and child termination.
   console.log(JSON.stringify(result, null, 2));
 }
 
-main().catch(() => {
+if (process.argv[1] && import.meta.url === pathToFileURL(path.resolve(process.argv[1])).href) main().catch(() => {
   // No stack, UIDs, hashes, field values or paths in failure output.
   console.error('[recovery:discovery] Teste B2.1 isolado nao concluido. ' +
     'Nao execute a recuperacao persistente.');
