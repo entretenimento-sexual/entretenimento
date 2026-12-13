@@ -977,7 +977,15 @@ async function certifyDiscoveryBlockAcrossTabs() {
       assert.deepEqual(items,[],'Fresh target fixture must have no publications');
     }
     const timeline=actor.getByRole('region',{name:'Publicações',exact:true});
-    await timeline.getByText('Nenhuma publicação disponível.',{exact:true}).waitFor({state:'visible'});
+    // ContentState deliberately renders visible copy and a separate live
+    // announcement. Assert both independently rather than selecting ambiguous text.
+    await timeline.locator('app-content-state .content-state--empty .content-state__copy p')
+      .filter({hasText:/^Nenhuma publicação disponível\.$/u}).waitFor({state:'visible'});
+    const announcement=timeline.locator('app-content-state').getByRole('status')
+      .filter({hasText:/^Nenhuma publicação disponível\.$/u});
+    await announcement.waitFor({state:'attached'});
+    assert.equal(await announcement.getAttribute('aria-live'),'polite');
+    assert.equal(await announcement.getAttribute('aria-atomic'),'true');
     assert.equal(await actor.locator('app-profile-media-showcase').count(),0,'Timeline must unmount the mosaic');
     assert.equal(await timelineButton.getAttribute('aria-pressed'),'true');
     assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Search visit replaced the authenticated document');
