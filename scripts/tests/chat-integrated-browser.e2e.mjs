@@ -13,6 +13,7 @@ import { getFirestore as getAdminFirestore, Timestamp as AdminTimestamp } from '
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
+import { getStorage, connectStorageEmulator, ref, uploadBytes } from 'firebase/storage';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
@@ -860,6 +861,47 @@ async function certifyProfileBlockFromUi() {
   }
 }
 
+// Real authenticated authoring of a harmless synthetic asset in the isolated
+// demo topology. Keep the viewer's browser session independent of the author.
+async function publishVisitedProfilePhoto(ownerUid) {
+  const photoId='timeline-photo-'+id;
+  const storagePath='users/'+ownerUid+'/uploads/images/'+photoId+'.png';
+  const bytes=new Uint8Array(Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=','base64'));
+  const author=initializeApp({projectId:PROJECT,apiKey:'fake-api-key',
+    authDomain:PROJECT+'.firebaseapp.com',storageBucket:PROJECT+'.appspot.com'},'timeline-author-'+id);
+  try{
+    const authorAuth=getAuth(author), authorFunctions=getFunctions(author,'us-central1'), storage=getStorage(author);
+    connectAuthEmulator(authorAuth,'http://127.0.0.1:19099',{disableWarnings:true});
+    connectFunctionsEmulator(authorFunctions,'127.0.0.1',15001);
+    connectStorageEmulator(storage,'127.0.0.1',19199);
+    const credential=await signInWithEmailAndPassword(authorAuth,email(ownerUid),password);
+    assert.equal(credential.user.uid,ownerUid);
+    await credential.user.getIdToken(true);
+    const reservation=await httpsCallable(authorFunctions,'reservePhotoUpload')({
+      ownerUid,storagePath,sizeBytes:bytes.byteLength,contentType:'image/png',
+    });
+    const reservationId=String(reservation.data?.reservationId??'');
+    assert.ok(reservationId,'Photo upload reservation missing');
+    await uploadBytes(ref(storage,storagePath),bytes,{
+      contentType:'image/png',cacheControl:'private, max-age=0, no-store',
+      customMetadata:{mediaPhotoReservationId:reservationId},
+    });
+    await httpsCallable(authorFunctions,'registerPrivatePhotoUpload')({
+      ownerUid,photoId,reservationId,fileName:photoId+'.png',mode:'create',
+    });
+    const result=await httpsCallable(authorFunctions,'publishPhoto')({
+      ownerUid,photoId,visibility:'PUBLIC',isCover:false,orderIndex:0,
+      commentsEnabled:true,commentsPolicy:'EVERYONE',reactionsEnabled:true,
+    });
+    assert.equal(result.data?.photoId,photoId);
+    assert.equal(result.data?.moderationStatus,'APPROVED');
+    const publication=await db.doc('users/'+ownerUid+'/photo_publications/'+photoId).get();
+    assert.equal(publication.get('isPublished'),true);
+    return photoId;
+  }finally{await deleteApp(author);}
+}
+
 async function certifyDiscoveryBlockAcrossTabs() {
   const label='discovery-block-cross-tabs';
   const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
@@ -887,7 +929,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
     return url.hostname==='127.0.0.1'&&url.port==='15001'&&url.pathname.split('/').at(-1)===name&&request.method()==='POST';
   };
   let blockRequests=0,rateLimited=0;
-  const timelineEndpoints=['getAuthorizedPhotoOwnerPage','getPublicMediaDiscovery'];
+  const timelineEndpoints=['getAuthorizedPhotoOwnerPage','getPublicMediaDiscovery','getPublicPhotoAccessUrls'];
   const card=(page,user)=>page.locator('app-public-profiles-list').getByRole('link',{name:'Ver perfil adulto de '+names.get(user),exact:true});
   const pageResponse=(page,expectedTarget)=>page.waitForResponse(async response=>{
     const request=response.request();
@@ -1022,6 +1064,38 @@ async function certifyDiscoveryBlockAcrossTabs() {
       assert.deepEqual(initialOwnerReads[kind],{started:1,http200:1,rateLimited:0,failed:0},
         'Initial visited profile must issue exactly one successful '+kind+' owner request');
     }
+    // Preserve the empty-visit budget above; this next phase deliberately changes
+    // the owner's media revision and must not be counted as an initial duplicate.
+    currentPhase=label+': publish and consume real photo';
+    const photoId=await publishVisitedProfilePhoto(target);
+    const photoCard=timeline.locator('app-public-photo-card');
+    await photoCard.waitFor({state:'visible',timeout:60_000});
+    assert.equal(await photoCard.count(),1,'Exactly one real photo publication expected');
+    const thumbnail=photoCard.locator('img.photo');
+    await thumbnail.scrollIntoViewIfNeeded();
+    await until('Real timeline thumbnail decoded',()=>thumbnail.evaluate(img=>img.complete&&img.naturalWidth>0),Boolean);
+    assert.equal(await actor.locator('app-profile-media-showcase').count(),0);
+    const accessResponse=actor.waitForResponse(response=>{
+      const request=response.request();
+      if(!endpoint(request,'getPublicPhotoAccessUrls'))return false;
+      return request.postDataJSON()?.data?.items?.some(item=>item.ownerUid===target&&item.photoId===photoId)===true;
+    },{timeout:60_000});
+    const [freshAccess]=await Promise.all([accessResponse,
+      photoCard.getByRole('button',{name:'Abrir publicação de '+names.get(target),exact:true}).click()]);
+    assert.equal(freshAccess.status(),200,'Opening photo must reauthorize the selected asset');
+    const accessItems=(await freshAccess.json())?.result?.items;
+    assert.ok(Array.isArray(accessItems)&&accessItems.some(item=>item.ownerUid===target&&item.photoId===photoId&&typeof item.url==='string'&&item.url.length>0),
+      'Fresh authorization omitted selected photo');
+    const viewerRegion=actor.getByRole('region',{name:'Visualizador de foto',exact:true});
+    await viewerRegion.waitFor({state:'visible'});
+    const viewerImage=viewerRegion.locator('img.viewer-img');
+    await until('Real viewer image decoded',()=>viewerImage.evaluate(img=>img.complete&&img.naturalWidth>0),Boolean);
+    await screenshot(actor,label+'-real-photo');
+    await viewerRegion.getByRole('button',{name:'Fechar visualizador',exact:true}).click();
+    await viewerRegion.waitFor({state:'detached'});
+    await photoCard.waitFor({state:'visible'});
+    assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Opening photo replaced authenticated document');
+    console.log('Visited profile real photo certification '+JSON.stringify({published:true,thumbnailDecoded:true,freshAccess:true,viewerDecoded:true,closed:true}));
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
     const dialog=actor.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
