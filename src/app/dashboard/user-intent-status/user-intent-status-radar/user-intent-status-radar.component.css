@@ -3,6 +3,7 @@
 :host {
   display: block;
   min-width: 0;
+  container: intent-radar / inline-size;
 }
 
 .intent-radar {
@@ -10,6 +11,11 @@
   gap: 10px;
   min-width: 0;
   color: var(--text-color, #f5f7fb);
+}
+
+.intent-radar__heading {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 
 .intent-radar__summary {
@@ -43,7 +49,7 @@
 .intent-radar__rail {
   display: grid;
   grid-auto-flow: column;
-  grid-auto-columns: minmax(232px, 78%);
+  grid-auto-columns: minmax(min(100%, 248px), 78%);
   gap: 10px;
   min-width: 0;
   margin-inline: -2px;
@@ -56,6 +62,7 @@
 }
 
 .intent-status-card {
+  container: intent-status-card / inline-size;
   min-width: 0;
   display: grid;
   grid-template-rows: auto 1fr auto auto;
@@ -164,14 +171,17 @@
 }
 
 .intent-status-card__action.app-action {
-  min-height: 40px;
+  min-height: var(--tap-target, 44px);
+  min-width: 0;
   gap: 7px;
   font-size: 0.79rem;
   font-weight: 850;
-  line-height: 1.1;
+  line-height: 1.2;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
-@media (min-width: 760px) {
+@container intent-radar (min-width: 760px) {
   .intent-radar__rail {
     grid-auto-flow: initial;
     grid-auto-columns: initial;
@@ -181,20 +191,20 @@
   }
 }
 
-@media (min-width: 1040px) {
+@container intent-radar (min-width: 1040px) {
   .intent-radar__rail {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
-@media (max-width: 420px) {
+@container intent-radar (max-width: 420px) {
   .intent-radar__rail {
-    grid-auto-columns: minmax(218px, 88%);
+    grid-auto-columns: minmax(min(100%, 248px), 88%);
   }
 
 }
 
-@media (max-width: 340px) {
+@container intent-status-card (max-width: 224px) {
   .intent-status-card__actions {
     grid-template-columns: 1fr;
   }

@@ -11,7 +11,7 @@
   flex: 0 0 auto;
 }
 
-@media (max-width: 520px) {
+@container intent-radar (max-width: 520px) {
   .intent-radar__state--empty {
     min-height: 52px;
   }
