@@ -287,7 +287,7 @@
   width: 100%;
 }
 
-.app-profile-grid > app-user-card {
+.app-profile-grid > .app-profile-grid__item {
   display: block;
   align-self: stretch;
   justify-self: center;
@@ -300,14 +300,14 @@
 /*
  * Densidade do UserCard é configurada pelo consumidor via custom properties.
  * A lista não perfura mais a árvore interna do componente nem depende de
- * overrides globais com !important.
+ * regras globais de sobrescrita com prioridade forçada.
  */
 @media (max-width: 640px) {
   .app-responsive-grid.app-profile-grid {
     gap: 0.78rem;
   }
 
-  .app-profile-grid > app-user-card {
+  .app-profile-grid > .app-profile-grid__item {
     --user-card-radius-mobile: 20px;
     --user-card-media-min-height-mobile: 0;
     --user-card-media-max-height-mobile: none;
@@ -330,7 +330,7 @@
 }
 
 @media (max-width: 380px) {
-  .app-profile-grid > app-user-card {
+  .app-profile-grid > .app-profile-grid__item {
     --user-card-media-height-mobile: clamp(158px, 50vw, 174px);
     --user-card-media-height-compact: clamp(158px, 50vw, 174px);
     --user-card-body-padding: 0.68rem 0.72rem 0.78rem;
@@ -344,7 +344,7 @@
     gap: 0.8rem;
   }
 
-  .app-profile-grid > app-user-card {
+  .app-profile-grid > .app-profile-grid__item {
     height: auto;
     max-width: 100%;
   }

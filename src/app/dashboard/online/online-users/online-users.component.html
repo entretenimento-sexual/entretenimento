@@ -240,6 +240,7 @@
             } @else {
               @for (profile of users; track profile.uid) {
                 <app-user-card
+                  class="app-profile-grid__item"
                   role="listitem"
                   [user]="profile"
                   [distanciaKm]="profile.distanciaKm ?? null"

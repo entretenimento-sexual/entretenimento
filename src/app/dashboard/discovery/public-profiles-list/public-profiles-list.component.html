@@ -65,7 +65,7 @@
     <div class="public-profiles__grid app-responsive-grid app-profile-grid">
       @for (profile of profiles(); track trackProfile($index, profile)) {
         <app-user-card
-          class="public-profiles__item"
+          class="public-profiles__item app-profile-grid__item"
           [user]="toUserCardProfile(profile)"
           [distanciaKm]="getDistance(profile)"
           [preferenceMatchScore]="profile.preferenceMatchScore ?? null"

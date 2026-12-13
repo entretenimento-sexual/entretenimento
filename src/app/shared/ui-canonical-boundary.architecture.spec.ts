@@ -1038,7 +1038,7 @@ describe('Canonical UI boundary', () => {
   });
 
 
-  it('mantém estilos de UserCard, Discovery e reply preview fora do global', () => {
+  it('mantém estilos internos de UserCard e reply preview locais e grid Discovery compartilhado', () => {
     const globalStyles = source('src/styles.css');
     const cardStyles = source(
       'src/app/shared/user-card/user-card.component.css'
@@ -1057,7 +1057,22 @@ describe('Canonical UI boundary', () => {
     expect(globalStyles).not.toContain('app-register');
 
     expect(cardStyles).toContain('--user-card-media-height-mobile');
-    expect(discoveryStyles).toContain('--user-card-media-height-mobile');
+    const sharedCards = source('src/styles/cards.css');
+    const onlineStyles = source('src/app/dashboard/online/online-users/online-users.component.css');
+    expect(sharedCards).toMatch(/\.app-profile-grid > \.app-profile-grid__item\s*\{[^}]*--user-card-media-height-mobile:/u);
+    expect(sharedCards).not.toContain('.app-profile-grid > app-user-card');
+    expect(sharedCards).not.toContain('app-user-card .user-card');
+    expect(sharedCards).toContain('repeat(auto-fill, minmax(min(100%, 14.75rem), 1fr))');
+    expect(discoveryStyles).not.toContain('--user-card-media-height-mobile');
+    expect(onlineStyles).not.toContain('--user-card-media-height-mobile');
+    for (const path of [
+      'src/app/dashboard/discovery/public-profiles-list/public-profiles-list.component.html',
+      'src/app/dashboard/online/online-users/online-users.component.html',
+    ]) {
+      const template = source(path);
+      expect(hasClassToken(template, 'app-profile-grid')).toBe(true);
+      expect(hasClassToken(template, 'app-profile-grid__item')).toBe(true);
+    }
     expect(chatStyles).not.toContain('.chat-shell__reply-preview');
   });
 

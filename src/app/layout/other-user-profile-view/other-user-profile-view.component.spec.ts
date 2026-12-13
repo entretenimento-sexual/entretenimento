@@ -781,7 +781,7 @@ describe('OtherUserProfileViewComponent', () => {
     ).nativeElement as HTMLImageElement;
 
     expect(component.profilePhotoFailed).toBe(true);
-    expect(refreshedPhoto.src).toContain('assets/imagem-padrao.webp');
+    expect(refreshedPhoto.src).toContain('assets/profile-avatar-placeholder.svg');
     expect(notifier.showError).not.toHaveBeenCalled();
   });
 

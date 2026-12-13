@@ -151,7 +151,7 @@ describe('PublicVideoCardComponent', () => {
 
     avatar.dispatchEvent(new Event('error'));
 
-    expect(avatar.getAttribute('src')).toBe('assets/imagem-padrao.webp');
+    expect(avatar.getAttribute('src')).toBe('assets/profile-avatar-placeholder.svg');
     expect(avatar.getAttribute('data-image-fallback')).toBe('applied');
   });
 
