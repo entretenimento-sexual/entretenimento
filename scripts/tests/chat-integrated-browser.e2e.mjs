@@ -863,7 +863,7 @@ async function certifyProfileBlockFromUi() {
 async function certifyDiscoveryBlockAcrossTabs() {
   const label='discovery-block-cross-tabs';
   const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
-  const names=new Map([[viewer,'Discovery Owner '+id],[target,'Discovery Target '+id],[control,'Discovery Control '+id]]);
+  const names=new Map([[viewer,'Discovery Owner '+id],[target,'TimelineTarget'+id],[control,'Discovery Control '+id]]);
   currentPhase=label+': seed';
   for(const user of [viewer,target,control]){
     await adminAuth.createUser({uid:user,email:email(user),password,emailVerified:true});
@@ -887,6 +887,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
     return url.hostname==='127.0.0.1'&&url.port==='15001'&&url.pathname.split('/').at(-1)===name&&request.method()==='POST';
   };
   let blockRequests=0,rateLimited=0;
+  const timelineEndpoints=['getAuthorizedPhotoOwnerPage','getPublicMediaDiscovery'];
   const card=(page,user)=>page.locator('app-public-profiles-list').getByRole('link',{name:'Ver perfil adulto de '+names.get(user),exact:true});
   const pageResponse=(page,expectedTarget)=>page.waitForResponse(async response=>{
     const request=response.request();
@@ -903,11 +904,11 @@ async function certifyDiscoveryBlockAcrossTabs() {
       const page=await newPage(context,{width:1440,height:1000});
       tabs.push(page);
       page.on('request',request=>{if(endpoint(request,'blockUser'))blockRequests++;});
-      page.on('response',response=>{if(response.status()===429&&endpoint(response.request(),'getPublicProfilesPage'))rateLimited++;});
+      page.on('response',response=>{if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(response.request(),name)))rateLimited++;});
       // Use the real post-auth redirect, not a second document navigation
       // immediately after login. Independent contexts still share the backend
       // quota by UID, but each has its own browser admission ledger.
-      const destination=context===contexts[2]?'/perfil/'+target:'/dashboard/explorar';
+      const destination='/dashboard/explorar';
       await page.goto(BASE+'/login?redirectTo='+encodeURIComponent(destination));
     }
     const observers=tabs.slice(0,2),actor=tabs[2];
@@ -938,9 +939,49 @@ async function certifyDiscoveryBlockAcrossTabs() {
     const documents=observers.map(page=>mountedDocumentNumbers.get(page));
     assert.ok(documents.every(value=>Number.isInteger(value)&&value>0),'Missing mounted Discovery documents');
     await loginFromCurrentPage(actor,viewer);
-    assert.equal(new URL(actor.url()).pathname,'/perfil/'+target,'Post-login profile redirect failed');
+    assert.equal(new URL(actor.url()).pathname,'/dashboard/explorar','Actor Discovery redirect failed');
     assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Actor login replaced the document');
+    await card(actor,target).waitFor({state:'visible'});
+    currentPhase=label+': real nickname search and visited timeline';
+    const search=actor.getByRole('searchbox',{name:'Buscar pessoas por apelido',exact:true});
+    const searchResponse=actor.waitForResponse(response=>{
+      const request=response.request();
+      return endpoint(request,'getPublicProfilesPage')&&
+        request.postDataJSON()?.data?.filters?.nicknamePrefix===names.get(target).toLowerCase();
+    },{timeout:60_000});
+    await search.fill(names.get(target));
+    const searchRead=await searchResponse;
+    assert.equal(searchRead.status(),200,'Nickname search callable failed');
+    const searchItems=(await searchRead.json())?.result?.items;
+    assert.ok(Array.isArray(searchItems)&&searchItems.some(item=>item.uid===target),'Real nickname search omitted target');
+    const resultLink=actor.getByRole('link',{name:'Ver perfil de '+names.get(target),exact:true});
+    await enterMountedRoute(actor,resultLink,'/perfil/'+target);
     await actor.getByRole('heading',{name:names.get(target),exact:true}).waitFor({state:'visible'});
+    const timelineButton=actor.getByRole('button',{name:'Publicações',exact:true});
+    await timelineButton.waitFor({state:'visible'});
+    const photoPage=actor.waitForResponse(response=>{
+      const request=response.request();
+      const data=request.postDataJSON()?.data;
+      return endpoint(request,'getAuthorizedPhotoOwnerPage')&&data?.ownerUids?.length===1&&data.ownerUids[0]===target;
+    },{timeout:60_000});
+    const videoPage=actor.waitForResponse(response=>{
+      const request=response.request();
+      const data=request.postDataJSON()?.data;
+      return endpoint(request,'getPublicMediaDiscovery')&&data?.mediaType==='VIDEO'&&data?.mode==='RECENT_BY_OWNERS'&&data?.ownerUids?.length===1&&data.ownerUids[0]===target;
+    },{timeout:60_000});
+    await timelineButton.click();
+    const timelineResponses=await Promise.all([photoPage,videoPage]);
+    for(const response of timelineResponses){
+      assert.equal(response.status(),200,'Authorized owner page failed');
+      const items=(await response.json())?.result?.items;
+      assert.deepEqual(items,[],'Fresh target fixture must have no publications');
+    }
+    const timeline=actor.getByRole('region',{name:'Publicações',exact:true});
+    await timeline.getByText('Nenhuma publicação disponível.',{exact:true}).waitFor({state:'visible'});
+    assert.equal(await actor.locator('app-profile-media-showcase').count(),0,'Timeline must unmount the mosaic');
+    assert.equal(await timelineButton.getAttribute('aria-pressed'),'true');
+    assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Search visit replaced the authenticated document');
+    await screenshot(actor,label+'-timeline-empty');
     assert.equal((await blockRef.get()).exists,false,'Initial canonical block must not exist');
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
@@ -955,6 +996,10 @@ async function certifyDiscoveryBlockAcrossTabs() {
     assert.equal(response.status(),200,'Block callable failed');
     await until('Discovery canonical block committed',()=>blockRef.get(),snap=>snap.exists);
     assert.equal((await reverseRef.get()).exists,false,'Unexpected reverse block');
+    await actor.locator('.other-profile-page__timeline').waitFor({state:'detached'});
+    assert.equal(await actor.locator('app-public-photo-card, app-public-video-card').count(),0,'Revoked timeline retained cards');
+    assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Timeline revocation replaced document');
+    console.log('Visited profile timeline certification '+JSON.stringify({search:true,ownerPages:2,emptyState:true,mosaicUnmounted:true,revoked:true}));
     for(let i=0;i<observers.length;i++){
       const page=observers[i];
       await card(page,target).waitFor({state:'detached'});
