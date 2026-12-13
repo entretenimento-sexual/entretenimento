@@ -121,6 +121,18 @@ describe('get-user-intent-statuses backend-time boundary', () => {
     );
   });
 
+  it('não expõe disponibilidade pública de conta técnica mesmo com status ativo', () => {
+    const items = [
+      { uid: 'technical', id: 't' },
+      { uid: 'staff-social', id: 's' },
+    ];
+    const owners = new Map<string, Record<string, unknown>>([
+      ['technical', { accountStatus: 'active', publicVisibility: 'visible', accountPurpose: 'technical' }],
+      ['staff-social', { accountStatus: 'active', roles: ['admin'], accountPurpose: 'social' }],
+    ]);
+    assert.deepEqual(filterUserIntentStatusesByOwnerLifecycle(items, owners), [items[1]]);
+  });
+
   it('pondera a quota pela quantidade máxima de itens solicitados', () => {
     assert.equal(userIntentStatusReadRateLimitCost(24), 1);
     assert.equal(userIntentStatusReadRateLimitCost(48), 2);

@@ -12,7 +12,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import {
   assertInteractionAccess,
 } from '../account_lifecycle/interaction-access.policy';
-import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
+import { isDiscoveryOwnerExposable } from './discovery-owner-exposure.policy';
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db } from '../firebaseApp';
 import {
@@ -244,7 +244,7 @@ export function filterUserIntentStatusesByOwnerLifecycle(
 ): Record<string, unknown>[] {
   return items.filter((item) => {
     const uid = cleanUid(item['uid']);
-    return !!uid && evaluateCanonicalOwnerLifecycle(owners.get(uid) ?? null).allowed;
+    return !!uid && isDiscoveryOwnerExposable(owners.get(uid));
   });
 }
 

@@ -240,7 +240,13 @@ jobs:
             const href = await result.getAttribute('href');
             if (href !== '/perfil/visual-ana') throw new Error('Search result lost the visited-profile route');
             if (await page.locator('.public-profiles__item').count() !== 0) throw new Error('Search mixed suggestions and results');
-            await page.getByRole('button', { name: 'Limpar', exact: true }).click();
+            const clear = page.getByRole('button', { name: 'Limpar', exact: true });
+            const dimensions = await clear.evaluate(button => {
+              const style = getComputedStyle(button);
+              return { width: button.clientWidth, height: button.getBoundingClientRect().height, whiteSpace: style.whiteSpace, scrollWidth: button.scrollWidth };
+            });
+            if (dimensions.width < 70 || dimensions.height < 44 || dimensions.whiteSpace !== 'nowrap' || dimensions.scrollWidth > dimensions.width + 1) throw new Error('Clear search button has an invalid touch target or wrapping');
+            await clear.click();
             await page.waitForSelector('.public-profiles__item', { state: 'visible' });
             if (await page.locator('.public-profiles__item').count() !== 6) throw new Error('Clearing search did not restore suggestions');
             return { href, restored: 6 };

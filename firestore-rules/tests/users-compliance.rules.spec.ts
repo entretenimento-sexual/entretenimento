@@ -243,6 +243,18 @@ describe('Firestore Rules / users compliance', () => {
     }));
   });
 
+  it('protege a finalidade privada da conta contra criação, alteração e exclusão pelo cliente', async () => {
+    await seedUserAsAdmin();
+    const own = doc(authenticatedDb(), 'users', USER_UID);
+    await assertFails(updateDoc(own, { accountPurpose: 'technical' }));
+    await testEnv.withSecurityRulesDisabled(async context => {
+      await updateDoc(doc(context.firestore(), 'users', USER_UID), { accountPurpose: 'technical' });
+    });
+    await assertFails(updateDoc(own, { accountPurpose: 'social' }));
+    await assertFails(updateDoc(own, { accountPurpose: deleteField() }));
+    await assertSucceeds(updateDoc(own, { descricao: 'Descrição permitida' }));
+  });
+
   it('protege a revisão privada de amizades contra criação, alteração e exclusão pelo cliente', async () => {
     await seedUserAsAdmin();
     const own = doc(authenticatedDb(), 'users', USER_UID);

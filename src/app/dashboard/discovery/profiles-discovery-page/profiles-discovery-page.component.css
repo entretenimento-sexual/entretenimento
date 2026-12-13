@@ -60,6 +60,17 @@
   min-width: 0;
 }
 
+.profiles-discovery-page__search-controls .profiles-discovery-page__search-clear {
+  flex: 0 0 auto;
+  width: auto;
+  min-width: max(72px, var(--tap-target, 44px));
+  min-height: var(--tap-target, 44px);
+  padding-inline: 0.75rem;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  word-break: normal;
+}
+
 .profiles-discovery-page__search-input {
   flex: 1 1 auto;
   width: 100%;

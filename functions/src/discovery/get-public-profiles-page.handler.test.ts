@@ -246,6 +246,24 @@ describe('get-public-profiles-page boundary', () => {
     );
   });
 
+  it('exclui contas explicitamente técnicas sem discriminar administradores sociais', () => {
+    const cards = [
+      { uid: 'technical', nickname: 'Pessoa' },
+      { uid: 'social-admin', nickname: 'Admin QA' },
+      { uid: 'legacy-admin', nickname: 'Outro admin' },
+      { uid: 'ordinary', nickname: 'Usuário' },
+    ];
+    const owners = new Map<string, Record<string, unknown>>([
+      ['technical', { accountStatus: 'active', publicVisibility: 'visible', accountPurpose: 'technical' }],
+      ['social-admin', { accountStatus: 'active', accountPurpose: 'social', roles: ['admin'] }],
+      ['legacy-admin', { accountStatus: 'active', roles: ['admin'] }],
+      ['ordinary', { accountStatus: 'active' }],
+    ]);
+    const visible = filterDiscoveryCardsByOwnerLifecycle(cards, owners);
+    assert.deepEqual(visible, cards.slice(1));
+    assert.ok(visible.every(card => !('accountPurpose' in card)));
+  });
+
   it('mantém cartões com conteúdo voluntário igual ao e-mail cadastral', () => {
     const cards = [
       { uid: 'owner-a', publicDescription: 'Contato: titular+qa@example.test' },
