@@ -758,16 +758,13 @@ app-profile-media-showcase {
 }
 .other-profile-page__timeline-item {
   min-width: 0;
-  padding: 0.8rem;
-  overflow-wrap: anywhere;
-}
-.other-profile-page__timeline-item h3,
-.other-profile-page__timeline-item p {
-  margin: 0;
-}
-.other-profile-page__timeline-item article {
   display: grid;
   gap: 0.35rem;
+  overflow-wrap: anywhere;
+}
+.other-profile-page__timeline-audience {
+  justify-self: start;
+  margin-inline: 0.25rem;
 }
 .other-profile-page__timeline > .app-action {
   min-height: var(--tap-target, 44px);

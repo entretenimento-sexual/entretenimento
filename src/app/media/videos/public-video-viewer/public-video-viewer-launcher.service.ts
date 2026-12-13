@@ -1,7 +1,7 @@
 import { Injectable, inject } from '@angular/core';
-import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatDialog, MatDialogRef, MatDialogState } from '@angular/material/dialog';
 import { Observable, defer, from, throwError } from 'rxjs';
-import { catchError, map, switchMap, take } from 'rxjs/operators';
+import { catchError, finalize, map, switchMap, take } from 'rxjs/operators';
 
 import type { IPublicMediaContinuationContext } from 'src/app/core/interfaces/media/i-public-media-continuation-context';
 import type {
@@ -19,6 +19,8 @@ export interface OpenPublicVideoViewerRequest {
   readonly source: TVideoViewSource;
   readonly continuationContext?: IPublicMediaContinuationContext;
   readonly mixedNavigation?: IPublicMediaViewerMixedNavigation;
+  /** Opt-in for a surface that owns a live revocation fence. */
+  readonly closeOnUnsubscribe?: boolean;
   readonly profileContinuationCursor?: IPublicProfileVideoCursor | null;
 }
 
@@ -31,7 +33,14 @@ export class PublicVideoViewerLauncherService {
     // Hold the gallery's active-viewer state until the modal actually closes.
     // Returning on open lets a second tap stack duplicate dialogs above the first.
     return this.openDialog$(request).pipe(
-      switchMap((dialogRef) => dialogRef.afterClosed().pipe(take(1))),
+      switchMap((dialogRef) => dialogRef.afterClosed().pipe(
+        take(1),
+        finalize(() => {
+          if (request.closeOnUnsubscribe && dialogRef.getState() === MatDialogState.OPEN) {
+            dialogRef.close();
+          }
+        })
+      )),
       map(() => void 0)
     );
   }

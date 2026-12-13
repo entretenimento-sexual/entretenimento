@@ -11,6 +11,12 @@ import { BehaviorSubject, Subject, of, throwError, map } from 'rxjs';
 import { PublicMediaOwnerPageQueryService } from '../../core/services/media/public-media-owner-page-query.service';
 import type { IPublicPhotoItem } from '../../core/interfaces/media/i-public-photo-item';
 import type { IPublicPhotoOwnerPage } from '../../core/interfaces/media/i-public-media-owner-page';
+import type { IPublicVideoItem } from '../../core/interfaces/media/i-public-video-item';
+import { PublicPhotoAccessService } from '../../core/services/media/public-photo-access.service';
+import { PublicPhotoViewerLauncherService } from '../../media/photos/photo-viewer/public-photo-viewer-launcher.service';
+import { PublicVideoViewerLauncherService } from '../../media/videos/public-video-viewer/public-video-viewer-launcher.service';
+import { MediaReactionsService } from '../../core/services/media/media-reactions.service';
+import { PublicVideoMetadataPreloadService } from '../../core/services/media/public-video-metadata-preload.service';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { IUserDados } from '../../core/interfaces/iuser-dados';
@@ -151,6 +157,11 @@ describe('OtherUserProfileViewComponent', () => {
             report: vi.fn(),
           },
         },
+        { provide: PublicPhotoAccessService, useValue: { invalidatePublicPhotoAccess: vi.fn(), hydratePublicPhotoUrls$: vi.fn(() => of([])) } },
+        { provide: PublicPhotoViewerLauncherService, useValue: { open$: vi.fn(() => of(void 0)) } },
+        { provide: PublicVideoViewerLauncherService, useValue: { open$: vi.fn(() => of(void 0)) } },
+        { provide: MediaReactionsService, useValue: { isPhotoLikedByViewer$: vi.fn(() => of(false)), isVideoLikedByViewer$: vi.fn(() => of(false)) } },
+        { provide: PublicVideoMetadataPreloadService, useValue: { preloadMetadata: vi.fn(() => false), cancelMetadataPreload: vi.fn() } },
         {
           provide: PublicMediaOwnerPageQueryService,
           useValue: {
@@ -359,7 +370,7 @@ describe('OtherUserProfileViewComponent', () => {
     component.showTimeline();
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
-    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline-list').textContent).toContain('Publicação real');
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline-list app-public-photo-card').textContent).toContain('Publicação real');
     expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(1);
     expect(pages.loadVideoPage$).toHaveBeenCalledTimes(1);
     expect(friendship.watchFriends).toHaveBeenCalledTimes(before);
@@ -367,6 +378,67 @@ describe('OtherUserProfileViewComponent', () => {
     fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).toBeNull();
     expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).not.toBeNull();
+  });
+
+  it('abre a foto selecionada somente após hidratação nova e não abre outro item', () => {
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const access = TestBed.inject(PublicPhotoAccessService);
+    const launcher = TestBed.inject(PublicPhotoViewerLauncherService);
+    const photo = { id: 'post', ownerUid: targetUid, publishedAt: 1000, createdAt: 1000, orderIndex: 0,
+      visibility: 'PUBLIC', moderationStatus: 'APPROVED', url: 'https://example.test/old.jpg',
+      caption: 'Publicação real' } as IPublicPhotoItem;
+    vi.mocked(pages.loadPhotoPage$).mockReturnValue(of({
+      items: [photo], nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
+    }));
+    const fresh = { ...photo, url: 'https://example.test/fresh.jpg' };
+    vi.mocked(access.hydratePublicPhotoUrls$).mockReturnValue(of([fresh]));
+    component.showTimeline();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.photo-card-link').click();
+    expect(access.invalidatePublicPhotoAccess).toHaveBeenCalledWith(photo);
+    expect(launcher.open$).toHaveBeenCalledWith({
+      items: [fresh], selected: fresh, source: 'profile', closeOnUnsubscribe: true,
+    });
+  });
+
+  it('não abre foto hidratada após revogação do perfil', () => {
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const access = TestBed.inject(PublicPhotoAccessService);
+    const launcher = TestBed.inject(PublicPhotoViewerLauncherService);
+    const photo = { id: 'post', ownerUid: targetUid, publishedAt: 1000, createdAt: 1000, orderIndex: 0,
+      visibility: 'PUBLIC', moderationStatus: 'APPROVED', url: 'https://example.test/old.jpg' } as IPublicPhotoItem;
+    vi.mocked(pages.loadPhotoPage$).mockReturnValue(of({
+      items: [photo], nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
+    }));
+    const pending = new Subject<IPublicPhotoItem[]>();
+    vi.mocked(access.hydratePublicPhotoUrls$).mockReturnValue(pending);
+    component.showTimeline();
+    fixture.detectChanges();
+    component.openTimelineMedia(photo);
+    expect(component.timelineOpening$.value).toBe(true);
+    profileVisible$.next(false);
+    fixture.detectChanges();
+    pending.next([photo]);
+    expect(launcher.open$).not.toHaveBeenCalled();
+    expect(component.timelineOpening$.value).toBe(false);
+  });
+
+  it('renderiza vídeo no card canônico e abre somente o vídeo selecionado', () => {
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const launcher = TestBed.inject(PublicVideoViewerLauncherService);
+    const video = { id: 'video', ownerUid: targetUid, mediaType: 'VIDEO', publishedAt: 1000,
+      visibility: 'PUBLIC', moderationStatus: 'APPROVED', title: 'Vídeo real', durationMs: 10000,
+      posterUrl: 'https://example.test/poster.jpg', url: null } as IPublicVideoItem;
+    vi.mocked(pages.loadVideoPage$).mockReturnValue(of({
+      items: [video], nextCursor: null, hasMore: false, failed: false, loadedAt: 0,
+    }));
+    component.showTimeline();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('app-public-video-card').textContent).toContain('Vídeo real');
+    fixture.nativeElement.querySelector('.public-video-card__preview').click();
+    expect(launcher.open$).toHaveBeenCalledWith({
+      items: [video], startIndex: 0, source: 'profile', closeOnUnsubscribe: true,
+    });
   });
 
   it('revoga publicações pendentes quando a visibilidade do perfil termina', () => {

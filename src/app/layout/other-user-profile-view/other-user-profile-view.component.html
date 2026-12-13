@@ -236,17 +236,36 @@
                       actionLabel="Tentar novamente" (action)="retryTimeline()" [compact]="true" />
                   } @else {
                     @if (timeline.items.length) {
-                      <ol class="other-profile-page__timeline-list">
+                      @let viewerUid = timelineViewerUid$ | async;
+                      <div class="other-profile-page__timeline-list" role="list" aria-label="Publicações em ordem cronológica">
                         @for (item of timeline.items; track timelineItemKey(item)) {
-                          <li class="app-card app-card--flat other-profile-page__timeline-item">
-                            <article>
-                              <h3>{{ timelineItemTitle(item) }}</h3>
-                              <p>{{ item.publishedAt | date:'dd/MM/yyyy HH:mm' }}</p>
-                              <p>{{ item.mediaType === 'VIDEO' ? 'Vídeo' : 'Foto' }} · {{ item.visibility === 'FRIENDS' ? 'Amigos' : 'Pública' }}</p>
-                            </article>
-                          </li>
+                          <div class="other-profile-page__timeline-item" role="presentation">
+                            @if (item.visibility === 'FRIENDS') {
+                              <span class="other-profile-page__timeline-audience app-chip">Somente amigos</span>
+                            }
+                            @if (isTimelineVideo(item)) {
+                              <app-public-video-card
+                                [video]="item" variant="feed" recommendationSource="profile"
+                                [viewerUid]="viewerUid"
+                                [engagementActions]="item.visibility === 'PUBLIC' && (item.reactionsEnabled || item.commentsEnabled)"
+                                [opening]="(timelineOpening$ | async) === true"
+                                [posterAvailable]="hasUsableTimelinePoster(item)"
+                                (posterError)="onTimelinePosterError(item)"
+                                (preview)="openTimelineMedia(item)"
+                                (commentsRequested)="openTimelineMedia(item)"
+                              />
+                            } @else {
+                              <app-public-photo-card
+                                [photo]="item" variant="feed" recommendationSource="profile"
+                                [viewerUid]="viewerUid"
+                                [engagementActions]="item.visibility === 'PUBLIC' && (item.reactionsEnabled === true || item.commentsEnabled === true)"
+                                (preview)="openTimelineMedia(item)"
+                                (commentsRequested)="openTimelineMedia(item)"
+                              />
+                            }
+                          </div>
                         }
-                      </ol>
+                      </div>
                     }
                     @if (timeline.status === 'loading') {
                       <app-content-state state="loading" message="Carregando publicações..." [compact]="true" />
