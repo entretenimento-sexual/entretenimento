@@ -955,17 +955,39 @@ async function certifyDiscoveryBlockAcrossTabs() {
     const searchItems=(await searchRead.json())?.result?.items;
     assert.ok(Array.isArray(searchItems)&&searchItems.some(item=>item.uid===target),'Real nickname search omitted target');
     const resultLink=actor.getByRole('link',{name:'Ver perfil de '+names.get(target),exact:true});
-    // Publications are the initial view; register observers before navigation.
-    const photoPage=actor.waitForResponse(response=>{
-      const request=response.request();
+    // Publications are the initial view; account for every target-owner attempt,
+    // not only the first successful response of each type. Exclude other owners,
+    // Discovery suggestions and other tabs from this isolated visit budget.
+    const ownerMediaKind=request=>{
+      const photo=endpoint(request,'getAuthorizedPhotoOwnerPage');
+      const video=endpoint(request,'getPublicMediaDiscovery');
+      if(!photo&&!video)return null;
       const data=request.postDataJSON()?.data;
-      return endpoint(request,'getAuthorizedPhotoOwnerPage')&&data?.ownerUids?.length===1&&data.ownerUids[0]===target;
-    },{timeout:60_000});
-    const videoPage=actor.waitForResponse(response=>{
-      const request=response.request();
-      const data=request.postDataJSON()?.data;
-      return endpoint(request,'getPublicMediaDiscovery')&&data?.mediaType==='VIDEO'&&data?.mode==='RECENT_BY_OWNERS'&&data?.ownerUids?.length===1&&data.ownerUids[0]===target;
-    },{timeout:60_000});
+      if(data?.ownerUids?.length!==1||data.ownerUids[0]!==target)return null;
+      if(photo)return 'PHOTO';
+      return data.mediaType==='VIDEO'&&data.mode==='RECENT_BY_OWNERS'?'VIDEO':null;
+    };
+    const ownerAttempts=new Map();
+    actor.on('request',request=>{
+      const kind=ownerMediaKind(request);
+      if(kind)ownerAttempts.set(request,{kind,status:null,failed:false});
+    });
+    actor.on('response',response=>{
+      const attempt=ownerAttempts.get(response.request());
+      if(attempt)attempt.status=response.status();
+    });
+    actor.on('requestfailed',request=>{
+      const attempt=ownerAttempts.get(request);
+      if(attempt)attempt.failed=true;
+    });
+    const ownerReadAccounting=()=>Object.fromEntries(['PHOTO','VIDEO'].map(kind=>{
+      const attempts=[...ownerAttempts.values()].filter(attempt=>attempt.kind===kind);
+      return [kind,{started:attempts.length,http200:attempts.filter(attempt=>attempt.status===200).length,
+        rateLimited:attempts.filter(attempt=>attempt.status===429).length,
+        failed:attempts.filter(attempt=>attempt.failed).length}];
+    }));
+    const photoPage=actor.waitForResponse(response=>ownerMediaKind(response.request())==='PHOTO',{timeout:60_000});
+    const videoPage=actor.waitForResponse(response=>ownerMediaKind(response.request())==='VIDEO',{timeout:60_000});
     const [timelineResponses]=await Promise.all([
       Promise.all([photoPage,videoPage]),
       enterMountedRoute(actor,resultLink,'/perfil/'+target),
@@ -994,6 +1016,12 @@ async function certifyDiscoveryBlockAcrossTabs() {
     assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Search visit replaced the authenticated document');
     await screenshot(actor,label+'-timeline-empty');
     assert.equal((await blockRef.get()).exists,false,'Initial canonical block must not exist');
+    const initialOwnerReads=ownerReadAccounting();
+    console.log('Visited profile initial owner read accounting '+JSON.stringify(initialOwnerReads));
+    for(const kind of ['PHOTO','VIDEO']){
+      assert.deepEqual(initialOwnerReads[kind],{started:1,http200:1,rateLimited:0,failed:0},
+        'Initial visited profile must issue exactly one successful '+kind+' owner request');
+    }
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
     const dialog=actor.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
@@ -1010,6 +1038,9 @@ async function certifyDiscoveryBlockAcrossTabs() {
     await actor.locator('.other-profile-page__timeline').waitFor({state:'detached'});
     assert.equal(await actor.locator('app-public-photo-card, app-public-video-card').count(),0,'Revoked timeline retained cards');
     assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Timeline revocation replaced document');
+    // A legitimate in-flight invalidation before revocation is reported
+    // separately. Once the timeline has detached, no new target read may start.
+    const ownerStartsAtRevocation=ownerAttempts.size;
     console.log('Visited profile timeline certification '+JSON.stringify({search:true,ownerPages:2,emptyState:true,mosaicUnmounted:true,revoked:true}));
     for(let i=0;i<observers.length;i++){
       const page=observers[i];
@@ -1037,6 +1068,11 @@ async function certifyDiscoveryBlockAcrossTabs() {
     await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);
     const accounting=summarizePendingAttempts(scenarioAttempts());
     console.log('Discovery block pending read accounting '+JSON.stringify(accounting));
+    console.log('Visited profile final owner read accounting '+JSON.stringify({
+      initial:initialOwnerReads,final:ownerReadAccounting(),startsAtRevocation:ownerStartsAtRevocation,
+      startsAfterRevocation:ownerAttempts.size-ownerStartsAtRevocation,
+    }));
+    assert.equal(ownerAttempts.size,ownerStartsAtRevocation,'Revoked visited profile must not start another target-owner read');
     assert.equal(accounting.rateLimited,0,'Discovery block pending friendship quota exhausted');
     assert.equal(accounting.unsettled,0,'Discovery block pending attempts require terminal transport evidence before closing contexts');
     assert.equal(accounting.httpFailures,0,'Discovery block pending friendship HTTP failure');
