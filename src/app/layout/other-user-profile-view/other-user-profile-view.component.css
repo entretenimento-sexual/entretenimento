@@ -18,11 +18,10 @@
 }
 
 .other-profile-page__utility {
-  position: absolute;
-  z-index: 2;
-  inset-block-start: 0.15rem;
-  inset-inline-end: clamp(0.7rem, 1.65vw, 1.45rem);
+  grid-column: 1 / -1;
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 0.15rem;
 }
@@ -70,27 +69,16 @@
 .other-profile-page__hero {
   display: grid;
   position: relative;
-  grid-template-columns: clamp(5rem, 7.4vw, 6.2rem) minmax(0, 1fr) minmax(8.5rem, max-content);
-  gap: clamp(0.65rem, 1.35vw, 1.05rem);
+  grid-template-columns: clamp(74px, 16vw, 90px) minmax(0, 1fr) minmax(8.5rem, max-content);
+  column-gap: var(--space-3, 16px);
+  row-gap: var(--space-2, 8px);
   align-items: center;
   min-width: 0;
-  padding: clamp(2.85rem, 3.6vw, 3.4rem) clamp(0.9rem, 1.65vw, 1.45rem) 0.85rem;
+  padding: clamp(1rem, 2.5vw, 1.45rem);
   border: 1px solid var(--surface-border, #293545);
   border-radius: 0.9rem;
   background: var(--surface-color, #111925);
-  box-shadow: 0 3px 12px rgb(0 0 0 / 7%);
-}
-
-.other-profile-page__hero::before {
-  content: "";
-  position: absolute;
-  inset: 0 0 auto;
-  height: clamp(3rem, 4.4vw, 3.55rem);
-  border-radius: 0.9rem 0.9rem 0 0;
-  background:
-    radial-gradient(ellipse at 82% 18%, color-mix(in oklab, var(--primary-color, #ff6b81) 19%, transparent), transparent 62%),
-    linear-gradient(115deg, color-mix(in oklab, var(--surface-color, #111925) 92%, #321a35 8%), var(--surface-color, #111925));
-  pointer-events: none;
+  box-shadow: none;
 }
 
 .other-profile-page__photo-wrap {
@@ -99,12 +87,11 @@
   width: 100%;
   min-width: 0;
   aspect-ratio: 1;
-  margin: -1rem 0 0;
+  margin: 0;
   overflow: hidden;
-  border: 3px solid var(--surface-color, #111925);
+  border: 1px solid var(--surface-border);
   border-radius: 50%;
-  background: #090d13;
-  box-shadow: 0 4px 14px rgb(0 0 0 / 18%);
+  background: var(--input-background);
 }
 
 .other-profile-page__photo {
@@ -155,7 +142,8 @@
 .other-profile-page__canonical-identity {
   width: 100%;
   min-width: 0;
-  --public-user-identity-meta-size: 0.85rem;
+  --public-user-identity-meta-size-override: 0.88rem;
+  --public-user-identity-meta-color: color-mix(in oklab, var(--text-color) 86%, transparent);
 }
 
 .other-profile-page__title {
@@ -163,10 +151,10 @@
   margin: 0;
   overflow-wrap: anywhere;
   color: var(--text-color, #111827);
-  font-size: clamp(1.35rem, 1.05rem + 1vw, 1.85rem);
-  font-weight: 850;
-  line-height: 1.12;
-  letter-spacing: -0.03em;
+  font-size: clamp(1.35rem, 2.5vw, 1.85rem);
+  font-weight: var(--font-weight-title, 750);
+  line-height: 1.2;
+  letter-spacing: -0.025em;
 }
 
 .other-profile-page__online {
@@ -243,7 +231,7 @@
   position: relative;
   z-index: 1;
   grid-column: 3;
-  grid-row: 1;
+  grid-row: 2;
   flex-direction: column;
   align-items: flex-end;
   justify-content: center;
@@ -270,7 +258,6 @@
   min-width: 8.5rem;
   max-width: 100%;
   padding-inline: clamp(0.85rem, 1.3vw, 1.15rem);
-  border-radius: 999px;
   box-shadow: none;
 }
 
@@ -572,7 +559,7 @@ app-profile-media-showcase {
 /* A responsividade segue a largura real do perfil, mesmo com sidebar do shell. */
 @container visited-profile (max-width: 740px) {
   .other-profile-page__hero {
-    grid-template-columns: clamp(5.75rem, 11vw, 7.5rem) minmax(0, 1fr);
+    grid-template-columns: clamp(74px, 16vw, 90px) minmax(0, 1fr);
   }
 
   .other-profile-page__actions {
@@ -630,17 +617,8 @@ app-profile-media-showcase {
   .other-profile-page__hero {
     grid-template-columns: clamp(4.35rem, 17vw, 5.65rem) minmax(0, 1fr);
     gap: 0.75rem;
-    padding: 3.05rem 0.8rem 0.75rem;
+    padding: 0.8rem;
     border-radius: 0.85rem;
-  }
-
-  .other-profile-page__hero::before {
-    height: 3.3rem;
-    border-radius: 0.85rem 0.85rem 0 0;
-  }
-
-  .other-profile-page__photo-wrap {
-    margin-top: -0.95rem;
   }
 
   .other-profile-page__identity {
@@ -713,12 +691,8 @@ app-profile-media-showcase {
     padding-inline: 0.7rem;
   }
 
-  .other-profile-page__utility {
-    inset-inline-end: 0.45rem;
-  }
-
   .other-profile-page__canonical-identity {
-    --public-user-identity-meta-size: 0.78rem;
+    --public-user-identity-meta-size-override: 0.85rem;
   }
 
   .other-profile-page__actions > .app-action {

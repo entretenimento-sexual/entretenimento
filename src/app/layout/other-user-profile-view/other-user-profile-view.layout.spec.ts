@@ -24,7 +24,7 @@ describe('perfil público visitado: composição editorial', () => {
     // Verifica a composição independentemente de LF/CRLF no checkout Windows.
     expect(css).toMatch(/grid-template-areas:\s*"main"\s*"sidebar"\s*;/u);
     expect(css).toContain('grid-template-columns: minmax(0, 1fr);');
-    expect(css).toContain('radial-gradient(ellipse at 82% 18%');
+    expect(css).not.toContain('.other-profile-page__hero::before');
     expect(css).not.toContain('grid-template-areas: "sidebar main"');
     expect(html).toContain('class="other-profile-page__hero"');
     expect(html).toContain('class="other-profile-page__main"');
@@ -120,7 +120,9 @@ describe('perfil público visitado: composição editorial', () => {
     expect(html).not.toContain('other-profile-page__breadcrumb');
     expect(css).not.toContain('.other-profile-page__topbar');
     expect(css).not.toContain('.other-profile-page__breadcrumb');
-    expect(css).toMatch(/\.other-profile-page__utility\s*\{[^}]*position:\s*absolute;/u);
+    expect(css).toMatch(/\.other-profile-page__utility\s*\{[^}]*grid-column:\s*1 \/ -1;/u);
+    expect(css).toMatch(/\.other-profile-page__utility\s*\{[^}]*flex-wrap:\s*wrap;/u);
+    expect(css).toMatch(/\.other-profile-page__actions\s*\{[^}]*grid-row:\s*2;/u);
     expect(css).toMatch(/\.other-profile-page__back\s*\{[^}]*position:\s*static;/u);
     expect(css).toContain('min-height: var(--tap-target, 44px)');
     expect(css).toContain('.other-profile-page__back--standalone');
@@ -149,8 +151,17 @@ describe('perfil público visitado: composição editorial', () => {
   });
 
   it('torna a hero social compacta e integra Sobre sem duplicar o nome', () => {
-    expect(css).toMatch(/\.other-profile-page__hero\s*\{[^}]*padding:\s*clamp\(2\.85rem/u);
-    expect(css).toMatch(/\.other-profile-page__hero::before\s*\{[^}]*height:\s*clamp\(3rem/u);
+    expect(css).toMatch(/\.other-profile-page__hero\s*\{[^}]*padding:\s*clamp\(1rem, 2\.5vw, 1\.45rem\)/u);
+    expect(css).toMatch(/\.other-profile-page__hero\s*\{[^}]*box-shadow:\s*none;/u);
+    expect(css).not.toContain('.other-profile-page__hero::before');
+    expect(css).toMatch(/\.other-profile-page__photo-wrap\s*\{[^}]*margin:\s*0;/u);
+    expect(css).toMatch(/\.other-profile-page__title\s*\{[^}]*font-size:\s*clamp\(1\.35rem, 2\.5vw, 1\.85rem\)/u);
+    expect(css).toContain('--public-user-identity-meta-size-override: 0.88rem;');
+    expect(css).toContain('--public-user-identity-meta-color:');
+    const identityStyles = source('src/app/core/components/public-user-identity/public-user-identity.component.css');
+    expect(identityStyles).toContain('var(--public-user-identity-meta-size-override, var(--public-user-identity-meta-size))');
+    expect(identityStyles).toContain('var(--public-user-identity-meta-color,');
+    expect(css.match(/\.other-profile-page__actions > \.app-action\s*\{[^}]*\}/u)?.[0]).not.toContain('border-radius:');
     expect(css).toMatch(/\.other-profile-page__introduction\s*\{[^}]*background:\s*transparent;/u);
     expect(html).toContain('id="profile-about-heading"');
     expect(html).toContain('[class.visually-hidden]');

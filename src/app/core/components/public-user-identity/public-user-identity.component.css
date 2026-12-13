@@ -125,8 +125,8 @@
   flex-wrap: wrap;
   gap: 0.16rem;
   overflow: hidden;
-  color: color-mix(in oklab, var(--text-color) 56%, transparent);
-  font-size: var(--public-user-identity-meta-size);
+  color: var(--public-user-identity-meta-color, color-mix(in oklab, var(--text-color) 56%, transparent));
+  font-size: var(--public-user-identity-meta-size-override, var(--public-user-identity-meta-size));
   line-height: 1.25;
 }
 
