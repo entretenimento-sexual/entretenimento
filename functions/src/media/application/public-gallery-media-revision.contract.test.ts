@@ -70,8 +70,8 @@ test('photo publication revises existing gallery atomically with the public proj
   assert.match(publish, /const publicProfile = await transaction\.get\(publicProfileRef\)/);
   assert.match(publish, /transaction\.set\(\s*publicPhotoRef,/);
   assert.match(publish, new RegExp(
-    "if \\(publicProfile\\.exists\\) \\{\\s*transaction\\.update\\(publicProfileRef, \\{\\s*" +
-    "publicMediaRevision: FieldValue\\.increment\\(1\\)"
+    'if \\(publicProfile\\.exists\\) \\{\\s*transaction\\.update\\(publicProfileRef, \\{\\s*' +
+    'publicMediaRevision: FieldValue\\.increment\\(1\\)'
   ));
   assert.doesNotMatch(publish, /transaction\.set\(publicProfileRef/);
   assert.match(publish, /reason: 'publish-firestore-rollback'/);
