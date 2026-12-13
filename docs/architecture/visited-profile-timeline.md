@@ -1,0 +1,7 @@
+# BETA-04.3.1 — Visited profile timeline read coordination
+
+The component-scoped VisitedProfileTimelineFacade is not mounted yet. It consumes the existing owner-page readers: authorized PUBLIC/FRIENDS photos, PUBLIC approved videos. FRIENDS videos remain outside this reader's scope. No new API, permission, deployment, persistent cache, or gallery order change.
+
+Integration must pass a verified relation tied to the exact current Firebase User object and owner UID; clear the scope during route/auth changes. The facade additionally follows the canonical media index and cancels on revision, visibility, session or relation changes. Client-side checks only narrow authorized results. Never use a cached card as asset authorization. Opening media must use the existing viewer/access pipeline; signed URL renewal and UI integration are a subsequent step.
+
+Merge descending publishedAt, type then ID, with independent cursors and retained in-memory buffers. An empty page with more candidates is not exhaustion. At most four source-page reads per action and six new items; do not emit from a known source until the other head is known or exhausted. A bounded action can expose zero new items with hasMore=true. The UI must offer further progress without recursive automatic loading. A failed page clears visible and buffered data; retry starts from fresh authorization. Concurrent load actions are ignored. Neither the facade nor the tests alter official WebKit release requirements.
