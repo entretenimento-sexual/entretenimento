@@ -279,6 +279,77 @@
   min-width: 0;
 }
 
+/* Canonical discovery grid: empty tracks must not collapse when results decrease.
+ * Scope to opted-in profile lists; other responsive grids keep auto-fit. */
+.app-responsive-grid.app-profile-grid {
+  --app-responsive-grid-gap: clamp(0.7rem, 1.2vw, 1rem);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14.75rem), 1fr));
+  width: 100%;
+}
+
+.app-profile-grid > app-user-card {
+  display: block;
+  align-self: stretch;
+  justify-self: center;
+  width: 100%;
+  height: 100%;
+  max-width: 300px;
+  min-width: 0;
+}
+
+/*
+ * Densidade do UserCard é configurada pelo consumidor via custom properties.
+ * A lista não perfura mais a árvore interna do componente nem depende de
+ * overrides globais com !important.
+ */
+@media (max-width: 640px) {
+  .app-responsive-grid.app-profile-grid {
+    gap: 0.78rem;
+  }
+
+  .app-profile-grid > app-user-card {
+    --user-card-radius-mobile: 20px;
+    --user-card-media-min-height-mobile: 0;
+    --user-card-media-max-height-mobile: none;
+    --user-card-media-height-mobile: clamp(168px, 52vw, 188px);
+    --user-card-media-min-height-compact: 0;
+    --user-card-media-max-height-compact: none;
+    --user-card-media-height-compact: clamp(168px, 52vw, 188px);
+    --user-card-body-gap: 0.46rem;
+    --user-card-body-padding: 0.74rem 0.78rem 0.82rem;
+    --user-card-body-padding-compact: 0.74rem 0.78rem 0.82rem;
+    --user-card-summary-gap: 0.12rem;
+    --user-card-meta-font-size: 0.88rem;
+    --user-card-meta-line-height: 1.1;
+    --user-card-location-font-size: 0.75rem;
+    --user-card-location-line-height: 1.16;
+    --user-card-actions-gap: 0.5rem;
+    --user-card-actions-padding-top: 0.02rem;
+    --user-card-action-size: var(--tap-target, 44px);
+  }
+}
+
+@media (max-width: 380px) {
+  .app-profile-grid > app-user-card {
+    --user-card-media-height-mobile: clamp(158px, 50vw, 174px);
+    --user-card-media-height-compact: clamp(158px, 50vw, 174px);
+    --user-card-body-padding: 0.68rem 0.72rem 0.78rem;
+    --user-card-body-padding-compact: 0.68rem 0.72rem 0.78rem;
+  }
+}
+
+@media (max-width: 470px) {
+  .app-responsive-grid.app-profile-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.8rem;
+  }
+
+  .app-profile-grid > app-user-card {
+    height: auto;
+    max-width: 100%;
+  }
+}
+
 .app-card-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));

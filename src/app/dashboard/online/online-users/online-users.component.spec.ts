@@ -154,6 +154,7 @@ describe('OnlineUsersComponent', () => {
     const toggle = element.querySelector<HTMLButtonElement>('.online-users__toggle');
 
     expect(element.querySelector('.online-users__toolbar')).toBeTruthy();
+    expect(element.querySelector('.profiles-grid.app-profile-grid')).toBeTruthy();
     expect(toggle?.getAttribute('aria-expanded')).toBe('false');
 
     toggle?.click();

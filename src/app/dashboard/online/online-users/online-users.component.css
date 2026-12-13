@@ -14,7 +14,6 @@
   display: grid;
   gap: var(--space-3, 12px);
   width: 100%;
-  max-width: 860px;
   min-width: 0;
   margin: 0;
   padding: 0;
@@ -283,17 +282,6 @@
   text-align: right;
 }
 
-.profiles-grid {
-  --app-responsive-grid-min: 13.125rem;
-  --app-responsive-grid-gap: var(--space-3, 12px);
-  width: 100%;
-}
-
-.profiles-grid app-user-card {
-  display: block;
-  min-width: 0;
-}
-
 .online-users__empty {
   grid-column: 1 / -1;
 }
@@ -376,10 +364,6 @@
     flex: 0 0 auto;
   }
 
-  .profiles-grid {
-    grid-template-columns: 1fr;
-    gap: 10px;
-  }
 }
 
 @media (max-width: 380px) {

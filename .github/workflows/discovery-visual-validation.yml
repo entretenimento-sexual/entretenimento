@@ -185,6 +185,7 @@ jobs:
                 gridColumns: gridStyle?.gridTemplateColumns?.split(/\\s+/).filter(Boolean).length ?? 0,
                 cardsCount: cards.length,
                 minCardWidth: cardRects.length ? Math.min(...cardRects.map((rect) => rect.width)) : 0,
+                maxCardWidth: cardRects.length ? Math.max(...cardRects.map((rect) => rect.width)) : 0,
                 firstMeta: document.querySelector('.public-profiles__item app-public-user-identity .public-user-identity__meta')?.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
                 firstCardText: document.querySelector('.public-profiles__item')?.textContent?.replace(/\\s+/g, ' ').trim() ?? '',
                 loadMoreHeight: loadMore?.getBoundingClientRect().height ?? 0,
@@ -195,11 +196,43 @@ jobs:
             if (metrics.tabsCount !== 3 || !metrics.activeTabText.includes('Para você')) throw new Error('Discovery desktop tabs are incomplete or wrong');
             if (metrics.minTabHeight < 44) throw new Error('Discovery tabs lost the 44px touch target');
             if (metrics.gridDisplay !== 'grid' || metrics.gridColumns < 3) throw new Error('Discovery desktop grid is too narrow');
-            if (metrics.cardsCount !== 6 || metrics.minCardWidth < 220) throw new Error('Discovery desktop did not render the deterministic cards');
+            if (metrics.cardsCount !== 6 || metrics.minCardWidth < 220 || metrics.maxCardWidth > 301) throw new Error('Discovery desktop did not render the deterministic cards within the canonical width');
             if (!metrics.firstMeta.includes('Mulher') || !metrics.firstMeta.includes('Hétero') || !metrics.firstMeta.includes('Rio de Janeiro/RJ')) throw new Error('Discovery desktop lost canonical public identity');
             if (metrics.firstCardText.includes('29 anos')) throw new Error('Discovery desktop exposed forbidden exact age');
             if (metrics.loadMoreHeight < 44) throw new Error('Discovery load-more action lost the 44px touch target');
             return metrics;
+          }"
+
+          run_checked "$OUT/cards/singleton.metrics.log" "async (page) => {
+            const metrics = await page.evaluate(() => {
+              const grid = document.querySelector('.public-profiles__grid.app-profile-grid');
+              const cards = Array.from(grid.querySelectorAll(':scope > app-user-card'));
+              const before = cards[0].getBoundingClientRect();
+              const oldDisplay = cards.slice(1).map(card => card.style.display);
+              try {
+                cards.slice(1).forEach(card => card.style.display = 'none');
+                const after = cards[0].getBoundingClientRect();
+                return { beforeWidth: before.width, afterWidth: after.width, beforeX: before.x, afterX: after.x };
+              } finally {
+                cards.slice(1).forEach((card, i) => card.style.display = oldDisplay[i]);
+              }
+            });
+            if (metrics.beforeWidth < 220 || metrics.afterWidth > 301 || Math.abs(metrics.beforeWidth - metrics.afterWidth) > 1 || Math.abs(metrics.beforeX - metrics.afterX) > 1) throw new Error('A singleton profile changed its canonical grid slot');
+            return metrics;
+          }"
+
+          run_checked "$OUT/cards/search.metrics.log" "async (page) => {
+            const search = page.getByRole('searchbox', { name: 'Buscar pessoas por apelido' });
+            await search.fill('ana');
+            const result = page.getByRole('link', { name: 'Ver perfil de Ana' });
+            await result.waitFor({ state: 'visible' });
+            const href = await result.getAttribute('href');
+            if (href !== '/perfil/visual-ana') throw new Error('Search result lost the visited-profile route');
+            if (await page.locator('.public-profiles__item').count() !== 0) throw new Error('Search mixed suggestions and results');
+            await page.getByRole('button', { name: 'Limpar', exact: true }).click();
+            await page.waitForSelector('.public-profiles__item', { state: 'visible' });
+            if (await page.locator('.public-profiles__item').count() !== 6) throw new Error('Clearing search did not restore suggestions');
+            return { href, restored: 6 };
           }"
 
           playwright-cli snapshot --filename="$OUT/cards/desktop.accessibility.yml"
