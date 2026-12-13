@@ -234,9 +234,11 @@
                   [attr.aria-busy]="timeline.status === 'loading'">
                   <h2 id="profile-timeline-heading" class="app-section-title">Publicações</h2>
                   @if (timeline.status === 'unavailable') {
-                    <app-content-state state="empty" message="Publicações indisponíveis." [compact]="true" />
+                    <app-content-state state="empty" title="Publicações indisponíveis"
+                      message="O conteúdo não está disponível para visualização." [compact]="true" />
                   } @else if (timeline.status === 'error') {
-                    <app-content-state state="error" message="Não foi possível carregar as publicações."
+                    <app-content-state state="error" title="Não foi possível carregar as publicações"
+                      message="Tente novamente em instantes."
                       actionLabel="Tentar novamente" (action)="retryTimeline()" [compact]="true" />
                   } @else {
                     @if (timeline.items.length) {
@@ -274,7 +276,8 @@
                       </div>
                     }
                     @if (timeline.status === 'loading') {
-                      <app-content-state state="loading" message="Carregando publicações..." [compact]="true" />
+                      <app-content-state state="loading" message="Carregando publicações..." [compact]="true"
+                        [skeletonRows]="timeline.items.length ? 1 : 3" />
                     } @else if (timeline.hasMore) {
                       <button type="button" class="app-action app-action--secondary"
                         (click)="loadMoreTimeline()">Carregar mais publicações</button>
@@ -283,6 +286,8 @@
                     }
                   }
                 </section>
+              } @else {
+                <app-content-state state="loading" message="Carregando publicações..." [compact]="true" />
               }
             } @else {
             <app-profile-media-showcase
@@ -300,10 +305,12 @@
             <app-content-state
               state="empty"
               title="Mídias indisponíveis"
-              message="A visualização das mídias deste perfil não está disponível."
+              message="O conteúdo deste perfil não está disponível para visualização."
               [compact]="true"
             />
           }
+        } @else {
+          <app-content-state state="loading" message="Carregando conteúdo do perfil..." [compact]="true" />
         }
       </main>
 
