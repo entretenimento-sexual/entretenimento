@@ -164,7 +164,12 @@
                     {{ item.title }}
                   }
                 </h2>
-                <time>{{ formatNotificationDate(item.createdAt) }}</time>
+                <div class="notification-card__meta">
+                  @if (item.readAt === null) {
+                    <span class="notification-card__read-state">Não lida</span>
+                  }
+                  <time>{{ formatNotificationDate(item.createdAt) }}</time>
+                </div>
               </header>
 
               <p>{{ item.body }}</p>

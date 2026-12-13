@@ -1,6 +1,7 @@
 :host {
   display: block;
   min-width: 0;
+  container: notifications-page / inline-size;
 }
 
 .notifications-page {
@@ -24,6 +25,7 @@
 
 .community-activity__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: flex-start;
   justify-content: space-between;
   gap: var(--space-2, 12px);
@@ -83,6 +85,7 @@
 
 .community-activity__meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--space-1, 8px);
   min-width: 0;
@@ -95,11 +98,13 @@
   color: var(--text-color);
   font-size: 0.84rem;
   line-height: 1.25;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .community-activity__title-action {
+  min-height: var(--tap-target, 44px);
+  max-width: 100%;
   padding: 0;
   border: 0;
   background: transparent;
@@ -124,8 +129,8 @@
   color: color-mix(in oklab, var(--text-color) 68%, transparent);
   font-size: 0.78rem;
   line-height: 1.4;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 
 .community-activity__body time {
@@ -151,12 +156,14 @@
   display: grid;
   grid-template-columns: 32px minmax(0, 1fr);
   gap: var(--space-2, 12px);
-  padding: 14px 2px;
+  padding: 12px 8px;
+  border-inline-start: 3px solid transparent;
   border-bottom: 1px solid var(--surface-border);
   color: var(--text-color);
 }
 
 .notification-card--unread {
+  border-inline-start-color: var(--primary-color);
   background: linear-gradient(
     90deg,
     color-mix(in oklab, var(--primary-color) 7%, transparent),
@@ -178,13 +185,16 @@
 
 .notification-card__header {
   display: flex;
+  flex-wrap: wrap;
   align-items: baseline;
   justify-content: space-between;
   gap: var(--space-2, 12px);
 }
 
 .notification-card h2 {
+  min-width: 0;
   margin: 0;
+  overflow-wrap: anywhere;
   color: var(--text-color);
   font-size: 0.94rem;
   font-weight: 900;
@@ -192,6 +202,9 @@
 }
 
 .notification-card__title-action {
+  min-height: var(--tap-target, 44px);
+  max-width: 100%;
+  overflow-wrap: anywhere;
   padding: 0;
   border: 0;
   background: transparent;
@@ -220,6 +233,7 @@
 
 .notification-card p {
   margin: 0;
+  overflow-wrap: anywhere;
   color: color-mix(in oklab, var(--text-color) 70%, transparent);
   font-size: 0.84rem;
   line-height: 1.42;
@@ -232,11 +246,31 @@
   gap: var(--space-1, 8px);
 }
 
-.notification-card__link {
-  min-height: var(--control-height-sm, 40px);
+.notification-card__link,
+.notifications-page__actions .app-action,
+.community-activity__fallback-link {
+  min-height: var(--tap-target, 44px);
 }
 
-@media (max-width: 640px) {
+.notification-card__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.notification-card__read-state {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-color);
+}
+
+.community-activity__item--unread .community-activity__icon {
+  outline: 1px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
+@container notifications-page (max-width: 640px) {
   .notifications-page__actions {
     width: 100%;
     justify-content: flex-start;
