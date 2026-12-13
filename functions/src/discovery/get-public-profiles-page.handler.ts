@@ -15,7 +15,8 @@ import {
   assertInteractionAccess,
   assertPlatformAccountAccessData,
 } from '../account_lifecycle/interaction-access.policy';
-import { isDiscoveryOwnerExposable } from './discovery-owner-exposure.policy';
+import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
+import { isDiscoveryOwnerPurposeAllowed } from './discovery-owner-exposure.policy';
 import { evaluateProfileCompatibility } from './profile-compatibility.server';
 import { buildIntimateInterestOrder, optedInIntimateInterests } from './intimate-interest-order';
 import { FUNCTIONS_REGION } from '../config/functions-region';
@@ -454,7 +455,8 @@ export function filterDiscoveryCardsByOwnerLifecycle(
   return cards.filter((card) => {
     const uid = cleanUid(card['uid']);
     const owner = uid ? owners.get(uid) : null;
-    return isDiscoveryOwnerExposable(owner);
+    return evaluateCanonicalOwnerLifecycle(owner).allowed
+      && isDiscoveryOwnerPurposeAllowed(owner);
   });
 }
 
