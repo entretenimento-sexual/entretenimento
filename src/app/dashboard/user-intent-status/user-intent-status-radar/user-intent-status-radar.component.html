@@ -2,7 +2,7 @@
 
 <section class="intent-radar" aria-label="Pessoas disponíveis hoje">
   @if (vm$ | async; as vm) {
-    <h2 class="intent-radar__heading app-section-title">Pessoas disponíveis hoje</h2>
+    <h2 class="visually-hidden">Pessoas disponíveis hoje</h2>
 
     @if (!vm.loading && vm.items.length > 0) {
       <div class="intent-radar__summary app-chip app-chip--muted" role="status" aria-live="polite">

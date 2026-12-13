@@ -25,7 +25,7 @@ describe('Hoje: composição responsiva no shell autenticado', () => {
     expect(radar).toMatch(/@container intent-radar \(min-width: 760px\)\s*\{\s*\.intent-radar__rail\s*\{[^}]*grid-template-columns:\s*repeat\(2, minmax\(0, 1fr\)\);/u);
     expect(radar).toContain('@container intent-radar (min-width: 1040px)');
     expect(compact).toContain('@container intent-radar (max-width: 520px)');
-    expect(radarHtml).toContain('class="intent-radar__heading app-section-title"');
+    expect(radarHtml).toContain('<h2 class="visually-hidden">Pessoas disponíveis hoje</h2>');
     expect(radarHtml).toContain("[routerLink]=\"['/perfil', status.uid]\"");
     expect(radarHtml).toContain("[routerLink]=\"['/chat']\"");
   });

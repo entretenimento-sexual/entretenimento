@@ -62,11 +62,17 @@ test('video removal revises gallery in the same transaction as projection remova
 
 test('photo publication revises existing gallery atomically with the public projection', () => {
   const source = read('manage-photo-publication.handler.ts');
-  const publish = source.slice(source.indexOf('export const publishPhoto ='), source.indexOf('const SET_COVER_PHOTO_RATE_LIMIT'));
+  const publish = source.slice(
+    source.indexOf('export const publishPhoto ='),
+    source.indexOf('const SET_COVER_PHOTO_RATE_LIMIT')
+  );
   assert.match(publish, /await db\.runTransaction\(async \(transaction\) => \{/);
   assert.match(publish, /const publicProfile = await transaction\.get\(publicProfileRef\)/);
   assert.match(publish, /transaction\.set\(\s*publicPhotoRef,/);
-  assert.match(publish, /if \(publicProfile\.exists\) \{\s*transaction\.update\(publicProfileRef, \{\s*publicMediaRevision: FieldValue\.increment\(1\)/);
+  assert.match(publish, new RegExp(
+    "if \\(publicProfile\\.exists\\) \\{\\s*transaction\\.update\\(publicProfileRef, \\{\\s*" +
+    "publicMediaRevision: FieldValue\\.increment\\(1\\)"
+  ));
   assert.doesNotMatch(publish, /transaction\.set\(publicProfileRef/);
   assert.match(publish, /reason: 'publish-firestore-rollback'/);
   assert.match(publish, /lastUpdateTime: privatePhotoSnap\.updateTime/);

@@ -13,11 +13,6 @@
   color: var(--text-color, #f5f7fb);
 }
 
-.intent-radar__heading {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
 .intent-radar__summary {
   width: fit-content;
   min-height: 30px;
