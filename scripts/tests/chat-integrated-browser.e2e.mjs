@@ -1067,7 +1067,13 @@ async function certifyDiscoveryBlockAcrossTabs() {
     // Preserve the empty-visit budget above; this next phase deliberately changes
     // the owner's media revision and must not be counted as an initial duplicate.
     currentPhase=label+': publish and consume real photo';
+    const publicProfileRef=db.doc('public_profiles/'+target);
+    const beforeRevision=Number((await publicProfileRef.get()).get('publicMediaRevision')??0);
     const photoId=await publishVisitedProfilePhoto(target);
+    const afterRevision=Number((await publicProfileRef.get()).get('publicMediaRevision')??0);
+    console.log('Visited profile publication revision '+JSON.stringify({before:beforeRevision,after:afterRevision}));
+    assert.ok(Number.isSafeInteger(afterRevision)&&afterRevision>beforeRevision,
+      'Real photo publication must advance the canonical public media revision');
     const photoCard=timeline.locator('app-public-photo-card');
     await photoCard.waitFor({state:'visible',timeout:60_000});
     assert.equal(await photoCard.count(),1,'Exactly one real photo publication expected');

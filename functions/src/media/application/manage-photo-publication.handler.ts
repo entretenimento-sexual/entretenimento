@@ -316,22 +316,6 @@ export const publishPhoto = onCall<PublishPhotoRequest>(
     const contentSafetyAssessment =
       buildUnassessedMediaContentSafetyAssessment(now);
     const scoreBreakdown = buildUnassessedPhotoScoreBreakdown();
-    const batch = db.batch();
-
-    // Confirma o upload pendente junto à publicação, inclusive fora do feed.
-    // Registros legados sem marcação não exigem atualização adicional.
-    if (privatePhoto.feedPublicationPending === true) {
-      if (!privatePhotoSnap.updateTime) {
-        throw new HttpsError('failed-precondition', 'Versão da foto indisponível.');
-      }
-
-      batch.update(privatePhotoRef, {
-        feedPublicationPending: FieldValue.delete(),
-        feedPublicationExpiresAtMs: FieldValue.delete(),
-        feedPublicationCleanupHoldAtMs: FieldValue.delete(),
-      }, { lastUpdateTime: privatePhotoSnap.updateTime });
-    }
-
     const publicationPayload = {
       ownerUid,
       photoId,
@@ -363,59 +347,83 @@ export const publishPhoto = onCall<PublishPhotoRequest>(
       publishedStoragePath,
       assetVersion: now,
     };
-
-    if (previousPublicationSnap.exists && previousPublicationSnap.updateTime) {
-      batch.update(
-        publicationRef,
-        publicationPayload,
-        { lastUpdateTime: previousPublicationSnap.updateTime }
-      );
-    } else {
-      batch.create(publicationRef, publicationPayload);
-    }
-
-    batch.set(
-      publicPhotoRef,
-      {
-        id: photoId,
-        ownerUid,
-        mediaType: 'PHOTO',
-        ageEligibilityAdultAccessAllowed: FieldValue.delete(),
-        ageEligibilityVerifiedAdult: FieldValue.delete(),
-        ageEligibilityAssurance: FieldValue.delete(),
-        ageEligibilityValidUntil: FieldValue.delete(),
-        assetAccess: 'SIGNED_URL',
-        url: FieldValue.delete(),
-        alt: privatePhoto.alt ?? privatePhoto.fileName ?? 'Foto do perfil',
-        caption,
-        createdAt: normalizeCreatedAt(privatePhoto.createdAt),
-        publishedAt: now,
-        assetVersion: now,
-        updatedAt: now,
-        visibility,
-        isCover: false,
-        orderIndex,
-        commentsEnabled,
-        commentsPolicy,
-        commentsCount: 0,
-        reactionsEnabled,
-        reactionsCount: 0,
-        moderationStatus,
-        moderationReason: null,
-        contentSafetyAssessment,
-        reportsCount: 0,
-        openReportsCount: 0,
-        confirmedReportsCount: 0,
-        safetyScore: null,
-        score: 0,
-        scoreBreakdown,
-      },
-      { merge: true }
-    );
-
+    const publicProfileRef = db.doc(`public_profiles/${ownerUid}`);
 
     try {
-      await batch.commit();
+      await db.runTransaction(async (transaction) => {
+        // Only revise an existing public projection. Never create or restore
+        // a profile removed by lifecycle/privacy while publishing media.
+        const publicProfile = await transaction.get(publicProfileRef);
+
+        // Confirma o upload pendente junto à publicação, inclusive fora do feed.
+        // Registros legados sem marcação não exigem atualização adicional.
+        if (privatePhoto.feedPublicationPending === true) {
+          if (!privatePhotoSnap.updateTime) {
+            throw new HttpsError('failed-precondition', 'Versão da foto indisponível.');
+          }
+
+          transaction.update(privatePhotoRef, {
+            feedPublicationPending: FieldValue.delete(),
+            feedPublicationExpiresAtMs: FieldValue.delete(),
+            feedPublicationCleanupHoldAtMs: FieldValue.delete(),
+          }, { lastUpdateTime: privatePhotoSnap.updateTime });
+        }
+
+        if (previousPublicationSnap.exists && previousPublicationSnap.updateTime) {
+          transaction.update(
+            publicationRef,
+            publicationPayload,
+            { lastUpdateTime: previousPublicationSnap.updateTime }
+          );
+        } else {
+          transaction.create(publicationRef, publicationPayload);
+        }
+
+        transaction.set(
+          publicPhotoRef,
+          {
+            id: photoId,
+            ownerUid,
+            mediaType: 'PHOTO',
+            ageEligibilityAdultAccessAllowed: FieldValue.delete(),
+            ageEligibilityVerifiedAdult: FieldValue.delete(),
+            ageEligibilityAssurance: FieldValue.delete(),
+            ageEligibilityValidUntil: FieldValue.delete(),
+            assetAccess: 'SIGNED_URL',
+            url: FieldValue.delete(),
+            alt: privatePhoto.alt ?? privatePhoto.fileName ?? 'Foto do perfil',
+            caption,
+            createdAt: normalizeCreatedAt(privatePhoto.createdAt),
+            publishedAt: now,
+            assetVersion: now,
+            updatedAt: now,
+            visibility,
+            isCover: false,
+            orderIndex,
+            commentsEnabled,
+            commentsPolicy,
+            commentsCount: 0,
+            reactionsEnabled,
+            reactionsCount: 0,
+            moderationStatus,
+            moderationReason: null,
+            contentSafetyAssessment,
+            reportsCount: 0,
+            openReportsCount: 0,
+            confirmedReportsCount: 0,
+            safetyScore: null,
+            score: 0,
+            scoreBreakdown,
+          },
+          { merge: true }
+        );
+
+        if (publicProfile.exists) {
+          transaction.update(publicProfileRef, {
+            publicMediaRevision: FieldValue.increment(1),
+          });
+        }
+      });
     } catch (error) {
       await deletePublishedPhotoAssetOrQueue({
         ownerUid,
