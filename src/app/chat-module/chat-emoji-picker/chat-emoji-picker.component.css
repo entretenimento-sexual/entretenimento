@@ -201,7 +201,7 @@
 
 @media (max-width: 360px) {
   .chat-shell__emoji-trigger {
-    width: 42px;
-    height: 42px;
+    width: var(--tap-target, 44px);
+    height: var(--tap-target, 44px);
   }
 }

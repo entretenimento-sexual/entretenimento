@@ -7,7 +7,9 @@
   display: block;
   width: 100%;
   height: 100%;
+  min-width: 0;
   min-height: 0;
+  container: conversation-inbox / inline-size;
 }
 
 .conversation-list {
@@ -213,7 +215,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--primary-contrast, #fff);
   font-size: 0.72rem;
   font-weight: 800;
   line-height: 1;
@@ -279,14 +281,20 @@
     );
 }
 
-.conversation-card--selected::before {
+.conversation-card--selected::before,
+.conversation-card--unread:not(.conversation-card--selected)::before {
   content: '';
   position: absolute;
   inset-block: 12px;
-  left: 0;
+  inset-inline-start: 0;
   width: 3px;
   border-radius: 999px;
   background: var(--primary-color);
+}
+
+.conversation-card--unread:not(.conversation-card--selected)::before {
+  inset-block: 18px;
+  width: 2px;
 }
 
 .conversation-card--unread .conversation-card__name {
@@ -384,7 +392,7 @@
   place-items: center;
   border-radius: 999px;
   background: var(--primary-color);
-  color: #fff;
+  color: var(--primary-contrast, #fff);
   font-size: 0.72rem;
   font-weight: 900;
   line-height: 1;
@@ -533,9 +541,9 @@
 .conversation-list__pagination .conversation-list__chip,
 .conversation-list__search-clear,
 .conversation-list__filters .conversation-list__chip {
-  min-height: 44px;
+  min-height: var(--tap-target, 44px);
 }
-.conversation-list__search-clear { min-width: 44px; }
+.conversation-list__search-clear { min-width: var(--tap-target, 44px); }
 .conversation-list__pagination .conversation-list__chip:disabled {
   opacity: .65;
   cursor: default;
@@ -579,4 +587,36 @@
   background: var(--header-hover-bg);
   outline: var(--focus-ring);
   outline-offset: var(--focus-offset);
+}
+
+/* Compact spacing follows the actual inbox column, including desktop sidebars. */
+@container conversation-inbox (max-width: 360px) {
+  .conversation-list {
+    --conversation-list-inline-padding: 8px;
+  }
+
+  .conversation-list__items {
+    gap: 6px;
+  }
+
+  .conversation-card {
+    padding-inline: 9px;
+  }
+
+  .conversation-list__profile-preview {
+    flex-basis: 44px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .conversation-list__search-box,
+  .conversation-list__chip,
+  .conversation-card {
+    transition: none;
+  }
+
+  .conversation-list__chip:active,
+  .conversation-card:active {
+    transform: none;
+  }
 }
