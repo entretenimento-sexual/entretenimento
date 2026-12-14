@@ -42,6 +42,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
   styleUrls: [
     './public-photo-card.component.css',
     './public-photo-card.feed.css',
+    '../publication-card.feed.css',
   ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })

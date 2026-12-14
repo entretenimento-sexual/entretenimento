@@ -7,7 +7,7 @@ import { describe, expect, it } from 'vitest';
  * or video playback is opened on a short landscape phone.
  */
 function css(relativePath: string): string {
-  return readFileSync(join(__dirname, relativePath), 'utf8');
+  return readFileSync(join(__dirname, relativePath), 'utf8').replace(/\r\n/g, '\n');
 }
 
 describe('Media video responsive layout contracts', () => {

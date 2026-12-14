@@ -240,9 +240,21 @@ describe('PublicVideoCardComponent', () => {
     expect(component.profileLink()).toEqual(['/outro-perfil', VIDEO.ownerUid]);
   });
 
+  it('usa a superfície compartilhada somente na variante feed', () => {
+    expect(fixture.debugElement.query(By.css('.publication-card--feed'))).toBeTruthy();
+    expect(fixture.debugElement.query(By.css('.publication-card__views'))).toBeTruthy();
+    expect(fixture.nativeElement.textContent).toContain('Visualizações: 42');
+
+    fixture.componentRef.setInput('variant', 'profile');
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.publication-card--feed'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.publication-card__views'))).toBeNull();
+  });
+
   it('renderiza highlight como preview vertical sem ações de feed', () => {
     fixture.componentRef.setInput('variant', 'highlight');
     fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.publication-card--feed'))).toBeNull();
 
     expect(
       fixture.debugElement.query(By.css('.public-video-card--highlight'))

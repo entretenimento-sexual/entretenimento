@@ -15,6 +15,7 @@ import {
   ElementRef,
   inject,
   viewChild,
+  input,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { CommonModule } from '@angular/common';
@@ -114,6 +115,7 @@ interface PublicProfilePhotosState {
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PublicProfilePhotosComponent implements AfterViewInit {
+  readonly embedded = input(false);
   private readonly route = inject(ActivatedRoute);
   private readonly photoPagination = inject(PublicProfilePhotoPaginationService);
   private readonly profileVisibility = inject(PublicProfileVisibilityService);
@@ -490,6 +492,7 @@ export class PublicProfilePhotosComponent implements AfterViewInit {
             items: [...state.items],
             selected,
             source: 'profile',
+            ...(this.embedded() ? { closeOnUnsubscribe: true } : {}),
           });
         }).pipe(
           finalize(() => {

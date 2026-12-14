@@ -364,6 +364,109 @@ describe('PublicVideoViewerComponent', () => {
     ).toContain('Comentários');
   });
 
+  it('associa os controles apenas aos painéis renderizados', () => {
+    const host = fixture.nativeElement as HTMLElement;
+    const controls = Array.from(host.querySelectorAll<HTMLButtonElement>(
+      '.public-video-viewer__interaction[aria-expanded]'
+    ));
+    expect(controls).toHaveLength(2);
+    const [commentsControl, ratingsControl] = controls;
+    for (const control of controls) {
+      expect(control.getAttribute('aria-expanded')).toBe('false');
+      expect(control.hasAttribute('aria-controls')).toBe(false);
+    }
+
+    commentsControl.click();
+    fixture.detectChanges();
+    expect(commentsControl.getAttribute('aria-expanded')).toBe('true');
+    expect(commentsControl.getAttribute('aria-controls')).toBe('public-video-comments');
+    expect(host.querySelector('#public-video-comments')).not.toBeNull();
+    expect(ratingsControl.hasAttribute('aria-controls')).toBe(false);
+
+    ratingsControl.click();
+    fixture.detectChanges();
+    expect(commentsControl.getAttribute('aria-expanded')).toBe('false');
+    expect(commentsControl.hasAttribute('aria-controls')).toBe(false);
+    expect(host.querySelector('#public-video-comments')).toBeNull();
+    expect(ratingsControl.getAttribute('aria-expanded')).toBe('true');
+    expect(ratingsControl.getAttribute('aria-controls')).toBe('public-video-ratings');
+    expect(host.querySelector('#public-video-ratings')).not.toBeNull();
+  });
+
+  it('mantém um painel por vez e permite fechar o painel ativo', () => {
+    const component = fixture.componentInstance;
+    const host = fixture.nativeElement as HTMLElement;
+    component.toggleRatings();
+    component.toggleComments();
+    fixture.detectChanges();
+    expect(component.ratingsExpanded()).toBe(false);
+    expect(component.commentsExpanded()).toBe(true);
+    expect(host.querySelector('.public-video-viewer__panel-heading')?.textContent)
+      .toContain('Comentários');
+
+    const close = host.querySelector<HTMLButtonElement>('.public-video-viewer__panel-close');
+    expect(close?.getAttribute('aria-label')).toBe('Fechar comentários');
+    close?.click();
+    fixture.detectChanges();
+    expect(component.commentsExpanded()).toBe(false);
+    expect(component.ratingsExpanded()).toBe(false);
+    expect(host.querySelector('.public-video-viewer__footer')).toBeNull();
+  });
+
+  it('expõe as notas como botões de seleção e não como rádios incompletos', () => {
+    fixture.componentInstance.toggleRatings();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const group = host.querySelector('.public-video-viewer__rating-options');
+    expect(group?.getAttribute('role')).toBe('group');
+    expect(group?.getAttribute('aria-label')).toBe('Nota de 1 a 5');
+    const options = Array.from(group?.querySelectorAll('button') ?? []);
+    expect(options).toHaveLength(5);
+    options.forEach((option, index) => {
+      expect(option.getAttribute('aria-label')).toBe('Avaliar com nota ' + (index + 1));
+      expect(option.getAttribute('aria-pressed')).toBe('false');
+    });
+  });
+
+  it.each(['Comentários', 'Avaliação'])(
+    'restaura o foco ao fechar o painel de %s',
+    (panel) => {
+      const host = fixture.nativeElement as HTMLElement;
+      const selector = panel === 'Comentários' ? 'public-video-comments' : 'public-video-ratings';
+      const component = fixture.componentInstance;
+      if (panel === 'Comentários') component.toggleComments();
+      else component.toggleRatings();
+      fixture.detectChanges();
+
+      const trigger = host.querySelector<HTMLButtonElement>(`[aria-controls="${selector}"]`)!;
+      const close = host.querySelector<HTMLButtonElement>('.public-video-viewer__panel-close')!;
+      expect(trigger.isConnected).toBe(true);
+      close.focus();
+      expect(document.activeElement).toBe(close);
+      close.click();
+      fixture.detectChanges();
+
+      expect(host.querySelector('.public-video-viewer__footer')).toBeNull();
+      expect(trigger.getAttribute('aria-expanded')).toBe('false');
+      expect(document.activeElement).toBe(trigger);
+    }
+  );
+
+  it('usa o fechamento do visualizador como alternativa se o controle estiver indisponível', () => {
+    fixture.componentInstance.toggleComments();
+    fixture.detectChanges();
+    const host = fixture.nativeElement as HTMLElement;
+    const trigger = host.querySelector<HTMLButtonElement>('[aria-controls="public-video-comments"]')!;
+    const close = host.querySelector<HTMLButtonElement>('.public-video-viewer__panel-close')!;
+    const viewerClose = host.querySelector<HTMLButtonElement>('.public-video-viewer__close')!;
+    trigger.disabled = true;
+    close.focus();
+    close.click();
+    fixture.detectChanges();
+    expect(host.querySelector('.public-video-viewer__footer')).toBeNull();
+    expect(document.activeElement).toBe(viewerClose);
+  });
+
   it('navega ao próximo vídeo com gesto vertical para cima fora dos controles', () => {
     const metadata = fixture.nativeElement.querySelector(
       '.public-video-viewer__metadata'

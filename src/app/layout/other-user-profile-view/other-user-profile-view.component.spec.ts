@@ -538,7 +538,7 @@ describe('OtherUserProfileViewComponent', () => {
 
     expect(component.uid).toBe('profile-c');
     expect(component.userProfile?.nickname).toBe('Pessoa C');
-    expect(component.timelineSelected$.value).toBe(true);
+    expect(component.selectedSection$.value).toBe('publications');
     expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
 
     // An obsolete request may finish after the router has changed owners.
@@ -977,15 +977,19 @@ describe('OtherUserProfileViewComponent', () => {
     const nav = fixture.nativeElement.querySelector(
       '.other-profile-page__sections'
     ) as HTMLElement;
-    const links = Array.from(nav.querySelectorAll('a')) as HTMLAnchorElement[];
-    expect(links.map((link) => link.textContent?.trim())).toEqual(['Fotos', 'Vídeos', 'Sobre']);
-    expect(links[0].getAttribute('href')).toContain('fotos-publicas');
-    expect(links[1].getAttribute('href')).toContain('videos-publicos');
-    expect(links[2].getAttribute('href')).toBe('#profile-details');
+    expect(nav.querySelectorAll('a')).toHaveLength(0);
     const buttons = Array.from(nav.querySelectorAll('button'));
-    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Publicações', 'Mídias']);
+    expect(buttons.map(button => button.textContent?.trim())).toEqual(['Publicações', 'Mídias', 'Fotos', 'Vídeos', 'Sobre']);
     expect(nav.querySelector('[aria-pressed="true"]')?.textContent).toContain('Publicações');
-    expect(buttons.every(button => button.getAttribute('aria-controls') === 'profile-media')).toBe(true);
+    expect(buttons.slice(0, 4).every(button => button.getAttribute('aria-controls') === 'profile-media')).toBe(true);
+    expect(buttons[4].getAttribute('aria-controls')).toBe('profile-details');
+    // Verify navigation intent without instantiating the deferred galleries in this fixture.
+    buttons[2].click();
+    expect(component.selectedSection$.value).toBe('photos');
+    buttons[3].click();
+    expect(component.selectedSection$.value).toBe('videos');
+    component.showTimeline();
+    fixture.detectChanges();
     expect(fixture.nativeElement.querySelector('.other-profile-page__media-switch')).toBeNull();
     expect(fixture.nativeElement.querySelector('#profile-media')).not.toBeNull();
     expect(fixture.nativeElement.querySelector('#profile-details')).not.toBeNull();
@@ -1169,7 +1173,7 @@ describe('OtherUserProfileViewComponent', () => {
     expect(intro.querySelector('.other-profile-page__bio-text')).toBeNull();
     expect(intro.querySelector('.other-profile-page__affinities')).toBeNull();
     expect(intro.querySelector('app-social-links-accordion')).not.toBeNull();
-    expect(fixture.nativeElement.querySelector('a[href="#profile-details"]')).not.toBeNull();
+    expect(fixture.nativeElement.querySelector('button[aria-controls="profile-details"]')).not.toBeNull();
   });
 
   it('não reserva um painel de apresentação quando não há dados textuais', () => {
@@ -1193,6 +1197,26 @@ describe('OtherUserProfileViewComponent', () => {
     expect(details.querySelector('#profile-about-heading')?.classList.contains('visually-hidden')).toBe(true);
     expect(details.querySelector('app-social-links-accordion')).not.toBeNull();
     expect(details.textContent).not.toContain('Sem apresentação');
+
+    const pages = TestBed.inject(PublicMediaOwnerPageQueryService);
+    const beforePhotos = vi.mocked(pages.loadPhotoPage$).mock.calls.length;
+    const beforeVideos = vi.mocked(pages.loadVideoPage$).mock.calls.length;
+    const about = fixture.nativeElement.querySelector('button[aria-controls="profile-details"]') as HTMLButtonElement;
+    about.click();
+    fixture.detectChanges();
+    expect(about.getAttribute('aria-pressed')).toBe('true');
+    expect(details.querySelector('#profile-about-heading')?.classList.contains('visually-hidden')).toBe(false);
+    expect(details.textContent).toContain('Nenhuma descrição disponível.');
+    expect(fixture.nativeElement.querySelector('#profile-media').hidden).toBe(true);
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).toBeNull();
+    expect(fixture.nativeElement.querySelector('app-profile-media-showcase')).toBeNull();
+    expect(pages.loadPhotoPage$).toHaveBeenCalledTimes(beforePhotos);
+    expect(pages.loadVideoPage$).toHaveBeenCalledTimes(beforeVideos);
+    expect(fixture.nativeElement.querySelector('.other-profile-page__hero')).not.toBeNull();
+    component.showTimeline();
+    fixture.detectChanges();
+    expect(about.getAttribute('aria-pressed')).toBe('false');
+    expect(fixture.nativeElement.querySelector('.other-profile-page__timeline')).not.toBeNull();
   });
 
   it('não inventa publicações nem repete segurança ou promoção de planos', () => {

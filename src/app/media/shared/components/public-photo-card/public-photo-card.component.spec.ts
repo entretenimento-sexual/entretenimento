@@ -313,6 +313,24 @@ describe('PublicPhotoCardComponent', () => {
     expect(fixture.debugElement.query(By.css('.feed-card-footer'))).toBeNull();
   });
 
+  it('usa a superfície compartilhada e exibe visualizações apenas quando informadas', () => {
+    expect(fixture.debugElement.query(By.css('.publication-card--feed'))).toBeTruthy();
+    expect(fixture.debugElement.query(By.css('.publication-card__views'))).toBeNull();
+
+    fixture.componentRef.setInput('photo', { ...photo, viewsCount: 0 });
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.publication-card__views')).nativeElement.textContent.trim()).toBe('0');
+
+    fixture.componentRef.setInput('photo', { ...photo, viewsCount: 42 });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Visualizações: 42');
+
+    fixture.componentRef.setInput('variant', 'profile');
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('.publication-card--feed'))).toBeNull();
+    expect(fixture.debugElement.query(By.css('.publication-card__views'))).toBeNull();
+  });
+
   it('mantém a mídia como botão acessível para abrir o visualizador', () => {
     const mediaButton = fixture.debugElement.query(
       By.css('.photo-card-link--feed')

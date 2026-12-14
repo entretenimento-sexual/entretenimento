@@ -1,10 +1,10 @@
 @let state = (state$ | async);
 @let items = state?.items || [];
-@let identity = (profileIdentity$ | async);
-@let ownerUid = (ownerUid$ | async);
-@let viewerUid = (viewerUid$ | async);
-
-<section #galleryContainer class="public-photos-page container-wide" aria-label="Galeria de fotos do perfil visitado">
+<section #galleryContainer class="public-photos-page container-wide" [class.public-photos-page--embedded]="embedded()" aria-label="Galeria de fotos do perfil visitado">
+  @if (!embedded()) {
+    @let identity = (profileIdentity$ | async);
+    @let ownerUid = (ownerUid$ | async);
+    @let viewerUid = (viewerUid$ | async);
   <!-- O título canônico permanece disponível a leitores de tela.
        Visualmente, a aba ativa já identifica a seção. -->
   <div class="visually-hidden">
@@ -52,6 +52,7 @@
       </nav>
     }
   </header>
+  }
 
   @if (state) {
     @switch (state.status) {
@@ -129,8 +130,12 @@
           </div>
         }
 
-        <p class="visually-hidden" aria-live="polite">
-          {{ state.items.length }} fotos carregadas neste perfil.
+        <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+          @if (state.loadingMore) {
+            Carregando a próxima página de fotos.
+          } @else if (!state.pageError) {
+            {{ state.items.length }} fotos carregadas neste perfil.
+          }
         </p>
       }
     }

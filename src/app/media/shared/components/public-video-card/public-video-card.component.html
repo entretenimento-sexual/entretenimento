@@ -5,6 +5,7 @@
   class="public-video-card app-card app-card--media"
   role="listitem"
   [class.public-video-card--feed]="mode === 'feed'"
+  [class.publication-card--feed]="mode === 'feed'"
   [class.public-video-card--highlight]="mode === 'highlight'"
   [class.public-video-card--profile]="mode === 'profile'"
 >
@@ -107,11 +108,14 @@
       {{ formatDuration(item.durationMs) }}
     </span>
 
-    <span class="public-video-card__views">
+    <span class="public-video-card__views" [class.publication-card__views]="mode === 'feed'">
       <i class="fas fa-eye" aria-hidden="true"></i>
       {{ formatCount(item.viewsCount) }}
     </span>
   </button>
+  @if (mode === 'feed') {
+    <span class="visually-hidden">Visualizações: {{ formatCount(item.viewsCount) }}</span>
+  }
 
   <div class="public-video-card__copy">
     @if (mode === 'profile') {

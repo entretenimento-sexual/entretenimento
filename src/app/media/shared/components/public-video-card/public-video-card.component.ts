@@ -34,7 +34,10 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
     PublicMediaRecommendationBadgeComponent,
   ],
   templateUrl: './public-video-card.component.html',
-  styleUrl: './public-video-card.component.css',
+  styleUrls: [
+    './public-video-card.component.css',
+    '../publication-card.feed.css',
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PublicVideoCardComponent {

@@ -1,6 +1,14 @@
 .app-public-media-viewer {
   --public-media-viewer-bg: #05070c;
+  --public-media-viewer-media-bg: #000;
   --public-media-viewer-control-bg: rgb(10 12 18 / 64%);
   --public-media-viewer-control-border: rgb(255 255 255 / 20%);
   --public-media-viewer-control-size: 44px;
+  --public-media-viewer-control-fg: #fff;
+  --public-media-viewer-control-radius: 50%;
+  --public-media-viewer-control-hover-bg: rgb(255 255 255 / 24%);
+  --public-media-viewer-control-hover-border: rgb(255 255 255 / 48%);
+  --public-media-viewer-control-outline: 3px solid #ff9ba9;
+  --public-media-viewer-control-outline-offset: 3px;
+  --public-media-viewer-owner-avatar-size: 36px;
 }

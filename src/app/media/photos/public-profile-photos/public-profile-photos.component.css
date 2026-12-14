@@ -7,6 +7,11 @@
   min-width: 0;
 }
 
+.public-photos-page.public-photos-page--embedded {
+  max-width: none;
+  padding: 0;
+}
+
 .public-photos-page {
   width: 100%;
   max-width: min(100%, 1480px);
@@ -152,8 +157,10 @@ a.visited-gallery-header__tab:focus-visible {
 
   .visited-gallery-header__tabs {
     width: 100%;
+    max-width: 100%;
     overflow-x: auto;
-    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
   }
 
   .visited-gallery-header__tab {
@@ -168,6 +175,7 @@ a.visited-gallery-header__tab:focus-visible {
   gap: clamp(8px, 1.2vw, 14px);
   align-items: start;
   min-width: 0;
+  max-width: 100%;
 }
 
 .photo-grid-item {
@@ -209,15 +217,22 @@ a.visited-gallery-header__tab:focus-visible {
   flex-direction: column;
   align-items: center;
   gap: 12px;
+  min-width: 0;
+  max-width: 100%;
   padding-block: 24px 8px;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .public-photos-pagination .app-action {
-  min-height: 44px;
-  max-width: 360px;
-  width: 100%;
+  min-height: max(48px, var(--tap-target, 44px));
+  min-width: 0;
+  max-width: 100%;
+  width: min(100%, 360px);
+  box-sizing: border-box;
   justify-content: center;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 @media (prefers-reduced-motion: reduce) {

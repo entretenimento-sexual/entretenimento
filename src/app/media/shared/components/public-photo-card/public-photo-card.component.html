@@ -6,6 +6,7 @@
   role="listitem"
   [class.photo-tile--cover]="item.isCover"
   [class.photo-tile--feed]="mode === 'feed'"
+  [class.publication-card--feed]="mode === 'feed'"
   [class.photo-tile--sponsored]="mode === 'sponsored'"
   [class.photo-tile--profile]="mode === 'profile'"
 >
@@ -21,8 +22,8 @@
             class="feed-card-avatar"
             [appProfileAvatar]="item.ownerPhotoURL"
             alt=""
-            width="32"
-            height="32"
+            width="36"
+            height="36"
             loading="lazy"
             decoding="async"
             referrerpolicy="no-referrer"
@@ -106,7 +107,16 @@
         <small>Abrir foto</small>
       </span>
     }
+    @if (mode === 'feed' && item.viewsCount != null) {
+      <span class="publication-card__views" aria-hidden="true">
+        <i class="fas fa-eye" aria-hidden="true"></i>
+        {{ item.viewsCount }}
+      </span>
+    }
   </button>
+  @if (mode === 'feed' && item.viewsCount != null) {
+    <span class="visually-hidden">Visualizações: {{ item.viewsCount }}</span>
+  }
 
   @if (mode !== 'feed') {
     <div

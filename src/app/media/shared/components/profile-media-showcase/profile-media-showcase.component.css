@@ -200,8 +200,15 @@
 }
 
 @container profile-media-mosaic (max-width: 340px) {
-  .profile-media-showcase__grid:not(.profile-media-showcase__grid--mosaic) {
-    grid-template-columns: 1fr;
+  /* The five-item preview must fit the same narrow surface as the regular grid. */
+  .profile-media-showcase__grid,
+  .profile-media-showcase__grid--mosaic {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .profile-media-showcase__grid--mosaic .profile-media-showcase__item:first-child {
+    grid-column: auto;
+    grid-row: auto;
   }
 }
 

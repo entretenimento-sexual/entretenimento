@@ -81,6 +81,8 @@ import { isPublicVideoItem, type IPublicProfileMediaItem } from 'src/app/core/in
 import type { IPublicVideoItem } from 'src/app/core/interfaces/media/i-public-video-item';
 import { PublicPhotoCardComponent } from 'src/app/media/shared/components/public-photo-card/public-photo-card.component';
 import { PublicVideoCardComponent } from 'src/app/media/shared/components/public-video-card/public-video-card.component';
+import { PublicProfilePhotosComponent } from 'src/app/media/photos/public-profile-photos/public-profile-photos.component';
+import { PublicProfileVideosComponent } from 'src/app/media/videos/public-profile-videos/public-profile-videos.component';
 import { PublicProfileTimelineViewerService } from 'src/app/media/shared/services/public-profile-timeline-viewer.service';
 
 interface FriendshipInteractionState {
@@ -97,6 +99,7 @@ interface FriendshipInteractionState {
 
 const DEFAULT_PROFILE_PHOTO_URL = 'assets/imagem-padrao.webp';
 import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar.directive';
+import { ProfileSectionKeyboardDirective } from './profile-section-keyboard.directive';
 
 @Component({
   selector: 'app-other-user-profile-view',
@@ -107,6 +110,7 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
   providers: [VisitedProfileFriendshipFacade, VisitedProfileInteractionOrchestrator, VisitedProfileIntentContextFacade, VisitedProfileBootstrapOrchestrator, VisitedProfileAffinityPresenter, VisitedProfileTimelineFacade],
   imports: [
     ProfileAvatarDirective,
+    ProfileSectionKeyboardDirective,
     CommonModule,
     RouterModule,
     MatMenuModule,
@@ -114,6 +118,8 @@ import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar
     ProfileMediaShowcaseComponent,
     PublicPhotoCardComponent,
     PublicVideoCardComponent,
+    PublicProfilePhotosComponent,
+    PublicProfileVideosComponent,
     SocialLinksAccordionComponent,
     ProfileOfficialCommunitiesComponent,
     ContentStateComponent,
@@ -136,7 +142,10 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   private readonly failedTimelinePosters = new WeakSet<IPublicVideoItem>();
   readonly timelineOpening$ = new BehaviorSubject(false);
   readonly timelineViewerUid$: Observable<string | null>;
-  readonly timelineSelected$ = new BehaviorSubject(true);
+  readonly selectedSection$ = new BehaviorSubject<'publications' | 'media' | 'photos' | 'videos' | 'about'>('publications');
+  readonly timelineSelected$ = this.selectedSection$.pipe(
+    map(section => section === 'publications'), distinctUntilChanged()
+  );
   readonly timelineState$: Observable<VisitedProfileTimelineState>;
 
   readonly friendshipInteractionState$: Observable<FriendshipInteractionState>;
@@ -269,7 +278,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     this.viewedProfileUid$.next(null);
     if (previousTargetUid !== targetUid) {
       this.optimisticBlockTarget$.next(null);
-      this.timelineSelected$.next(true);
+      this.selectedSection$.next('publications');
     }
     this.markView();
 
@@ -298,8 +307,8 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   }
 
   ngOnDestroy(): void {
-    this.timelineSelected$.next(false);
-    this.timelineSelected$.complete();
+    this.selectedSection$.next('about');
+    this.selectedSection$.complete();
     this.timelineOpening$.complete();
     this.profileRefreshSubject.complete();
     this.viewedProfileUid$.complete();
@@ -309,8 +318,11 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
     this.blockActionBusy$.complete();
   }
 
-  showTimeline(): void { this.timelineSelected$.next(true); }
-  showMediaShowcase(): void { this.timelineSelected$.next(false); }
+  showTimeline(): void { this.selectedSection$.next('publications'); }
+  showMediaShowcase(): void { this.selectedSection$.next('media'); }
+  showPhotos(): void { this.selectedSection$.next('photos'); }
+  showVideos(): void { this.selectedSection$.next('videos'); }
+  showAbout(): void { this.selectedSection$.next('about'); }
   loadMoreTimeline(): void { this.timeline.loadMore(); }
   retryTimeline(): void { this.timeline.retry(); }
 
@@ -338,7 +350,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
   }
 
   openTimelineMedia(item: IPublicProfileMediaItem): void {
-    if (!this.timelineSelected$.value || this.timelineOpening$.value ||
+    if (this.selectedSection$.value !== 'publications' || this.timelineOpening$.value ||
         item.ownerUid !== this.viewedProfileUid$.value) return;
 
     this.timelineOpening$.next(true);

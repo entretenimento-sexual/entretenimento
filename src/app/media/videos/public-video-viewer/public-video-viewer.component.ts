@@ -191,6 +191,15 @@ export class PublicVideoViewerComponent {
   @ViewChild('videoPlayer')
   private videoPlayer?: ElementRef<HTMLVideoElement>;
 
+  @ViewChild('viewerCloseButton')
+  private viewerCloseButton?: ElementRef<HTMLButtonElement>;
+
+  @ViewChild('commentsPanelTrigger')
+  private commentsPanelTrigger?: ElementRef<HTMLButtonElement>;
+
+  @ViewChild('ratingsPanelTrigger')
+  private ratingsPanelTrigger?: ElementRef<HTMLButtonElement>;
+
   @ViewChild(PublicVideoPlaybackFeedbackDirective)
   private playbackFeedback?: PublicVideoPlaybackFeedbackDirective;
 
@@ -711,6 +720,9 @@ export class PublicVideoViewerComponent {
       );
       return;
     }
+    if (!this.commentsExpanded()) {
+      this.ratingsExpanded.set(false);
+    }
     this.commentsExpanded.update((value) => !value);
   }
 
@@ -721,7 +733,26 @@ export class PublicVideoViewerComponent {
       );
       return;
     }
+    if (!this.ratingsExpanded()) {
+      this.commentsExpanded.set(false);
+    }
     this.ratingsExpanded.update((value) => !value);
+  }
+
+  closeActivePanel(): void {
+    const commentsOpen = this.commentsExpanded();
+    if (!commentsOpen && !this.ratingsExpanded()) return;
+
+    const trigger = (commentsOpen ? this.commentsPanelTrigger : this.ratingsPanelTrigger)?.nativeElement;
+    this.commentsExpanded.set(false);
+    this.ratingsExpanded.set(false);
+
+    // Restore focus before Angular removes the focused panel from the DOM.
+    if (trigger?.isConnected && !trigger.disabled) {
+      trigger.focus();
+    } else {
+      this.viewerCloseButton?.nativeElement.focus();
+    }
   }
 
   toggleLike(): void {

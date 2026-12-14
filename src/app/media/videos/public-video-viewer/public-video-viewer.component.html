@@ -112,6 +112,7 @@
             <button
               type="button"
               class="public-video-viewer__close"
+              #viewerCloseButton
               cdkFocusInitial
               (click)="close()"
               aria-label="Fechar visualizador de vídeo"
@@ -169,10 +170,11 @@
             <button
               type="button"
               class="public-video-viewer__interaction"
+              #commentsPanelTrigger
               [class.public-video-viewer__interaction--active]="commentsExpanded()"
               [attr.aria-expanded]="commentsExpanded()"
               [attr.aria-label]="'Comentários. ' + commentsCount + ' comentários'"
-              aria-controls="public-video-comments"
+              [attr.aria-controls]="commentsExpanded() ? 'public-video-comments' : null"
               (click)="toggleComments()"
             >
               <span class="public-video-viewer__interaction-icon">
@@ -186,10 +188,11 @@
             <button
               type="button"
               class="public-video-viewer__interaction"
+              #ratingsPanelTrigger
               [class.public-video-viewer__interaction--active]="ratingsExpanded()"
               [attr.aria-expanded]="ratingsExpanded()"
               [attr.aria-label]="ratingSummaryLabel(ratingSummary)"
-              aria-controls="public-video-ratings"
+              [attr.aria-controls]="ratingsExpanded() ? 'public-video-ratings' : null"
               (click)="toggleRatings()"
             >
               <span class="public-video-viewer__interaction-icon">
@@ -259,7 +262,7 @@
             <button
               type="button"
               class="public-video-viewer__panel-close"
-              (click)="commentsExpanded() ? toggleComments() : toggleRatings()"
+              (click)="closeActivePanel()"
               [attr.aria-label]="commentsExpanded() ? 'Fechar comentários' : 'Fechar avaliação'"
             >
               <i class="fas fa-xmark" aria-hidden="true"></i>
@@ -288,7 +291,7 @@
               @if (!viewerIsOwner) {
                 <div
                   class="public-video-viewer__rating-options"
-                  role="radiogroup"
+                  role="group"
                   aria-label="Nota de 1 a 5"
                 >
                   @for (option of ratingOptions; track option) {

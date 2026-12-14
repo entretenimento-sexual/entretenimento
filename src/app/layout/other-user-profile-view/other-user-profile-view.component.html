@@ -186,8 +186,11 @@
       }
     </article>
 
-    @let timelineSelected = (timelineSelected$ | async) === true;
-    <nav class="other-profile-page__sections" aria-label="Seções do perfil visitado">
+    @let selectedSection = selectedSection$ | async;
+    @let timelineSelected = selectedSection === 'publications';
+    @let aboutSelected = selectedSection === 'about';
+    @let gallerySelected = selectedSection === 'photos' || selectedSection === 'videos';
+    <nav class="other-profile-page__sections" aria-label="Seções do perfil visitado" appProfileSectionKeyboard>
       <button type="button" class="other-profile-page__section-link"
         [class.other-profile-page__section-link--active]="timelineSelected"
         [attr.aria-pressed]="timelineSelected" aria-controls="profile-media"
@@ -196,36 +199,49 @@
         <span>Publicações</span>
       </button>
       <button type="button" class="other-profile-page__section-link"
-        [class.other-profile-page__section-link--active]="!timelineSelected"
-        [attr.aria-pressed]="!timelineSelected" aria-controls="profile-media"
+        [class.other-profile-page__section-link--active]="selectedSection === 'media'"
+        [attr.aria-pressed]="selectedSection === 'media'" aria-controls="profile-media"
         (click)="showMediaShowcase()">
         <i class="fas fa-th-large" aria-hidden="true"></i>
         <span>Mídias</span>
       </button>
-      <a class="other-profile-page__section-link" [routerLink]="['/media', 'perfil', uid, 'fotos-publicas']">
+      <button type="button" class="other-profile-page__section-link"
+        [class.other-profile-page__section-link--active]="selectedSection === 'photos'"
+        [attr.aria-pressed]="selectedSection === 'photos'" aria-controls="profile-media"
+        (click)="showPhotos()">
         <i class="fas fa-images" aria-hidden="true"></i>
         <span>Fotos</span>
-      </a>
-      <a class="other-profile-page__section-link" [routerLink]="['/media', 'perfil', uid, 'videos-publicos']">
+      </button>
+      <button type="button" class="other-profile-page__section-link"
+        [class.other-profile-page__section-link--active]="selectedSection === 'videos'"
+        [attr.aria-pressed]="selectedSection === 'videos'" aria-controls="profile-media"
+        (click)="showVideos()">
         <i class="fas fa-film" aria-hidden="true"></i>
         <span>Vídeos</span>
-      </a>
-      <a href="#profile-details" class="other-profile-page__section-link">
+      </button>
+      <button type="button" class="other-profile-page__section-link"
+        [class.other-profile-page__section-link--active]="aboutSelected"
+        [attr.aria-pressed]="aboutSelected" aria-controls="profile-details"
+        (click)="showAbout()">
         <i class="fas fa-circle-info" aria-hidden="true"></i>
         <span>Sobre</span>
-      </a>
+      </button>
     </nav>
 
 
     <div
       class="other-profile-page__content"
+      [class.other-profile-page__content--about]="aboutSelected"
+      [class.other-profile-page__content--gallery]="gallerySelected"
       [class.other-profile-page__content--with-details]="hasDescription || publishedPreferenceGroups.length > 0 || profile.distanciaKm != null"
     >
       <main
         id="profile-media"
         class="other-profile-page__main"
         aria-label="Mídias do perfil"
+        [hidden]="aboutSelected"
       >
+        @if (!aboutSelected) {
         @if (friendshipInteractionState$ | async; as mediaRelation) {
           @if (mediaRelation.statusVerified && !mediaRelation.blockedByViewer) {
             @if (timelineSelected) {
@@ -289,6 +305,18 @@
               } @else {
                 <app-content-state state="loading" message="Carregando publicações..." [compact]="true" />
               }
+            } @else if (selectedSection === 'photos') {
+              @defer (when selectedSection === 'photos') {
+                <app-public-profile-photos [embedded]="true" />
+              } @placeholder {
+                <app-content-state state="loading" message="Carregando fotos." />
+              }
+            } @else if (selectedSection === 'videos') {
+              @defer (when selectedSection === 'videos') {
+                <app-public-profile-videos [embedded]="true" />
+              } @placeholder {
+                <app-content-state state="loading" message="Carregando vídeos." />
+              }
             } @else {
             <app-profile-media-showcase
           [ownerUid]="uid || ''"
@@ -312,22 +340,24 @@
         } @else {
           <app-content-state state="loading" message="Carregando conteúdo do perfil..." [compact]="true" />
         }
+        }
       </main>
 
       <aside
         class="other-profile-page__sidebar"
+        [hidden]="gallerySelected"
         aria-label="Informações do perfil"
       >
         <section
           id="profile-details"
           class="other-profile-page__introduction app-card app-card--flat"
-          [class.other-profile-page__introduction--links-only]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
+          [class.other-profile-page__introduction--links-only]="!aboutSelected && !hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
           aria-labelledby="profile-about-heading"
         >
           <header class="other-profile-page__about-header">
             <h2
               id="profile-about-heading"
-              [class.visually-hidden]="!hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
+              [class.visually-hidden]="!aboutSelected && !hasDescription && publishedPreferenceGroups.length === 0 && profile.distanciaKm == null"
             >Sobre</h2>
             @if (profile.distanciaKm !== null && profile.distanciaKm !== undefined) {
               <p class="other-profile-page__location">
@@ -340,6 +370,8 @@
 
           @if (hasDescription) {
             <p class="other-profile-page__bio-text">{{ profile.descricao }}</p>
+          } @else if (aboutSelected) {
+            <app-content-state state="empty" message="Nenhuma descrição disponível." [compact]="true" [minimal]="true" />
           }
 
           @if (publishedPreferenceGroups.length > 0) {

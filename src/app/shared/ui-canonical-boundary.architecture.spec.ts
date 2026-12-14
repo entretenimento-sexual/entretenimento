@@ -1919,14 +1919,45 @@ describe('Canonical UI boundary', () => {
     );
     expect(photoBase).not.toContain('.feed-card-footer {');
 
-    expect(photoFeed).toContain(
+    expect(photoFeed).not.toContain(
       '.photo-tile--feed,\n.photo-tile--feed.app-card'
     );
-    expect(photoFeed).toContain('.feed-card-header {');
+    expect(photoFeed).not.toContain('.feed-card-header {');
     expect(photoFeed).toContain(
       '.photo-card-link--feed,\n.photo-card-link--feed.app-media-frame'
     );
-    expect(photoFeed).toContain('.feed-card-footer {');
+    expect(photoFeed).not.toContain('.feed-card-footer {');
+
+    const publicationFeed = source(
+      'src/app/media/shared/components/publication-card.feed.css'
+    );
+    const cardRoot = publicationFeed.split('.publication-card--feed.app-card {')[1]?.split('}')[0] ?? '';
+    expect(cardRoot).toContain('border: 1px solid var(--surface-border,');
+    expect(cardRoot).toContain('border-radius: 1rem;');
+    expect(cardRoot).toContain('background: var(--surface-color,');
+    expect(cardRoot).toContain('overflow: hidden;');
+    expect(publicationFeed).toContain(
+      '.publication-card--feed :is(.feed-card-header, .public-video-card__header) {'
+    );
+    expect(publicationFeed).toContain(
+      '.publication-card--feed :is(.feed-card-footer, .public-video-card__copy) {'
+    );
+    expect(publicationFeed).toContain(
+      '.publication-card--feed :is(.feed-card-avatar, .public-video-card__avatar) {'
+    );
+    expect(publicationFeed).toMatch(
+      /\.publication-card--feed :is\(\.photo-card-link--feed, \.public-video-card__preview\) img\s*\{[^}]*object-fit:\s*contain;/u
+    );
+    expect(publicationFeed).toContain(
+      '.publication-card--feed :is(.feed-card-owner, .public-video-card__owner):focus-visible {'
+    );
+    for (const kind of ['photo', 'video']) {
+      const component = `src/app/media/shared/components/public-${kind}-card/public-${kind}-card.component`;
+      const styles = source(`${component}.ts`);
+      const template = source(`${component}.html`);
+      expect(styles).toContain("'../publication-card.feed.css'");
+      expect(template).toContain('[class.publication-card--feed]="mode === \'feed\'"');
+    }
   });
 
   it('mantém o viewer social de vídeo sem segunda autoridade de interações', () => {

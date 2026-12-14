@@ -71,7 +71,7 @@ describe('observeVisualViewportHeight', () => {
 describe('Layout shell: área útil do Chat', () => {
   it('restringe o token ao Chat e a aplicação da altura às telas móveis', () => {
     const source = (name: string) => readFileSync(resolve(process.cwd(),
-      'src/app/layout/layout-shell', name), 'utf8');
+      'src/app/layout/layout-shell', name), 'utf8').replace(/\r\n/g, '\n');
     const html = source('layout-shell.component.html');
     const css = source('layout-shell.component.css');
     expect(html).toContain('[class.auth-shell--visual-viewport]="vm.isChatLayout && visualViewportHeight !== null"');

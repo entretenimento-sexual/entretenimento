@@ -13,6 +13,7 @@ import {
   OnInit,
   inject,
   signal,
+  input,
 } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { ActivatedRoute, RouterModule } from '@angular/router';
@@ -114,6 +115,7 @@ const PUBLIC_VIDEO_RENDER_WINDOW_STEP = 12;
   changeDetection: ChangeDetectionStrategy.OnPush,
 })
 export class PublicProfileVideosComponent implements OnInit {
+  readonly embedded = input(false);
   @ViewChild('videoGallery') private videoGallery?: ElementRef<HTMLElement>;
 
   private readonly route = inject(ActivatedRoute);
@@ -493,6 +495,7 @@ export class PublicProfileVideosComponent implements OnInit {
           items: state.items,
           startIndex: index,
           source: 'profile',
+          ...(this.embedded() ? { closeOnUnsubscribe: true } : {}),
           profileContinuationCursor: this.galleryCursor,
         }).pipe(
           catchError((error: unknown) => {

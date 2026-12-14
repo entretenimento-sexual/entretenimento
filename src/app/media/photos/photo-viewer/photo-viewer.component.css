@@ -62,7 +62,7 @@ text-decoration: none;
 
 /* O componente comum governa avatar, nickname, classificacao e localizacao. */
 .viewer-owner-identity {
-  --public-user-identity-avatar-size: 32px;
+  --public-user-identity-avatar-size: var(--public-media-viewer-owner-avatar-size);
   --public-user-identity-name-size: 0.78rem;
   --public-user-identity-meta-size: 0.62rem;
   --public-user-identity-gap: 8px;
@@ -112,10 +112,13 @@ letter-spacing: 0.04em;
 .viewer-close-btn {
 width: var(--public-media-viewer-control-size);
 height: var(--public-media-viewer-control-size);
+display: grid;
+place-items: center;
+padding: 0;
 border: 1px solid var(--public-media-viewer-control-border);
-border-radius: 999px;
+border-radius: var(--public-media-viewer-control-radius);
 background: var(--public-media-viewer-control-bg);
-color: #fff;
+color: var(--public-media-viewer-control-fg);
 font: inherit;
 font-size: 0.92rem;
 font-weight: 900;
@@ -124,7 +127,8 @@ cursor: pointer;
 
 .viewer-close-btn:hover,
 .viewer-close-btn:focus-visible {
-background: rgb(255 255 255 / 24%);
+border-color: var(--public-media-viewer-control-hover-border);
+background: var(--public-media-viewer-control-hover-bg);
 }
 
 .viewer-shell {
@@ -144,7 +148,7 @@ background: rgb(255 255 255 / 24%);
   display: grid;
   place-items: center;
   overflow: hidden;
-  background: #030406;
+  background: var(--public-media-viewer-media-bg);
 }
 
 .viewer-media-frame {
@@ -186,14 +190,14 @@ pointer-events: auto;
 position: absolute;
 top: 50%;
 z-index: 4;
-width: 46px;
-height: 46px;
+width: var(--public-media-viewer-control-size);
+height: var(--public-media-viewer-control-size);
 display: grid;
 place-items: center;
-border: 1px solid rgb(255 255 255 / 18%);
-border-radius: 999px;
-background: rgb(20 20 20 / 72%);
-color: #fff;
+border: 1px solid var(--public-media-viewer-control-border);
+border-radius: var(--public-media-viewer-control-radius);
+background: var(--public-media-viewer-control-bg);
+color: var(--public-media-viewer-control-fg);
 font: inherit;
 font-size: 2rem;
 font-weight: 300;
@@ -204,17 +208,17 @@ transform: translateY(-50%);
 }
 
 .viewer-nav-btn--prev {
-left: clamp(10px, 1.6vw, 24px);
+left: max(clamp(10px, 1.6vw, 24px), env(safe-area-inset-left));
 }
 
 .viewer-nav-btn--next {
-right: clamp(10px, 1.6vw, 24px);
+right: max(clamp(10px, 1.6vw, 24px), env(safe-area-inset-right));
 }
 
 .viewer-nav-btn:hover,
 .viewer-nav-btn:focus-visible {
-background: rgb(255 255 255 / 20%);
-transform: translateY(-50%) scale(1.04);
+border-color: var(--public-media-viewer-control-hover-border);
+background: var(--public-media-viewer-control-hover-bg);
 }
 
 .viewer-nav-btn:disabled {
@@ -576,6 +580,12 @@ outline: var(--focus-ring);
 outline-offset: var(--focus-offset);
 }
 
+.viewer-close-btn:focus-visible,
+.viewer-nav-btn:focus-visible {
+outline: var(--public-media-viewer-control-outline);
+outline-offset: var(--public-media-viewer-control-outline-offset);
+}
+
 @media (hover: none) {
 .comment-actions {
 opacity: 1;
@@ -612,8 +622,6 @@ max-height: none;
   }
 
   .viewer-nav-btn {
-    width: 44px;
-    height: 44px;
     font-size: 1.7rem;
   }
 }
@@ -644,17 +652,15 @@ padding: 8px 12px;
 }
 
 .viewer-nav-btn {
-width: var(--public-media-viewer-control-size);
-height: var(--public-media-viewer-control-size);
 font-size: 1.65rem;
 }
 
 .viewer-nav-btn--prev {
-left: 8px;
+left: max(8px, env(safe-area-inset-left));
 }
 
 .viewer-nav-btn--next {
-right: 8px;
+right: max(8px, env(safe-area-inset-right));
 }
 
 .comment-header,

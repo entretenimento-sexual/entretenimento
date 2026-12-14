@@ -56,7 +56,14 @@ export class PublicPhotoViewerLauncherService {
     request: OpenPublicPhotoViewerRequest
   ): Observable<IPublicMediaViewerHandoffResult | undefined> {
     return this.openDialog$(request).pipe(
-      switchMap((dialogRef) => dialogRef.afterClosed().pipe(take(1)))
+      switchMap((dialogRef) => dialogRef.afterClosed().pipe(
+        take(1),
+        finalize(() => {
+          if (request.closeOnUnsubscribe && dialogRef.getState() === MatDialogState.OPEN) {
+            dialogRef.close();
+          }
+        })
+      ))
     );
   }
 

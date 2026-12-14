@@ -7,6 +7,7 @@
 
 .other-profile-page {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: clamp(0.55rem, 1vw, 0.85rem);
   width: min(100%, var(--content-wide, 1360px));
   container: visited-profile / inline-size;
@@ -309,6 +310,8 @@
   align-items: stretch;
   flex-wrap: wrap;
   gap: clamp(0.1rem, 0.5vw, 0.4rem);
+  min-inline-size: 0;
+  max-inline-size: 100%;
   min-height: var(--tap-target, 44px);
   border-bottom: 1px solid var(--surface-border, rgb(255 255 255 / 14%));
 }
@@ -399,12 +402,6 @@
   font-weight: 780;
 }
 
-.other-profile-page__intro-empty {
-  margin: 0;
-  color: color-mix(in oklab, var(--text-color, #f5f7fb) 58%, transparent);
-  font-size: 0.84rem;
-  line-height: 1.5;
-}
 
 .other-profile-page__affinities-grid {
   display: grid;
@@ -482,6 +479,35 @@
   .other-profile-page__content--with-details .other-profile-page__affinities-grid {
     grid-template-columns: minmax(0, 1fr);
   }
+}
+
+.other-profile-page__content--about {
+  grid-template-areas: "sidebar";
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.other-profile-page__content--gallery {
+  grid-template-areas: "main";
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.other-profile-page__sidebar[hidden],
+.other-profile-page__main[hidden] {
+  display: none;
+}
+
+.other-profile-page__content--about .other-profile-page__sidebar {
+  grid-template-columns: minmax(0, 1fr);
+  inline-size: 100%;
+  max-inline-size: var(--content-feed, 704px);
+  justify-self: center;
+}
+
+.other-profile-page__content--about .other-profile-page__introduction {
+  padding: var(--space-3, 16px);
+  border: 1px solid var(--surface-border);
+  border-radius: 0.8rem;
+  background: var(--surface-color);
 }
 
 .other-profile-page__panel {
@@ -606,8 +632,17 @@ app-profile-media-showcase {
 
   .other-profile-page__actions > .app-action {
     flex: 0 1 auto;
-    min-width: 9rem;
+    min-width: min(9rem, 100%);
+    max-width: 100%;
+    box-sizing: border-box;
     width: auto;
+    white-space: normal;
+  }
+
+  .other-profile-page__actions > .app-action > span {
+    min-width: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 
@@ -625,11 +660,16 @@ app-profile-media-showcase {
     overflow-x: auto;
     overscroll-behavior-inline: contain;
     scrollbar-width: thin;
+    scroll-padding-inline: 0.25rem;
   }
 
   .other-profile-page__section-link {
     flex: 0 0 auto;
-    white-space: nowrap;
+    box-sizing: border-box;
+    min-inline-size: var(--tap-target, 44px);
+    max-inline-size: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
   }
 }
 

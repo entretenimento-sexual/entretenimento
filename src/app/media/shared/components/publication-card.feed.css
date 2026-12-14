@@ -1,0 +1,158 @@
+/* Contrato visual compartilhado das publicações de foto e vídeo no feed.
+   Variantes de galeria, destaque e patrocinado não são abrangidas. */
+.publication-card--feed.app-card {
+  min-width: 0;
+  overflow: hidden;
+  border: 1px solid var(--surface-border, rgb(255 255 255 / 12%));
+  border-radius: 1rem;
+  background: var(--surface-color, #101925);
+  color: var(--text-color, #f5f7fb);
+  box-shadow: none;
+  transform: none;
+  transition: none;
+}
+
+.publication-card--feed.app-card:hover,
+.publication-card--feed.app-card:focus-within {
+  transform: none;
+  box-shadow: none;
+}
+
+.publication-card--feed :is(.feed-card-header, .public-video-card__header) {
+  padding: 0.7rem 0.75rem 0.62rem;
+  border: 0;
+}
+
+.publication-card--feed :is(.feed-card-owner, .public-video-card__owner) {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  min-height: var(--tap-target, 44px);
+  color: inherit;
+  text-decoration: none;
+}
+
+.publication-card--feed :is(.feed-card-owner, .public-video-card__owner):focus-visible {
+  outline: var(--focus-ring, 2px solid currentColor);
+  outline-offset: -2px;
+  border-radius: 0.4rem;
+}
+
+.publication-card--feed :is(.feed-card-avatar, .public-video-card__avatar) {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 2.25rem;
+  height: 2.25rem;
+  overflow: hidden;
+  border: 1px solid var(--surface-border, rgb(255 255 255 / 12%));
+  border-radius: 50%;
+  object-fit: cover;
+}
+
+.publication-card--feed :is(.feed-card-avatar--fallback, .public-video-card__avatar--fallback) {
+  background: color-mix(in oklab, var(--primary-color, #ff7070) 12%, var(--surface-color, #101925));
+  color: inherit;
+  font-size: 0.78rem;
+  font-weight: 850;
+}
+
+.publication-card--feed :is(.feed-card-owner__identity, .public-video-card__identity) {
+  display: grid;
+  min-width: 0;
+  gap: 0.12rem;
+}
+
+.publication-card--feed :is(.feed-card-owner__identity, .public-video-card__identity) strong {
+  min-width: 0;
+  overflow: hidden;
+  font-size: 0.82rem;
+  font-weight: 790;
+  line-height: 1.25;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.publication-card--feed :is(.feed-card-time, .public-video-card__identity time) {
+  color: var(--text-secondary, #b6c0cd);
+  font-size: 0.7rem;
+  line-height: 1.3;
+}
+
+.publication-card--feed .feed-card-caption {
+  padding: 0 0.75rem 0.62rem;
+  overflow-wrap: anywhere;
+}
+
+.publication-card--feed :is(.photo-card-link--feed, .public-video-card__preview) img {
+  object-fit: contain;
+  transform: none;
+}
+
+.publication-card--feed :is(.photo-card-link--feed, .public-video-card__preview):is(:hover, :focus-visible) img {
+  transform: none;
+  filter: none;
+}
+
+.publication-card--feed .publication-card__views {
+  position: absolute;
+  right: 0.48rem;
+  bottom: 0.5rem;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.22rem;
+  min-height: 1.35rem;
+  padding: 0.18rem 0.4rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 72%);
+  color: #fff;
+  font-size: 0.64rem;
+  font-weight: 760;
+  line-height: 1;
+  pointer-events: none;
+}
+
+.publication-card--feed :is(.feed-card-footer, .public-video-card__copy) {
+  min-width: 0;
+  padding: 0.7rem 0.75rem 0.75rem;
+}
+
+.publication-card--feed :is(.feed-card-footer__metrics, .public-video-card__metrics) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+  color: var(--text-secondary, #b6c0cd);
+  font-size: 0.7rem;
+}
+
+.publication-card--feed :is(.feed-card-footer__metrics > span, .public-video-card__metrics > span) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+}
+
+@media (max-width: 700px) {
+  .publication-card--feed.app-card {
+    border-radius: 0.9rem;
+  }
+
+  .publication-card--feed :is(.feed-card-header, .public-video-card__header, .feed-card-footer, .public-video-card__copy, .feed-card-caption) {
+    padding-inline: 0.7rem;
+  }
+}
+
+:host-context(html.high-contrast) .publication-card--feed.app-card {
+  border-color: currentColor !important;
+  box-shadow: none !important;
+}
+
+:host-context(html.high-contrast) .publication-card--feed .publication-card__views {
+  border: 1px solid currentColor;
+  background: var(--background-color);
+  color: var(--text-color);
+}

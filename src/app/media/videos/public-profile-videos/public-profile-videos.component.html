@@ -1,9 +1,10 @@
 @let viewerUid = (viewerUid$ | async);
-@let profileIdentity = (profileIdentity$ | async);
 @let galleryOwnerUid = (ownerUid$ | async);
 
 @if (state$ | async; as state) {
-  <section class="public-videos-page" aria-label="Vídeos do perfil">
+  <section class="public-videos-page" [class.public-videos-page--embedded]="embedded()" aria-label="Vídeos do perfil">
+    @if (!embedded()) {
+      @let profileIdentity = (profileIdentity$ | async);
     <!-- Uma única identificação visual: a aba Vídeos.
          O PageHeader canônico continua acessível como h1. -->
     <div class="visually-hidden">
@@ -57,8 +58,9 @@
         </span>
       </nav>
     }
+    }
 
-    @if ((requestedVideoId$ | async) && galleryOwnerUid) {
+    @if (!embedded() && (requestedVideoId$ | async) && galleryOwnerUid) {
       <a
         class="public-videos-page__gallery-return app-action app-action--ghost"
         [routerLink]="['/media/perfil', galleryOwnerUid, 'videos-publicos']"
@@ -204,16 +206,16 @@
                 <span>Carregar mais vídeos</span>
               }
             </button>
-
-            <p class="visually-hidden" aria-live="polite" aria-atomic="true">
-              @if (state.loadingMore) {
-                Carregando a próxima página de vídeos.
-              } @else {
-                {{ state.items.length }} vídeos carregados.
-              }
-            </p>
           </div>
         }
+
+        <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+          @if (state.loadingMore) {
+            Carregando a próxima página de vídeos.
+          } @else {
+            {{ state.items.length }} vídeos carregados.
+          }
+        </p>
       }
     }
   </section>

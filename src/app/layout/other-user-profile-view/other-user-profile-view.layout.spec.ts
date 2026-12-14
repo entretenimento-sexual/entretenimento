@@ -64,12 +64,19 @@ describe('perfil público visitado: composição editorial', () => {
     expect(html).toContain('{{ profile.descricao }}');
     expect(html).toContain('class="other-profile-page__sections"');
     expect(html).toContain('[attr.aria-pressed]="timelineSelected"');
-    expect(html).toContain('[attr.aria-pressed]="!timelineSelected"');
-    expect(html.match(/aria-controls="profile-media"/gu)).toHaveLength(2);
+    expect(html).toContain('[attr.aria-pressed]="selectedSection === \'media\'"');
+    expect(html.match(/aria-controls="profile-media"/gu)).toHaveLength(4);
     expect(html).not.toContain('other-profile-page__media-switch');
-    expect(html).toContain("['/media', 'perfil', uid, 'fotos-publicas']");
-    expect(html).toContain("['/media', 'perfil', uid, 'videos-publicos']");
-    expect(html).toContain('href="#profile-details"');
+    expect(html).toContain('(click)="showPhotos()"');
+    expect(html).toContain('(click)="showVideos()"');
+    expect(html).toContain('<app-public-profile-photos [embedded]="true" />');
+    expect(html).toContain('<app-public-profile-videos [embedded]="true" />');
+    expect(css).toContain('.other-profile-page__content--gallery');
+    expect(html).toContain('[attr.aria-pressed]="aboutSelected" aria-controls="profile-details"');
+    expect(html).toContain('(click)="showAbout()"');
+    expect(html).toContain('@if (!aboutSelected)');
+    expect(html).toContain('[hidden]="aboutSelected"');
+    expect(css).toContain('.other-profile-page__content--about');
     expect(html).toContain('id="profile-media"');
     expect(html).toContain('id="profile-details"');
     expect(css).toContain('min-height: var(--tap-target, 44px)');
@@ -184,8 +191,8 @@ describe('perfil público visitado: composição editorial', () => {
     expect(mosaicHtml).toContain('message="Nenhuma mídia para mostrar."');
     expect(mosaicHtml).toContain("'Mídias de ' + profileName()");
     expect(mosaicHtml).not.toContain('Mídias públicas');
-    // Preservar nomes internos das rotas: não são textos exibidos.
-    expect(html).toContain("'fotos-publicas'");
+    // Reutilizar as galerias reais, sem duplicar o cabeçalho do perfil.
+    expect(html).toContain('<app-public-profile-photos [embedded]="true" />');
   });
 
   it('mantém mídias antes de Sobre e preserva os links sociais na ausência de bio', () => {

@@ -3,6 +3,11 @@
   min-width: 0;
 }
 
+.public-videos-page.public-videos-page--embedded {
+  width: 100%;
+  padding: 0;
+}
+
 .public-videos-page {
   width: min(100%, 1480px);
   min-width: 0;
@@ -123,8 +128,10 @@ a.public-videos-page__tab:focus-visible {
 
 @container public-videos-gallery (max-width: 540px) {
   .public-videos-page__tabs {
+    max-width: 100%;
     overflow-x: auto;
-    scrollbar-width: none;
+    overscroll-behavior-inline: contain;
+    scrollbar-width: thin;
   }
 
   .public-videos-page__tab {
@@ -135,8 +142,10 @@ a.public-videos-page__tab:focus-visible {
 
 .videos-grid {
   display: grid;
-  grid-template-columns: 1fr;
+  grid-template-columns: minmax(0, 1fr);
   gap: 14px;
+  min-width: 0;
+  max-width: 100%;
   scroll-margin-block-start: clamp(12px, 3vw, 28px);
 }
 
@@ -151,16 +160,23 @@ a.public-videos-page__tab:focus-visible {
   justify-items: center;
   gap: 8px;
   width: 100%;
+  min-width: 0;
   max-width: 720px;
   margin-inline: auto;
   padding: clamp(20px, 4vw, 32px) 0 4px;
+  overflow-wrap: anywhere;
 }
 
 .gallery-pagination .app-action {
   width: min(100%, 360px);
-  min-height: 48px;
+  min-height: max(48px, var(--tap-target, 44px));
+  min-width: 0;
+  max-width: 100%;
+  box-sizing: border-box;
   justify-content: center;
   gap: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .gallery-pagination .app-action:focus-visible {
