@@ -23,6 +23,7 @@ describe('VisitedProfileBootstrapOrchestrator', () => {
         : of(input?.profile ?? null)
     );
     const report = vi.fn();
+    const visitHistory = { captureSession: vi.fn(() => 1), recordLoadedVisit: vi.fn() };
     const initialParamMap = convertToParamMap(input?.route ?? { id: 'target' });
     const routeParamMap$ = new BehaviorSubject(initialParamMap);
 
@@ -36,7 +37,8 @@ describe('VisitedProfileBootstrapOrchestrator', () => {
       { navigate } as any,
       { uid$: of(input?.authUid ?? 'viewer') } as any,
       { getPublicUserById$ } as any,
-      { report } as any
+      { report } as any,
+      visitHistory as any
     );
 
     return {
@@ -45,6 +47,7 @@ describe('VisitedProfileBootstrapOrchestrator', () => {
       navigate,
       getPublicUserById$,
       report,
+      visitHistory,
     };
   }
 
@@ -116,6 +119,20 @@ describe('VisitedProfileBootstrapOrchestrator', () => {
       propagateErrors: true,
     });
     expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('registra somente carregamento bem-sucedido do UID alheio solicitado', async () => {
+    const loaded = setup({ profile: { uid: 'target', nickname: 'Pessoa' } });
+    await firstValueFrom(loaded.orchestrator.load$());
+    expect(loaded.visitHistory.recordLoadedVisit).toHaveBeenCalledExactlyOnceWith('viewer', 'target', 1);
+    for (const input of [
+      { profile: null }, { profileError: new Error('denied') },
+      { authUid: 'target', profile: { uid: 'target' } }, { profile: { uid: 'wrong-target' } },
+    ]) {
+      const scenario = setup(input);
+      await firstValueFrom(scenario.orchestrator.load$());
+      expect(scenario.visitHistory.recordLoadedVisit).not.toHaveBeenCalled();
+    }
   });
 
   it('redireciona perfil próprio sem consultar a projeção pública', async () => {

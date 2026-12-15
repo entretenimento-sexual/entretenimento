@@ -7,6 +7,7 @@ import { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreUserQueryService } from 'src/app/core/services/data-handling/firestore-user-query.service';
 import { ApplicationErrorService } from 'src/app/core/services/error-handler/application-error.service';
+import { DiscoverySessionVisitHistoryService } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 
 export type VisitedProfileBootstrapResult =
   | {
@@ -34,7 +35,8 @@ export class VisitedProfileBootstrapOrchestrator {
     private readonly router: Router,
     private readonly authSession: AuthSessionService,
     private readonly firestoreUserQuery: FirestoreUserQueryService,
-    private readonly applicationError: ApplicationErrorService
+    private readonly applicationError: ApplicationErrorService,
+    private readonly visitHistory: DiscoverySessionVisitHistoryService
   ) {}
 
   /**
@@ -81,11 +83,15 @@ export class VisitedProfileBootstrapOrchestrator {
           return this.redirectOwnProfile$(targetUid);
         }
 
+        const visitSession = this.visitHistory.captureSession(safeAuthUid);
         return this.firestoreUserQuery.getPublicUserById$(targetUid, {
           propagateErrors: true,
         }).pipe(
           map((profile) => {
             if (profile) {
+              if (profile.uid === targetUid) {
+                this.visitHistory.recordLoadedVisit(safeAuthUid, targetUid, visitSession);
+              }
               return {
                 kind: 'loaded',
                 targetUid,

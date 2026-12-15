@@ -11,6 +11,7 @@ import { Injectable, inject, isDevMode } from '@angular/core';
 
 import type { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 import { DistanceCalculationService } from 'src/app/core/services/geolocation/distance-calculation.service';
+import { discoveryRecentVisitRankBoost } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 import {
   SafeGeoCoordinates,
   extractValidGeoCoordinates,
@@ -56,6 +57,8 @@ export interface DiscoveryCardEnrichmentInput {
   contextualFriendUids?: ReadonlySet<string>;
   /** Solicitações pendentes do viewer: somente ordenação após elegibilidade. */
   contextualInterestUids?: ReadonlySet<string>;
+  /** Histórico efêmero do viewer, somente ordenação após elegibilidade. */
+  recentVisitTimestamps?: ReadonlyMap<string, number>;
 }
 
 type DiscoveryCardRejectionReason =
@@ -212,9 +215,26 @@ export class DiscoveryCardEnrichmentService {
     const isPendingInterest = (item: ScoredDiscoveryProfile<EvaluatedCard>) =>
       interestUids?.has(item.profile.uid) === true
       && input.contextualFriendUids?.has(item.profile.uid) !== true;
+    const visitTimestamps = applyVisibility && mode === 'all' && !!currentUid
+      && currentUid === this.toNullableText(input.currentUser?.uid)
+      ? input.recentVisitTimestamps : undefined;
+    // Mantém posições das amizades e dos interesses; visitas só promovem
+    // candidatos ordinários já elegíveis, com deslocamento decrescente.
+    const visitOrdered = visitTimestamps?.size ? [...suggested] : suggested;
+    if (visitTimestamps?.size) {
+      const now = Date.now();
+      const slots = suggested.flatMap((item, index) =>
+        isPendingInterest(item) || input.contextualFriendUids?.has(item.profile.uid)
+          ? [] : [index]);
+      const ordinary = slots.map((slot, index) => ({ item: suggested[slot], index,
+        boost: discoveryRecentVisitRankBoost(visitTimestamps.get(suggested[slot].profile.uid), now) }));
+      ordinary.sort((a, b) => (a.index - a.boost) - (b.index - b.boost)
+        || b.boost - a.boost || a.index - b.index);
+      slots.forEach((slot, index) => { visitOrdered[slot] = ordinary[index].item; });
+    }
     const ordered = interestUids?.size
-      ? [...suggested.filter(isPendingInterest), ...suggested.filter(item => !isPendingInterest(item))]
-      : suggested;
+      ? [...visitOrdered.filter(isPendingInterest), ...visitOrdered.filter(item => !isPendingInterest(item))]
+      : visitOrdered;
     const profiles = ordered.map(({ profile }) => this.stripInternalFields(profile));
     const scores = scored.map((item) => ({
       uid: item.profile.uid,

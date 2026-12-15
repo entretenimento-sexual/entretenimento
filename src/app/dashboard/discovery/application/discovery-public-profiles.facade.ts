@@ -35,6 +35,7 @@ import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/disco
 import { selectDiscoveryFeedSlice } from 'src/app/store/selectors/selectors.discovery/discovery-feed.selectors';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
+import { DiscoverySessionVisitHistoryService } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 import type { AppState } from 'src/app/store/states/app.state';
 import {
   DiscoveryFeedSlice,
@@ -142,6 +143,7 @@ export class DiscoveryPublicProfilesFacade {
   private readonly applicationError = inject(ApplicationErrorService);
   private readonly friendshipService = inject(FriendshipService);
   private readonly repository = inject(DiscoveryPublicProfilesRepository);
+  private readonly visitHistory = inject(DiscoverySessionVisitHistoryService);
   private readonly blockedRefreshSubject = new BehaviorSubject(0);
   private readonly searchTermSubject = new Subject<string>();
   private readonly searchRetrySubject = new Subject<void>();
@@ -486,6 +488,7 @@ export class DiscoveryPublicProfilesFacade {
     this.friends$,
     this.contextualFriendProfiles$,
     this.outboundRequests$,
+    this.visitHistory.snapshot$,
   ]).pipe(
     map(([
       request,
@@ -500,6 +503,7 @@ export class DiscoveryPublicProfilesFacade {
       friends,
       contextualFriends,
       outboundRequests,
+      visitSnapshot,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -569,6 +573,12 @@ export class DiscoveryPublicProfilesFacade {
         suggestedOrders: slice.suggestedOrders,
         contextualFriendUids,
         contextualInterestUids,
+        recentVisitTimestamps: visitSnapshot.viewerUid === request.viewerUid &&
+          currentUser?.uid === request.viewerUid
+          ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
+            uid !== request.viewerUid && !hiddenByViewer.has(uid) &&
+            !contextualFriendUids.has(uid) && !contextualInterestUids.has(uid)))
+          : undefined,
       });
       const filteredByPreferences = this.wasFilteredByPreferences(result);
       const profiles = result.profiles

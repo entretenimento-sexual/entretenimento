@@ -167,6 +167,47 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     ]));
   });
 
+  it('promove visita recente somente na ordenação, com perda de relevância ao envelhecer', () => {
+    const viewer = user('viewer');
+    const profiles = ['one', 'two', 'three', 'four'].map(uid => candidate(uid, {
+      viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83,
+    }));
+    const input = { profiles, currentUser: viewer, mode: 'all' as const };
+    const baseline = service.buildCardsResult(input);
+    expect(baseline.profiles).toHaveLength(4);
+    const uids = baseline.profiles.map(card => card.uid);
+    const now = Date.now();
+    const recent = service.buildCardsResult({ ...input, recentVisitTimestamps: new Map([[uids[3], now]]) });
+    expect(recent.profiles.map(card => card.uid)).toEqual([uids[3], ...uids.slice(0, 3)]);
+    expect(recent.scores).toEqual(baseline.scores);
+    const older = service.buildCards({ ...input, recentVisitTimestamps: new Map([[uids[3], now - 17 * 60 * 60 * 1000]]) });
+    expect(older.map(card => card.uid)).toEqual([uids[0], uids[1], uids[3], uids[2]]);
+    const expired = service.buildCards({ ...input, recentVisitTimestamps: new Map([[uids[3], now - 24 * 60 * 60 * 1000]]) });
+    expect(expired.map(card => card.uid)).toEqual(uids);
+  });
+
+  it('não acumula relevância de visita com amizade ou interesse e preserva os filtros', () => {
+    const viewer = user('viewer', {
+      discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),
+    });
+    const profiles = [
+      ...['one', 'two', 'three'].map(uid => candidate(uid, { age: 30, viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83 })),
+      candidate('denied', { age: 30, viewerCompatibilityAllowed: false }),
+      candidate('young', { age: 22, viewerCompatibilityAllowed: true }),
+    ];
+    const input = { profiles, currentUser: viewer, mode: 'all' as const,
+      contextualFriendUids: new Set(['one']), contextualInterestUids: new Set(['two']) };
+    const baseline = service.buildCardsResult(input);
+    expect(baseline.profiles).toHaveLength(3);
+    const now = Date.now();
+    const result = service.buildCardsResult({ ...input,
+      recentVisitTimestamps: new Map(['one', 'two', 'denied', 'young'].map(uid => [uid, now])) });
+    expect(result.profiles).toEqual(baseline.profiles);
+    expect(result.rejected).toEqual(baseline.rejected);
+    expect(service.buildCards({ ...input, currentUid: 'another', recentVisitTimestamps: new Map([['three', now]]) }))
+      .toEqual(service.buildCards({ ...input, currentUid: 'another' }));
+  });
+
   it('prioriza interesse pendente elegível sem alterar score ou ordem dos demais', () => {
     const viewer = user('viewer');
     const profiles = ['one', 'two', 'three'].map(uid => candidate(uid, {

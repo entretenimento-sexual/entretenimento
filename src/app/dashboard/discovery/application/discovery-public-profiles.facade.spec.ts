@@ -10,6 +10,7 @@ import { ApplicationErrorService } from 'src/app/core/services/error-handler/app
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { GeolocationTrackingService } from 'src/app/core/services/geolocation/geolocation-tracking.service';
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
+import { DiscoverySessionVisitHistoryService, type DiscoverySessionVisitSnapshot } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 import { emptyDiscoveryFeedSlice } from 'src/app/store/states/states.discovery/discovery-feed.state';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
@@ -89,6 +90,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
 
   const currentUser$ = new BehaviorSubject(viewer);
   const ownBlockedUids$ = new BehaviorSubject<readonly string[]>([]);
+  const visitSnapshot$ = new BehaviorSubject<DiscoverySessionVisitSnapshot>({
+    viewerUid: 'viewer', visits: new Map(),
+  });
   const friendshipMock = {
     watchBlockedUids: vi.fn(() => ownBlockedUids$.asObservable()),
   };
@@ -111,6 +115,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     vi.clearAllMocks();
     currentUser$.next(viewer);
     ownBlockedUids$.next([]);
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
     repoMock.invalidateViewerCache$.mockReturnValue(of(void 0));
     repoMock.readContextualFriends$.mockReturnValue(of([]));
@@ -129,6 +134,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     TestBed.configureTestingModule({
       providers: [
         DiscoveryPublicProfilesFacade,
+        { provide: DiscoverySessionVisitHistoryService, useValue: { snapshot$: visitSnapshot$ } },
         { provide: Store, useValue: storeMock },
         {
           provide: AccessControlService,
@@ -318,6 +324,32 @@ describe('DiscoveryPublicProfilesFacade', () => {
       ownBlockedUids$.next(['two']);
       social$.next({ outboundRequests: [outgoing('two')] });
       expectInterest([]);
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('reavalia visitas da sessão sem recuperar ausentes nem contornar bloqueios', () => {
+    const slice = { ...emptyDiscoveryFeedSlice, items: ['one', 'two'].map(uid => ({ uid, nickname: uid })) };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any : of(slice) as any);
+    const sub = TestBed.inject(DiscoveryPublicProfilesFacade).state$.subscribe();
+    const now = Date.now();
+    const expectVisits = (visits: ReadonlyMap<string, number> | undefined) => expect(cardEnrichmentMock.buildCardsResult)
+      .toHaveBeenLastCalledWith(expect.objectContaining({ recentVisitTimestamps: visits }));
+    try {
+      storeMock.dispatch.mockClear();
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['one', now], ['absent', now], ['viewer', now]]) });
+      expectVisits(new Map([['one', now]]));
+      expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      ownBlockedUids$.next(['one']);
+      expectVisits(new Map());
+      visitSnapshot$.next({ viewerUid: 'other', visits: new Map([['two', now]]) });
+      expectVisits(undefined);
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
+      expectVisits(new Map());
+      expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
+      // O bloqueio canônico pode invalidar o feed; visita não cria leitura própria.
     } finally { sub.unsubscribe(); }
   });
 
