@@ -70,7 +70,7 @@
       }
     }
 
-    @switch (activeMode()) {
+    @switch (activeMode() === 'explore' ? 'all' : activeMode()) {
       @case ('all') {
         @if (publicProfilesFacade.searchState$ | async; as search) {
           <section class="profiles-discovery-page__search" aria-label="Pesquisa de pessoas">

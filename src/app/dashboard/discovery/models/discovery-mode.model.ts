@@ -32,6 +32,7 @@ import type { ContentAccessPolicy } from 'src/app/core/access/content-access-pol
 
 export const DISCOVERY_MODE_VALUES = [
   'all',
+  'explore',
   'online',
   'today',
   'nearby',
@@ -49,7 +50,8 @@ export type DiscoveryMode = (typeof DISCOVERY_MODE_VALUES)[number];
  * "today" fica fora porque usa user_intent_statuses como fonte própria e não
  * deve ser encaminhado ao motor de ranking de perfis.
  */
-export type DiscoveryProfileRankingMode = Exclude<DiscoveryMode, 'today'>;
+// Explorar é uma experiência do feed all, não um novo modo de score/backend.
+export type DiscoveryProfileRankingMode = Exclude<DiscoveryMode, 'today' | 'explore'>;
 
 export type DiscoveryModeSource =
   | 'public_profiles'
@@ -153,6 +155,17 @@ export const DISCOVERY_MODE_CONFIGS: Record<DiscoveryMode, DiscoveryModeConfig> 
     label: 'Todos',
     icon: 'fas fa-users',
     ariaLabel: 'Ver todos os perfis',
+  },
+
+  explore: {
+    id: 'explore',
+    source: 'public_profiles',
+    requiresLocation: false,
+    requiresOnlinePresence: false,
+    availability: 'enabled',
+    label: 'Explorar',
+    icon: 'fas fa-compass',
+    ariaLabel: 'Explorar perfis sem prioridades de conexões',
   },
 
   online: {
@@ -274,7 +287,7 @@ export function isDiscoveryMode(value: unknown): value is DiscoveryMode {
 export function isDiscoveryProfileRankingMode(
   value: unknown
 ): value is DiscoveryProfileRankingMode {
-  return isDiscoveryMode(value) && value !== 'today';
+  return isDiscoveryMode(value) && value !== 'today' && value !== 'explore';
 }
 
 /**

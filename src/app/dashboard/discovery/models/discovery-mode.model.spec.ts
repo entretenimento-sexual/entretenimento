@@ -21,6 +21,16 @@ describe('discovery-mode.model', () => {
     expect(normalizeDiscoveryMode('today')).toBe('all');
   });
 
+  it('habilita Explorar sem criar um modo de ranking ou exigir localização', () => {
+    expect(isDiscoveryModeEnabled('explore')).toBe(true);
+    expect(normalizeDiscoveryExperienceMode('explore')).toBe('explore');
+    expect(normalizeDiscoveryMode('explore')).toBe('all');
+    expect(DISCOVERY_MODE_CONFIGS.explore.source).toBe('public_profiles');
+    expect(discoveryModeRequiresLocation('explore')).toBe(false);
+    expect(discoveryModeRequiresOnlinePresence('explore')).toBe(false);
+    expect(DISCOVERY_MODE_TABS.find(tab => tab.id === 'explore')?.disabled).toBe(false);
+  });
+
   it('declara hoje como modo habilitado baseado em status temporário', () => {
     expect(isDiscoveryModeEnabled('today')).toBe(true);
     expect(DISCOVERY_MODE_CONFIGS.today.source).toBe('intent_status');

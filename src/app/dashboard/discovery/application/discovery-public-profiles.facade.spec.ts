@@ -353,6 +353,38 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
+  it('alterna Explorar e Para você sem consultar outra página ou recuperar novos candidatos', () => {
+    const slice = { ...emptyDiscoveryFeedSlice, items: ['one', 'two'].map(uid => ({ uid, nickname: uid })) };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([{ friendUid: 'outside' }]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [{ requesterUid: 'viewer', targetUid: 'one', status: 'pending' }] }) as any
+        : of(slice) as any);
+    repoMock.readContextualFriends$.mockReturnValue(of([{ uid: 'outside', nickname: 'Amigo' }]));
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['two', Date.now()]]) });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const sub = facade.state$.subscribe();
+    try {
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({
+        contextualFriendUids: new Set(['outside']), contextualInterestUids: new Set(['one']),
+        recentVisitTimestamps: expect.any(Map),
+      }));
+      storeMock.dispatch.mockClear();
+      const reads = repoMock.readContextualFriends$.mock.calls.length;
+      facade.setExploreMode(true);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({
+        mode: 'all', profiles: [expect.objectContaining({ uid: 'one' }), expect.objectContaining({ uid: 'two' })],
+        contextualFriendUids: new Set(), contextualInterestUids: new Set(), recentVisitTimestamps: undefined,
+      }));
+      facade.setExploreMode(false);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({
+        contextualFriendUids: new Set(['outside']), contextualInterestUids: new Set(['one']),
+        recentVisitTimestamps: expect.any(Map),
+      }));
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(reads);
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+    } finally { sub.unsubscribe(); }
+  });
+
   it('recarrega a compatibilidade quando a revisão salva do visitante muda', () => {
     TestBed.inject(DiscoveryPublicProfilesFacade);
     storeMock.dispatch.mockClear();

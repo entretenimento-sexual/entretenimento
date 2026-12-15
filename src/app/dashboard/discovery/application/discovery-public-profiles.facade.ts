@@ -144,6 +144,8 @@ export class DiscoveryPublicProfilesFacade {
   private readonly friendshipService = inject(FriendshipService);
   private readonly repository = inject(DiscoveryPublicProfilesRepository);
   private readonly visitHistory = inject(DiscoverySessionVisitHistoryService);
+  // Escolha de apresentação: não integra a chave da consulta ou do cache.
+  private readonly exploreModeSubject = new BehaviorSubject(false);
   private readonly blockedRefreshSubject = new BehaviorSubject(0);
   private readonly searchTermSubject = new Subject<string>();
   private readonly searchRetrySubject = new Subject<void>();
@@ -489,6 +491,7 @@ export class DiscoveryPublicProfilesFacade {
     this.contextualFriendProfiles$,
     this.outboundRequests$,
     this.visitHistory.snapshot$,
+    this.exploreModeSubject.pipe(distinctUntilChanged()),
   ]).pipe(
     map(([
       request,
@@ -504,6 +507,7 @@ export class DiscoveryPublicProfilesFacade {
       contextualFriends,
       outboundRequests,
       visitSnapshot,
+      exploring,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -529,12 +533,12 @@ export class DiscoveryPublicProfilesFacade {
 
       // Membership is a relevance signal, never a substitute for backend exposure.
       const contextualFriendUids = new Set<string>(
-        currentUser?.uid === request.viewerUid && Array.isArray(friends)
+        !exploring && currentUser?.uid === request.viewerUid && Array.isArray(friends)
           ? friends.map((friend) => this.toNullableText(friend.friendUid))
             .filter((uid): uid is string => !!uid && uid !== request.viewerUid && !hiddenByViewer.has(uid))
           : []
       );
-      const sameContext = contextualFriends.key === this.requestKey(request);
+      const sameContext = !exploring && contextualFriends.key === this.requestKey(request);
       const merged = new Map(slice.items.map(card => [card.uid, card] as const));
       if (sameContext) {
         for (const card of contextualFriends.profiles) {
@@ -550,7 +554,7 @@ export class DiscoveryPublicProfilesFacade {
       // Não é uma amizade, consentimento ou autorização para recuperar perfis.
       const now = Date.now();
       const contextualInterestUids = new Set<string>();
-      if (currentUser?.uid === request.viewerUid && Array.isArray(outboundRequests)) {
+      if (!exploring && currentUser?.uid === request.viewerUid && Array.isArray(outboundRequests)) {
         for (const outbound of outboundRequests) {
           const uid = this.toNullableText(outbound.targetUid);
           if (outbound.requesterUid === request.viewerUid && outbound.status === 'pending'
@@ -573,7 +577,7 @@ export class DiscoveryPublicProfilesFacade {
         suggestedOrders: slice.suggestedOrders,
         contextualFriendUids,
         contextualInterestUids,
-        recentVisitTimestamps: visitSnapshot.viewerUid === request.viewerUid &&
+        recentVisitTimestamps: !exploring && visitSnapshot.viewerUid === request.viewerUid &&
           currentUser?.uid === request.viewerUid
           ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
             uid !== request.viewerUid && !hiddenByViewer.has(uid) &&
@@ -630,6 +634,12 @@ export class DiscoveryPublicProfilesFacade {
       this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request }));
     });
     this.observeOwnBlockChanges();
+  }
+
+  setExploreMode(exploring: boolean): void {
+    if (this.exploreModeSubject.value !== exploring) {
+      this.exploreModeSubject.next(exploring);
+    }
   }
 
   loadMore(): void {

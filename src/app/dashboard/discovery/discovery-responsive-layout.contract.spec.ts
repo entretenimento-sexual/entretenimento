@@ -23,6 +23,14 @@ describe('Discovery: responsive layout within the authenticated shell', () => {
     expect(pageHtml).toContain('publicProfilesFacade.setSearchTerm');
   });
 
+  it('reuses the same search and profile list in Explorar', () => {
+    expect(pageHtml).toContain("@switch (activeMode() === 'explore' ? 'all' : activeMode())");
+    expect(pageHtml.match(/<app-public-profiles-list\b/g)).toHaveLength(1);
+    expect(pageHtml).toContain('<app-discovery-mode-tabs');
+    expect(pageHtml).toContain('<app-online-users-full');
+    expect(pageHtml).toContain('<app-user-intent-status-radar');
+  });
+
   it('preserves canonical cards and adapts the narrow discovery list', () => {
     expect(list).toContain('container: discovery-profile-list / inline-size;');
     expect(list).toMatch(/@container discovery-profile-list \(max-width: 470px\)\s*\{\s*\.public-profiles__grid\.app-profile-grid\s*\{[^}]*grid-template-columns:\s*minmax\(0, 1fr\);/u);

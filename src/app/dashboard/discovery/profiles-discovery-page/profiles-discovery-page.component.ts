@@ -167,6 +167,7 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
 
     if (normalizedMode !== this.activeMode()) {
       this.publicProfilesFacade.setSearchTerm('');
+      this.publicProfilesFacade.setExploreMode(normalizedMode === 'explore');
     }
     this.activeMode.set(normalizedMode);
   }

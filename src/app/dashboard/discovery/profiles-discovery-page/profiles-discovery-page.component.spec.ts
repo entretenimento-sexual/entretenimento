@@ -77,6 +77,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
   const facadeMock = {
     searchState$: of({ term: '', phase: 'idle', profiles: [], errorMessage: null }),
     setSearchTerm: vi.fn(),
+    setExploreMode: vi.fn(),
     retrySearch: vi.fn(),
     profiles$: of([]),
     loading$: of(false),
@@ -202,6 +203,30 @@ describe('ProfilesDiscoveryPageComponent', () => {
 
   it('deve iniciar no modo padrão todos', () => {
     expect(component.activeMode()).toBe('all');
+  });
+
+  it('alterna Explorar e Para você mantendo busca e lista canônicas', () => {
+    const exploreButton = fixture.nativeElement.querySelector(
+      'button[aria-label="Explorar perfis sem prioridades de conexões"]'
+    ) as HTMLButtonElement;
+    expect(exploreButton).toBeTruthy();
+    expect(exploreButton.disabled).toBe(false);
+
+    exploreButton.click();
+    fixture.detectChanges();
+
+    expect(component.activeMode()).toBe('explore');
+    expect(facadeMock.setExploreMode).toHaveBeenLastCalledWith(true);
+    expect(facadeMock.setSearchTerm).toHaveBeenLastCalledWith('');
+    expect(fixture.nativeElement.querySelector('#discovery-nickname-search')).toBeTruthy();
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();
+
+    component.onDiscoveryModeChange('all');
+    fixture.detectChanges();
+
+    expect(component.activeMode()).toBe('all');
+    expect(facadeMock.setExploreMode).toHaveBeenLastCalledWith(false);
+    expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();
   });
 
   it('deve alternar para online', () => {
