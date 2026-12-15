@@ -172,6 +172,27 @@ describe('PublicProfilePhotosComponent / paginação pública', () => {
     component['pageSizeSubject'].next(24);
   });
 
+  it('usa o UID integrado sem parâmetros de rota e conserva a autorização da galeria', () => {
+    routeParams.next(convertToParamMap({}));
+    profileAvailable.next(false);
+    component.embeddedOwnerUid = PHOTO.ownerUid;
+    const seen: Array<{ items: readonly IPublicPhotoItem[] }> = [];
+    const sub = component.state$.subscribe(state => seen.push(state));
+    expect(pagination.loadPage$).not.toHaveBeenCalled();
+    profileAvailable.next(true);
+    expect(seen.at(-1)?.items).toEqual([PHOTO]);
+    expect(pagination.loadPage$).toHaveBeenCalledWith(PHOTO.ownerUid, expect.any(Object));
+    routeParams.next(convertToParamMap({ id: OTHER.ownerUid }));
+    expect(seen.at(-1)?.items).toEqual([PHOTO]);
+    expect(pagination.loadPage$).toHaveBeenCalledTimes(1);
+    component.embeddedOwnerUid = OTHER.ownerUid;
+    expect(seen.at(-1)?.items).toEqual([OTHER]);
+    component.embeddedOwnerUid = '';
+    expect(seen.at(-1)?.items).toEqual([]);
+    expect(pagination.loadPage$).toHaveBeenCalledTimes(2);
+    sub.unsubscribe();
+  });
+
   it('revoga cartões, identidade e ações enquanto a conta está suspensa', () => {
     const states: Array<{ status: string; items: readonly IPublicPhotoItem[];
       hasMore: boolean }> = [];

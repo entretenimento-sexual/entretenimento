@@ -5,6 +5,7 @@
 
 import { CommonModule } from '@angular/common';
 import {
+  Input,
   ChangeDetectionStrategy,
   Component,
   DestroyRef,
@@ -165,11 +166,24 @@ export class PublicProfileVideosComponent implements OnInit {
 
   // One atomic route context prevents a mixed owner/video pair while the
   // router reuses the gallery component for a different media deep link.
-  readonly galleryRoute$: Observable<PublicVideoGalleryRoute> = this.route.paramMap.pipe(
-    map((params) => ({
-      ownerUid: (params.get('id') ?? params.get('ownerUid') ?? '').trim(),
-      requestedVideoId: (params.get('videoId') ?? '').trim(),
-    })),
+  // null: independent route; a supplied empty UID must never fall back to it.
+  private readonly embeddedOwnerUidSubject = new BehaviorSubject<string | null>(null);
+
+  @Input()
+  set embeddedOwnerUid(value: string | null | undefined) {
+    const ownerUid = (value ?? '').trim();
+    if (ownerUid !== this.embeddedOwnerUidSubject.value) {
+      this.embeddedOwnerUidSubject.next(ownerUid);
+    }
+  }
+
+  readonly galleryRoute$: Observable<PublicVideoGalleryRoute> = this.embeddedOwnerUidSubject.pipe(
+    switchMap((ownerUid) => ownerUid !== null
+      ? of({ ownerUid, requestedVideoId: '' })
+      : this.route.paramMap.pipe(map((params) => ({
+          ownerUid: (params.get('id') ?? params.get('ownerUid') ?? '').trim(),
+          requestedVideoId: (params.get('videoId') ?? '').trim(),
+        })))),
     distinctUntilChanged((a, b) =>
       a.ownerUid === b.ownerUid && a.requestedVideoId === b.requestedVideoId
     ),

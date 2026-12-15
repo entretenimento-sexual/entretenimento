@@ -225,6 +225,29 @@ describe('PublicProfileVideosComponent', () => {
     );
   });
 
+  it('usa o UID integrado sem rota e ignora deep links da página hospedeira', () => {
+    routeParamMapSubject.next(convertToParamMap({}));
+    profileAvailable.next(false);
+    component.embeddedOwnerUid = VIDEO.ownerUid;
+    const seen: Array<{ items: IPublicVideoItem[] }> = [];
+    const requested: string[] = [];
+    const sub = component.state$.subscribe(state => seen.push(state));
+    const requestedSub = component.requestedVideoId$.subscribe(id => requested.push(id));
+    expect(videoPagination.loadPage$).not.toHaveBeenCalled();
+    profileAvailable.next(true);
+    expect(seen.at(-1)?.items).toEqual([VIDEO]);
+    expect(videoPagination.loadPage$).toHaveBeenCalledWith(VIDEO.ownerUid, expect.any(Object));
+    routeParamMapSubject.next(convertToParamMap({ id: 'other', videoId: VIDEO.id }));
+    expect(requested.at(-1)).toBe('');
+    expect(seen.at(-1)?.items).toEqual([VIDEO]);
+    expect(videoPagination.loadPage$).toHaveBeenCalledTimes(1);
+    component.embeddedOwnerUid = '';
+    expect(seen.at(-1)?.items).toEqual([]);
+    expect(videoPagination.loadPage$).toHaveBeenCalledTimes(1);
+    requestedSub.unsubscribe();
+    sub.unsubscribe();
+  });
+
   it('revoga cards e cabeçalho, e restaura apenas após reautorização', () => {
     const states: Array<{ status: string; items: IPublicVideoItem[];
       hasMore: boolean }> = [];

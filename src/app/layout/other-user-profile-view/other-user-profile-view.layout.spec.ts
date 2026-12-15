@@ -11,6 +11,15 @@ describe('perfil público visitado: composição editorial', () => {
   const mosaicCss = source('src/app/media/shared/components/profile-media-showcase/profile-media-showcase.component.css');
   const mosaicHtml = source('src/app/media/shared/components/profile-media-showcase/profile-media-showcase.component.html');
 
+  it('fornece o UID do perfil visitado às duas galerias incorporadas', () => {
+    for (const kind of ['photos', 'videos']) {
+      const tag = html.match(new RegExp('<app-public-profile-' + kind + '\\b[^>]*>', 'u'))?.[0];
+      expect(tag).toBeDefined();
+      expect(tag).toContain('[embedded]="true"');
+      expect(tag).toContain('[embeddedOwnerUid]="uid || \'\'"');
+    }
+  });
+
   it('distingue erro transitório de perfil inexistente com retry acessível', () => {
     expect(html).toContain('@else if (profileLoadError)');
     expect(html).toContain('title="Não foi possível carregar o perfil"');
@@ -69,8 +78,8 @@ describe('perfil público visitado: composição editorial', () => {
     expect(html).not.toContain('other-profile-page__media-switch');
     expect(html).toContain('(click)="showPhotos()"');
     expect(html).toContain('(click)="showVideos()"');
-    expect(html).toContain('<app-public-profile-photos [embedded]="true" />');
-    expect(html).toContain('<app-public-profile-videos [embedded]="true" />');
+    expect(html).toContain('<app-public-profile-photos [embedded]="true" [embeddedOwnerUid]="uid || \'\'" />');
+    expect(html).toContain('<app-public-profile-videos [embedded]="true" [embeddedOwnerUid]="uid || \'\'" />');
     expect(css).toContain('.other-profile-page__content--gallery');
     expect(html).toContain('[attr.aria-pressed]="aboutSelected" aria-controls="profile-details"');
     expect(html).toContain('(click)="showAbout()"');
@@ -192,7 +201,7 @@ describe('perfil público visitado: composição editorial', () => {
     expect(mosaicHtml).toContain("'Mídias de ' + profileName()");
     expect(mosaicHtml).not.toContain('Mídias públicas');
     // Reutilizar as galerias reais, sem duplicar o cabeçalho do perfil.
-    expect(html).toContain('<app-public-profile-photos [embedded]="true" />');
+    expect(html).toContain('<app-public-profile-photos [embedded]="true" [embeddedOwnerUid]="uid || \'\'" />');
   });
 
   it('mantém mídias antes de Sobre e preserva os links sociais na ausência de bio', () => {

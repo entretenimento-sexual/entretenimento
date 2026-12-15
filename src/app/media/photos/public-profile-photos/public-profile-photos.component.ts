@@ -8,6 +8,7 @@
 // - mantém Observable e tratamento centralizado de erro.
 
 import {
+  Input,
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
@@ -130,8 +131,21 @@ export class PublicProfilePhotosComponent implements AfterViewInit {
 
   private readonly DEBUG = false;
 
-  readonly ownerUid$: Observable<string> = this.route.paramMap.pipe(
-    map((params) => (params.get('id') ?? '').trim()),
+  // null: independent route; a supplied empty UID must never fall back to it.
+  private readonly embeddedOwnerUidSubject = new BehaviorSubject<string | null>(null);
+
+  @Input()
+  set embeddedOwnerUid(value: string | null | undefined) {
+    const ownerUid = (value ?? '').trim();
+    if (ownerUid !== this.embeddedOwnerUidSubject.value) {
+      this.embeddedOwnerUidSubject.next(ownerUid);
+    }
+  }
+
+  readonly ownerUid$: Observable<string> = this.embeddedOwnerUidSubject.pipe(
+    switchMap((ownerUid) => ownerUid !== null
+      ? of(ownerUid)
+      : this.route.paramMap.pipe(map((params) => (params.get('id') ?? '').trim()))),
     distinctUntilChanged(),
     tap((ownerUid) =>
       this.debug('ownerUid$', {

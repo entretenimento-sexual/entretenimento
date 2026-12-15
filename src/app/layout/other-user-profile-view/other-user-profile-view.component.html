@@ -307,13 +307,13 @@
               }
             } @else if (selectedSection === 'photos') {
               @defer (when selectedSection === 'photos') {
-                <app-public-profile-photos [embedded]="true" />
+                <app-public-profile-photos [embedded]="true" [embeddedOwnerUid]="uid || ''" />
               } @placeholder {
                 <app-content-state state="loading" message="Carregando fotos." />
               }
             } @else if (selectedSection === 'videos') {
               @defer (when selectedSection === 'videos') {
-                <app-public-profile-videos [embedded]="true" />
+                <app-public-profile-videos [embedded]="true" [embeddedOwnerUid]="uid || ''" />
               } @placeholder {
                 <app-content-state state="loading" message="Carregando vídeos." />
               }
