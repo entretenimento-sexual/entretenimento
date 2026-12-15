@@ -94,6 +94,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   const repoMock = {
     searchByNickname$: vi.fn(() => of<any[]>([])),
     invalidateViewerCache$: vi.fn(() => of(void 0)),
+    readContextualFriends$: vi.fn((_request: unknown, _uids: readonly string[]) => of<any[]>([])),
   };
 
   const applicationErrorMock = { report: vi.fn() };
@@ -110,6 +111,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     ownBlockedUids$.next([]);
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
     repoMock.invalidateViewerCache$.mockReturnValue(of(void 0));
+    repoMock.readContextualFriends$.mockReturnValue(of([]));
     storeMock.select.mockReturnValue(of(emptyDiscoveryFeedSlice));
     visibleLocationRepositoryMock.watchByUids$.mockReturnValue(of([]));
     intentStatusMock.watchActiveStatusesForUserRegion$.mockReturnValue(of([]));
@@ -236,6 +238,54 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally {
       sub.unsubscribe();
     }
+  });
+
+  it('hidrata somente amigos ausentes em lote e deduplica sem consultar a cada paginação', () => {
+    const friends$ = new BehaviorSubject<Friend[]>([{ friendUid: 'one' }, { friendUid: 'two' }, { friendUid: 'two' }]);
+    const slice$ = new BehaviorSubject<any>({ ...emptyDiscoveryFeedSlice, items: [{ uid: 'one', nickname: 'Um' }] });
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends ? friends$.asObservable() as any : slice$.asObservable());
+    repoMock.readContextualFriends$.mockReturnValue(of([{ uid: 'two', nickname: 'Dois' }]));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const sub = facade.state$.subscribe();
+    try {
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ viewerUid: 'viewer' }), ['two']);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({
+        profiles: [expect.objectContaining({ uid: 'one' }), expect.objectContaining({ uid: 'two' })],
+      }));
+      slice$.next({ ...emptyDiscoveryFeedSlice, items: [{ uid: 'one', nickname: 'Um' }, { uid: 'two', nickname: 'Dois no feed' }], reachedEnd: true });
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(1);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({
+        profiles: [expect.objectContaining({ uid: 'one' }), expect.objectContaining({ uid: 'two', nickname: 'Dois no feed' })],
+      }));
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('descarta hidratação tardia quando a amizade termina', () => {
+    const friends$ = new BehaviorSubject<Friend[]>([{ friendUid: 'outside' }]);
+    const pending = new Subject<any[]>();
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends ? friends$.asObservable() as any : of(emptyDiscoveryFeedSlice));
+    repoMock.readContextualFriends$.mockReturnValue(pending.asObservable());
+    const sub = TestBed.inject(DiscoveryPublicProfilesFacade).state$.subscribe();
+    try {
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(1);
+      friends$.next([]);
+      pending.next([{ uid: 'outside', nickname: 'Antigo' }]);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [], contextualFriendUids: new Set() }));
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('não recupera amigo bloqueado e remove o candidato adicional ao bloquear', () => {
+    const friends$ = new BehaviorSubject<Friend[]>([{ friendUid: 'outside' }]);
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends ? friends$.asObservable() as any : of(emptyDiscoveryFeedSlice));
+    repoMock.readContextualFriends$.mockReturnValue(of([{ uid: 'outside', nickname: 'Conexão' }]));
+    const sub = TestBed.inject(DiscoveryPublicProfilesFacade).state$.subscribe();
+    try {
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [expect.objectContaining({ uid: 'outside' })] }));
+      ownBlockedUids$.next(['outside']);
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(1);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [], contextualFriendUids: new Set() }));
+    } finally { sub.unsubscribe(); }
   });
 
   it('recarrega a compatibilidade quando a revisão salva do visitante muda', () => {

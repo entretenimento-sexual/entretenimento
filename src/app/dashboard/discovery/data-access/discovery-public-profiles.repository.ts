@@ -157,6 +157,38 @@ export class DiscoveryPublicProfilesRepository {
     );
   }
 
+  /** Contextual hydration: bounded, session-scoped, never persisted. */
+  readContextualFriends$(
+    request: DiscoveryFeedRequest,
+    uids: readonly string[]
+  ): Observable<readonly PublicProfileCard[]> {
+    const requested = [...new Set(uids.map(uid => uid.trim()).filter(uid =>
+      /^[A-Za-z0-9_-]{1,128}$/.test(uid) && uid !== request.viewerUid
+    ))].slice(0, 24);
+    if (!requested.length) return of([]);
+    const requestedSet = new Set(requested);
+
+    return this.access.authUid$.pipe(
+      take(1),
+      filter(uid => uid === request.viewerUid),
+      switchMap(() => {
+        const prefix = buildDiscoveryViewerCachePrefix(request.viewerUid);
+        const generation = this.readGenerations.get(prefix);
+        return this.publicProfileRead.read$({ uids: requested }, request.preferencesRevision, generation).pipe(
+          filter(() => this.readGenerations.get(prefix) === generation),
+          // Direct UID hydration is not a discovery listing. Respect both
+          // exposure flags before the public mapper drops them.
+          map(payload => (payload.items ?? [])
+            .filter(raw => raw['hideFromDiscovery'] !== true && raw['hideFromOnline'] !== true)
+            .map(raw => mapPublicProfileCard(raw))
+            .filter((card): card is PublicProfileCard => card !== null && requestedSet.has(card.uid))),
+          takeUntil(this.access.authUid$.pipe(filter(uid => uid !== request.viewerUid))),
+          takeUntil(this.invalidatedViewerPrefixes$.pipe(filter(value => value === prefix)))
+        );
+      })
+    );
+  }
+
   private resolveCacheTtl(): number {
     return DISCOVERY_PAGE_CACHE_TTL_MS;
   }

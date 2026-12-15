@@ -5,6 +5,7 @@ import { BehaviorSubject, Observable, Subject, combineLatest, of, timer } from '
 import {
   catchError,
   concatMap,
+  defaultIfEmpty,
   distinctUntilChanged,
   filter,
   map,
@@ -408,6 +409,62 @@ export class DiscoveryPublicProfilesFacade {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  private readonly friends$ = this.store.select(selectAllFriends).pipe(
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  /** Only the bounded, already observed first friends page is considered.
+   * Rehydrate missing cards once per membership/access context, not per page,
+   * heartbeat or location update. Never render a friendship snapshot as a card.
+   */
+  private readonly contextualFriendProfiles$ = combineLatest([
+    this.request$,
+    this.currentUserStore.user$,
+    this.ownBlockedUids$,
+    this.friends$,
+  ]).pipe(
+    map(([request, currentUser, blocks, friends]) => ({
+      request,
+      uids: request && currentUser?.uid === request.viewerUid &&
+        blocks.phase === 'ready' && blocks.viewerUid === request.viewerUid && Array.isArray(friends)
+        ? [...new Set(friends.map(friend => this.toNullableText(friend.friendUid))
+          .filter((uid): uid is string => !!uid && uid !== request.viewerUid && !blocks.uids.includes(uid)))].slice(0, 24).sort()
+        : [],
+    })),
+    distinctUntilChanged((a, b) => this.requestKey(a.request) === this.requestKey(b.request) &&
+      this.sameStringArray(a.uids, b.uids)),
+    switchMap(({ request, uids }) => {
+      const key = this.requestKey(request);
+      const empty = { key, profiles: [] as readonly PublicProfileCard[], pending: false, failed: false };
+      if (!request || !uids.length) return of(empty);
+      return this.store.select(selectDiscoveryFeedSlice(buildDiscoveryFeedQueryKey(request))).pipe(
+        take(1),
+        switchMap(slice => {
+          const loaded = new Set(slice.items.map(card => card.uid));
+          const missing = uids.filter(uid => !loaded.has(uid));
+          if (!missing.length) return of(empty);
+          return this.repository.readContextualFriends$(request, missing).pipe(
+            defaultIfEmpty([] as readonly PublicProfileCard[]),
+            map(profiles => ({ ...empty, profiles })),
+            startWith({ ...empty, pending: true }),
+            catchError(error => {
+              this.applicationError.report(error, {
+                feature: 'discovery',
+                operation: 'DiscoveryPublicProfilesFacade.readContextualFriends',
+                fallbackMessage: 'Não foi possível atualizar suas conexões.',
+                presentation: { surface: 'none', severity: 'error' },
+                metadata: { scope: 'DiscoveryPublicProfilesFacade' },
+              });
+              return of({ ...empty, failed: true });
+            })
+          );
+        }),
+        startWith(empty)
+      );
+    }),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
   readonly state$: Observable<DiscoveryPublicProfilesState> = combineLatest([
     this.request$,
     this.currentFeedSlice$,
@@ -418,7 +475,8 @@ export class DiscoveryPublicProfilesFacade {
     this.visibleIntentStatusesByUid$,
     this.currentViewerIntentStatus$,
     this.ownBlockedUids$,
-    this.store.select(selectAllFriends),
+    this.friends$,
+    this.contextualFriendProfiles$,
   ]).pipe(
     map(([
       request,
@@ -431,6 +489,7 @@ export class DiscoveryPublicProfilesFacade {
       currentViewerIntentStatus,
       ownBlocks,
       friends,
+      contextualFriends,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -454,21 +513,24 @@ export class DiscoveryPublicProfilesFacade {
       const runtimeViewerLocation =
         viewerLocation ?? this.geolocationTracking.getLastSnapshot();
 
-      const profilesWithLiveLocations = (
-        slice.items as unknown as readonly IUserDados[]
-      ).map((profile) =>
-        this.overlayLivePublicLocation(profile, liveLocationsByUid)
-      );
-
-      // O NgRx já contém as relações hidratadas pelo fluxo canônico de amigos.
-      // Não adicionar cards a partir destas relações, nem iniciar novos reads.
-      // A exceção só afeta candidatos que já chegaram pelo feed autorizado.
+      // Membership is a relevance signal, never a substitute for backend exposure.
       const contextualFriendUids = new Set<string>(
         currentUser?.uid === request.viewerUid && Array.isArray(friends)
           ? friends.map((friend) => this.toNullableText(friend.friendUid))
-            .filter((uid): uid is string => !!uid && !hiddenByViewer.has(uid))
+            .filter((uid): uid is string => !!uid && uid !== request.viewerUid && !hiddenByViewer.has(uid))
           : []
       );
+      const sameContext = contextualFriends.key === this.requestKey(request);
+      const merged = new Map(slice.items.map(card => [card.uid, card] as const));
+      if (sameContext) {
+        for (const card of contextualFriends.profiles) {
+          if (contextualFriendUids.has(card.uid) && !merged.has(card.uid)) {
+            merged.set(card.uid, card);
+          }
+        }
+      }
+      const profilesWithLiveLocations = ([...merged.values()] as unknown as readonly IUserDados[])
+        .map(profile => this.overlayLivePublicLocation(profile, liveLocationsByUid));
 
       const result = this.cardEnrichment.buildCardsResult({
         profiles: profilesWithLiveLocations,
@@ -494,11 +556,14 @@ export class DiscoveryPublicProfilesFacade {
 
       return {
         profiles,
-        loading: slice.loadingInitial && slice.items.length === 0,
+        loading: (slice.loadingInitial && slice.items.length === 0) ||
+          (sameContext && contextualFriends.pending && profiles.length === 0),
         loadingMore: slice.loadingMore,
         refreshing: slice.refreshing,
         hasMore: !slice.reachedEnd,
-        errorMessage: slice.error ? 'Não foi possível carregar os perfis agora.' : null,
+        errorMessage: slice.error ? 'Não foi possível carregar os perfis agora.'
+          : sameContext && contextualFriends.failed && profiles.length === 0
+            ? 'Não foi possível atualizar suas conexões. Tente novamente.' : null,
         emptyMessage: filteredByPreferences
           ? 'Nenhum perfil corresponde aos filtros desta página.'
           : 'Nenhum perfil disponível agora.',

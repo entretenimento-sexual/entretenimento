@@ -10,6 +10,54 @@ import { DiscoveryPublicProfilesRepository } from './discovery-public-profiles.r
 describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
   const request = { viewerUid: 'user-a', mode: 'all' as const, pageSize: 24 };
 
+  it('hidrata amigos em lote sem cache e omite perfis ocultos ou não solicitados', () => {
+    const uid = new BehaviorSubject<string | null>('user-a');
+    const cache = { get: vi.fn(), set: vi.fn() };
+    const backend = { read$: vi.fn(() => of({ items: [
+      { uid: 'friend', nickname: 'Amigo', viewerCompatibilityAllowed: true },
+      { uid: 'hidden', nickname: 'Oculto', hideFromDiscovery: true },
+      { uid: 'invisible', nickname: 'Oculto online', hideFromOnline: true },
+      { uid: 'unrequested', nickname: 'Não solicitado' },
+    ] })) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+      { provide: CacheService, useValue: cache },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const output: unknown[] = [];
+    repository.readContextualFriends$(request, ['friend', 'hidden', 'invisible', 'friend', 'user-a']).subscribe(items => output.push(items.map(card => card.uid)));
+    expect(backend.read$).toHaveBeenCalledExactlyOnceWith({ uids: ['friend', 'hidden', 'invisible'] }, undefined, undefined);
+    expect(output).toEqual([['friend']]);
+    expect(cache.get).not.toHaveBeenCalled();
+    expect(cache.set).not.toHaveBeenCalled();
+    repository.readContextualFriends$(request, ['user-a', '', 'bad/uid']).subscribe();
+    expect(backend.read$).toHaveBeenCalledTimes(1);
+  });
+
+  it('descarta hidratação de amigos após troca de sessão', () => {
+    const uid = new BehaviorSubject<string | null>('user-a');
+    const pending = new Subject<any>();
+    const backend = { read$: vi.fn(() => pending.asObservable()) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+      { provide: CacheService, useValue: {} },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const output: unknown[] = [];
+    const sub = repository.readContextualFriends$(request, ['friend']).subscribe(items => output.push(items));
+    expect(backend.read$).toHaveBeenCalledTimes(1);
+    uid.next('user-b');
+    pending.next({ items: [{ uid: 'friend', nickname: 'Amigo' }] });
+    expect(output).toEqual([]);
+    repository.readContextualFriends$(request, ['friend']).subscribe();
+    expect(backend.read$).toHaveBeenCalledTimes(1);
+    sub.unsubscribe();
+  });
+
   it('pesquisa por apelido na fronteira sem persistir e exclui o próprio perfil', () => {
     const uid = new BehaviorSubject<string | null>('user-a');
     const cache = { get: vi.fn(), set: vi.fn() };
