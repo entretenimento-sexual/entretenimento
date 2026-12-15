@@ -321,53 +321,63 @@ export class PublicProfileVideosComponent implements OnInit {
    * O cabeçalho usa esse mesmo resultado quando disponível; a consulta
    * individual permanece somente para galerias sem identidade publicada.
    */
+  // The host already owns the profile header in embedded galleries.
+  // This only skips the independent header lookup, not media authorization.
   readonly profileIdentity$: Observable<PublicUserIdentity | null> =
-    combineLatest([this.galleryRoute$, this.state$]).pipe(
-      map(([route, state]) => {
-        const current = state.routeIdentity === routeIdentity(route);
-        return {
-          ownerUid: route.ownerUid,
-          status: current ? state.status : 'loading',
-          mediaIdentity: current
-            ? publicGalleryOwnerIdentityFromMedia(route.ownerUid, state.items)
-            : null,
-        };
-      }),
-      distinctUntilChanged((previous, current) =>
-        previous.ownerUid === current.ownerUid &&
-        previous.status === current.status &&
-        samePublicGalleryOwnerIdentity(
-          previous.mediaIdentity,
-          current.mediaIdentity
-        )
-      ),
-      switchMap(({ ownerUid, status, mediaIdentity }) => {
-        if (!ownerUid || status === 'loading' || status === 'error' || status === 'unavailable') {
-          return of(null);
-        }
-        if (mediaIdentity) return of(mediaIdentity);
-
-        return this.publicUserQuery.getPublicUserById$(ownerUid).pipe(
-          map((profile): PublicUserIdentity | null => {
-            if (profile?.uid !== ownerUid || !profile.nickname?.trim()) {
-              return null;
+    this.embeddedOwnerUidSubject.pipe(
+      map((ownerUid) => ownerUid !== null),
+      distinctUntilChanged(),
+      switchMap((embedded) => embedded
+        ? of(null)
+        : combineLatest([this.galleryRoute$, this.state$]).pipe(
+          map(([route, state]) => {
+            const current = state.routeIdentity === routeIdentity(route);
+            return {
+              ownerUid: route.ownerUid,
+              status: current ? state.status : 'loading',
+              mediaIdentity: current
+                ? publicGalleryOwnerIdentityFromMedia(route.ownerUid, state.items)
+                : null,
+            };
+          }),
+          distinctUntilChanged((previous, current) =>
+            previous.ownerUid === current.ownerUid &&
+            previous.status === current.status &&
+            samePublicGalleryOwnerIdentity(
+              previous.mediaIdentity,
+              current.mediaIdentity
+            )
+          ),
+          switchMap(({ ownerUid, status, mediaIdentity }) => {
+            if (this.embeddedOwnerUidSubject.value !== null) return of(null);
+            if (!ownerUid || status === 'loading' || status === 'error' || status === 'unavailable') {
+              return of(null);
             }
-            return normalizePublicUserIdentity({
-              nickname: profile.nickname,
-              avatarUrl: profile.photoURL,
-              identityCode: profile.identityCode ?? profile.gender,
-              orientation: profile.orientation,
-              city: profile.municipio,
-              state: profile.estado,
-            });
-          }),
-          catchError((error: unknown) => {
-            this.reportSilent(error, { op: 'loadPublicVideoGalleryIdentity' });
-            return of(null);
-          }),
-          startWith(null)
-        );
-      }),
+            if (mediaIdentity) return of(mediaIdentity);
+
+            return this.publicUserQuery.getPublicUserById$(ownerUid).pipe(
+              map((profile): PublicUserIdentity | null => {
+                if (profile?.uid !== ownerUid || !profile.nickname?.trim()) {
+                  return null;
+                }
+                return normalizePublicUserIdentity({
+                  nickname: profile.nickname,
+                  avatarUrl: profile.photoURL,
+                  identityCode: profile.identityCode ?? profile.gender,
+                  orientation: profile.orientation,
+                  city: profile.municipio,
+                  state: profile.estado,
+                });
+              }),
+              catchError((error: unknown) => {
+                this.reportSilent(error, { op: 'loadPublicVideoGalleryIdentity' });
+                return of(null);
+              }),
+              startWith(null)
+            );
+          })
+          )
+      ),
       shareReplay({ bufferSize: 1, refCount: true })
     );
 

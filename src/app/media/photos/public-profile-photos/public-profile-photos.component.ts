@@ -281,53 +281,63 @@ export class PublicProfilePhotosComponent implements AfterViewInit {
    * a página autorizada inclui identidade. Sem fotos, usa a consulta
    * pública canônica, sem transportar conteúdo privado.
    */
+  // The host already owns the profile header in embedded galleries.
+  // This only skips the independent header lookup, not media authorization.
   readonly profileIdentity$: Observable<PublicUserIdentity | null> =
-    this.state$.pipe(
-      map((state) => ({
-        ownerUid: state.ownerUid,
-        status: state.status,
-        mediaIdentity: publicGalleryOwnerIdentityFromMedia(
-          state.ownerUid,
-          state.items
-        ),
-      })),
-      distinctUntilChanged((previous, current) =>
-        previous.ownerUid === current.ownerUid &&
-        previous.status === current.status &&
-        samePublicGalleryOwnerIdentity(
-          previous.mediaIdentity,
-          current.mediaIdentity
-        )
-      ),
-      switchMap(({ ownerUid, status, mediaIdentity }) => {
-        if (!ownerUid || status === 'loading' || status === 'error' || status === 'unavailable') {
-          return of(null);
-        }
-        if (mediaIdentity) return of(mediaIdentity);
-
-        return this.publicUserQuery.getPublicUserById$(ownerUid).pipe(
-          map((profile): PublicUserIdentity | null => {
-            if (profile?.uid !== ownerUid || !profile.nickname?.trim()) {
-              return null;
+    this.embeddedOwnerUidSubject.pipe(
+      map((ownerUid) => ownerUid !== null),
+      distinctUntilChanged(),
+      switchMap((embedded) => embedded
+        ? of(null)
+        : this.state$.pipe(
+          map((state) => ({
+            ownerUid: state.ownerUid,
+            status: state.status,
+            mediaIdentity: publicGalleryOwnerIdentityFromMedia(
+              state.ownerUid,
+              state.items
+            ),
+          })),
+          distinctUntilChanged((previous, current) =>
+            previous.ownerUid === current.ownerUid &&
+            previous.status === current.status &&
+            samePublicGalleryOwnerIdentity(
+              previous.mediaIdentity,
+              current.mediaIdentity
+            )
+          ),
+          switchMap(({ ownerUid, status, mediaIdentity }) => {
+            if (this.embeddedOwnerUidSubject.value !== null) return of(null);
+            if (!ownerUid || status === 'loading' || status === 'error' || status === 'unavailable') {
+              return of(null);
             }
-            return normalizePublicUserIdentity({
-              nickname: profile.nickname,
-              avatarUrl: profile.photoURL,
-              identityCode: profile.identityCode ?? profile.gender,
-              orientation: profile.orientation,
-              city: profile.municipio,
-              state: profile.estado,
-            });
-          }),
-          catchError((error: unknown) => {
-            this.reportError('media_discovery_load_failed', error, {
-              op: 'loadGalleryProfileIdentity',
-            });
-            return of(null);
-          }),
-          startWith(null)
-        );
-      }),
+            if (mediaIdentity) return of(mediaIdentity);
+
+            return this.publicUserQuery.getPublicUserById$(ownerUid).pipe(
+              map((profile): PublicUserIdentity | null => {
+                if (profile?.uid !== ownerUid || !profile.nickname?.trim()) {
+                  return null;
+                }
+                return normalizePublicUserIdentity({
+                  nickname: profile.nickname,
+                  avatarUrl: profile.photoURL,
+                  identityCode: profile.identityCode ?? profile.gender,
+                  orientation: profile.orientation,
+                  city: profile.municipio,
+                  state: profile.estado,
+                });
+              }),
+              catchError((error: unknown) => {
+                this.reportError('media_discovery_load_failed', error, {
+                  op: 'loadGalleryProfileIdentity',
+                });
+                return of(null);
+              }),
+              startWith(null)
+            );
+          })
+          )
+      ),
       shareReplay({ bufferSize: 1, refCount: true })
     );
 

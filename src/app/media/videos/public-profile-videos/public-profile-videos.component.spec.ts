@@ -368,6 +368,24 @@ describe('PublicProfileVideosComponent', () => {
     subscription.unsubscribe();
   });
 
+  it('não consulta o cabeçalho independente em uma galeria de vídeos integrada', () => {
+    routeParamMapSubject.next(convertToParamMap({}));
+    component.embeddedOwnerUid = VIDEO.ownerUid;
+    const identities: unknown[] = [];
+    const states: Array<{ items: IPublicVideoItem[] }> = [];
+    const stateSub = component.state$.subscribe(state => states.push(state));
+    const identitySub = component.profileIdentity$.subscribe(value => identities.push(value));
+    expect(states.at(-1)?.items).toEqual([VIDEO]);
+    expect(identities.at(-1)).toBeNull();
+    expect(publicUserQuery.getPublicUserById$).not.toHaveBeenCalled();
+    expect(videoPagination.loadPage$).toHaveBeenCalledTimes(1);
+    profileAvailable.next(false);
+    expect(states.at(-1)?.items).toEqual([]);
+    expect(publicUserQuery.getPublicUserById$).not.toHaveBeenCalled();
+    identitySub.unsubscribe();
+    stateSub.unsubscribe();
+  });
+
   it('consulta perfil individual somente quando falta identidade no vídeo', () => {
     const subscription = component.profileIdentity$.subscribe();
     expect(publicUserQuery.getPublicUserById$).toHaveBeenCalledTimes(1);

@@ -305,6 +305,40 @@ describe('PublicProfilePhotosComponent / paginação pública', () => {
     subscription.unsubscribe();
   });
 
+  it('não consulta o cabeçalho independente em uma galeria de fotos integrada', () => {
+    routeParams.next(convertToParamMap({}));
+    component.embeddedOwnerUid = PHOTO.ownerUid;
+    const identities: unknown[] = [];
+    const states: Array<{ items: readonly IPublicPhotoItem[] }> = [];
+    const stateSub = component.state$.subscribe(state => states.push(state));
+    const identitySub = component.profileIdentity$.subscribe(value => identities.push(value));
+    expect(states.at(-1)?.items).toEqual([PHOTO]);
+    expect(identities.at(-1)).toBeNull();
+    expect(publicUsers.getPublicUserById$).not.toHaveBeenCalled();
+    expect(pagination.loadPage$).toHaveBeenCalledTimes(1);
+    profileAvailable.next(false);
+    expect(states.at(-1)?.items).toEqual([]);
+    expect(publicUsers.getPublicUserById$).not.toHaveBeenCalled();
+    identitySub.unsubscribe();
+    stateSub.unsubscribe();
+  });
+
+  it('cancela a leitura auxiliar de identidade ao integrar a galeria de fotos', () => {
+    const pending = new Subject<null>();
+    publicUsers.getPublicUserById$.mockReturnValue(pending);
+    const stateSub = component.state$.subscribe();
+    const identities: unknown[] = [];
+    const identitySub = component.profileIdentity$.subscribe(value => identities.push(value));
+    expect(pending.observed).toBe(true);
+    component.embeddedOwnerUid = PHOTO.ownerUid;
+    expect(pending.observed).toBe(false);
+    expect(identities.at(-1)).toBeNull();
+    expect(publicUsers.getPublicUserById$).toHaveBeenCalledTimes(1);
+    expect(pagination.loadPage$).toHaveBeenCalledTimes(1);
+    identitySub.unsubscribe();
+    stateSub.unsubscribe();
+  });
+
   it('revalida a identidade quando a foto não contém autor público autorizado', () => {
     pagination.loadPage$.mockReturnValue(of(page([{
       ...PHOTO,
