@@ -268,8 +268,11 @@ export class PublicProfileVideosComponent implements OnInit {
       this.resetGallery(ownerUid);
       const revision = this.galleryRevision;
 
+      // Authorize a smaller first batch in the embedded gallery; keep
+      // the existing cursor and full continuation page size.
       return this.videoPagination.loadPage$(ownerUid, {
-        pageSize: PUBLIC_VIDEO_GALLERY_PAGE_SIZE,
+        pageSize: this.embeddedOwnerUidSubject.value !== null
+          ? 6 : PUBLIC_VIDEO_GALLERY_PAGE_SIZE,
       }).pipe(
         switchMap((page) => {
           if (

@@ -100,10 +100,18 @@
       }
 
       @case ('empty') {
-        <app-content-state
-          state="empty"
-          title="Nenhum vídeo disponível"
-        />
+        @if (state.hasMore) {
+          <app-content-state
+            state="empty"
+            title="Nenhum vídeo disponível nesta página"
+            message="Você pode carregar mais vídeos."
+          />
+        } @else {
+          <app-content-state
+            state="empty"
+            title="Nenhum vídeo disponível"
+          />
+        }
       }
 
       @case ('ready') {
@@ -112,9 +120,11 @@
           class="videos-grid"
           role="list"
           tabindex="-1"
-          [attr.aria-label]="'Vídeos ' + (state.renderStart + 1)
-            + ' a ' + (state.renderStart + state.renderItems.length)
-            + ' de ' + state.items.length + ' carregados neste perfil'"
+          [attr.aria-label]="state.renderItems.length
+            ? 'Vídeos ' + (state.renderStart + 1)
+              + ' a ' + (state.renderStart + state.renderItems.length)
+              + ' de ' + state.items.length + ' carregados neste perfil'
+            : 'Vídeos do perfil'"
         >
           @for (
             item of state.renderItems;
@@ -189,34 +199,37 @@
           </div>
         }
 
-        @if (state.hasMore) {
-          <div class="gallery-pagination">
-            <button
-              type="button"
-              class="app-action app-action--ghost"
-              (click)="loadMoreVideos()"
-              [disabled]="state.loadingMore"
-              [attr.aria-busy]="state.loadingMore ? 'true' : null"
-              aria-label="Carregar mais vídeos"
-            >
-              @if (state.loadingMore) {
-                <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
-                <span>Carregando mais</span>
-              } @else {
-                <span>Carregar mais vídeos</span>
-              }
-            </button>
-          </div>
-        }
-
-        <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
-          @if (state.loadingMore) {
-            Carregando a próxima página de vídeos.
-          } @else {
-            {{ state.items.length }} vídeos carregados.
-          }
-        </p>
       }
+    }
+
+    @if (state.status === 'ready' || state.status === 'empty') {
+      @if (state.hasMore) {
+        <div class="gallery-pagination">
+          <button
+            type="button"
+            class="app-action app-action--ghost"
+            (click)="loadMoreVideos()"
+            [disabled]="state.loadingMore"
+            [attr.aria-busy]="state.loadingMore ? 'true' : null"
+            aria-label="Carregar mais vídeos"
+          >
+            @if (state.loadingMore) {
+              <i class="fas fa-circle-notch fa-spin" aria-hidden="true"></i>
+              <span>Carregando mais</span>
+            } @else {
+              <span>Carregar mais vídeos</span>
+            }
+          </button>
+        </div>
+      }
+
+      <p class="visually-hidden" role="status" aria-live="polite" aria-atomic="true">
+        @if (state.loadingMore) {
+          Carregando a próxima página de vídeos.
+        } @else {
+          {{ state.items.length }} vídeos carregados.
+        }
+      </p>
     }
   </section>
 }

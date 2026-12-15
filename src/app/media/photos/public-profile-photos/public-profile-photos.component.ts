@@ -219,7 +219,14 @@ export class PublicProfilePhotosComponent implements AfterViewInit {
         return of(this.buildState('unavailable', []));
       }
 
-      return this.pageSizeSubject.pipe(
+      // The embedded gallery can start as soon as access is confirmed.
+      // The resize-derived page size still governs manual continuation.
+      const initialPageSize$: Observable<PublicProfilePhotoPageSize | null> =
+        this.embeddedOwnerUidSubject.value !== null
+          ? of<PublicProfilePhotoPageSize>(8)
+          : this.pageSizeSubject;
+
+      return initialPageSize$.pipe(
         filter(
           (pageSize): pageSize is PublicProfilePhotoPageSize =>
             pageSize !== null

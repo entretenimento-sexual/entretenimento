@@ -500,6 +500,27 @@ describe('PublicProfilePhotosComponent / paginação pública', () => {
     expect(states.at(-1)).toEqual([PHOTO, SECOND]);
     subscription.unsubscribe();
   });
+  it('inicia a galeria integrada com oito fotos sem esperar a dimensão e mantém a continuação responsiva', () => {
+    routeParams.next(convertToParamMap({}));
+    component.embeddedOwnerUid = PHOTO.ownerUid;
+    component['pageSizeSubject'].next(null);
+    profileAvailable.next(false);
+    const states: Array<{ items: readonly IPublicPhotoItem[] }> = [];
+    const sub = component.state$.subscribe(state => states.push(state));
+    expect(pagination.loadPage$).not.toHaveBeenCalled();
+    profileAvailable.next(true);
+    expect(pagination.loadPage$).toHaveBeenCalledExactlyOnceWith(PHOTO.ownerUid, { pageSize: 8 });
+    expect(states.at(-1)?.items).toEqual([PHOTO]);
+    component['pageSizeSubject'].next(24);
+    expect(pagination.loadPage$).toHaveBeenCalledTimes(1);
+    component.loadMorePhotos();
+    expect(pagination.loadPage$).toHaveBeenLastCalledWith(PHOTO.ownerUid, { cursor: CURSOR, pageSize: 24 });
+    expect(states.at(-1)?.items).toEqual([PHOTO, SECOND]);
+    profileAvailable.next(false);
+    expect(states.at(-1)?.items).toEqual([]);
+    sub.unsubscribe();
+  });
+
   it('carrega a primeira página pelo serviço público paginado', () => {
     const states: Array<{ status: string; items: readonly IPublicPhotoItem[] }> = [];
     const subscription = component.state$.subscribe(

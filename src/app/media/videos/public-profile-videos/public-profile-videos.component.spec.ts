@@ -536,6 +536,37 @@ describe('PublicProfileVideosComponent', () => {
     expect(component.isVideoSharing(VIDEO)).toBe(false);
   });
 
+  it('inicia a galeria integrada com seis vídeos e mantém a continuação de doze', () => {
+    routeParamMapSubject.next(convertToParamMap({}));
+    component.embeddedOwnerUid = VIDEO.ownerUid;
+    profileAvailable.next(false);
+    const states: Array<{ items: IPublicVideoItem[]; hasMore: boolean }> = [];
+    const sub = component.state$.subscribe(state => states.push(state));
+    expect(videoPagination.loadPage$).not.toHaveBeenCalled();
+    profileAvailable.next(true);
+    expect(videoPagination.loadPage$).toHaveBeenCalledExactlyOnceWith(VIDEO.ownerUid, { pageSize: 6 });
+    expect(states.at(-1)?.items).toEqual([VIDEO]);
+    component.loadMoreVideos();
+    expect(videoPagination.loadPage$).toHaveBeenLastCalledWith(VIDEO.ownerUid, { cursor: NEXT_CURSOR, pageSize: 12 });
+    expect(states.at(-1)?.items).toEqual([VIDEO, VIDEO_2]);
+    profileAvailable.next(false);
+    expect(states.at(-1)?.items).toEqual([]);
+    sub.unsubscribe();
+  });
+
+  it('mantém a continuação quando a primeira página integrada não contém vídeos autorizados', () => {
+    routeParamMapSubject.next(convertToParamMap({}));
+    component.embeddedOwnerUid = VIDEO.ownerUid;
+    videoPagination.loadPage$.mockReturnValueOnce(of({ items: [], nextCursor: NEXT_CURSOR, hasMore: true }));
+    const states: Array<{ status: string; items: IPublicVideoItem[]; hasMore: boolean }> = [];
+    const sub = component.state$.subscribe(state => states.push(state));
+    expect(states.at(-1)).toMatchObject({ status: 'empty', items: [], hasMore: true });
+    component.loadMoreVideos();
+    expect(videoPagination.loadPage$).toHaveBeenLastCalledWith(VIDEO.ownerUid, { cursor: NEXT_CURSOR, pageSize: 12 });
+    expect(states.at(-1)).toMatchObject({ status: 'ready', items: [VIDEO_2], hasMore: false });
+    sub.unsubscribe();
+  });
+
   it('carrega a galeria em páginas e não usa a leitura completa legada', () => {
     const states: Array<{
       status: string;
