@@ -78,6 +78,9 @@ describe('ProfilesDiscoveryPageComponent', () => {
     searchState$: of({ term: '', phase: 'idle', profiles: [], errorMessage: null }),
     setSearchTerm: vi.fn(),
     setExploreMode: vi.fn(),
+    onlineOnly$: of(false),
+    toggleOnlineOnly: vi.fn(),
+    setContextualFilter: vi.fn(),
     retrySearch: vi.fn(),
     profiles$: of([]),
     loading$: of(false),
@@ -227,6 +230,39 @@ describe('ProfilesDiscoveryPageComponent', () => {
     expect(component.activeMode()).toBe('all');
     expect(facadeMock.setExploreMode).toHaveBeenLastCalledWith(false);
     expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();
+  });
+
+  it('mantém amigos, visitados e interesses no mesmo nível de Para você e Online como filtro', () => {
+    expect(component.tabs.map(tab => tab.id)).toEqual([
+      'all', 'explore', 'friends', 'visited', 'interests', 'today',
+    ]);
+    const buttons = fixture.nativeElement.querySelectorAll('app-discovery-mode-tabs button');
+    expect(Array.from(buttons).map(button => (button as HTMLButtonElement).textContent?.trim())).toEqual([
+      'Para você', 'Explorar', 'Amigos', 'Visitados', 'Interesses', 'Hoje',
+    ]);
+    const online = () => fixture.nativeElement.querySelector('button[aria-label="Somente online"]') as HTMLButtonElement;
+    expect(online().getAttribute('aria-pressed')).toBe('false');
+    online().click();
+    expect(facadeMock.toggleOnlineOnly).toHaveBeenCalledTimes(1);
+    for (const [index, mode] of ['friends', 'visited', 'interests'].entries()) {
+      (buttons[index + 2] as HTMLButtonElement).click();
+      fixture.detectChanges();
+      expect(component.activeMode()).toBe(mode);
+      expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith(mode);
+      expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();
+      expect(online()).toBeTruthy();
+    }
+    component.onDiscoveryModeChange('explore');
+    fixture.detectChanges();
+    expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith('recommended');
+    expect(online()).toBeTruthy();
+    component.onDiscoveryModeChange('today');
+    fixture.detectChanges();
+    expect(online()).toBeNull();
+    component.onDiscoveryModeChange('all');
+    fixture.detectChanges();
+    expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith('recommended');
+    expect(online()).toBeTruthy();
   });
 
   it('deve alternar para online', () => {

@@ -104,6 +104,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   };
 
   const applicationErrorMock = { report: vi.fn() };
+  const onlineUsers$ = new BehaviorSubject<any[]>([]);
 
   const intentStatusMock = {
     watchActiveStatusesForUserRegion$: vi.fn(() => of([])),
@@ -113,6 +114,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    onlineUsers$.next([]);
     currentUser$.next(viewer);
     ownBlockedUids$.next([]);
     visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
@@ -149,7 +151,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         },
         {
           provide: UserPresenceQueryService,
-          useValue: { getOnlineUsers$: vi.fn(() => of([])) },
+          useValue: { getOnlineUsers$: vi.fn(() => onlineUsers$.asObservable()) },
         },
         {
           provide: DiscoveryCardEnrichmentService,
@@ -382,6 +384,75 @@ describe('DiscoveryPublicProfilesFacade', () => {
       }));
       expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(reads);
       expect(storeMock.dispatch).not.toHaveBeenCalled();
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('filtra somente cards elegíveis por amizade, visitas válidas e interesses pendentes', () => {
+    const cards = ['friend', 'visited', 'interest', 'ordinary', 'expired', 'blocked', 'future']
+      .map(uid => ({ uid, nickname: uid, isOnline: uid === 'ordinary' }));
+    const slice = { ...emptyDiscoveryFeedSlice, items: cards, reachedEnd: false };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([{ friendUid: 'friend' }]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [
+            { requesterUid: 'viewer', targetUid: 'interest', status: 'pending' },
+            { requesterUid: 'other', targetUid: 'ordinary', status: 'pending' },
+            { requesterUid: 'viewer', targetUid: 'expired', status: 'pending', expiresAt: 1 },
+          ] }) as any : of(slice) as any);
+    ownBlockedUids$.next(['blocked']);
+    const now = Date.now();
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([
+      ['friend', now], ['visited', now], ['expired', now - 86400000],
+      ['blocked', now], ['absent', now], ['future', now + 86400000],
+    ]) });
+    cardEnrichmentMock.buildCardsResult.mockReturnValue({
+      profiles: cards as any, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const states: Array<{ profiles: readonly { uid: string }[]; hasMore: boolean }> = [];
+    const sub = facade.state$.subscribe(state => states.push(state));
+    const uids = () => states.at(-1)?.profiles.map(card => card.uid);
+    try {
+      storeMock.dispatch.mockClear();
+      const reads = repoMock.readContextualFriends$.mock.calls.length;
+      facade.setContextualFilter('friends');
+      expect(uids()).toEqual(['friend']);
+      facade.setContextualFilter('visited');
+      expect(uids()).toEqual(['friend', 'visited']);
+      visitSnapshot$.next({ viewerUid: 'other', visits: new Map([['visited', now]]) });
+      expect(uids()).toEqual([]);
+      expect(states.at(-1)?.hasMore).toBe(true);
+      facade.setContextualFilter('interests');
+      expect(uids()).toEqual(['interest']);
+      // Presence is an intersection over every selection, including Explorar.
+      onlineUsers$.next([{ uid: 'interest', isOnline: true }, { uid: 'blocked', isOnline: true }] as any);
+      facade.setOnlineOnly(true);
+      expect(uids()).toEqual(['interest']);
+      facade.setContextualFilter('friends');
+      expect(uids()).toEqual([]);
+      onlineUsers$.next([{ uid: 'friend', isOnline: true }] as any);
+      expect(uids()).toEqual(['friend']);
+      facade.setContextualFilter('visited');
+      expect(uids()).toEqual([]); // visit owner was switched above
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['friend', now], ['visited', now]]) });
+      expect(uids()).toEqual(['friend']);
+      onlineUsers$.next([{ uid: 'visited', isOnline: true }] as any);
+      expect(uids()).toEqual(['visited']);
+      facade.setContextualFilter('recommended');
+      expect(uids()).toEqual(['visited']); // ordinary has stale isOnline=true
+      facade.setContextualFilter('visited');
+      onlineUsers$.next([{ uid: 'friend', isOnline: true }] as any);
+      facade.setExploreMode(true);
+      expect(uids()).toEqual(['friend']);
+      facade.setOnlineOnly(false);
+      facade.setExploreMode(false);
+      facade.setContextualFilter('interests');
+      facade.setExploreMode(true);
+      expect(uids()).toEqual(cards.filter(card => card.uid !== 'blocked').map(card => card.uid));
+      facade.setExploreMode(false);
+      facade.setContextualFilter('recommended');
+      expect(uids()).toEqual(cards.filter(card => card.uid !== 'blocked').map(card => card.uid));
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(reads);
     } finally { sub.unsubscribe(); }
   });
 

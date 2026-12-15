@@ -33,6 +33,9 @@ import type { ContentAccessPolicy } from 'src/app/core/access/content-access-pol
 export const DISCOVERY_MODE_VALUES = [
   'all',
   'explore',
+  'friends',
+  'visited',
+  'interests',
   'online',
   'today',
   'nearby',
@@ -44,14 +47,27 @@ export const DISCOVERY_MODE_VALUES = [
 
 export type DiscoveryMode = (typeof DISCOVERY_MODE_VALUES)[number];
 
+/** Seleções de apresentação; não compõem a consulta nem a chave de cache. */
+export type DiscoveryContextualFilter = 'recommended' | 'friends' | 'visited' | 'interests';
+
+export function getDiscoveryContextualFilter(mode: DiscoveryMode): DiscoveryContextualFilter {
+  return mode === 'friends' || mode === 'visited' || mode === 'interests'
+    ? mode : 'recommended';
+}
+
+export function isDiscoveryPublicFeedMode(mode: DiscoveryMode): boolean {
+  return mode === 'all' || mode === 'explore' || getDiscoveryContextualFilter(mode) !== 'recommended';
+}
+
 /**
  * Modos compatíveis com o pipeline de public_profiles + score.
  *
  * "today" fica fora porque usa user_intent_statuses como fonte própria e não
  * deve ser encaminhado ao motor de ranking de perfis.
  */
-// Explorar é uma experiência do feed all, não um novo modo de score/backend.
-export type DiscoveryProfileRankingMode = Exclude<DiscoveryMode, 'today' | 'explore'>;
+// As seleções de apresentação reutilizam o score e a consulta all.
+export type DiscoveryProfileRankingMode = Exclude<DiscoveryMode,
+  'today' | 'explore' | 'friends' | 'visited' | 'interests'>;
 
 export type DiscoveryModeSource =
   | 'public_profiles'
@@ -166,6 +182,39 @@ export const DISCOVERY_MODE_CONFIGS: Record<DiscoveryMode, DiscoveryModeConfig> 
     label: 'Explorar',
     icon: 'fas fa-compass',
     ariaLabel: 'Explorar perfis sem prioridades de conexões',
+  },
+
+  friends: {
+    id: 'friends',
+    source: 'public_profiles',
+    requiresLocation: false,
+    requiresOnlinePresence: false,
+    availability: 'enabled',
+    label: 'Amigos',
+    icon: 'fas fa-user-friends',
+    ariaLabel: 'Ver meus amigos',
+  },
+
+  visited: {
+    id: 'visited',
+    source: 'public_profiles',
+    requiresLocation: false,
+    requiresOnlinePresence: false,
+    availability: 'enabled',
+    label: 'Visitados',
+    icon: 'fas fa-history',
+    ariaLabel: 'Ver perfis visitados recentemente',
+  },
+
+  interests: {
+    id: 'interests',
+    source: 'public_profiles',
+    requiresLocation: false,
+    requiresOnlinePresence: false,
+    availability: 'enabled',
+    label: 'Interesses',
+    icon: 'fas fa-heart',
+    ariaLabel: 'Ver solicitações de amizade pendentes que enviei',
   },
 
   online: {
@@ -287,7 +336,8 @@ export function isDiscoveryMode(value: unknown): value is DiscoveryMode {
 export function isDiscoveryProfileRankingMode(
   value: unknown
 ): value is DiscoveryProfileRankingMode {
-  return isDiscoveryMode(value) && value !== 'today' && value !== 'explore';
+  return isDiscoveryMode(value) && value !== 'today' && value !== 'explore'
+    && getDiscoveryContextualFilter(value) === 'recommended';
 }
 
 /**

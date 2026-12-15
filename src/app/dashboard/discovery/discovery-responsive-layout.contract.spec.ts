@@ -23,12 +23,19 @@ describe('Discovery: responsive layout within the authenticated shell', () => {
     expect(pageHtml).toContain('publicProfilesFacade.setSearchTerm');
   });
 
-  it('reuses the same search and profile list in Explorar', () => {
-    expect(pageHtml).toContain("@switch (activeMode() === 'explore' ? 'all' : activeMode())");
+  it('reuses the same search and profile list in all public-feed selections', () => {
+    expect(pageHtml).toContain('@switch (renderedMode())');
     expect(pageHtml.match(/<app-public-profiles-list\b/g)).toHaveLength(1);
     expect(pageHtml).toContain('<app-discovery-mode-tabs');
     expect(pageHtml).toContain('<app-online-users-full');
     expect(pageHtml).toContain('<app-user-intent-status-radar');
+  });
+
+  it('keeps the online filter compact and keyboard accessible', () => {
+    expect(pageHtml).toContain('aria-label="Somente online"');
+    expect(pageHtml).toContain('[attr.aria-pressed]="(publicProfilesFacade.onlineOnly$ | async) === true"');
+    expect(page).toMatch(/\.profiles-discovery-page__online-toggle\.app-action\s*\{[^}]*flex:\s*0 0 auto;/u);
+    expect(page).toContain('.profiles-discovery-page__online-toggle:focus-visible');
   });
 
   it('preserves canonical cards and adapts the narrow discovery list', () => {

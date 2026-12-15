@@ -46,6 +46,8 @@ import {
   DEFAULT_DISCOVERY_MODE,
   DISCOVERY_MODE_TABS,
   DiscoveryMode,
+  getDiscoveryContextualFilter,
+  isDiscoveryPublicFeedMode,
   DiscoveryModeTab,
   isDiscoveryModeEnabled,
   normalizeDiscoveryExperienceMode,
@@ -97,7 +99,7 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
     );
 
   readonly tabs: readonly DiscoveryModeTab[] = DISCOVERY_MODE_TABS
-    .filter((tab) => !tab.disabled)
+    .filter((tab) => !tab.disabled && tab.id !== 'online')
     .map((tab) =>
       tab.id === 'all'
         ? {
@@ -118,6 +120,8 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
    * - não deve virar lista bruta da plataforma.
    */
   readonly activeMode = signal<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
+  readonly renderedMode = computed(() => isDiscoveryPublicFeedMode(this.activeMode())
+    ? 'all' : this.activeMode());
 
   ngOnInit(): void {
     this.restoreLocationNoticePreference();
@@ -167,6 +171,7 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
 
     if (normalizedMode !== this.activeMode()) {
       this.publicProfilesFacade.setSearchTerm('');
+      this.publicProfilesFacade.setContextualFilter(getDiscoveryContextualFilter(normalizedMode));
       this.publicProfilesFacade.setExploreMode(normalizedMode === 'explore');
     }
     this.activeMode.set(normalizedMode);

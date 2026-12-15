@@ -44,6 +44,40 @@
   gap: var(--discovery-gap);
 }
 
+.profiles-discovery-page__online-toggle.app-action {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  flex: 0 0 auto;
+  width: auto;
+  min-width: var(--tap-target, 44px);
+  min-height: var(--tap-target, 44px);
+  padding-inline: 0.55rem;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.profiles-discovery-page__online-toggle .fa-circle {
+  font-size: 0.5rem;
+  opacity: 0.55;
+}
+
+.profiles-discovery-page__online-toggle[aria-pressed='true'] {
+  color: var(--primary-color);
+  border: 1px solid currentColor;
+  font-weight: 650;
+}
+
+.profiles-discovery-page__online-toggle[aria-pressed='true'] .fa-circle {
+  opacity: 1;
+}
+
+.profiles-discovery-page__online-toggle:focus-visible {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 2px;
+}
+
 .profiles-discovery-page__search {
   display: grid;
   gap: 0.45rem;

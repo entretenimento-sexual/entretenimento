@@ -6,6 +6,8 @@ import {
   discoveryModeRequiresLocation,
   discoveryModeRequiresOnlinePresence,
   getDiscoveryModeAccessPolicy,
+  getDiscoveryContextualFilter,
+  isDiscoveryPublicFeedMode,
   isDiscoveryModeEnabled,
   normalizeDiscoveryExperienceMode,
   normalizeDiscoveryMode,
@@ -29,6 +31,17 @@ describe('discovery-mode.model', () => {
     expect(discoveryModeRequiresLocation('explore')).toBe(false);
     expect(discoveryModeRequiresOnlinePresence('explore')).toBe(false);
     expect(DISCOVERY_MODE_TABS.find(tab => tab.id === 'explore')?.disabled).toBe(false);
+  });
+
+  it('reutiliza all para os três modos contextuais sem criar novo modo de ranking', () => {
+    for (const mode of ['friends', 'visited', 'interests'] as const) {
+      expect(isDiscoveryModeEnabled(mode)).toBe(true);
+      expect(isDiscoveryPublicFeedMode(mode)).toBe(true);
+      expect(getDiscoveryContextualFilter(mode)).toBe(mode);
+      expect(normalizeDiscoveryMode(mode)).toBe('all');
+    }
+    expect(getDiscoveryContextualFilter('all')).toBe('recommended');
+    expect(isDiscoveryPublicFeedMode('today')).toBe(false);
   });
 
   it('declara hoje como modo habilitado baseado em status temporário', () => {

@@ -35,7 +35,8 @@ import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/disco
 import { selectDiscoveryFeedSlice } from 'src/app/store/selectors/selectors.discovery/discovery-feed.selectors';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
-import { DiscoverySessionVisitHistoryService } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
+import { DiscoverySessionVisitHistoryService, discoveryRecentVisitRankBoost } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
+import type { DiscoveryContextualFilter } from '../models/discovery-mode.model';
 import type { AppState } from 'src/app/store/states/app.state';
 import {
   DiscoveryFeedSlice,
@@ -146,6 +147,10 @@ export class DiscoveryPublicProfilesFacade {
   private readonly visitHistory = inject(DiscoverySessionVisitHistoryService);
   // Escolha de apresentação: não integra a chave da consulta ou do cache.
   private readonly exploreModeSubject = new BehaviorSubject(false);
+  private readonly contextualFilterSubject = new BehaviorSubject<DiscoveryContextualFilter>('recommended');
+  readonly contextualFilter$ = this.contextualFilterSubject.pipe(distinctUntilChanged());
+  private readonly onlineOnlySubject = new BehaviorSubject(false);
+  readonly onlineOnly$ = this.onlineOnlySubject.pipe(distinctUntilChanged());
   private readonly blockedRefreshSubject = new BehaviorSubject(0);
   private readonly searchTermSubject = new Subject<string>();
   private readonly searchRetrySubject = new Subject<void>();
@@ -492,6 +497,8 @@ export class DiscoveryPublicProfilesFacade {
     this.outboundRequests$,
     this.visitHistory.snapshot$,
     this.exploreModeSubject.pipe(distinctUntilChanged()),
+    this.contextualFilter$,
+    this.onlineOnly$,
   ]).pipe(
     map(([
       request,
@@ -508,6 +515,8 @@ export class DiscoveryPublicProfilesFacade {
       outboundRequests,
       visitSnapshot,
       exploring,
+      contextualFilter,
+      onlineOnly,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -595,19 +604,44 @@ export class DiscoveryPublicProfilesFacade {
           )
         );
 
+      // Filtrar apenas cards já autorizados, enriquecidos e não bloqueados.
+      // O histórico bruto é usado somente para pertencimento: um amigo visitado
+      // pode aparecer em ambos os filtros sem acumular prioridade no ranking.
+      const selection = exploring ? 'recommended' : contextualFilter;
+      const ownsVisits = currentUser?.uid === request.viewerUid &&
+        visitSnapshot.viewerUid === request.viewerUid;
+      const contextualProfiles = selection === 'recommended' ? profiles : profiles.filter(profile => {
+        switch (selection) {
+          case 'friends': return contextualFriendUids.has(profile.uid);
+          case 'interests': return contextualInterestUids.has(profile.uid);
+          case 'visited': return ownsVisits &&
+            discoveryRecentVisitRankBoost(visitSnapshot.visits.get(profile.uid), now) > 0;
+        }
+      });
+      // Presença efetiva: não aceitar o isOnline persistido no card como fallback.
+      const visibleProfiles = onlineOnly ? contextualProfiles.filter(profile =>
+        onlinePresenceByUid.get(profile.uid)?.isOnline === true) : contextualProfiles;
+      const contextualEmptyMessage = {
+        recommended: 'Nenhum perfil disponível agora.',
+        friends: 'Nenhum amigo disponível entre os perfis carregados.',
+        visited: 'Nenhum perfil visitado recentemente entre os perfis carregados.',
+        interests: 'Nenhum interesse pendente entre os perfis carregados.',
+      }[selection];
+
       return {
-        profiles,
+        profiles: visibleProfiles,
         loading: (slice.loadingInitial && slice.items.length === 0) ||
-          (sameContext && contextualFriends.pending && profiles.length === 0),
+          (sameContext && contextualFriends.pending && visibleProfiles.length === 0),
         loadingMore: slice.loadingMore,
         refreshing: slice.refreshing,
         hasMore: !slice.reachedEnd,
         errorMessage: slice.error ? 'Não foi possível carregar os perfis agora.'
-          : sameContext && contextualFriends.failed && profiles.length === 0
+          : sameContext && contextualFriends.failed && visibleProfiles.length === 0
             ? 'Não foi possível atualizar suas conexões. Tente novamente.' : null,
-        emptyMessage: filteredByPreferences
+        emptyMessage: onlineOnly ? 'Nenhum perfil online entre os perfis carregados nesta seleção.'
+          : selection !== 'recommended' ? contextualEmptyMessage : filteredByPreferences
           ? 'Nenhum perfil corresponde aos filtros desta página.'
-          : 'Nenhum perfil disponível agora.',
+          : contextualEmptyMessage,
         filteredByPreferences,
       };
     }),
@@ -634,6 +668,22 @@ export class DiscoveryPublicProfilesFacade {
       this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request }));
     });
     this.observeOwnBlockChanges();
+  }
+
+  setContextualFilter(selection: DiscoveryContextualFilter): void {
+    if (this.contextualFilterSubject.value !== selection) {
+      this.contextualFilterSubject.next(selection);
+    }
+  }
+
+  setOnlineOnly(onlineOnly: boolean): void {
+    if (this.onlineOnlySubject.value !== onlineOnly) {
+      this.onlineOnlySubject.next(onlineOnly);
+    }
+  }
+
+  toggleOnlineOnly(): void {
+    this.setOnlineOnly(!this.onlineOnlySubject.value);
   }
 
   setExploreMode(exploring: boolean): void {

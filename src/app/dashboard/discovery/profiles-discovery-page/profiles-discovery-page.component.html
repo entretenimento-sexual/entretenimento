@@ -70,7 +70,7 @@
       }
     }
 
-    @switch (activeMode() === 'explore' ? 'all' : activeMode()) {
+    @switch (renderedMode()) {
       @case ('all') {
         @if (publicProfilesFacade.searchState$ | async; as search) {
           <section class="profiles-discovery-page__search" aria-label="Pesquisa de pessoas">
@@ -87,6 +87,18 @@
                 (input)="publicProfilesFacade.setSearchTerm($any($event.target).value)"
                 aria-describedby="discovery-search-help"
               />
+              @if (search.phase === 'idle') {
+                <button type="button" class="app-action app-action--ghost profiles-discovery-page__online-toggle"
+                  [attr.aria-pressed]="(publicProfilesFacade.onlineOnly$ | async) === true"
+                  aria-label="Somente online" title="Mostrar somente perfis online nesta seleção"
+                  (click)="publicProfilesFacade.toggleOnlineOnly()">
+                  <i class="fas fa-circle" aria-hidden="true"></i>
+                  <span>Online</span>
+                  @if (publicProfilesFacade.onlineOnly$ | async) {
+                    <i class="fas fa-check" aria-hidden="true"></i>
+                  }
+                </button>
+              }
               @if (search.term) {
                 <button type="button" class="app-action app-action--ghost profiles-discovery-page__search-clear"
                   (click)="publicProfilesFacade.setSearchTerm('')">Limpar</button>
