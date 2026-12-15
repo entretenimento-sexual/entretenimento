@@ -167,6 +167,30 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     ]));
   });
 
+  it('usa a distância canônica uma vez por candidato e atenua somente a pontuação geográfica do amigo', () => {
+    const viewer = user('viewer', { latitude: -22.9, longitude: -43.2, estado: 'RJ', municipio: 'Rio de Janeiro' });
+    const profiles = [
+      candidate('near', { latitude: -22.91, longitude: -43.17, viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83 }),
+      candidate('far', { latitude: -8.05, longitude: -34.9, estado: 'PE', municipio: 'Recife', viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83 }),
+    ];
+    const calculator = vi.mocked(TestBed.inject(DistanceCalculationService).calculateDistanceInKm);
+    calculator.mockClear();
+    calculator.mockReturnValueOnce(10).mockReturnValueOnce(2000);
+    const input = { profiles, currentUser: viewer, mode: 'all' as const };
+    const baseline = service.buildCardsResult(input);
+    expect(calculator).toHaveBeenCalledTimes(2);
+    expect(calculator).toHaveBeenNthCalledWith(2, -22.9, -43.2, -8.05, -34.9);
+    expect(baseline.profiles.map(p => p.uid)).toEqual(['near', 'far']);
+    const farScore = baseline.scores.find(p => p.uid === 'far')!.score;
+    calculator.mockReturnValueOnce(10).mockReturnValueOnce(2000);
+    const contextual = service.buildCardsResult({ ...input, contextualFriendUids: new Set(['far']) });
+    expect(calculator).toHaveBeenCalledTimes(4);
+    expect(contextual.profiles.find(p => p.uid === 'far')?.distanciaKm).toBe(2000);
+    expect(contextual.scores.find(p => p.uid === 'far')!.score.distance).toBeGreaterThan(farScore.distance);
+    expect(contextual.scores.find(p => p.uid === 'far')!.score.compatibility).toBe(farScore.compatibility);
+    expect(contextual.rejected).toEqual(baseline.rejected);
+  });
+
   it('promove visita recente somente na ordenação, com perda de relevância ao envelhecer', () => {
     const viewer = user('viewer');
     const profiles = ['one', 'two', 'three', 'four'].map(uid => candidate(uid, {

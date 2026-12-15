@@ -58,6 +58,8 @@ export interface DiscoveryScoreContext {
   nowMs?: number;
 
   maxUsefulDistanceKm?: number;
+  /** Política de ordenação opt-in; não constitui filtro ou autorização. */
+  contextualGeography?: { readonly friendUids: ReadonlySet<string> };
 }
 
 export interface DiscoveryScoreWeights {
@@ -332,6 +334,20 @@ function scoreDistance(
 ): number {
   const distance = profile.distanciaKm;
 
+  if (context.contextualGeography && (context.mode ?? 'all') === 'all') {
+    // A distância vem do DistanceCalculationService. Não inferir quilômetros
+    // por município/UF nem confundir ausência de coordenadas com proximidade.
+    if (typeof distance !== 'number' || !Number.isFinite(distance) || distance < 0) {
+      return 0.45 * scoreRegion(profile, context);
+    }
+    const reference = context.maxUsefulDistanceKm;
+    const scale = typeof reference === 'number' && Number.isFinite(reference) && reference > 0
+      ? reference : 80;
+    // Referência existente, não raio de exclusão. A cauda continua decrescendo
+    // além da referência (em vez de equiparar todos os perfis distantes).
+    return 1 / (1 + Math.max(0, distance - 1) / scale) ** 2;
+  }
+
   if (typeof distance !== 'number' || !Number.isFinite(distance)) {
     return 0.45;
   }
@@ -358,12 +374,15 @@ function scoreRegion(
 
   const profileMunicipio = normalizeText(profile.municipio);
   const profileEstado = normalizeText(profile.estado);
+  const sameState = !!viewerEstado && !!profileEstado && viewerEstado === profileEstado;
+  const contextual = !!context.contextualGeography && (context.mode ?? 'all') === 'all';
 
-  if (viewerMunicipio && profileMunicipio && viewerMunicipio === profileMunicipio) {
+  if (viewerMunicipio && profileMunicipio && viewerMunicipio === profileMunicipio
+    && (!contextual || sameState)) {
     return 1;
   }
 
-  if (viewerEstado && profileEstado && viewerEstado === profileEstado) {
+  if (sameState) {
     return 0.65;
   }
 
@@ -474,8 +493,17 @@ export function scoreDiscoveryProfile<T extends DiscoveryScoreProfileLike>(
 
   const qualityRaw = scoreQuality(profile);
   const mediaRaw = scoreMedia(profile);
-  const distanceRaw = scoreDistance(profile, context);
-  const regionRaw = scoreRegion(profile, context);
+  const isContextualFriend = mode === 'all' && !!profile.uid && !!context.viewerUid
+    && context.contextualGeography?.friendUids.has(profile.uid) === true;
+  const hasDistance = typeof profile.distanciaKm === 'number'
+    && Number.isFinite(profile.distanciaKm) && profile.distanciaKm >= 0;
+  const hasRegion = !!normalizeText(context.viewerEstado) && !!normalizeText(profile.estado);
+  // Preserva somente 25% da variação geográfica para amizade confirmada.
+  // Não inventa relevância quando faltam os dados de localização.
+  const soften = (raw: number, available: boolean) =>
+    isContextualFriend && available ? 0.5 + (raw - 0.5) * 0.25 : raw;
+  const distanceRaw = soften(scoreDistance(profile, context), hasDistance);
+  const regionRaw = soften(scoreRegion(profile, context), hasRegion);
   const recencyRaw = scoreRecency(profile, context);
   const roleRaw = scoreRole(profile);
   const onlineRaw = scoreOnline(profile);

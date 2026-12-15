@@ -201,6 +201,10 @@ export class DiscoveryCardEnrichmentService {
       viewerEstado: input.currentUser?.estado ?? null,
       viewerMunicipio: input.currentUser?.municipio ?? null,
       maxUsefulDistanceKm: capKm,
+      ...(applyVisibility && mode === 'all' && !!currentUid
+        && currentUid === this.toNullableText(input.currentUser?.uid)
+        ? { contextualGeography: { friendUids: input.contextualFriendUids ?? new Set<string>() } }
+        : {}),
     }).sort((a, b) => {
       if (b.score.total !== a.score.total) return b.score.total - a.score.total;
       return compareDiscoverableProfilesStable(a.profile, b.profile);
