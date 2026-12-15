@@ -124,6 +124,49 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     ]);
   });
 
+  it('mantém amigo autorizado fora da faixa preferencial sem ampliar os demais candidatos', () => {
+    const viewer = user('viewer', {
+      discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),
+    });
+    const profiles = ['friend', 'stranger'].map((uid) => candidate(uid, {
+      age: 22,
+      viewerCompatibilityAllowed: true,
+      viewerCompatibilityScore: 0.83,
+    }));
+    const result = service.buildCardsResult({
+      profiles,
+      currentUser: viewer,
+      mode: 'all',
+      contextualFriendUids: new Set(['friend']),
+    });
+    expect(result.profiles.map(({ uid }) => uid)).toEqual(['friend']);
+    expect(result.rejected).toEqual([
+      expect.objectContaining({ uid: 'stranger', reason: 'age_out_of_range' }),
+    ]);
+  });
+
+  it('não dispensa reciprocidade explícita, visibilidade ou exclusão do próprio perfil', () => {
+    const viewer = user('viewer', {
+      discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),
+    });
+    const result = service.buildCardsResult({
+      profiles: [
+        candidate('denied', { age: 30, viewerCompatibilityAllowed: false }),
+        candidate('incomplete', { age: 22, municipio: '', viewerCompatibilityAllowed: true }),
+        candidate('viewer', { age: 22, viewerCompatibilityAllowed: true }),
+      ],
+      currentUser: viewer,
+      mode: 'all',
+      contextualFriendUids: new Set(['denied', 'incomplete', 'viewer']),
+    });
+    expect(result.profiles).toEqual([]);
+    expect(result.rejected).toEqual(expect.arrayContaining([
+      expect.objectContaining({ uid: 'denied', reason: 'reciprocal_mismatch' }),
+      expect.objectContaining({ uid: 'incomplete', reason: 'missing_municipio' }),
+      expect.objectContaining({ uid: 'viewer', reason: 'current_user' }),
+    ]));
+  });
+
   it('aplica a ordem sugerida entre perfis comparáveis somente após os filtros', () => {
     const viewer = user('viewer', {
       discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),

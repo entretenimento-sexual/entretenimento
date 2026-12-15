@@ -32,6 +32,7 @@ import { FriendshipService } from 'src/app/core/services/interactions/friendship
 import { GeolocationTrackingService } from 'src/app/core/services/geolocation/geolocation-tracking.service';
 import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/discovery-feed.actions';
 import { selectDiscoveryFeedSlice } from 'src/app/store/selectors/selectors.discovery/discovery-feed.selectors';
+import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import type { AppState } from 'src/app/store/states/app.state';
 import {
   DiscoveryFeedSlice,
@@ -417,6 +418,7 @@ export class DiscoveryPublicProfilesFacade {
     this.visibleIntentStatusesByUid$,
     this.currentViewerIntentStatus$,
     this.ownBlockedUids$,
+    this.store.select(selectAllFriends),
   ]).pipe(
     map(([
       request,
@@ -428,6 +430,7 @@ export class DiscoveryPublicProfilesFacade {
       intentStatusesByUid,
       currentViewerIntentStatus,
       ownBlocks,
+      friends,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -457,6 +460,16 @@ export class DiscoveryPublicProfilesFacade {
         this.overlayLivePublicLocation(profile, liveLocationsByUid)
       );
 
+      // O NgRx já contém as relações hidratadas pelo fluxo canônico de amigos.
+      // Não adicionar cards a partir destas relações, nem iniciar novos reads.
+      // A exceção só afeta candidatos que já chegaram pelo feed autorizado.
+      const contextualFriendUids = new Set<string>(
+        currentUser?.uid === request.viewerUid && Array.isArray(friends)
+          ? friends.map((friend) => this.toNullableText(friend.friendUid))
+            .filter((uid): uid is string => !!uid && !hiddenByViewer.has(uid))
+          : []
+      );
+
       const result = this.cardEnrichment.buildCardsResult({
         profiles: profilesWithLiveLocations,
         currentUser: currentUser ?? null,
@@ -466,6 +479,7 @@ export class DiscoveryPublicProfilesFacade {
         onlinePresenceByUid,
         applyVisibility: true,
         suggestedOrders: slice.suggestedOrders,
+        contextualFriendUids,
       });
       const filteredByPreferences = this.wasFilteredByPreferences(result);
       const profiles = result.profiles

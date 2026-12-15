@@ -52,6 +52,8 @@ export interface DiscoveryCardEnrichmentInput {
   onlinePresenceByUid?: Map<string, IUserDados> | null;
   applyVisibility?: boolean;
   suggestedOrders?: readonly (readonly string[])[];
+  /** Relações confirmadas do viewer: relevância, nunca autorização de acesso. */
+  contextualFriendUids?: ReadonlySet<string>;
 }
 
 type DiscoveryCardRejectionReason =
@@ -157,7 +159,15 @@ export class DiscoveryCardEnrichmentService {
         }
       }
 
-      if (profile.preferenceRejectionReason) {
+      // Apenas candidatos já autorizados, no feed geral, podem receber esta
+      // exceção de relevância. A reciprocidade explícita permanece obrigatória.
+      const isContextualFriend = applyVisibility && mode === 'all'
+        && !!currentUid && currentUid === this.toNullableText(input.currentUser?.uid)
+        && input.contextualFriendUids?.has(profile.uid) === true
+        && profile.viewerCompatibilityAllowed !== false
+        && profile.preferenceRejectionReason !== 'reciprocal_mismatch';
+
+      if (profile.preferenceRejectionReason && !isContextualFriend) {
         this.reject(rejected, profile, profile.preferenceRejectionReason);
         return false;
       }

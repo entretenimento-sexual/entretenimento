@@ -11,6 +11,8 @@ import { FriendshipService } from 'src/app/core/services/interactions/friendship
 import { GeolocationTrackingService } from 'src/app/core/services/geolocation/geolocation-tracking.service';
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
 import { emptyDiscoveryFeedSlice } from 'src/app/store/states/states.discovery/discovery-feed.state';
+import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
+import type { Friend } from 'src/app/core/interfaces/friendship/friend.interface';
 
 import {
   DiscoveryVisibleProfileLocation,
@@ -43,7 +45,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   } as any;
 
   const storeMock = {
-    select: vi.fn(() => of(emptyDiscoveryFeedSlice)),
+    select: vi.fn((_selector?: unknown) => of(emptyDiscoveryFeedSlice)),
     dispatch: vi.fn(),
   };
 
@@ -201,6 +203,38 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally {
       sub.unsubscribe();
       vi.useRealTimers();
+    }
+  });
+
+  it('reage às amizades da store sem recarregar o feed nem inserir novos candidatos', () => {
+    const friends$ = new BehaviorSubject<Friend[]>([]);
+    const slice = {
+      ...emptyDiscoveryFeedSlice,
+      items: [{ uid: 'friend', nickname: 'Conexão' }],
+      reachedEnd: true,
+    } as any;
+    storeMock.select.mockImplementation((selector) => selector === selectAllFriends
+      ? friends$.asObservable() as any
+      : of(slice));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const sub = facade.state$.subscribe();
+    try {
+      storeMock.dispatch.mockClear();
+      friends$.next([{ friendUid: 'friend' }, { friendUid: 'outside-feed' }]);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          contextualFriendUids: new Set(['friend', 'outside-feed']),
+          profiles: [expect.objectContaining({ uid: 'friend' })],
+        })
+      );
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      friends$.next([]);
+      expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(
+        expect.objectContaining({ contextualFriendUids: new Set() })
+      );
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+    } finally {
+      sub.unsubscribe();
     }
   });
 
