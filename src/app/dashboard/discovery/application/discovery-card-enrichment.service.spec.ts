@@ -167,6 +167,49 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     ]));
   });
 
+  it('prioriza interesse pendente elegível sem alterar score ou ordem dos demais', () => {
+    const viewer = user('viewer');
+    const profiles = ['one', 'two', 'three'].map(uid => candidate(uid, {
+      viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83,
+    }));
+    const input = { profiles, currentUser: viewer, mode: 'all' as const };
+    const baseline = service.buildCardsResult(input);
+    expect(baseline.profiles).toHaveLength(3);
+    const target = baseline.profiles[2].uid;
+    const result = service.buildCardsResult({ ...input, contextualInterestUids: new Set([target]) });
+    expect(result.profiles.map(card => card.uid)).toEqual([
+      target, ...baseline.profiles.slice(0, 2).map(card => card.uid),
+    ]);
+    expect(result.scores).toEqual(baseline.scores);
+    expect(service.buildCards({ ...input, contextualInterestUids: new Set([target]),
+      contextualFriendUids: new Set([target]) }).map(card => card.uid))
+      .toEqual(baseline.profiles.map(card => card.uid));
+  });
+
+  it('interesse unilateral não amplia elegibilidade nem a prioridade de outra sessão', () => {
+    const viewer = user('viewer', {
+      discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),
+    });
+    const profiles = [
+      candidate('denied', { age: 30, viewerCompatibilityAllowed: false }),
+      candidate('young', { age: 22, viewerCompatibilityAllowed: true }),
+      candidate('incomplete', { age: 30, municipio: '', viewerCompatibilityAllowed: true }),
+      candidate('viewer', { age: 30, viewerCompatibilityAllowed: true }),
+      candidate('one', { age: 30, viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83 }),
+      candidate('two', { age: 30, viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83 }),
+    ];
+    const input = { profiles, currentUser: viewer, mode: 'all' as const };
+    const baseline = service.buildCardsResult(input);
+    expect(baseline.profiles).toHaveLength(2);
+    const result = service.buildCardsResult({ ...input,
+      contextualInterestUids: new Set(['denied', 'young', 'incomplete', 'viewer']) });
+    expect(result.profiles).toEqual(baseline.profiles);
+    expect(result.rejected).toEqual(baseline.rejected);
+    const otherSession = { ...input, currentUid: 'different-viewer' };
+    expect(service.buildCards({ ...otherSession, contextualInterestUids: new Set(['two', 'viewer']) }))
+      .toEqual(service.buildCards(otherSession));
+  });
+
   it('aplica a ordem sugerida entre perfis comparáveis somente após os filtros', () => {
     const viewer = user('viewer', {
       discoveryPreferences: preferences({ ageRange: { min: 25, max: 40 } }),

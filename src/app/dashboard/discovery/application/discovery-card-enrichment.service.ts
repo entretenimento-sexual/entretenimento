@@ -54,6 +54,8 @@ export interface DiscoveryCardEnrichmentInput {
   suggestedOrders?: readonly (readonly string[])[];
   /** Relações confirmadas do viewer: relevância, nunca autorização de acesso. */
   contextualFriendUids?: ReadonlySet<string>;
+  /** Solicitações pendentes do viewer: somente ordenação após elegibilidade. */
+  contextualInterestUids?: ReadonlySet<string>;
 }
 
 type DiscoveryCardRejectionReason =
@@ -201,8 +203,19 @@ export class DiscoveryCardEnrichmentService {
       return compareDiscoverableProfilesStable(a.profile, b.profile);
     });
 
-    const profiles = this.applySuggestedOrders(scored, input.suggestedOrders)
-      .map(({ profile }) => this.stripInternalFields(profile));
+    const suggested = this.applySuggestedOrders(scored, input.suggestedOrders);
+    // Partição estável: interesse pendente não altera score nem relaxa filtros.
+    // A amizade confirmada não acumula a prioridade de uma solicitação antiga.
+    const interestUids = applyVisibility && mode === 'all' && !!currentUid
+      && currentUid === this.toNullableText(input.currentUser?.uid)
+      ? input.contextualInterestUids : undefined;
+    const isPendingInterest = (item: ScoredDiscoveryProfile<EvaluatedCard>) =>
+      interestUids?.has(item.profile.uid) === true
+      && input.contextualFriendUids?.has(item.profile.uid) !== true;
+    const ordered = interestUids?.size
+      ? [...suggested.filter(isPendingInterest), ...suggested.filter(item => !isPendingInterest(item))]
+      : suggested;
+    const profiles = ordered.map(({ profile }) => this.stripInternalFields(profile));
     const scores = scored.map((item) => ({
       uid: item.profile.uid,
       nickname: item.profile.nickname ?? null,

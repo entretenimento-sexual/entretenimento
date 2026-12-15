@@ -34,6 +34,7 @@ import { GeolocationTrackingService } from 'src/app/core/services/geolocation/ge
 import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/discovery-feed.actions';
 import { selectDiscoveryFeedSlice } from 'src/app/store/selectors/selectors.discovery/discovery-feed.selectors';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
+import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
 import type { AppState } from 'src/app/store/states/app.state';
 import {
   DiscoveryFeedSlice,
@@ -413,6 +414,13 @@ export class DiscoveryPublicProfilesFacade {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  // Reutiliza o fluxo canônico da sessão, sem listener ou leitura adicional.
+  private readonly outboundRequests$ = this.store.select(selectFriendsStateSafe).pipe(
+    map(state => state?.outboundRequests ?? []),
+    distinctUntilChanged(),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
   /** Only the bounded, already observed first friends page is considered.
    * Rehydrate missing cards once per membership/access context, not per page,
    * heartbeat or location update. Never render a friendship snapshot as a card.
@@ -477,6 +485,7 @@ export class DiscoveryPublicProfilesFacade {
     this.ownBlockedUids$,
     this.friends$,
     this.contextualFriendProfiles$,
+    this.outboundRequests$,
   ]).pipe(
     map(([
       request,
@@ -490,6 +499,7 @@ export class DiscoveryPublicProfilesFacade {
       ownBlocks,
       friends,
       contextualFriends,
+      outboundRequests,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -532,6 +542,22 @@ export class DiscoveryPublicProfilesFacade {
       const profilesWithLiveLocations = ([...merged.values()] as unknown as readonly IUserDados[])
         .map(profile => this.overlayLivePublicLocation(profile, liveLocationsByUid));
 
+      // Interesse unilateral ordena somente candidatos já autorizados.
+      // Não é uma amizade, consentimento ou autorização para recuperar perfis.
+      const now = Date.now();
+      const contextualInterestUids = new Set<string>();
+      if (currentUser?.uid === request.viewerUid && Array.isArray(outboundRequests)) {
+        for (const outbound of outboundRequests) {
+          const uid = this.toNullableText(outbound.targetUid);
+          if (outbound.requesterUid === request.viewerUid && outbound.status === 'pending'
+              && (outbound.expiresAt == null || outbound.expiresAt > now)
+              && uid && uid !== request.viewerUid && !hiddenByViewer.has(uid)
+              && !contextualFriendUids.has(uid) && merged.has(uid)) {
+            contextualInterestUids.add(uid);
+          }
+        }
+      }
+
       const result = this.cardEnrichment.buildCardsResult({
         profiles: profilesWithLiveLocations,
         currentUser: currentUser ?? null,
@@ -542,6 +568,7 @@ export class DiscoveryPublicProfilesFacade {
         applyVisibility: true,
         suggestedOrders: slice.suggestedOrders,
         contextualFriendUids,
+        contextualInterestUids,
       });
       const filteredByPreferences = this.wasFilteredByPreferences(result);
       const profiles = result.profiles

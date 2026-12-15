@@ -12,6 +12,8 @@ import { GeolocationTrackingService } from 'src/app/core/services/geolocation/ge
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
 import { emptyDiscoveryFeedSlice } from 'src/app/store/states/states.discovery/discovery-feed.state';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
+import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
+import type { FriendRequest } from 'src/app/core/interfaces/friendship/friend-request.interface';
 import type { Friend } from 'src/app/core/interfaces/friendship/friend.interface';
 
 import {
@@ -285,6 +287,37 @@ describe('DiscoveryPublicProfilesFacade', () => {
       ownBlockedUids$.next(['outside']);
       expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(1);
       expect(cardEnrichmentMock.buildCardsResult).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [], contextualFriendUids: new Set() }));
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('deriva somente interesses pendentes do viewer e retira prioridade sem novas leituras', () => {
+    const outgoing = (targetUid: string, patch: Partial<FriendRequest> = {}): FriendRequest => ({
+      requesterUid: 'viewer', targetUid, status: 'pending', createdAt: Date.now(), ...patch,
+    });
+    const social$ = new BehaviorSubject({ outboundRequests: [] as FriendRequest[] });
+    const friends$ = new BehaviorSubject<Friend[]>([]);
+    const slice = { ...emptyDiscoveryFeedSlice, items: ['one', 'two', 'old', 'foreign', 'expired', 'viewer'].map(uid => ({ uid, nickname: uid })) };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? friends$.asObservable() as any
+      : selector === selectFriendsStateSafe ? social$.asObservable() as any : of(slice) as any);
+    const sub = TestBed.inject(DiscoveryPublicProfilesFacade).state$.subscribe();
+    const expectInterest = (uids: string[]) => expect(cardEnrichmentMock.buildCardsResult)
+      .toHaveBeenLastCalledWith(expect.objectContaining({ contextualInterestUids: new Set(uids) }));
+    try {
+      storeMock.dispatch.mockClear();
+      social$.next({ outboundRequests: [outgoing('one'), outgoing('one'), outgoing('two'),
+        outgoing('old', { status: 'declined' }), outgoing('foreign', { requesterUid: 'another' }),
+        outgoing('expired', { expiresAt: Date.now() - 1 }), outgoing('viewer'), outgoing('absent')] });
+      expectInterest(['one', 'two']);
+      friends$.next([{ friendUid: 'one' }]);
+      expectInterest(['two']);
+      social$.next({ outboundRequests: [outgoing('two', { status: 'canceled' })] });
+      expectInterest([]);
+      expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      ownBlockedUids$.next(['two']);
+      social$.next({ outboundRequests: [outgoing('two')] });
+      expectInterest([]);
     } finally { sub.unsubscribe(); }
   });
 
