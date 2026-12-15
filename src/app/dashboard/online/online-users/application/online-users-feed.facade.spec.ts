@@ -34,9 +34,10 @@ describe('OnlineUsersFeedFacade', () => {
       },
     ];
 
+    const currentUser$ = new BehaviorSubject(currentUser);
     const select = vi.fn((selector: any) => {
       if (selector === selectCurrentUser) {
-        return of(currentUser);
+        return currentUser$.asObservable();
       }
       if (selector === selectGlobalOnlineUsers) {
         return of(users);
@@ -100,6 +101,7 @@ describe('OnlineUsersFeedFacade', () => {
       report,
       location,
       distance$,
+      currentUser$,
     };
   }
 
@@ -162,6 +164,27 @@ describe('OnlineUsersFeedFacade', () => {
     });
 
     subscription.unsubscribe();
+  });
+
+  it('reavalia o modo online quando apenas as preferencias mudam', async () => {
+    const initial = {
+      uid: 'me', emailVerified: true, role: 'premium', profileCompleted: true,
+      discoveryPreferences: { maxDistanceKm: 10 },
+    };
+    const { facade, currentUser$, buildCards } = setup({ currentUser: initial });
+    const subscription = facade.observe$(of('online')).subscribe();
+    try {
+      await vi.waitFor(() => expect(buildCards).toHaveBeenCalledWith(
+        expect.objectContaining({ currentUser: initial, mode: 'online' })
+      ));
+      const updated = { ...initial, discoveryPreferences: { maxDistanceKm: 50 } };
+      currentUser$.next(updated);
+      expect(buildCards).toHaveBeenLastCalledWith(
+        expect.objectContaining({ currentUser: updated, mode: 'online' })
+      );
+    } finally {
+      subscription.unsubscribe();
+    }
   });
 
   it('não enriquece sem usuário atual resolvido', async () => {

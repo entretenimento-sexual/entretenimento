@@ -23,23 +23,6 @@ import { OnlineUsersLocationFacade } from './online-users-location.facade';
 
 const UI_REFRESH_MS = 15_000;
 
-function shallowUserEqual(
-  a: IUserDados | null,
-  b: IUserDados | null
-): boolean {
-  if (a === b) return true;
-  if (!a || !b) return false;
-
-  return (
-    a.uid === b.uid &&
-    a.emailVerified === b.emailVerified &&
-    a.role === b.role &&
-    a.profileCompleted === b.profileCompleted &&
-    (a.municipio || '') === (b.municipio || '') &&
-    (a.estado || '') === (b.estado || '')
-  );
-}
-
 @Injectable()
 export class OnlineUsersFeedFacade {
   private readonly store = inject<Store<AppState>>(Store as any);
@@ -50,7 +33,9 @@ export class OnlineUsersFeedFacade {
   private readonly currentUser$ = this.store.select(selectCurrentUser).pipe(
     startWith(undefined as IUserDados | null | undefined),
     filter((user): user is IUserDados | null => user !== undefined),
-    distinctUntilChanged((a, b) => shallowUserEqual(a, b)),
+    // NgRx emits immutable user snapshots. Preference and compatibility changes
+    // must reach enrichment even when identity and location remain unchanged.
+    distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
