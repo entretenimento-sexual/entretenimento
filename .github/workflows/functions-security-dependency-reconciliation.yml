@@ -1,5 +1,5 @@
 name: Functions security dependency reconciliation
-# Repeat after extracting control-character check into canonical named helper.
+# Targeted semver security reconciliation; preserve other dependency pins.
 
 on:
   workflow_dispatch:
@@ -17,6 +17,7 @@ concurrency:
 jobs:
   reconcile:
     name: Upgrade pinned vulnerable Functions dependencies and verify
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -28,12 +29,31 @@ jobs:
           node-version: '22'
           cache: npm
           cache-dependency-path: functions/package-lock.json
-      - name: Install patched transitive dependency overrides
+      - name: Resolve semver security update without changing declared dependencies
         run: |
-          npm --prefix functions pkg set 'overrides.follow-redirects=1.16.2'
-          npm --prefix functions pkg set 'overrides.glob=14.0.2'
-          npm --prefix functions pkg set 'overrides.minimatch=11.0.1'
-          npm --prefix functions install --package-lock-only --ignore-scripts
+          npm --prefix functions update semver --package-lock-only --ignore-scripts
+          git diff --exit-code -- functions/package.json
+          node <<'NODE'
+          const assert = require('node:assert/strict');
+          const { execFileSync } = require('node:child_process');
+          const { readFileSync } = require('node:fs');
+          const path = 'functions/package-lock.json';
+          const before = JSON.parse(execFileSync('git', ['show', 'HEAD:' + path], { encoding: 'utf8' }));
+          const after = JSON.parse(readFileSync(path, 'utf8'));
+          const { packages: previous, ...oldMetadata } = before;
+          const { packages: current, ...newMetadata } = after;
+          assert.deepEqual(newMetadata, oldMetadata);
+          const keys = new Set([...Object.keys(previous), ...Object.keys(current)]);
+          let changed = 0;
+          for (const key of keys) {
+            if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
+            assert.match(key, /(?:^|\/)node_modules\/semver$/, 'Unexpected lockfile change: ' + key);
+            assert.ok(previous[key] && current[key], 'Unexpected semver topology change: ' + key);
+            console.log(key, previous[key].version, '=>', current[key].version);
+            changed++;
+          }
+          assert.ok(changed > 0, 'No semver security update resolved');
+          NODE
           npm --prefix functions ci
       - name: Enforce production security audit
         run: npm --prefix functions audit --omit=dev --audit-level=moderate
