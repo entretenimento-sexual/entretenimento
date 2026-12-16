@@ -3,6 +3,7 @@
 // baseada em ciclos reais + baseline operacional + custo financeiro realizado.
 
 import fs from 'node:fs';
+import { spawnSync } from 'node:child_process';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -474,4 +475,21 @@ for (const name of [
   if (/['"]\.\/community-ranking(?:-candidate-v3)?\.policy['"]/.test(consumer)) {
     throw new Error('[community-calibration-freeze] legacy ranking import reintroduced: ' + name);
   }
+}
+
+// R1.3.16: inventário de retirada, executado sobre todos os arquivos rastreados.
+// Ocorrências são evidências para revisão, não autorização automática de exclusão.
+const rankingReferenceInventory = spawnSync('git', [
+  'grep', '-l', '-I', '-F',
+  '-e', 'community-ranking.policy',
+  '-e', 'community-ranking-candidate-v3.policy',
+  '--',
+], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+if (rankingReferenceInventory.error || ![0, 1].includes(rankingReferenceInventory.status)) {
+  throw new Error('[community-calibration-freeze] ranking reference inventory unavailable');
+}
+const rankingReferencePaths = rankingReferenceInventory.stdout.split(/\r?\n/).filter(Boolean).sort();
+console.log('[community-ranking-reference-inventory] tracked textual matches: ' + rankingReferencePaths.length);
+for (const referencePath of rankingReferencePaths) {
+  console.log('[community-ranking-reference-inventory] ' + referencePath);
 }

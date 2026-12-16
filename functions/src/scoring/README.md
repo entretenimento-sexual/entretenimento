@@ -217,3 +217,15 @@ As reexportações permanecem até aprovação do Quality Gate e verificação
 exaustiva dos demais consumidores, incluindo scripts de qualidade. A busca
 indexada remota não comprovou ausência de referências; não tratar o inventário
 atual como exaustivo. Preservar rankScore, rollback e OBSERVE_ONLY.
+
+### R1.3.16 — Inventário integral de referências antes da retirada
+
+Quality Gate 49923093928 (6317e65c) aprovado. A busca indexada remota não
+permite concluir ausência de consumidores: a árvore contém 3727 blobs.
+A auditoria check-community-calibration-freeze.mjs passa a emitir a lista
+ordenada de arquivos rastreados com os nomes das duas políticas (git grep
+literal, excluindo binários), incluindo scripts, testes e documentação.
+Revisar as ocorrências e resolução de imports, inclusive indiretos/dinâmicos,
+antes da exclusão. O inventário é diagnóstico, não prova automática de ausência
+nem autorização de retirada. As duas reexportações seguem preservadas até
+revisão da evidência. Nenhuma alteração de fórmula ou contrato.
