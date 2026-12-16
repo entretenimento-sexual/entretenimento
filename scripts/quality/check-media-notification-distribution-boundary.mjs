@@ -22,7 +22,7 @@ const policy = read('functions/src/media/application/media-notification-distribu
 const trigger = read('functions/src/media/application/distribute-approved-media-notifications.trigger.ts');
 const push = read('functions/src/notifications/sendNotification.ts');
 const preference = read('functions/src/notifications/notification-preference.policy.ts');
-const shadow = read('functions/src/media/application/media-trend-score-shadow.policy.ts');
+const shadow = read('functions/src/scoring/media/media-trend-score-shadow.policy.ts');
 const rules = read('firestore-rules/notifications.rules');
 
 for (const fragment of [
