@@ -113,9 +113,9 @@ for (const fragment of [
 }
 
 for (const name of ['community-ranking.policy', 'community-ranking-candidate-v3.policy']) {
-  const legacy = read('functions/src/community/' + name + '.ts');
-  if (legacy.trim() !== "export * from '../scoring/community/" + name + "';") {
-    throw new Error('[community-calibration-freeze] noncanonical ranking authority: ' + name);
+  // R1.3.19: reexports retired after production graph orphan detection.
+  if (fs.existsSync(path.join(root, 'functions/src/community/' + name + '.ts'))) {
+    throw new Error('[community-calibration-freeze] retired ranking reexport reintroduced: ' + name);
   }
   requireIncludes(
     read('functions/src/scoring/community/' + name + '.ts'),

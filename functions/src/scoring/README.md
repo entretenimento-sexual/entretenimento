@@ -147,7 +147,7 @@ sem consumidores. Manter comentários de transição e inventário até a retira
 | Pendência | Destino / justificativa | Condição de retirada ou encerramento | Etapa |
 | --- | --- | --- | --- |
 | Reexports de mídia (5 arquivos em media/application) | scoring/media; compatibilidade temporária | Imports e auditorias migrados, testes preservados, Quality Gate aprovado | R1.7 (ou antes, em intervenção certificada) |
-| Reexports de ranking V2 e V3 em community | scoring/community; compatibilidade temporária | Consumidores e testes migrados, auditoria atualizada, Quality Gate aprovado | R1.3.8 |
+| Reexports de ranking V2 e V3 em community | scoring/community | Retirados em R1.3.19; certificação da retirada pendente | R1.3.19 |
 | Adaptador contextual em community/discovery | src/app/scoring/community; mantém ocultação e rótulos de apresentação | Preservar responsabilidades de apresentação; retirar apenas reexports sem consumidores | R1.3.8 |
 | Testes históricos de scoring | Próximos das autoridades canônicas quando viável | Cobertura e execução equivalentes, sem exclusão de testes | Por domínio / R1.7 |
 | rankScore legado | Fallback de rollout/rollback; não é score normalizado | Evidência de cutover seguro, ausência de consumidores e autorização de retirada; não remover agora | R1.3.8 / revisão de rollout |
@@ -243,3 +243,15 @@ scoring/community, não as reexportações. A proteção de imports inclui os
 três consumidores adicionais. Reexports preservados até nova certificação
 e revisão integral das ocorrências restantes, inclusive referências indiretas.
 Sem alteração de fórmulas, testes, versões ou rollback.
+
+### R1.3.19 — Retirada das reexportações órfãs
+
+Quality Gate 49931039269 reprovado em angular_tests e angular_build: a
+auditoria production-orphans identificou as duas reexportações de ranking
+fora do grafo exportável após a migração dos consumidores. Inventário de
+25 arquivos e migrações anteriores sustentam a retirada; nenhum teste ou
+fórmula removido. A auditoria de congelamento agora exige ausência dos
+dois caminhos legados e mantém verificação das autoridades canônicas.
+A imagem estática sem referência textual já aparecia no Quality Gate
+aprovado 49928300169; permanece fora desta intervenção. Nova certificação
+necessária para concluir a retirada. Preservados rankScore e OBSERVE_ONLY.
