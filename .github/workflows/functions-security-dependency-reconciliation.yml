@@ -48,13 +48,21 @@ jobs:
           for (const key of keys) {
             if (JSON.stringify(previous[key]) === JSON.stringify(current[key])) continue;
             assert.match(key, /(?:^|\/)node_modules\/semver$/, 'Unexpected lockfile change: ' + key);
-            assert.ok(previous[key] && current[key], 'Unexpected semver topology change: ' + key);
-            console.log(key, previous[key].version, '=>', current[key].version);
+            // npm may deduplicate nested semver entries into an ancestor.
+            if (!current[key]) {
+              assert.ok(previous[key], 'Missing previous entry: ' + key);
+              assert.notEqual(key, 'node_modules/semver', 'Cannot remove root semver');
+              assert.ok(current['node_modules/semver'], 'Missing root semver after deduplication');
+            } else {
+              assert.ok(previous[key], 'Unexpected new semver entry: ' + key);
+            }
+            console.log(key, previous[key]?.version, '=>', current[key]?.version ?? 'deduplicated');
             changed++;
           }
           assert.ok(changed > 0, 'No semver security update resolved');
           NODE
           npm --prefix functions ci
+          npm --prefix functions ls semver --all
       - name: Enforce production security audit
         run: npm --prefix functions audit --omit=dev --audit-level=moderate
       - name: Enforce Functions lint
