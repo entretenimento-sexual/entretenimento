@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION } from './community-ranking-candidate-v3.policy';
+import { COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION } from '../scoring/community/community-ranking-candidate-v3.policy';
 import { buildCommunityRankingShadowDiagnostics } from './community-ranking-shadow-diagnostics.policy';
 import {
   buildCommunityRankingProjectionPatch,
@@ -12,7 +12,7 @@ import {
   isCommunityRankingSupportedDocument,
   resolveCommunityRankingMaxPerRun,
 } from './community-ranking-sync.policy';
-import { COMMUNITY_DISCOVERY_SCORE_VERSION } from './community-ranking.policy';
+import { COMMUNITY_DISCOVERY_SCORE_VERSION } from '../scoring/community/community-ranking.policy';
 
 const NOW = Date.UTC(2026, 7, 30, 12, 0, 0);
 const DAY_MS = 24 * 60 * 60 * 1_000;

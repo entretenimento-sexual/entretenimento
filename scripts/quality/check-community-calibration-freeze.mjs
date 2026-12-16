@@ -455,12 +455,19 @@ if (contextualAdapter.includes('SIGNAL_WEIGHTS') || contextualAdapter.includes('
 }
 
 // R1.3.10: consumidores migrados não devem voltar a depender de reexports.
+// R1.3.14: a mesma proteção abrange os testes consumidores.
 for (const name of [
   'community-discovery-ranking-mode.policy.ts',
   'community-ranking-rollout.policy.ts',
   'community-ranking-sync.policy.ts',
   'community-ranking-v3-promotion-evidence.policy.ts',
   'run-community-ranking.schedule.ts',
+  'community-discovery-ranking-mode.policy.test.ts',
+  'community-ranking-rollout.policy.test.ts',
+  'community-ranking-sync.policy.test.ts',
+  'community-ranking-v3-promotion-evidence.policy.test.ts',
+  'community-ranking-runtime-cost.policy.test.ts',
+  'community-ranking-shadow-readiness.policy.test.ts',
 ]) {
   const consumer = read('functions/src/community/' + name);
   requireIncludes(consumer, '../scoring/community/community-ranking', 'canonical consumer import missing: ' + name);

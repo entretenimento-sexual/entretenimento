@@ -4,7 +4,7 @@ import test from 'node:test';
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import {
   COMMUNITY_RANKING_V3_ACCEPTANCE_POLICY_VERSION,
   COMMUNITY_RANKING_V3_MIN_CONSECUTIVE_PASSING_CYCLES,

@@ -200,3 +200,20 @@ A certificação CI deve confirmar execução equivalente. Testes de integraçã
 rollout e projeções permanecem em seus domínios. Reexports produtivos ainda
 mantidos até inventário exaustivo e certificação da retirada. Não remover
 fallback rankScore nem alterar OBSERVE_ONLY nesta intervenção.
+
+### R1.3.14 — Referências residuais dos testes comunitários
+
+Migrados 10 imports legados em 6 arquivos de testes de descoberta,
+rollout, sincronização, evidência de promoção, custo e readiness:
+- community-discovery-ranking-mode.policy.test.ts
+- community-ranking-rollout.policy.test.ts
+- community-ranking-sync.policy.test.ts
+- community-ranking-v3-promotion-evidence.policy.test.ts
+- community-ranking-runtime-cost.policy.test.ts
+- community-ranking-shadow-readiness.policy.test.ts
+
+Somente os caminhos de import foram alterados; testes e assertions preservados.
+As reexportações permanecem até aprovação do Quality Gate e verificação
+exaustiva dos demais consumidores, incluindo scripts de qualidade. A busca
+indexada remota não comprovou ausência de referências; não tratar o inventário
+atual como exaustivo. Preservar rankScore, rollback e OBSERVE_ONLY.

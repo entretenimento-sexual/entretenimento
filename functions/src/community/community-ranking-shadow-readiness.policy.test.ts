@@ -3,7 +3,7 @@ import test from 'node:test';
 
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import {
   resolveCommunityRankingShadowReadiness,
 } from './community-ranking-shadow-readiness.policy';

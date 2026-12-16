@@ -3,8 +3,8 @@ import test from 'node:test';
 
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
-} from './community-ranking-candidate-v3.policy';
-import { COMMUNITY_DISCOVERY_SCORE_VERSION } from './community-ranking.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
+import { COMMUNITY_DISCOVERY_SCORE_VERSION } from '../scoring/community/community-ranking.policy';
 import {
   haveCommunityRankingCommunityInputsChanged,
   isCommunityRankingCandidateRuntimeCurrent,
