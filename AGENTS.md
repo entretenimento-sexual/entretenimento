@@ -92,6 +92,36 @@ ausência de liberações indevidas e ausência de etapas administrativas
 redundantes. Nenhuma mudança de infraestrutura ou de política de acesso
 fica autorizada apenas por esta diretriz.
 
+## Saneamento contínuo de legado e organização do código
+
+**Diretriz permanente do proprietário — 16/12/2026.** Toda intervenção de
+centralização deve incluir avaliação do legado no mesmo domínio. Não apenas
+mover código antigo para outro diretório: reduzir duplicidades, dependências
+obsoletas e adaptadores temporários, sem alterar comportamento validado.
+
+- Inventariar autoridades, produtores, consumidores, imports, testes, scripts
+  de qualidade e contratos persistidos antes de migrar ou remover código.
+- Centralizar a implementação, migrar consumidores para a autoridade canônica,
+  certificar a equivalência e somente então retirar compatibilidade sem uso.
+- Identificar cada adaptador temporário com comentário de finalidade, destino
+  canônico, etapa responsável e condição objetiva de remoção. Registrar a
+  pendência no inventário documental; não deixar TODO genérico ou sem etapa.
+- Preservar fallbacks ativos, rollback, versões, privacidade, segurança,
+  nomenclaturas, acessibilidade, Observables e tratamento centralizado de erros
+  (global-error-handler.service.ts e error-notification.service.ts).
+- Reorganizar testes com suas políticas sem perder cobertura nem remover testes
+  sem autorização explícita. Atualizar auditorias e referências físicas.
+- Não criar diretório genérico de legado como depósito permanente. Código morto
+  só deve ser excluído após evidência verificável de ausência de consumidores.
+- Separar migração estrutural de alteração de fórmula, peso ou comportamento;
+  preservar OBSERVE_ONLY e exigir Quality Gate antes de encerrar cada etapa.
+- Registrar no encerramento o que foi removido, o que continua necessário,
+  por quê, e quais pendências ficam para a próxima intervenção. A auditoria
+  final deve verificar também reexportações residuais e duplicidades.
+
+Para scoring, consultar [inventário e plano de saneamento](./functions/src/scoring/README.md).
+Esta diretriz não autoriza deploy, remoção de testes ou migração de dados.
+
 ## Branch policy
 
 All interventions, corrections and certification must be on `main`. Do not create or use parallel intervention or homologation branches. Preserve existing quality and security checks.

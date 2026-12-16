@@ -73,3 +73,11 @@ Seções incompletas ou dúvidas? Peça exemplos de padrões ou fluxos específi
 - Não reativar funcionalidades removidas/congeladas a partir de branches antigas, PRs fechadas ou código preservado por compatibilidade.
 - Não criar superfícies paralelas de conversa em Comunidades sem solicitação explícita do proprietário; o Mural é a superfície canônica de conversa.
 - Nenhum deploy de produção é autorizado apenas por uma alteração de código; produção exige autorização explícita separada.
+
+## Clean Code e retirada de legado
+
+Aplicar obrigatoriamente a seção de saneamento contínuo em [AGENTS.md](../AGENTS.md).
+Cada migração deve registrar autoridades, adaptadores temporários, consumidores,
+condições de remoção e pendências; não manter implementações duplicadas nem
+remover compatibilidade ativa antes da certificação. Para scoring, manter o
+[inventário central](../functions/src/scoring/README.md) atualizado.

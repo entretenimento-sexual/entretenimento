@@ -137,3 +137,40 @@ Não há persistência, ordenação local, efeito comercial ou alteração de V2
 Testes históricos permanecem no domínio consumidor. Rank Score Legacy:
 criação inicializa rankScore com now; atualização de configurações e trigger
 de ranking não o alteram. Inventário dos demais produtores ainda pendente.
+
+## Saneamento contínuo — checklist obrigatório por domínio
+
+Política transversal: [AGENTS.md](../../../AGENTS.md). Centralizar não encerra
+a migração: migrar imports, organizar testes, certificar e retirar adaptadores
+sem consumidores. Manter comentários de transição e inventário até a retirada.
+
+| Pendência | Destino / justificativa | Condição de retirada ou encerramento | Etapa |
+| --- | --- | --- | --- |
+| Reexports de mídia (5 arquivos em media/application) | scoring/media; compatibilidade temporária | Imports e auditorias migrados, testes preservados, Quality Gate aprovado | R1.7 (ou antes, em intervenção certificada) |
+| Reexports de ranking V2 e V3 em community | scoring/community; compatibilidade temporária | Consumidores e testes migrados, auditoria atualizada, Quality Gate aprovado | R1.3.8 |
+| Adaptador contextual em community/discovery | src/app/scoring/community; mantém ocultação e rótulos de apresentação | Preservar responsabilidades de apresentação; retirar apenas reexports sem consumidores | R1.3.8 |
+| Testes históricos de scoring | Próximos das autoridades canônicas quando viável | Cobertura e execução equivalentes, sem exclusão de testes | Por domínio / R1.7 |
+| rankScore legado | Fallback de rollout/rollback; não é score normalizado | Evidência de cutover seguro, ausência de consumidores e autorização de retirada; não remover agora | R1.3.8 / revisão de rollout |
+
+### Rank Score Legacy — evidência identificada
+
+Criação de comunidade em create-community.handler.ts inicializa rankScore com
+now. scripts/dev/seed-community-preview.mjs usa valores predefinidos de fixture.
+Atualização de configurações e trigger de ranking preservam o campo; scheduler
+o mantém como fallback. A política community-discovery-ranking-mode.policy.ts
+resolve o campo de ordenação e fallback. Não misturar rankScore com discoveryScore
+V2/V3, nem converter fixtures em fórmula de negócio. Rastreamento não exaustivo:
+confirmar demais produtores antes de qualquer retirada do contrato legado.
+
+### Critério de encerramento
+
+- [ ] Inventário de produtores, consumidores, fórmulas, versões e auditorias.
+- [ ] Imports canônicos e ausência de implementações concorrentes.
+- [ ] Adaptadores temporários identificados, com condição de retirada.
+- [ ] Testes preservados e organizados; Quality Gate aprovado.
+- [ ] Fallbacks ativos e pendências remanescentes documentados.
+
+Este checklist deve ser aplicado a cada domínio, inclusive perfis, autoria,
+visitas e publicações. Não declarar 100% de centralização ou limpeza antes da
+auditoria final R1.7. Certificações específicas de navegador são registradas
+separadamente e não são substituídas pelo Quality Gate agregado.
