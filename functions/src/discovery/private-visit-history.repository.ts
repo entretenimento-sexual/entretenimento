@@ -5,7 +5,10 @@ import { serializePublicProfileForDiscovery } from './get-public-profiles-page.h
 import { canRecordPrivateVisitTarget } from './private-visit-history-callable.policy';
 import { assertInteractionAccessInTransaction } from '../account_lifecycle/interaction-access.policy';
 import { db } from '../firebaseApp';
-import { buildProfileVisitEvent, qualifyProfileVisitEvent, PROFILE_VISIT_EVENTS_COLLECTION, PROFILE_VISIT_DAY_MS, PROFILE_VISIT_MIN_INTERVAL_MS } from './profile-visit-event.policy';
+import {
+  buildProfileVisitEvent, qualifyProfileVisitEvent, PROFILE_VISIT_EVENTS_COLLECTION,
+  PROFILE_VISIT_DAY_MS, PROFILE_VISIT_MIN_INTERVAL_MS
+} from './profile-visit-event.policy';
 import {
   clearPrivateVisitHistory,
   readPrivateVisitHistory,

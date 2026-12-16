@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { assertSameProfileVisitEvent, buildProfileVisitEvent, PROFILE_VISIT_DAY_MS as day } from './profile-visit-event.policy';
+import {
+  assertSameProfileVisitEvent, buildProfileVisitEvent, PROFILE_VISIT_DAY_MS as day
+} from './profile-visit-event.policy';
 import { PRIVATE_VISIT_HISTORY_MAX_AGE_MS as retention } from './private-visit-history.policy';
 const now = 20_000 * day + 1;
 
@@ -15,7 +17,9 @@ test('new UTC day admits a new canonical event', () => {
   assert.notEqual(buildProfileVisitEvent('a','b',now).id, buildProfileVisitEvent('a','b',now + day).id);
 });
 test('no self visits, unsafe identities or invalid clocks', () => {
-  for (const [a,b,t] of [['a','a',now], ['a/b','b',now], ['a','b',0], ['a','b',NaN], ['a','b',Number.MAX_SAFE_INTEGER]] as const) {
+  for (const [a,b,t] of [
+    ['a','a',now], ['a/b','b',now], ['a','b',0], ['a','b',NaN], ['a','b',Number.MAX_SAFE_INTEGER]
+  ] as const) {
     assert.throws(() => buildProfileVisitEvent(a,b,t));
   }
 });
@@ -26,7 +30,10 @@ test('retention is anchored to the first authorized visit, not repeated opens', 
 });
 test('corrupt event identity or expiry fails closed', () => {
   const {event} = buildProfileVisitEvent('a','b',now);
-  for (const stored of [null, {...event,targetUid:'c'}, {...event,visitorUid:'c'}, {...event,day:event.day+1}, {...event,expiresAtMs:now}, {...event,visitedAtMs:NaN}]) {
+  for (const stored of [
+    null, {...event,targetUid:'c'}, {...event,visitorUid:'c'}, {...event,day:event.day+1},
+    {...event,expiresAtMs:now}, {...event,visitedAtMs:NaN}
+  ]) {
     assert.throws(() => assertSameProfileVisitEvent(stored,event));
   }
 });
@@ -83,12 +90,18 @@ test('direction summaries count days and returns independently, exclude expired 
   const again = qualifyProfileVisitEvent(first, at(now + interval))!;
   const next = at(now + day);
   const reverse = at(now, 'b', 'a');
-  const result = summarizeProfileVisitReciprocity('a','b', [again,next,reverse,at(now-31*day),at(now+3*day)], now+2*day);
-  assert.deepEqual(result.outgoing, {qualifiedVisitCount:3, distinctVisitDays:2, firstVisitedAtMs:now,lastVisitedAtMs:now+day});
+  const result = summarizeProfileVisitReciprocity(
+    'a','b', [again,next,reverse,at(now-31*day),at(now+3*day)], now+2*day
+  );
+  assert.deepEqual(result.outgoing, {
+    qualifiedVisitCount:3, distinctVisitDays:2, firstVisitedAtMs:now,lastVisitedAtMs:now+day
+  });
   assert.equal(result.incoming.qualifiedVisitCount,1);
   assert.equal(result.reciprocal,true);
   assert.equal(result.recurringBothDirections,false);
-  assert.equal(summarizeProfileVisitReciprocity('a','b',[again,qualifyProfileVisitEvent(reverse,at(now+interval,'b','a'))!],now+day).recurringBothDirections,true);
+  assert.equal(summarizeProfileVisitReciprocity(
+    'a','b',[again,qualifyProfileVisitEvent(reverse,at(now+interval,'b','a'))!],now+day
+  ).recurringBothDirections,true);
 });
 test('reciprocity cannot count foreign or duplicate buckets', () => {
   assert.throws(() => summarizeProfileVisitReciprocity('a','b',[at(now),at(now)],now+day));

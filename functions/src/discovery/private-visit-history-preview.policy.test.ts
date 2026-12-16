@@ -1,9 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { bindPrivateVisitHistoryCaller, parsePrivateVisitHistoryRequest } from './private-visit-history-callable.policy';
+import {
+  bindPrivateVisitHistoryCaller, parsePrivateVisitHistoryRequest
+} from './private-visit-history-callable.policy';
 
 test('binds a request to the authenticated caller and strips only expectedUid', () => {
-  const payload = bindPrivateVisitHistoryCaller('viewer', { expectedUid: 'viewer', targetUid: 'target', expectedGeneration: 3 });
+  const payload = bindPrivateVisitHistoryCaller('viewer', {
+    expectedUid: 'viewer', targetUid: 'target', expectedGeneration: 3
+  });
   assert.deepEqual(parsePrivateVisitHistoryRequest('record', 'viewer', payload), {
     operation: 'record', ownerUid: 'viewer', targetUid: 'target', expectedGeneration: 3,
   });

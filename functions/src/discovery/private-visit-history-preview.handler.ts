@@ -2,7 +2,9 @@ import { HttpsError, onCall, type CallableRequest } from 'firebase-functions/v2/
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { isFunctionsEmulatorRuntime } from '../shared/runtime/functions-runtime.guard';
 import { REQUIRE_CALLABLE_APP_CHECK, assertCallableAppCheck } from '../shared/security/callable-app-check';
-import { bindPrivateVisitHistoryCaller, type PrivateVisitHistoryOperation } from './private-visit-history-callable.policy';
+import {
+  bindPrivateVisitHistoryCaller, type PrivateVisitHistoryOperation
+} from './private-visit-history-callable.policy';
 import { runPrivateVisitHistoryOperation } from './private-visit-history.handler';
 
 const options = { region: FUNCTIONS_REGION, invoker: 'public' as const, enforceAppCheck: REQUIRE_CALLABLE_APP_CHECK };

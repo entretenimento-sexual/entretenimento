@@ -22,19 +22,19 @@ export function parsePrivateVisitHistoryRequest(
   const data = payload as Record<string, unknown>;
   const keys = Object.keys(data);
   switch (operation) {
-    case 'get':
-      return keys.length === 0 ? { operation, ownerUid } : null;
-    case 'record':
-      return keys.length === 2 && keys.includes('targetUid') && keys.includes('expectedGeneration') &&
+  case 'get':
+    return keys.length === 0 ? { operation, ownerUid } : null;
+  case 'record':
+    return keys.length === 2 && keys.includes('targetUid') && keys.includes('expectedGeneration') &&
         isUid(data.targetUid) && data.targetUid !== ownerUid && isGeneration(data.expectedGeneration)
-        ? { operation, ownerUid, targetUid: data.targetUid, expectedGeneration: data.expectedGeneration }
-        : null;
-    case 'clear':
-      return keys.length === 1 && keys.includes('expectedGeneration') && isGeneration(data.expectedGeneration)
-        ? { operation, ownerUid, expectedGeneration: data.expectedGeneration }
-        : null;
-    default:
-      return null;
+      ? { operation, ownerUid, targetUid: data.targetUid, expectedGeneration: data.expectedGeneration }
+      : null;
+  case 'clear':
+    return keys.length === 1 && keys.includes('expectedGeneration') && isGeneration(data.expectedGeneration)
+      ? { operation, ownerUid, expectedGeneration: data.expectedGeneration }
+      : null;
+  default:
+    return null;
   }
 }
 

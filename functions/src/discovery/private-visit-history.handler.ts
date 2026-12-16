@@ -42,12 +42,12 @@ export async function runPrivateVisitHistoryOperation(
   // The repository rechecks the account inside each transaction. A history
   // reference never authorizes any profile data; hydration is a separate read.
   switch (input.operation) {
-    case 'get':
-      return { history: await loadPrivateVisitHistory(input.ownerUid) };
-    case 'record':
-      return storeAuthorizedPrivateVisit(input.ownerUid, input.targetUid, input.expectedGeneration);
-    case 'clear':
-      return erasePrivateVisitHistory(input.ownerUid, input.expectedGeneration);
+  case 'get':
+    return { history: await loadPrivateVisitHistory(input.ownerUid) };
+  case 'record':
+    return storeAuthorizedPrivateVisit(input.ownerUid, input.targetUid, input.expectedGeneration);
+  case 'clear':
+    return erasePrivateVisitHistory(input.ownerUid, input.expectedGeneration);
   }
 }
 
