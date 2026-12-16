@@ -61,6 +61,13 @@ const expectedDeploymentExports = [
   'cleanupUnpublishedPhotoInteractions',
   'cleanupUnpublishedVideoInteractions',
   'cleanupVideoRotationInput',
+  // Profile Visits: preview callables reject outside Functions Emulator before
+  // quota/storage access; the scheduled retention handler is backend maintenance.
+  // Deployment metadata is intentional; allowlisting does not activate rollout.
+  'getPrivateVisitHistory',
+  'recordPrivateProfileVisit',
+  'clearPrivateVisitHistory',
+  'expirePrivateVisitHistories',
   'clearStalePresence',
   'closePrivateRoom',
   'configureCommunityRankingMode',
