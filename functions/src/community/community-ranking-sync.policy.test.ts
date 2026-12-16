@@ -2,7 +2,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-import { COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION } from '../scoring/community/community-ranking-candidate-v3.policy';
+import {
+  COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import { buildCommunityRankingShadowDiagnostics } from './community-ranking-shadow-diagnostics.policy';
 import {
   buildCommunityRankingProjectionPatch,
