@@ -181,7 +181,7 @@ for (const [relativePath, eventFragment] of handlers) {
 }
 
 const engagement = read(
-  'functions/src/media/application/media-engagement-score.ts'
+  'functions/src/scoring/media/media-engagement-score.ts'
 );
 
 // Snapshot dos pesos produtivos atuais. trendScore não pode alterá-los.

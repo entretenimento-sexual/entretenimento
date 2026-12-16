@@ -33,8 +33,12 @@ function forbidIncludes(source, fragment, label) {
 }
 
 const canonicalPath =
-  'functions/src/media/application/media-engagement-score.ts';
+  'functions/src/scoring/media/media-engagement-score.ts';
 const canonical = read(canonicalPath);
+const legacy = read('functions/src/media/application/media-engagement-score.ts');
+if (legacy.trim() !== "export * from '../../scoring/media/media-engagement-score';") {
+  throw new Error('[media-score-boundary] legacy path must only re-export canonical policy');
+}
 
 for (const fragment of [
   'export function buildMediaEngagementScore',
