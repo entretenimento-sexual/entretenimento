@@ -229,3 +229,17 @@ Revisar as ocorrências e resolução de imports, inclusive indiretos/dinâmicos
 antes da exclusão. O inventário é diagnóstico, não prova automática de ausência
 nem autorização de retirada. As duas reexportações seguem preservadas até
 revisão da evidência. Nenhuma alteração de fórmula ou contrato.
+
+### R1.3.18 — Consumidores adicionais e auditoria de autoridade
+
+Quality Gates 49925775123 e 49928300169 aprovados em 466ce278.
+Inventário CI retornou 25 arquivos com referências textuais. Migrados quatro
+imports em três consumidores produtivos adicionais:
+- community-ranking-shadow-readiness.policy.ts
+- community-ranking-v3-acceptance.policy.ts
+- inspect-community-ranking-readiness.handler.ts
+A auditoria de autoridade passa a inspecionar as implementações reais em
+scoring/community, não as reexportações. A proteção de imports inclui os
+três consumidores adicionais. Reexports preservados até nova certificação
+e revisão integral das ocorrências restantes, inclusive referências indiretas.
+Sem alteração de fórmulas, testes, versões ou rollback.

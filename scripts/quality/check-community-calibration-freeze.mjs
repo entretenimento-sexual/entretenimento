@@ -469,6 +469,9 @@ for (const name of [
   'community-ranking-v3-promotion-evidence.policy.test.ts',
   'community-ranking-runtime-cost.policy.test.ts',
   'community-ranking-shadow-readiness.policy.test.ts',
+  'community-ranking-shadow-readiness.policy.ts',
+  'community-ranking-v3-acceptance.policy.ts',
+  'inspect-community-ranking-readiness.handler.ts',
 ]) {
   const consumer = read('functions/src/community/' + name);
   requireIncludes(consumer, '../scoring/community/community-ranking', 'canonical consumer import missing: ' + name);

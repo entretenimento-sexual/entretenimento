@@ -129,10 +129,10 @@ const COMMUNITY_RANKING_CONFIGURE_HANDLER = path.normalize(
   'functions/src/community/configure-community-ranking-mode.handler.ts'
 );
 const COMMUNITY_RANKING_V2_POLICY = path.normalize(
-  'functions/src/community/community-ranking.policy.ts'
+  'functions/src/scoring/community/community-ranking.policy.ts'
 );
 const COMMUNITY_RANKING_V3_POLICY = path.normalize(
-  'functions/src/community/community-ranking-candidate-v3.policy.ts'
+  'functions/src/scoring/community/community-ranking-candidate-v3.policy.ts'
 );
 const COMMUNITY_BOOST_SELECTION_SERVICE = path.normalize(
   'functions/src/community-boost/community-boost-selection.service.ts'

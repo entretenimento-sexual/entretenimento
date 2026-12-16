@@ -9,7 +9,7 @@
 
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 
 export type CommunityRankingShadowUnavailableReason =
   | 'ranking_cycle_not_ready'

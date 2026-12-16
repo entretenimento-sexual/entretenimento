@@ -12,7 +12,7 @@
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import type {
   CommunityRankingShadowDiagnostics,
 } from './community-ranking-shadow-diagnostics.policy';
