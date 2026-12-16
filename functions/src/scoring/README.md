@@ -16,12 +16,12 @@ Compatibilidade individual não equivale à relevância global.
 | Audiência de mídia e vídeo | scoring/media (R1.2) |
 | Retenção de vídeo | scoring/media (R1.2) |
 | Trend score shadow | scoring/media (R1.2); OBSERVE_ONLY |
-| Comunidades | Inventariar e migrar R1.3 |
+| Comunidades | community/ — ranking V2 e candidato V3 (R1.3.1); demais políticas a inventariar |
 | Perfis | Inventariar e migrar R1.4 |
 | Contribuição autoral e visitas | Composição R1.5 |
 | Publicações | Evolução R1.6 |
 
-Os caminhos de domínio community/, profile/ e publication/ são metas,
+Os caminhos de domínio profile/ e publication/ são metas,
 não implementações existentes. O inventário ainda não é exaustivo.
 
 ## Política de engajamento de mídia (baseline histórico, sem mudança de modelo)
@@ -87,3 +87,36 @@ e dupla contabilização; certificar auditoria automatizada e Quality Gate.
 Os caminhos anteriores são somente reexportações. Os testes históricos
 continuam exercitando os mesmos contratos; a auditoria verifica a identidade
 da autoridade física. Nenhuma fórmula, versão persistida ou peso foi alterado.
+
+## Comunidades — ranking V2 e candidato V3 (R1.3.1)
+
+Autoridades: community/community-ranking.policy.ts (V2 produtivo) e
+community/community-ranking-candidate-v3.policy.ts (V3 shadow-only).
+Entradas: comunidade, projeção discovery e instante de cálculo. Scores
+arredondados e limitados a 0–100; contadores truncados e limitados a 1 bilhão.
+Segurança exige status e moderação ativos, caso contrário discoveryScore zero.
+
+- V2: 25% qualidade, 45% atividade, 30% frescor. Qualidade: descrição
+  (0/25/45/60 pontos nos limiares 0/1/40/120 caracteres), avatar e capa HTTPS
+  (20 pontos cada). Atividade: 40% membros (saturação 250), 35% posts (500),
+  10% mídias (100), 15% densidade (5 posts por membro). Sinais de contagem
+  usam ln(1 + min(valor, saturação)) / ln(1 + saturação).
+- Frescor V2/V3: 100/90/75/50/25/10 pontos para idade de até 1/7/30/90/180
+  dias ou acima de 180; última atividade significativa, atualização, criação
+  ou instante atual como fallback, nessa ordem.
+- V3: 15% qualidade, 55% atividade, 30% frescor; reutiliza qualidade, frescor
+  e segurança V2. Momentum modelo 2: deltas positivos de posts × 4, mídias × 2,
+  interações × 1; perdas de membros × 3 para churn. Crescimento de membros
+  não gera momentum positivo. Meias-vidas 7 e 30 dias; limite 10000.
+- Confiança modelo 1: evidência = momento curto + 20% do médio (limitada
+  a 10000), confiança = evidência / (evidência + 18), arredondada a 4 casas.
+  Atividade V3 = clamp(round((60 × L(curto,80) + 25 × L(médio,300)) × confiança
+  + 15 × L(membros,250) - 20 × L(churn curto,40) - 10 × L(churn médio,150)),
+  0, 100), onde L é o sinal logarítmico V2. Sem baseline anterior válido,
+  deltas e momentum começam em zero.
+
+Consumidores existentes mantêm imports via reexportação; testes históricos
+preservados. A auditoria de congelamento verifica as autoridades físicas e
+mantém OBSERVE_ONLY. Nenhuma promoção V3, alteração de pesos, versão ou
+persistência. Políticas auxiliares de ranking e diagnósticos permanecem
+pendentes de inventário específico; esta etapa não encerra R1.3.

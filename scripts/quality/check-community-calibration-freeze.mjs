@@ -94,7 +94,7 @@ for (const fragment of [
   requireIncludes(stage, fragment, 'required evidence changed: ' + fragment);
 }
 
-const v3 = read('functions/src/community/community-ranking-candidate-v3.policy.ts');
+const v3 = read('functions/src/scoring/community/community-ranking-candidate-v3.policy.ts');
 for (const fragment of [
   'export const COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION = 3;',
   'export const COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION = 2;',
@@ -109,6 +109,18 @@ for (const fragment of [
   'freshness: 0.30,',
 ]) {
   requireIncludes(v3, fragment, 'ranking v3 tuning changed: ' + fragment);
+}
+
+for (const name of ['community-ranking.policy', 'community-ranking-candidate-v3.policy']) {
+  const legacy = read('functions/src/community/' + name + '.ts');
+  if (legacy.trim() !== "export * from '../scoring/community/" + name + "';") {
+    throw new Error('[community-calibration-freeze] noncanonical ranking authority: ' + name);
+  }
+  requireIncludes(
+    read('functions/src/scoring/community/' + name + '.ts'),
+    'export function buildCommunityDiscoveryRanking',
+    'canonical community ranking missing: ' + name
+  );
 }
 
 const acceptance = read(
