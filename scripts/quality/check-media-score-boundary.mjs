@@ -35,6 +35,21 @@ function forbidIncludes(source, fragment, label) {
 const canonicalPath =
   'functions/src/scoring/media/media-engagement-score.ts';
 const canonical = read(canonicalPath);
+for (const name of [
+  'media-audience-score',
+  'video-audience-score',
+  'video-retention-score',
+  'media-trend-score-shadow.policy',
+]) {
+  const legacyPath = 'functions/src/media/application/' + name + '.ts';
+  const policyPath = 'functions/src/scoring/media/' + name + '.ts';
+  const expected = "export * from '../../scoring/media/" + name + "';";
+  if (read(legacyPath).trim() !== expected) {
+    throw new Error('[media-score-boundary] duplicate authority: ' + name);
+  }
+  requireIncludes(read(policyPath), 'export function', 'canonical policy missing');
+}
+
 const legacy = read('functions/src/media/application/media-engagement-score.ts');
 if (legacy.trim() !== "export * from '../../scoring/media/media-engagement-score';") {
   throw new Error('[media-score-boundary] legacy path must only re-export canonical policy');

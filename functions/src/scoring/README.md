@@ -13,9 +13,9 @@ Compatibilidade individual não equivale à relevância global.
 | Política | Autoridade / situação |
 | --- | --- |
 | Engajamento e ranking de mídia | media/media-engagement-score.ts (R1.1) |
-| Audiência de mídia e vídeo | media/application, migração R1.2 |
-| Retenção de vídeo | media/application, migração R1.2 |
-| Trend score shadow | media/application, inventariar R1.2; OBSERVE_ONLY |
+| Audiência de mídia e vídeo | scoring/media (R1.2) |
+| Retenção de vídeo | scoring/media (R1.2) |
+| Trend score shadow | scoring/media (R1.2); OBSERVE_ONLY |
 | Comunidades | Inventariar e migrar R1.3 |
 | Perfis | Inventariar e migrar R1.4 |
 | Contribuição autoral e visitas | Composição R1.5 |
@@ -62,3 +62,28 @@ Inventariar todas as fórmulas, concentrar autoridades no núcleo por domínio,
 documentar finalidade, entradas, pesos, normalização, versão, consumidores,
 proteções e composição de cada política; eliminar autoridades concorrentes
 e dupla contabilização; certificar auditoria automatizada e Quality Gate.
+
+## Audiência, retenção e tendência (R1.2; baseline preservado)
+
+- media/media-audience-score.ts: visualizações contabilizadas × 4 +
+  visualizadores únicos × 6; entradas truncadas para inteiros não negativos,
+  total limitado a Number.MAX_SAFE_INTEGER. Recência não altera audiência.
+- media/video-audience-score.ts: delega o contador à política de mídia;
+  audiência normalizada = clamp(round(12 × ln(1 + audiência bruta)), 0, 100).
+  O serviço de playback continua responsável pela qualificação dos eventos.
+- media/video-retention-score.ts: progresso = round(10000 × playback/duração),
+  limitado a 0–10000. Agrega somente a melhora do melhor progresso por viewer;
+  conclusão a partir de 9000 pontos. Média percentual = round(total /
+  contribuintes / 100); confiança = min(1, contribuintes / 5).
+  Retenção = round(média × confiança), limitada a 0–100; taxa de conclusão
+  = round(100 × concluintes / contribuintes), ou zero sem contribuintes.
+  Identidade e evidência de playback permanecem responsabilidade do serviço.
+- media/media-trend-score-shadow.policy.ts: modelo V1, janela de 24 horas.
+  Frescor = round(100 / (1 + idade em horas / 24)), ou zero sem timestamps
+  válidos; tendência = round(sqrt(engajamento × frescor)), ambos limitados
+  a 0–100. Exclusivamente OBSERVE_ONLY: sem ranking, descoberta, notificações,
+  comércio ou persistência. Revisão depende da política de evidência existente.
+
+Os caminhos anteriores são somente reexportações. Os testes históricos
+continuam exercitando os mesmos contratos; a auditoria verifica a identidade
+da autoridade física. Nenhuma fórmula, versão persistida ou peso foi alterado.

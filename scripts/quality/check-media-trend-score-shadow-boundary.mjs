@@ -63,7 +63,7 @@ requireIncludes(
 );
 
 const trendPolicyPath =
-  'functions/src/media/application/media-trend-score-shadow.policy.ts';
+  'functions/src/scoring/media/media-trend-score-shadow.policy.ts';
 const trendPolicy = read(trendPolicyPath);
 
 for (const fragment of [
@@ -225,6 +225,7 @@ const allowedTrendRuntimeFiles = new Set([
   observationServicePath,
 ]);
 const scanRoots = [
+  path.join(root, 'functions', 'src', 'scoring'),
   path.join(root, 'functions', 'src', 'media'),
   path.join(root, 'functions', 'src', 'community'),
   path.join(root, 'functions', 'src', 'community-boost'),
