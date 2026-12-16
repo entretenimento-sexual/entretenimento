@@ -13,11 +13,11 @@ import {
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import {
   COMMUNITY_DISCOVERY_RANKING_MODE,
   COMMUNITY_DISCOVERY_SCORE_VERSION,
-} from './community-ranking.policy';
+} from '../scoring/community/community-ranking.policy';
 import {
   isCommunityRankingV3ProductionEvidenceReady,
 } from './community-ranking-v3-promotion-evidence.policy';

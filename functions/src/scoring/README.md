@@ -174,3 +174,16 @@ Este checklist deve ser aplicado a cada domínio, inclusive perfis, autoria,
 visitas e publicações. Não declarar 100% de centralização ou limpeza antes da
 auditoria final R1.7. Certificações específicas de navegador são registradas
 separadamente e não são substituídas pelo Quality Gate agregado.
+
+### R1.3.10 — Migração de consumidores produtivos comunitários
+
+Os consumidores community-discovery-ranking-mode.policy.ts,
+community-ranking-rollout.policy.ts, community-ranking-sync.policy.ts,
+community-ranking-v3-promotion-evidence.policy.ts e run-community-ranking.schedule.ts
+passam a importar diretamente as políticas de scoring/community. A alteração
+se limita aos caminhos de import: fórmulas, contratos e versões permanecem.
+As reexportações anteriores são mantidas nesta etapa para compatibilidade
+com consumidores ainda não inventariados e testes históricos. Próxima etapa:
+certificar os imports migrados, inventariar as referências restantes e organizar
+os testes antes de autorizar a retirada das reexportações. Não considerar
+esta lista exaustiva nem retirar arquivos com consumidores não verificados.

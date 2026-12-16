@@ -453,3 +453,18 @@ requireIncludes(contextualAdapter, '../../scoring/community/community-contextual
 if (contextualAdapter.includes('SIGNAL_WEIGHTS') || contextualAdapter.includes('.sort(')) {
   throw new Error('[community-calibration-freeze] contextual adapter must not calculate weights or reorder cards');
 }
+
+// R1.3.10: consumidores migrados não devem voltar a depender de reexports.
+for (const name of [
+  'community-discovery-ranking-mode.policy.ts',
+  'community-ranking-rollout.policy.ts',
+  'community-ranking-sync.policy.ts',
+  'community-ranking-v3-promotion-evidence.policy.ts',
+  'run-community-ranking.schedule.ts',
+]) {
+  const consumer = read('functions/src/community/' + name);
+  requireIncludes(consumer, '../scoring/community/community-ranking', 'canonical consumer import missing: ' + name);
+  if (/['"]\.\/community-ranking(?:-candidate-v3)?\.policy['"]/.test(consumer)) {
+    throw new Error('[community-calibration-freeze] legacy ranking import reintroduced: ' + name);
+  }
+}

@@ -18,8 +18,8 @@ import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db } from '../firebaseApp';
 import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
-} from './community-ranking-candidate-v3.policy';
-import { COMMUNITY_DISCOVERY_SCORE_VERSION } from './community-ranking.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
+import { COMMUNITY_DISCOVERY_SCORE_VERSION } from '../scoring/community/community-ranking.policy';
 import { buildCommunityRankingShadowDiagnostics } from './community-ranking-shadow-diagnostics.policy';
 import { advanceCommunityRankingV3AcceptanceState } from './community-ranking-v3-acceptance.policy';
 import {

@@ -12,12 +12,12 @@ import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   buildCommunityDiscoveryRankingCandidateV3,
   type CommunityDiscoveryRankingCandidateV3,
-} from './community-ranking-candidate-v3.policy';
+} from '../scoring/community/community-ranking-candidate-v3.policy';
 import {
   COMMUNITY_DISCOVERY_SCORE_VERSION,
   buildCommunityDiscoveryRanking,
   type CommunityDiscoveryRankingBreakdown,
-} from './community-ranking.policy';
+} from '../scoring/community/community-ranking.policy';
 
 export interface CommunityRankingProjectionPatch {
   discoveryScore: number;
