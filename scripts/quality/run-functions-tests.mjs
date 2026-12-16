@@ -27,6 +27,15 @@ function listCompiledUnitTests(directory, result = []) {
 }
 
 const files = listCompiledUnitTests(compiledDir).sort();
+// R1.3.12: prevent silent loss or duplicate execution of relocated scoring tests.
+for (const name of ["community-ranking.policy.test.js","community-ranking-candidate-v3.policy.test.js","community-ranking-candidate-v3-migration.policy.test.js"]) {
+  if (!files.includes('lib/scoring/community/' + name) ||
+      files.includes('lib/community/' + name)) {
+    console.error('[functions:test] Invalid canonical community scoring test location: ' + name);
+    process.exit(2);
+  }
+}
+
 if (files.length === 0) {
   console.error('[functions:test] Nenhum teste compilado encontrado.');
   process.exit(2);

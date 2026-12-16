@@ -1,4 +1,4 @@
-// functions/src/community/community-ranking-candidate-v3.policy.test.ts
+// functions/src/scoring/community/community-ranking-candidate-v3.policy.test.ts
 import assert from 'node:assert/strict';
 import test from 'node:test';
 

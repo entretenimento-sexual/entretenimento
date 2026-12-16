@@ -187,3 +187,16 @@ com consumidores ainda não inventariados e testes históricos. Próxima etapa:
 certificar os imports migrados, inventariar as referências restantes e organizar
 os testes antes de autorizar a retirada das reexportações. Não considerar
 esta lista exaustiva nem retirar arquivos com consumidores não verificados.
+
+### R1.3.12 — Organização dos testes unitários de ranking comunitário
+
+Os três arquivos de testes puros de ranking V2, V3 e migração de momentum V3
+foram realocados de functions/src/community/ para functions/src/scoring/community/.
+Todos os 18 casos e suas assertions foram preservados; somente o comentário
+de caminho foi atualizado quando existente. Imports relativos agora resolvem
+diretamente as políticas canônicas. O runner recursivo exige os três artefatos
+compilados no destino e rejeita a presença duplicada no caminho anterior.
+A certificação CI deve confirmar execução equivalente. Testes de integração,
+rollout e projeções permanecem em seus domínios. Reexports produtivos ainda
+mantidos até inventário exaustivo e certificação da retirada. Não remover
+fallback rankScore nem alterar OBSERVE_ONLY nesta intervenção.
