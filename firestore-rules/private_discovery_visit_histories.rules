@@ -1,0 +1,9 @@
+// Private visit references and cleanup fences are backend-only.
+match /private_discovery_visit_histories/{ownerUid} {
+  allow read, write: if false;
+}
+
+// Canonical profile audience events share the existing backend-only boundary.
+match /profile_visit_events/{eventId} {
+  allow read, write: if false;
+}

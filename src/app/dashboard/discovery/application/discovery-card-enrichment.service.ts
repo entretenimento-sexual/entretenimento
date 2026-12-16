@@ -59,6 +59,8 @@ export interface DiscoveryCardEnrichmentInput {
   contextualInterestUids?: ReadonlySet<string>;
   /** Histórico efêmero do viewer, somente ordenação após elegibilidade. */
   recentVisitTimestamps?: ReadonlyMap<string, number>;
+  /** Exclusivo do histórico: UIDs revalidados pela consulta canônica em lote. */
+  contextualVisitedUids?: ReadonlySet<string>;
 }
 
 type DiscoveryCardRejectionReason =
@@ -171,6 +173,16 @@ export class DiscoveryCardEnrichmentService {
         && input.contextualFriendUids?.has(profile.uid) === true
         && profile.viewerCompatibilityAllowed !== false
         && profile.preferenceRejectionReason !== 'reciprocal_mismatch';
+
+      // Visitados é histórico, não recomendação. A facade fornece somente
+      // membros revalidados pela leitura pública do backend, após bloqueios.
+      // A elegibilidade pública acima continua obrigatória; compatibilidade
+      // e preferências de descoberta não são autoridade de acesso ao histórico.
+      const isAuthorizedHistoryMember = applyVisibility && mode === 'all'
+        && !!currentUid && currentUid === this.toNullableText(input.currentUser?.uid)
+        && input.contextualVisitedUids?.has(profile.uid) === true;
+
+      if (isAuthorizedHistoryMember) return true;
 
       if (profile.preferenceRejectionReason && !isContextualFriend) {
         this.reject(rejected, profile, profile.preferenceRejectionReason);

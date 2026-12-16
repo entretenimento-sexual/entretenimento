@@ -23,6 +23,7 @@ import {
 } from '../data-access/discovery-visible-profile-location.repository';
 import { DiscoveryCardEnrichmentService, type DiscoveryCardEnrichmentResult } from './discovery-card-enrichment.service';
 import { DiscoveryPublicProfilesFacade } from './discovery-public-profiles.facade';
+import { DistanceCalculationService } from 'src/app/core/services/geolocation/distance-calculation.service';
 import { DiscoveryPublicProfilesRepository } from '../data-access/discovery-public-profiles.repository';
 import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/discovery-feed.actions';
 
@@ -101,6 +102,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     searchByNickname$: vi.fn(() => of<any[]>([])),
     invalidateViewerCache$: vi.fn(() => of(void 0)),
     readContextualFriends$: vi.fn((_request: unknown, _uids: readonly string[]) => of<any[]>([])),
+    readContextualProfiles$: vi.fn((_request: unknown, _uids: readonly string[]) => of<any[]>([])),
   };
 
   const applicationErrorMock = { report: vi.fn() };
@@ -121,6 +123,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
     repoMock.invalidateViewerCache$.mockReturnValue(of(void 0));
     repoMock.readContextualFriends$.mockReturnValue(of([]));
+    repoMock.readContextualProfiles$.mockReturnValue(of([]));
     storeMock.select.mockReturnValue(of(emptyDiscoveryFeedSlice));
     visibleLocationRepositoryMock.watchByUids$.mockReturnValue(of([]));
     intentStatusMock.watchActiveStatusesForUserRegion$.mockReturnValue(of([]));
@@ -136,7 +139,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     TestBed.configureTestingModule({
       providers: [
         DiscoveryPublicProfilesFacade,
-        { provide: DiscoverySessionVisitHistoryService, useValue: { snapshot$: visitSnapshot$ } },
+        { provide: DiscoverySessionVisitHistoryService, useValue: { snapshot$: visitSnapshot$, refreshPersistentHistory: vi.fn(() => false) } },
         { provide: Store, useValue: storeMock },
         {
           provide: AccessControlService,
@@ -390,6 +393,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
   it('filtra somente cards elegíveis por amizade, visitas válidas e interesses pendentes', () => {
     const cards = ['friend', 'visited', 'interest', 'ordinary', 'expired', 'blocked', 'future']
       .map(uid => ({ uid, nickname: uid, isOnline: uid === 'ordinary' }));
+    repoMock.readContextualProfiles$.mockImplementation((_request, uids) =>
+      of(cards.filter(card => uids.includes(card.uid))));
     const slice = { ...emptyDiscoveryFeedSlice, items: cards, reachedEnd: false };
     storeMock.select.mockImplementation(selector => selector === selectAllFriends
       ? of([{ friendUid: 'friend' }]) as any : selector === selectFriendsStateSafe
@@ -420,7 +425,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
       expect(uids()).toEqual(['friend', 'visited']);
       visitSnapshot$.next({ viewerUid: 'other', visits: new Map([['visited', now]]) });
       expect(uids()).toEqual([]);
-      expect(states.at(-1)?.hasMore).toBe(true);
+      expect(states.at(-1)?.hasMore).toBe(false);
       facade.setContextualFilter('interests');
       expect(uids()).toEqual(['interest']);
       // Presence is an intersection over every selection, including Explorar.
@@ -453,6 +458,125 @@ describe('DiscoveryPublicProfilesFacade', () => {
       expect(uids()).toEqual(cards.filter(card => card.uid !== 'blocked').map(card => card.uid));
       expect(storeMock.dispatch).not.toHaveBeenCalled();
       expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(reads);
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('revalida todos os visitados apenas na seleção ativa e preserva ordem e ranking externo', () => {
+    const loaded = { uid: 'loaded', nickname: 'Carregado' };
+    const extra = { uid: 'extra', nickname: 'Visitado' };
+    const slice = { ...emptyDiscoveryFeedSlice, items: [loaded], reachedEnd: false };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any : of(slice) as any);
+    cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
+      profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    }));
+    repoMock.readContextualProfiles$.mockReturnValue(of([loaded, extra]));
+    const now = Date.now();
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['loaded', now - 1000], ['extra', now], ['expired', now - 86400000], ['future', now + 1000], ['viewer', now]]) });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const states: Array<{ profiles: readonly { uid: string }[]; hasMore: boolean }> = [];
+    const sub = facade.state$.subscribe(state => states.push(state));
+    try {
+      expect(repoMock.readContextualProfiles$).not.toHaveBeenCalled();
+      facade.setContextualFilter('visited');
+      expect(repoMock.readContextualProfiles$).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({ viewerUid: 'viewer' }), ['extra', 'loaded']);
+      expect(states.at(-1)?.profiles.map(card => card.uid)).toEqual(['extra', 'loaded']);
+      expect(states.at(-1)?.hasMore).toBe(false);
+      storeMock.dispatch.mockClear();
+      facade.loadMore();
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      facade.setOnlineOnly(true);
+      expect(repoMock.readContextualProfiles$).toHaveBeenCalledTimes(1);
+      facade.setOnlineOnly(false);
+      facade.setContextualFilter('recommended');
+      expect(states.at(-1)?.profiles.map(card => card.uid)).toEqual(['loaded']);
+      facade.setExploreMode(true);
+      expect(repoMock.readContextualProfiles$).toHaveBeenCalledTimes(1);
+    } finally { sub.unsubscribe(); }
+  });
+
+
+  it('mantém histórico persistente de até 50 perfis por 30 dias sem mudar o ranking', () => {
+    const now = Date.now();
+    const visits = new Map<string, number>(Array.from({ length: 50 }, (_, i) => [`target-${i}`, now - (i + 1) * 86400000 / 2] as const));
+    visits.set('expired', now - 30 * 86400000);
+    visits.set('future', now + 60000);
+    const cards = [...visits.keys()].map(uid => ({ uid, nickname: uid }));
+    repoMock.readContextualProfiles$.mockReturnValue(of(cards));
+    cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
+      profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    }));
+    visitSnapshot$.next({ viewerUid: 'viewer', persistent: true, phase: 'ready', revision: 1, visits });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const states: Array<{ profiles: readonly { uid: string }[] }> = [];
+    const sub = facade.state$.subscribe(state => states.push(state));
+    try {
+      facade.setContextualFilter('visited');
+      expect(repoMock.readContextualProfiles$).toHaveBeenLastCalledWith(expect.objectContaining({ viewerUid: 'viewer' }),
+        [...visits.keys()].filter(uid => uid !== 'expired' && uid !== 'future').sort(), 50);
+      expect(states.at(-1)?.profiles.map(card => card.uid)).toEqual(Array.from({ length: 50 }, (_, i) => `target-${i}`));
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('usa enriquecimento real: histórico não exige compatibilidade de recomendação nem reutiliza feed obsoleto', () => {
+    TestBed.overrideProvider(DiscoveryCardEnrichmentService, { useFactory: () => new DiscoveryCardEnrichmentService() });
+    TestBed.configureTestingModule({ providers: [{ provide: DistanceCalculationService,
+      useValue: { calculateDistanceInKm: vi.fn(() => 10) } }] });
+    currentUser$.next({ ...viewer, discoveryPreferences: { ageRange: { min: 25, max: 40 } } });
+    const card = (uid: string, allowed: boolean) => ({ uid, nickname: uid, gender: 'mulher',
+      estado: 'RJ', municipio: 'Rio de Janeiro', age: null,
+      viewerCompatibilityAllowed: allowed, viewerCompatibilityScore: allowed ? 0.8 : 0,
+      viewerCompatibilityReason: allowed ? 'compatible' : 'incompatible' });
+    const allowed = card('allowed', true);
+    const incompatible = card('incompatible', false);
+    const stale = card('stale', true);
+    const slice = { ...emptyDiscoveryFeedSlice, items: [allowed, stale] };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any : of(slice) as any);
+    repoMock.readContextualProfiles$.mockReturnValue(of([allowed, incompatible]));
+    const now = Date.now();
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([
+      ['allowed', now], ['incompatible', now - 1], ['stale', now],
+    ]) });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const states: Array<{ profiles: readonly { uid: string }[]; filteredByPreferences: boolean }> = [];
+    const sub = facade.state$.subscribe(state => states.push(state));
+    try {
+      expect(states.at(-1)?.profiles).toEqual([]);
+      facade.setContextualFilter('visited');
+      expect(repoMock.readContextualProfiles$).toHaveBeenCalledExactlyOnceWith(
+        expect.objectContaining({ viewerUid: 'viewer' }), ['allowed', 'incompatible', 'stale']);
+      expect(states.at(-1)?.profiles.map(card => card.uid)).toEqual(['allowed', 'incompatible']);
+      expect(states.at(-1)?.filteredByPreferences).toBe(false);
+      facade.setContextualFilter('recommended');
+      expect(states.at(-1)?.profiles).toEqual([]);
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('descarta leitura pendente de visitados ao bloquear e trocar sessão', () => {
+    const pending = new Subject<any[]>();
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any : of(emptyDiscoveryFeedSlice) as any);
+    repoMock.readContextualProfiles$.mockReturnValue(pending.asObservable());
+    cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
+      profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    }));
+    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['extra', Date.now()]]) });
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const states: Array<{ profiles: readonly { uid: string }[] }> = [];
+    const sub = facade.state$.subscribe(state => states.push(state));
+    try {
+      facade.setContextualFilter('visited');
+      expect(repoMock.readContextualProfiles$).toHaveBeenCalledTimes(1);
+      ownBlockedUids$.next(['extra']);
+      pending.next([{ uid: 'extra', nickname: 'Bloqueado' }]);
+      expect(states.at(-1)?.profiles).toEqual([]);
+      visitSnapshot$.next({ viewerUid: 'other', visits: new Map([['extra', Date.now()]]) });
+      pending.next([{ uid: 'extra', nickname: 'Antigo' }]);
+      expect(states.at(-1)?.profiles).toEqual([]);
     } finally { sub.unsubscribe(); }
   });
 

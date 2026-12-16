@@ -1,6 +1,8 @@
 // functions/src/account_lifecycle/purgeDeletedAccounts.ts
 import { deleteOwnedNicknameIndex, readNicknameIndex } from '../public_index/nickname-index.service';
 import { resolveNicknameNormalized } from '../public_index/nickname-key.policy';
+import { PRIVATE_VISIT_HISTORY_COLLECTION } from '../discovery/private-visit-history-retention.policy';
+import { deleteProfileVisitEventsForAccountInTransaction } from '../discovery/profile-visit-event.repository';
 import { randomUUID } from 'node:crypto';
 
 import { onSchedule } from 'firebase-functions/v2/scheduler';
@@ -557,6 +559,10 @@ async function finalizePrivateUserDeletion(
     if (!canFinalizePrivateUserDeletion(plan)) return 'retry';
     const { userRef, tombstoneRef } = await requireAccountDeletionPurgeLease(tx, candidate.uid, executionId);
 
+    // Commit bounded cleanup progress, but never finalize with residual events.
+    if (!await deleteProfileVisitEventsForAccountInTransaction(tx, candidate.uid)) {
+      return 'retry';
+    }
     createLifecycleAudit(tx, {
       uid: candidate.uid,
       actorUid: 'system',
@@ -585,6 +591,9 @@ async function finalizePrivateUserDeletion(
       },
       { merge: true }
     );
+    // Same transaction as final user deletion, after the canonical purge lease.
+    // Pending visit transactions read users/{uid} and cannot recreate this history.
+    tx.delete(db.collection(PRIVATE_VISIT_HISTORY_COLLECTION).doc(candidate.uid));
     tx.delete(userRef);
     return 'success';
   });

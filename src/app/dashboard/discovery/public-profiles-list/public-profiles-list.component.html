@@ -1,9 +1,9 @@
 <!-- src/app/dashboard/discovery/public-profiles-list/public-profiles-list.component.html -->
-<section class="public-profiles" aria-label="Perfis selecionados para você">
+<section class="public-profiles" aria-label="Perfis">
   @if (loading() && profiles().length === 0) {
     <div class="public-profiles__state" role="status" aria-live="polite">
       <span class="spinner" aria-hidden="true"></span>
-      <p>Buscando perfis compatíveis...</p>
+      <p>Carregando perfis…</p>
     </div>
   } @else if (errorMessage() && profiles().length === 0) {
     <div

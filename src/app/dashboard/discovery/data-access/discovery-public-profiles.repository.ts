@@ -162,9 +162,17 @@ export class DiscoveryPublicProfilesRepository {
     request: DiscoveryFeedRequest,
     uids: readonly string[]
   ): Observable<readonly PublicProfileCard[]> {
+    return this.readContextualProfiles$(request, uids);
+  }
+
+  readContextualProfiles$(
+    request: DiscoveryFeedRequest,
+    uids: readonly string[],
+    limit: 24 | 50 = 24
+  ): Observable<readonly PublicProfileCard[]> {
     const requested = [...new Set(uids.map(uid => uid.trim()).filter(uid =>
       /^[A-Za-z0-9_-]{1,128}$/.test(uid) && uid !== request.viewerUid
-    ))].slice(0, 24);
+    ))].slice(0, limit);
     if (!requested.length) return of([]);
     const requestedSet = new Set(requested);
 

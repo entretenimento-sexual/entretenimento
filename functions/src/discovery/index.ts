@@ -27,3 +27,10 @@ export * from './backfill-public-profile-discovery.handler';
 export { getPublicProfilesPage } from './get-public-profiles-page.handler';
 
 export { getUserIntentStatuses } from './get-user-intent-statuses.handler';
+
+// Preview endpoints are fail-closed outside Functions Emulator. No production rollout.
+export { getPrivateVisitHistory, recordPrivateProfileVisit, clearPrivateVisitHistory }
+  from './private-visit-history-preview.handler';
+
+// Retention is a real scheduled maintenance entry point, not a client operation.
+export { expirePrivateVisitHistories } from './private-visit-history-expiry.handler';

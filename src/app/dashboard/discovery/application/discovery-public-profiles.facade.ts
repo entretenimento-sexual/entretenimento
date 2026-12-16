@@ -35,7 +35,7 @@ import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/disco
 import { selectDiscoveryFeedSlice } from 'src/app/store/selectors/selectors.discovery/discovery-feed.selectors';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
-import { DiscoverySessionVisitHistoryService, discoveryRecentVisitRankBoost } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
+import { DiscoverySessionVisitHistoryService, discoveryVisitHistoryCapacity, isDiscoveryVisitCurrent } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 import type { DiscoveryContextualFilter } from '../models/discovery-mode.model';
 import type { AppState } from 'src/app/store/states/app.state';
 import {
@@ -482,6 +482,67 @@ export class DiscoveryPublicProfilesFacade {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
+  private readonly visitedRefreshSubject = new BehaviorSubject(0);
+
+  /** Only while Visitados is selected. Rehydrate authorized cards from the canonical visit history. */
+  private readonly contextualVisitedProfiles$ = combineLatest([
+    this.contextualFilter$,
+    this.exploreModeSubject.pipe(distinctUntilChanged()),
+  ]).pipe(
+    map(([selection, exploring]) => selection === 'visited' && !exploring),
+    distinctUntilChanged(),
+    switchMap(active => active ? combineLatest([
+      this.request$,
+      this.currentUserStore.user$,
+      this.ownBlockedUids$,
+      this.visitHistory.snapshot$,
+      this.visitedRefreshSubject,
+      // Local expiration only; equal UID sets do not initiate another read.
+      timer(60_000, 60_000).pipe(startWith(0)),
+    ]).pipe(
+      map(([request, user, blocks, snapshot, refresh]) => {
+        const now = Date.now();
+        const uids = request && user?.uid === request.viewerUid &&
+          (!snapshot.persistent || snapshot.phase === 'ready') &&
+          snapshot.viewerUid === request.viewerUid &&
+          blocks.phase === 'ready' && blocks.viewerUid === request.viewerUid
+          ? [...snapshot.visits].filter(([uid, time]) =>
+              /^[A-Za-z0-9_-]{1,128}$/.test(uid) && uid !== request.viewerUid &&
+              !blocks.uids.includes(uid) && isDiscoveryVisitCurrent(snapshot, time, now))
+            .sort((a, b) => b[1] - a[1]).slice(0, discoveryVisitHistoryCapacity(snapshot)).map(([uid]) => uid).sort()
+          : [];
+        return { request, uids, refresh, revision: snapshot.revision ?? 0 };
+      }),
+      distinctUntilChanged((a, b) => this.requestKey(a.request) === this.requestKey(b.request) &&
+        a.refresh === b.refresh && a.revision === b.revision && this.sameStringArray(a.uids, b.uids)),
+      switchMap(({ request, uids }) => {
+        const empty = { key: this.requestKey(request), profiles: [] as readonly PublicProfileCard[], pending: false, failed: false };
+        if (!request || !uids.length) return of(empty);
+        // History is not a projection of the recommendation feed. Revalidate
+        // all recorded targets together, including targets already in the feed.
+        const profiles$ = uids.length > 24
+          ? this.repository.readContextualProfiles$(request, uids, 50)
+          : this.repository.readContextualProfiles$(request, uids);
+        return profiles$.pipe(
+          defaultIfEmpty([] as readonly PublicProfileCard[]),
+          map(profiles => ({ ...empty, profiles })),
+          startWith({ ...empty, pending: true }),
+          catchError(error => {
+            this.applicationError.report(error, {
+              feature: 'discovery',
+              operation: 'DiscoveryPublicProfilesFacade.readContextualVisited',
+              fallbackMessage: 'Não foi possível recuperar os perfis visitados.',
+              presentation: { surface: 'none', severity: 'error' },
+              metadata: { scope: 'DiscoveryPublicProfilesFacade' },
+            });
+            return of({ ...empty, failed: true });
+          })
+        );
+      })
+    ) : of({ key: this.requestKey(null), profiles: [] as readonly PublicProfileCard[], pending: false, failed: false })),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
   readonly state$: Observable<DiscoveryPublicProfilesState> = combineLatest([
     this.request$,
     this.currentFeedSlice$,
@@ -499,6 +560,7 @@ export class DiscoveryPublicProfilesFacade {
     this.exploreModeSubject.pipe(distinctUntilChanged()),
     this.contextualFilter$,
     this.onlineOnly$,
+    this.contextualVisitedProfiles$,
   ]).pipe(
     map(([
       request,
@@ -517,6 +579,7 @@ export class DiscoveryPublicProfilesFacade {
       exploring,
       contextualFilter,
       onlineOnly,
+      contextualVisited,
     ]) => {
       if (!request) return EMPTY_STATE;
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
@@ -547,8 +610,11 @@ export class DiscoveryPublicProfilesFacade {
             .filter((uid): uid is string => !!uid && uid !== request.viewerUid && !hiddenByViewer.has(uid))
           : []
       );
-      const sameContext = !exploring && contextualFriends.key === this.requestKey(request);
-      const merged = new Map(slice.items.map(card => [card.uid, card] as const));
+      const selection = exploring ? 'recommended' : contextualFilter;
+      const sameContext = selection !== 'visited' && !exploring &&
+        contextualFriends.key === this.requestKey(request);
+      const merged = new Map((selection === 'visited' ? [] : slice.items)
+        .map(card => [card.uid, card] as const));
       if (sameContext) {
         for (const card of contextualFriends.profiles) {
           if (contextualFriendUids.has(card.uid) && !merged.has(card.uid)) {
@@ -556,12 +622,23 @@ export class DiscoveryPublicProfilesFacade {
           }
         }
       }
+      const ownsVisits = currentUser?.uid === request.viewerUid &&
+        visitSnapshot.viewerUid === request.viewerUid;
+      const now = Date.now();
+      const sameVisitedContext = selection === 'visited' && ownsVisits &&
+        contextualVisited.key === this.requestKey(request);
+      if (sameVisitedContext && (!visitSnapshot.persistent || visitSnapshot.phase === 'ready')) {
+        for (const card of contextualVisited.profiles) {
+          if (card.uid !== request.viewerUid && !hiddenByViewer.has(card.uid) &&
+              isDiscoveryVisitCurrent(visitSnapshot, visitSnapshot.visits.get(card.uid), now) &&
+              !merged.has(card.uid)) merged.set(card.uid, card);
+        }
+      }
       const profilesWithLiveLocations = ([...merged.values()] as unknown as readonly IUserDados[])
         .map(profile => this.overlayLivePublicLocation(profile, liveLocationsByUid));
 
       // Interesse unilateral ordena somente candidatos já autorizados.
       // Não é uma amizade, consentimento ou autorização para recuperar perfis.
-      const now = Date.now();
       const contextualInterestUids = new Set<string>();
       if (!exploring && currentUser?.uid === request.viewerUid && Array.isArray(outboundRequests)) {
         for (const outbound of outboundRequests) {
@@ -586,6 +663,7 @@ export class DiscoveryPublicProfilesFacade {
         suggestedOrders: slice.suggestedOrders,
         contextualFriendUids,
         contextualInterestUids,
+        ...(sameVisitedContext ? { contextualVisitedUids: new Set(merged.keys()) } : {}),
         recentVisitTimestamps: !exploring && visitSnapshot.viewerUid === request.viewerUid &&
           currentUser?.uid === request.viewerUid
           ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
@@ -593,7 +671,7 @@ export class DiscoveryPublicProfilesFacade {
             !contextualFriendUids.has(uid) && !contextualInterestUids.has(uid)))
           : undefined,
       });
-      const filteredByPreferences = this.wasFilteredByPreferences(result);
+      const filteredByPreferences = selection !== 'visited' && this.wasFilteredByPreferences(result);
       const profiles = result.profiles
         .filter((profile) => !hiddenByViewer.has(profile.uid))
         .map((profile) =>
@@ -607,35 +685,43 @@ export class DiscoveryPublicProfilesFacade {
       // Filtrar apenas cards já autorizados, enriquecidos e não bloqueados.
       // O histórico bruto é usado somente para pertencimento: um amigo visitado
       // pode aparecer em ambos os filtros sem acumular prioridade no ranking.
-      const selection = exploring ? 'recommended' : contextualFilter;
-      const ownsVisits = currentUser?.uid === request.viewerUid &&
-        visitSnapshot.viewerUid === request.viewerUid;
       const contextualProfiles = selection === 'recommended' ? profiles : profiles.filter(profile => {
         switch (selection) {
           case 'friends': return contextualFriendUids.has(profile.uid);
           case 'interests': return contextualInterestUids.has(profile.uid);
-          case 'visited': return ownsVisits &&
-            discoveryRecentVisitRankBoost(visitSnapshot.visits.get(profile.uid), now) > 0;
+          case 'visited': return sameVisitedContext && merged.has(profile.uid) &&
+            isDiscoveryVisitCurrent(visitSnapshot, visitSnapshot.visits.get(profile.uid), now);
         }
       });
+      // Visited is a chronological history, not a recommendation ranking.
+      const orderedProfiles = selection === 'visited'
+        ? [...contextualProfiles].sort((a, b) =>
+            (visitSnapshot.visits.get(b.uid) ?? 0) - (visitSnapshot.visits.get(a.uid) ?? 0))
+        : contextualProfiles;
       // Presença efetiva: não aceitar o isOnline persistido no card como fallback.
-      const visibleProfiles = onlineOnly ? contextualProfiles.filter(profile =>
-        onlinePresenceByUid.get(profile.uid)?.isOnline === true) : contextualProfiles;
+      const visibleProfiles = onlineOnly ? orderedProfiles.filter(profile =>
+        onlinePresenceByUid.get(profile.uid)?.isOnline === true) : orderedProfiles;
       const contextualEmptyMessage = {
         recommended: 'Nenhum perfil disponível agora.',
         friends: 'Nenhum amigo disponível entre os perfis carregados.',
-        visited: 'Nenhum perfil visitado recentemente entre os perfis carregados.',
+        visited: 'Nenhum perfil visitado recentemente disponível.',
         interests: 'Nenhum interesse pendente entre os perfis carregados.',
       }[selection];
 
       return {
         profiles: visibleProfiles,
-        loading: (slice.loadingInitial && slice.items.length === 0) ||
-          (sameContext && contextualFriends.pending && visibleProfiles.length === 0),
-        loadingMore: slice.loadingMore,
-        refreshing: slice.refreshing,
-        hasMore: !slice.reachedEnd,
-        errorMessage: slice.error ? 'Não foi possível carregar os perfis agora.'
+        loading: selection === 'visited'
+          ? sameVisitedContext && (contextualVisited.pending || (visitSnapshot.persistent === true &&
+            (visitSnapshot.phase === 'idle' || visitSnapshot.phase === 'loading')))
+          : (slice.loadingInitial && slice.items.length === 0) ||
+            (sameContext && contextualFriends.pending && visibleProfiles.length === 0),
+        loadingMore: selection !== 'visited' && slice.loadingMore,
+        refreshing: selection !== 'visited' && slice.refreshing,
+        hasMore: selection !== 'visited' && !slice.reachedEnd,
+        errorMessage: selection === 'visited'
+          ? sameVisitedContext && (contextualVisited.failed || visitSnapshot.phase === 'error')
+            ? 'Não foi possível recuperar os perfis visitados. Tente novamente.' : null
+          : slice.error ? 'Não foi possível carregar os perfis agora.'
           : sameContext && contextualFriends.failed && visibleProfiles.length === 0
             ? 'Não foi possível atualizar suas conexões. Tente novamente.' : null,
         emptyMessage: onlineOnly ? 'Nenhum perfil online entre os perfis carregados nesta seleção.'
@@ -668,6 +754,14 @@ export class DiscoveryPublicProfilesFacade {
       this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request }));
     });
     this.observeOwnBlockChanges();
+    combineLatest([this.request$, this.contextualFilter$, this.exploreModeSubject, this.visitHistory.snapshot$]).pipe(
+      map(([request, selection, exploring, snapshot]) => selection === 'visited' && !exploring &&
+        request && snapshot.viewerUid === request.viewerUid && snapshot.persistent
+        ? JSON.stringify([request.viewerUid, snapshot.sessionVersion ?? 0]) : null),
+      distinctUntilChanged(),
+      filter((key): key is string => key !== null),
+      takeUntilDestroyed(this.destroyRef)
+    ).subscribe(() => this.visitHistory.refreshPersistentHistory());
   }
 
   setContextualFilter(selection: DiscoveryContextualFilter): void {
@@ -693,6 +787,7 @@ export class DiscoveryPublicProfilesFacade {
   }
 
   loadMore(): void {
+    if (this.contextualFilterSubject.value === 'visited' && !this.exploreModeSubject.value) return;
     this.withCurrentRequest((request) =>
       this.store.dispatch(DiscoveryActions.loadDiscoveryNextPage({ request }))
     );
@@ -701,6 +796,10 @@ export class DiscoveryPublicProfilesFacade {
   refresh(): void {
     // Retry an unreadable block listener as well as the backend page.
     this.blockedRefreshSubject.next(this.blockedRefreshSubject.value + 1);
+    if (this.contextualFilterSubject.value === 'visited' && !this.exploreModeSubject.value) {
+      if (!this.visitHistory.refreshPersistentHistory()) this.visitedRefreshSubject.next(this.visitedRefreshSubject.value + 1);
+      return;
+    }
     this.withCurrentRequest((request) =>
       this.store.dispatch(DiscoveryActions.refreshDiscoveryFeed({ request }))
     );

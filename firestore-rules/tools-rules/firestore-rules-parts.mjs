@@ -18,6 +18,7 @@ export const FIRESTORE_RULE_PARTS = Object.freeze([
   'community_boost.rules',
   'promotion_boost.rules',
   'backend_rate_limits.rules',
+  'private_discovery_visit_histories.rules',
   'exclusive_connection_candidates.rules',
   'organizations.rules',
   'profile_kyc_records.rules',

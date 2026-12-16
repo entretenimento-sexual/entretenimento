@@ -151,7 +151,9 @@ class IntersectionObserverMock {
 if (typeof window !== 'undefined' && !window.matchMedia) {
   Object.defineProperty(window, 'matchMedia', {
     writable: true,
-    value: vi.fn().mockImplementation((query: string) => ({
+    // Keep the initial implementation when Vitest resets mock state.
+    // CDK requires a MediaQueryList on every initial observation.
+    value: vi.fn((query: string): MediaQueryList => ({
       matches: false,
       media: query,
       onchange: null,
@@ -159,7 +161,7 @@ if (typeof window !== 'undefined' && !window.matchMedia) {
       removeListener: vi.fn(),
       addEventListener: vi.fn(),
       removeEventListener: vi.fn(),
-      dispatchEvent: vi.fn(),
+      dispatchEvent: vi.fn(() => true),
     })),
   });
 }
