@@ -443,3 +443,13 @@ for (const fragment of [
 console.log(
   '[community-calibration-freeze] OK: OBSERVE_ONLY preserves hot score, commercial limits, derivative fanout, notification cadence, pricing and cost thresholds until real evidence is reviewable.'
 );
+
+const contextual = read('src/app/scoring/community/community-contextual-relevance.ts');
+const contextualAdapter = read('src/app/community/discovery/community-contextual-relevance.ts');
+for (const fragment of ['relationshipIntent: 4', 'sexualPractice: 3', 'genderInterest: 2', 'sessionBehaviorRank: 0', 'explicitPreferenceRank += Math.max(']) {
+  requireIncludes(contextual, fragment, 'contextual scoring baseline changed: ' + fragment);
+}
+requireIncludes(contextualAdapter, '../../scoring/community/community-contextual-relevance', 'contextual authority missing');
+if (contextualAdapter.includes('SIGNAL_WEIGHTS') || contextualAdapter.includes('.sort(')) {
+  throw new Error('[community-calibration-freeze] contextual adapter must not calculate weights or reorder cards');
+}

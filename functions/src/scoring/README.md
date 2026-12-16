@@ -4,7 +4,9 @@
 
 Este diretório é a autoridade de fórmulas de score do backend. Serviços
 contabilizam eventos e consomem políticas; não reproduzem seus cálculos.
-O frontend apresenta projeções, sem autoridade sobre a pontuação.
+O frontend apresenta projeções, sem autoridade sobre a pontuação global.
+A afinidade local explicativa possui autoridade própria em src/app/scoring,
+sem alterar ranking global, persistência ou paginação.
 Preservar elegibilidade, privacidade, moderação e limites de segurança.
 Compatibilidade individual não equivale à relevância global.
 
@@ -120,3 +122,18 @@ preservados. A auditoria de congelamento verifica as autoridades físicas e
 mantém OBSERVE_ONLY. Nenhuma promoção V3, alteração de pesos, versão ou
 persistência. Políticas auxiliares de ranking e diagnósticos permanecem
 pendentes de inventário específico; esta etapa não encerra R1.3.
+
+## Comunidades — afinidade contextual (R1.3.5)
+
+Autoridade local: src/app/scoring/community/community-contextual-relevance.ts.
+Baseline histórico sem versão persistida. Entradas: tags do card, catálogo
+canônico de tags e preferências explícitas do viewer. Cada tag compatível
+contribui com o maior peso entre seus sinais correspondentes: intenção de
+relacionamento 4, prática sexual 3, interesse de gênero 2. A soma não é
+normalizada a 100; sem correspondências retorna null. Rank de sessão é zero.
+O adaptador de descoberta mantém ordem e cursor do backend, ocultação local
+e rótulos explicativos. Nenhuma preferência nova é enviada ao backend.
+Não há persistência, ordenação local, efeito comercial ou alteração de V2/V3.
+Testes históricos permanecem no domínio consumidor. Rank Score Legacy:
+criação inicializa rankScore com now; atualização de configurações e trigger
+de ranking não o alteram. Inventário dos demais produtores ainda pendente.
