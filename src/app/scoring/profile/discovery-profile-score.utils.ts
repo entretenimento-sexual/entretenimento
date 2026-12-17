@@ -1,4 +1,4 @@
-// src/app/core/utils/discovery/discovery-profile-score.utils.ts
+// src/app/scoring/profile/discovery-profile-score.utils.ts
 // -----------------------------------------------------------------------------
 // DiscoveryProfileScoreUtils
 // -----------------------------------------------------------------------------

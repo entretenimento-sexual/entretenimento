@@ -24,7 +24,7 @@ import {
   scoreDiscoveryProfiles,
   DiscoveryScoreBreakdown,
   type ScoredDiscoveryProfile,
-} from 'src/app/core/utils/discovery/discovery-profile-score.utils';
+} from 'src/app/scoring/profile/discovery-profile-score.utils';
 import { compareDiscoverableProfilesStable } from 'src/app/core/utils/discovery/discovery-profile-sort.utils';
 import {
   evaluateProfileCompatibility,

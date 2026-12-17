@@ -577,3 +577,19 @@ precedência de cidade sobre UF e contribuição da assinatura preservados
 para calibração posterior, sem confundir preview com autorização.
 Seis testes puros adicionados; sem adaptadores. CI pendente.
 Pending Read 50087489770 e Chat 50087489959 em execução na consulta.
+
+### R1.4.14.1 — Score contextual de descoberta (17/12/2026)
+
+Quality Gate 50089997093 e Preferences Visual 50089997037 aprovados
+em e401438a. Inventário git grep fornecido pelo proprietário: 15 linhas
+em três arquivos, incluindo declaração, teste e consumidor produtivo.
+Pull local não avançou HEAD; comparação remota 7fbd05f2...e401438a
+(4 commits, 14 arquivos) não apresentou referências novas aos cinco
+termos pesquisados. Autoridade e teste histórico realocados para
+src/app/scoring/profile/discovery-profile-score.utils[.spec].ts.
+Conteúdo matemático e teste preservados, exceto cabeçalho de caminho;
+import direto em DiscoveryCardEnrichmentService atualizado. Sem shim.
+Preservados sete presets, dez componentes, desempate, escalas e
+geografia contextual; nenhuma normalização ou recalibração introduzida.
+CI da realocação pendente. Pending Read 50089997317 reprovado; Chat
+50089997090 em execução na consulta. Sem deploy.
