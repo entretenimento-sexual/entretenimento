@@ -536,3 +536,18 @@ A imagem é recuperável no histórico Git (blob c23afed17fbd6ab295fab85334a595f
 Nenhum teste, fórmula ou critério do gate alterado. Sem exceções na
 verificação de órfãos. Certificação da retirada pendente. Pending Read
 50074455484 reprovado; Chat 50074455636 em execução na consulta.
+
+### R1.4.11 — Composição contextual de compatibilidade (17/12/2026)
+
+Quality Gate 50079120088 aprovado em 5ef84eea, certificando a retirada
+dos órfãos. Extraída a composição 70/30 de DiscoveryCardEnrichmentService
+para src/app/scoring/profile/profile-contextual-compatibility-score.ts.
+Único consumidor identificado: withPreferencePolicy; helpers privados
+usados exclusivamente nessa composição foram transferidos, sem adaptador.
+Preservados fallback 0.5, conversão de valores acima de 1 por divisão
+por 100, clamp de entrada e saída e propagação de NaN de preferência.
+Resultado não é autorização; elegibilidade e rejeição permanecem no
+pipeline existente. Testes históricos mantidos; testes puros adicionados.
+Não recalibrar, não alterar persistência, reatividade ou contratos.
+CI da extração pendente. Pending Read 50079120090 reprovado e Chat
+50079120169 em execução na consulta.

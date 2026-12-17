@@ -30,6 +30,7 @@ import {
   evaluateProfileCompatibility,
   ProfileCompatibilityResult,
 } from 'src/app/scoring/profile/profile-compatibility.util';
+import { calculateProfileContextualCompatibilityScore } from 'src/app/scoring/profile/profile-contextual-compatibility-score';
 import {
   DiscoveryPreferenceRejectionReason,
   evaluateDiscoveryCandidatePreference,
@@ -308,9 +309,8 @@ export class DiscoveryCardEnrichmentService {
     currentUser: IUserDados | null
   ): EvaluatedCard {
     const preference = evaluateDiscoveryCandidatePreference(currentUser, profile as IUserDados);
-    const canonicalCompatibility = this.toUnitScore(profile.compatibilityScore, 0.5);
-    const blendedCompatibility = this.clamp01(
-      canonicalCompatibility * 0.7 + preference.preferenceScore * 0.3
+    const blendedCompatibility = calculateProfileContextualCompatibilityScore(
+      profile.compatibilityScore, preference.preferenceScore
     );
 
     return {
@@ -547,15 +547,6 @@ export class DiscoveryCardEnrichmentService {
 
   private toNullableNumber(value: unknown): number | null {
     return typeof value === 'number' && Number.isFinite(value) ? Math.max(0, value) : null;
-  }
-
-  private toUnitScore(value: unknown, fallback: number): number {
-    if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
-    return this.clamp01(value > 1 ? value / 100 : value);
-  }
-
-  private clamp01(value: number): number {
-    return Math.max(0, Math.min(1, value));
   }
 
   private roundScore(value: number): number {
