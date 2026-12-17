@@ -18,7 +18,7 @@ Compatibilidade individual não equivale à relevância global.
 | Audiência de mídia e vídeo | scoring/media (R1.2) |
 | Retenção de vídeo | scoring/media (R1.2) |
 | Trend score shadow | scoring/media (R1.2); OBSERVE_ONLY |
-| Comunidades | community/ — ranking V2 e candidato V3 (R1.3.1); demais políticas a inventariar |
+| Comunidades | scoring/community (V2/V3), src/app/scoring/community (afinidade local); encerramento do escopo R1.3.29 |
 | Perfis | Inventariar e migrar R1.4 |
 | Contribuição autoral e visitas | Composição R1.5 |
 | Publicações | Evolução R1.6 |
@@ -381,3 +381,39 @@ resolução de todos os imports indiretos nem autoriza retirada do fallback.
 Próxima etapa: revisar checklist de encerramento e pendências documentais.
 Pending Read Browser Migration 50047611279 reprovado; Chat Integrated
 Browser 50047611266 em execução na consulta. Certificações separadas.
+
+### R1.3.29 — Encerramento do escopo comunitário (17/12/2026)
+
+Quality Gate 50050792269 (580e4f30) aprovado. Este registro consolida
+as etapas anteriores; pendências históricas nelas descritas não são o
+estado atual quando resolvidas por etapas posteriores.
+
+- [x] Autoridades V2/V3 e afinidade contextual centralizadas.
+- [x] Inventário textual dos campos e constante V3 em a43b2bc7; produtores
+  adicionais classificados em R1.3.28, sem fórmula concorrente identificada.
+- [x] Oito reexports retirados (dois módulos de ranking, quatro símbolos
+  contextuais e dois exports de modo V3); auditorias atualizadas.
+- [x] Sete gates de prontidão compartilhados; testes históricos 18/18
+  preservados e equivalência de rejeições certificada em 63f57501.
+- [x] Quality Gates de retirada e classificação aprovados; validação visual
+  contextual 50035810337 aprovada.
+- [x] Fallback rankScore, índices, criação e reativação documentados.
+
+Permanecem no domínio comunitário: projeção e sincronização, rollout,
+prontidão operacional, aceitação, evidências, diagnósticos e ciclo de vida.
+O adaptador contextual é apresentação permanente, não compatibilidade órfã.
+V3 permanece OBSERVE_ONLY; preservar privacidade, segurança e isolamento
+comercial. rankScore e índices legados só podem ser retirados após cutover
+seguro, revisão de consumidores e autorização explícita. Revisão transversal
+R1.7 deve verificar dependências indiretas e compatibilidades residuais,
+incluindo os cinco reexports de mídia já registrados. Não afirmar ausência
+absoluta de legado nem certificação integral de navegadores.
+
+Pending Read Browser Migration 50050792327 reprovado; Chat Integrated
+Browser 50050792331 em execução na consulta. Pendências independentes do
+Quality Gate agregado, sem diagnóstico causal nesta etapa.
+
+Encerramento do escopo de saneamento comunitário sujeito à certificação
+deste registro. Após aprovação, iniciar R1.4 pelo inventário de fórmulas,
+produtores, consumidores e testes de perfis, sem recalibração ou alteração
+de contratos. Nenhuma mudança produtiva nesta intervenção.
