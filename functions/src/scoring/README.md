@@ -451,3 +451,19 @@ Próxima etapa R1.4.3: inventário de consumidores e produtores dos scores,
 contratos de escala e persistência, incluindo auditorias e scripts de build.
 Não mover espelho nem recalibrar pesos antes desse inventário. R1.5/R1.6
 continuam separados. Nenhum código produtivo alterado.
+
+### R1.4.5 — Engajamento agregado de perfis (17/12/2026)
+
+Baseline 8ac1ccfe certificado pelo Quality Gate 50057342353. A descoberta
+compõe compatibilidade canônica e preferências em 70/30 no serviço de
+cards; preservar esse comportamento, elegibilidade e privacidade.
+Extraída literalmente calculatePublicProfileEngagementScore para
+scoring/profile/profile-engagement-score.ts. Pesos 20/8/32/24/16, limites,
+arredondamento, assinatura e retorno vazio preservados. Reconciliação e
+views de foto/vídeo importam a autoridade diretamente; nenhuma mudança
+nas transações, índices privados ou contabilização. Reexport temporário
+em public-profile-media-metrics.ts: retirar em R1.4.6 após inventário
+integral dos consumidores e certificação. Auditoria de custo preservada
+e ampliada; testes puros adicionados. CI pendente.
+viewScore continua agregado de mídia; origem de profileCompletenessScore
+não confirmada. Não alterar campos ou recalibrar. Sem deploy.

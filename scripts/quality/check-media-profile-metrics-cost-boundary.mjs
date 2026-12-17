@@ -66,6 +66,14 @@ for (const fragment of [
   requireIncludes(metrics, fragment, 'canonical reconciliation drift');
 }
 
+// R1.4.5: preserve the pure scoring authority without moving reconciliation.
+const profileScore = read('functions/src/scoring/profile/profile-engagement-score.ts');
+requireIncludes(profileScore, 'export function calculatePublicProfileEngagementScore(', 'profile score authority');
+requireIncludes(metrics, "from '../../scoring/profile/profile-engagement-score'", 'canonical score import');
+if (metrics.includes('function calculatePublicProfileEngagementScore(')) {
+  throw new Error('[media-profile-metrics-cost] duplicate profile score formula');
+}
+
 const incrementalViewPaths = [
   'functions/src/media/application/record-photo-view.handler.ts',
   'functions/src/media/application/record-video-view.handler.ts',
@@ -75,6 +83,7 @@ for (const relativePath of incrementalViewPaths) {
   const source = read(relativePath);
 
   for (const fragment of [
+    "from '../../scoring/profile/profile-engagement-score'",
     'ensurePublicProfileViewerIndex(ownerUid)',
     'profileViewsCount:',
     'profileUniqueViewersCount:',

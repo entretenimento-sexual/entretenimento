@@ -32,9 +32,9 @@ import {
 import {
   PROFILE_VIEWER_INDEX_VERSION,
   PROFILE_VIEWERS_COLLECTION,
-  calculatePublicProfileEngagementScore,
   ensurePublicProfileViewerIndex,
 } from './public-profile-media-metrics';
+import { calculatePublicProfileEngagementScore } from '../../scoring/profile/profile-engagement-score';
 
 interface RecordPhotoViewRequest {
   ownerUid?: string;
