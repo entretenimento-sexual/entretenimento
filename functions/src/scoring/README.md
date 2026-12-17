@@ -284,3 +284,14 @@ não exaustivo. Chat Integrated Browser 49933108652 e Pending Read Browser
 Migration 49933108993 reprovados, separadamente do agregado.
 Próxima prioridade R1.3.20.1: concluir inventário residual e equivalência
 individual; não declarar encerramento integral nem iniciar R1.4 ainda.
+
+### R1.3.21 — Saneamento contextual: consumidor de teste e inventário
+
+Quality Gate 49946523976 (434de840) aprovado. O teste contextual passa a
+importar resolveCommunityContextualRelevance diretamente de scoring/community;
+continua usando o adaptador para ocultação local e rótulos, sem mudar casos
+ou assertions. A auditoria imprime inventário textual dos nomes do módulo,
+função e tipos em todos os arquivos rastreados. Reexports mantidos até revisão
+das ocorrências e certificação; não confundir adaptador de apresentação com
+código morto. Comparação individual dos 18 casos backend ainda pendente.
+Preservar ordenação, cursor, privacidade, pesos e OBSERVE_ONLY.

@@ -496,3 +496,20 @@ console.log('[community-ranking-reference-inventory] tracked textual matches: ' 
 for (const referencePath of rankingReferencePaths) {
   console.log('[community-ranking-reference-inventory] ' + referencePath);
 }
+
+// R1.3.21: inventory contextual adapter imports before retiring its reexports.
+const contextualReferenceInventory = spawnSync('git', [
+  'grep', '-l', '-I', '-F',
+  '-e', 'community-contextual-relevance',
+  '-e', 'CommunityContextualMatch',
+  '-e', 'CommunityContextualRelevance',
+  '-e', 'CommunityContextualPreviewCard',
+  '-e', 'resolveCommunityContextualRelevance',
+  '--',
+], { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 });
+if (contextualReferenceInventory.error || ![0, 1].includes(contextualReferenceInventory.status)) {
+  throw new Error('[community-calibration-freeze] contextual reference inventory unavailable');
+}
+for (const referencePath of contextualReferenceInventory.stdout.split(/\r?\n/).filter(Boolean).sort()) {
+  console.log('[community-contextual-reference-inventory] ' + referencePath);
+}

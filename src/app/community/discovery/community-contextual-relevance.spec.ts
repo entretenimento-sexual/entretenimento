@@ -6,8 +6,8 @@ import type { CommunityTagDefinition } from '../data-access/community-tag.model'
 import {
   communityContextualMatchLabel,
   personalizeCommunityDiscoveryCards,
-  resolveCommunityContextualRelevance,
 } from './community-contextual-relevance';
+import { resolveCommunityContextualRelevance } from '../../scoring/community/community-contextual-relevance';
 
 const CATALOG: readonly CommunityTagDefinition[] = [
   {
