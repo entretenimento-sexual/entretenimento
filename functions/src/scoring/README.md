@@ -551,3 +551,16 @@ pipeline existente. Testes históricos mantidos; testes puros adicionados.
 Não recalibrar, não alterar persistência, reatividade ou contratos.
 CI da extração pendente. Pending Read 50079120090 reprovado e Chat
 50079120169 em execução na consulta.
+
+### R1.4.12.1 — Afinidade de preferências (17/12/2026)
+
+Quality Gate 50081971402 e Discovery Visual 50081971459 aprovados em
+3ba3679e. Extraída a autoridade matemática para
+src/app/scoring/profile/profile-preference-affinity-score.ts: interseção
+sobre quantidade única selecionada, média dos componentes ativos, neutro
+0.5, normalização textual histórica. A política original continua sendo
+a autoridade de rejeição, reciprocidade, idade, distância e assinatura.
+Mantidos nomes averageOrNeutral e uniqueTokens, motivos de rejeição e
+ordem das decisões. Nenhum adaptador ou reexportação criado; testes
+históricos preservados e testes puros adicionados. CI pendente.
+Pending Read 50081971338 reprovado; Chat 50081971348 em execução.

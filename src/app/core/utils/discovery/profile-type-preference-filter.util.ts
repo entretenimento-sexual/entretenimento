@@ -20,6 +20,12 @@ import {
   getDiscoveryProfileTypeRejection,
   type DiscoveryProfileTypeRejection,
 } from '../../../scoring/profile/profile-compatibility.util';
+import {
+  averageOrNeutral,
+  calculateProfilePreferenceAffinityScore,
+  NEUTRAL_SCORE,
+  uniqueTokens,
+} from '../../../scoring/profile/profile-preference-affinity-score';
 
 export type DiscoveryPreferenceRejectionReason =
   | DiscoveryProfileTypeRejection
@@ -47,8 +53,6 @@ export interface DiscoveryPreferenceFilterResult {
   preferenceScore: number;
   matchedSignals: readonly DiscoveryPreferenceMatchSignal[];
 }
-
-const NEUTRAL_SCORE = 0.5;
 
 export function filterDiscoveryCandidatesByViewerPreferences(
   candidates: readonly IUserDados[],
@@ -169,25 +173,17 @@ function evaluateListPreference(
   score: number;
   rejection: DiscoveryPreferenceRejectionReason | null;
 } {
-  const wanted = uniqueTokens(selected);
-  if (wanted.length === 0) return { active: false, score: NEUTRAL_SCORE, rejection: null };
-
-  const available = uniqueTokens(candidateValues ?? []);
-  if (available.length === 0) {
-    return mode === 'require'
-      ? { active: true, score: 0, rejection: missingReason }
-      : { active: true, score: 0, rejection: null };
+  const { active, score, availableCount, matches } = calculateProfilePreferenceAffinityScore(
+    selected, candidateValues
+  );
+  if (!active) return { active, score, rejection: null };
+  if (mode === 'require' && availableCount === 0) {
+    return { active, score, rejection: missingReason };
   }
-
-  const availableSet = new Set(available);
-  const matches = wanted.filter((value) => availableSet.has(value)).length;
-  const score = matches / wanted.length;
-
   if (mode === 'require' && matches === 0) {
-    return { active: true, score: 0, rejection: mismatchReason };
+    return { active, score, rejection: mismatchReason };
   }
-
-  return { active: true, score, rejection: null };
+  return { active, score, rejection: null };
 }
 
 function evaluateReciprocity(
@@ -270,19 +266,6 @@ function acceptedResult(
 
 function rejected(reason: DiscoveryPreferenceRejectionReason): DiscoveryPreferenceFilterResult {
   return { accepted: false, reason, preferenceScore: 0, matchedSignals: [] };
-}
-
-function averageOrNeutral(values: readonly number[]): number {
-  return values.length
-    ? Math.max(0, Math.min(1, values.reduce((sum, value) => sum + value, 0) / values.length))
-    : NEUTRAL_SCORE;
-}
-
-function uniqueTokens(values: readonly unknown[]): string[] {
-  return Array.from(new Set(values
-    .filter((value): value is string => typeof value === 'string')
-    .map((value) => value.trim())
-    .filter(Boolean)));
 }
 
 function finiteNumber(value: unknown): number | null {
