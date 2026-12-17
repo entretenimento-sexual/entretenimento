@@ -902,88 +902,6 @@ async function publishVisitedProfilePhoto(ownerUid) {
   }finally{await deleteApp(author);}
 }
 
-// Temporary SCORING-R1.4.15.2.14 evidence: remove after certification.
-// Dev-emu E2E only; no new subscriptions or transport. Never log raw
-// state, identifiers or keys; use bounded fixture membership and counts.
-async function installDiscoveryReturnTrace(page, viewer, control, target) {
-  return page.evaluate(({viewer,control,target})=>{
-    const host=document.querySelector('app-profiles-discovery-page');
-    const facade=host&&window.ng?.getComponent?.(host)?.publicProfilesFacade;
-    const store=facade?.store, enrichment=facade?.cardEnrichment;
-    const observer=store?.actionsObserver;
-    const events=[];
-    const summary=items=>({count:Array.isArray(items)?items.length:null,
-      controlPresent:Array.isArray(items)&&items.some(item=>item?.uid===control),
-      targetPresent:Array.isArray(items)&&items.some(item=>item?.uid===target)});
-    const snapshot=()=>{
-      const state=typeof store?.state==='function'?store.state():store?.source?.getValue?.();
-      const byQuery=state?.discoveryFeeds?.byQuery;
-      return {available:!!byQuery,slices:Object.entries(byQuery??{})
-        .filter(([key])=>key.includes('|viewer='+viewer+'|'))
-        .slice(0,8).map(([,slice])=>({...summary(slice.items),loading:!!slice.loadingInitial,
-          refreshing:!!slice.refreshing,error:!!slice.error}))};
-    };
-    const safeRecord=make=>{
-      try{
-        const event=make();
-        if(events.length===160)events.shift();
-        events.push({atMs:Math.round(performance.now()),...event});
-      }catch{/* diagnostics must not change application behavior */}
-    };
-    const originalNext=observer?.next;
-    const originalBuild=enrichment?.buildCardsResult;
-    const actionHook=typeof originalNext==='function';
-    const enrichmentHook=typeof originalBuild==='function';
-    const next=function(action){
-      if(typeof action?.type==='string'&&action.type.startsWith('[Discovery Feed]')){
-        safeRecord(()=>({stage:'action',type:action.type,bypass:action.bypassCache===true,
-          source:action.page?.source==='server'?'server':action.page?.source==='cache'?'cache':null,
-          page:summary(action.page?.items),state:snapshot()}));
-      }
-      return originalNext.apply(this,arguments);
-    };
-    const build=function(input){
-      const result=originalBuild.apply(this,arguments);
-      safeRecord(()=>({stage:'enrichment',input:summary(input?.profiles),output:summary(result?.profiles),
-        controlRejection:result?.rejected?.find(item=>item.uid===control)?.reason??null,
-        rejectedCount:result?.rejected?.length??null,viewerMatches:input?.currentUser?.uid===viewer,
-        state:snapshot()}));
-      return result;
-    };
-    if(actionHook)observer.next=next;
-    if(enrichmentHook)enrichment.buildCardsResult=build;
-    window.__discoveryReturnTrace={
-      finish(){
-        try{
-          const pageHost=document.querySelector('app-profiles-discovery-page');
-          const current=pageHost&&window.ng?.getComponent?.(pageHost)?.publicProfilesFacade;
-          const listHost=document.querySelector('app-public-profiles-list');
-          const list=listHost&&window.ng?.getComponent?.(listHost);
-          return {actionHook,enrichmentHook,state:snapshot(),events:[...events],
-            sameStore:!!current&&current.store===store,
-            sameFacade:!!current&&current===facade,
-            listInput:list?{...summary(list.profiles?.()),loading:!!list.loading?.(),
-              refreshing:!!list.refreshing?.(),error:!!list.errorMessage?.(),
-              hasMore:!!list.hasMore?.(),filteredByPreferences:!!list.filteredByPreferences?.()}:null,
-            filters:current?{onlineOnly:current.onlineOnlySubject?.value===true,
-              contextualRecommended:current.contextualFilterSubject?.value==='recommended'}:null};
-        }finally{
-          if(actionHook&&observer.next===next)observer.next=originalNext;
-          if(enrichmentHook&&enrichment.buildCardsResult===build)enrichment.buildCardsResult=originalBuild;
-          delete window.__discoveryReturnTrace;
-        }
-      }
-    };
-    safeRecord(()=>({stage:'before-leaving',state:snapshot()}));
-    return {actionHook,enrichmentHook};
-  },{viewer,control,target});
-}
-
-async function finishDiscoveryReturnTrace(page) {
-  try{return await page.evaluate(()=>window.__discoveryReturnTrace?.finish()??null);}
-  catch{return null;}
-}
-
 async function certifyDiscoveryBlockAcrossTabs() {
   const label='discovery-block-cross-tabs';
   const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
@@ -1011,13 +929,30 @@ async function certifyDiscoveryBlockAcrossTabs() {
     return url.hostname==='127.0.0.1'&&url.port==='15001'&&url.pathname.split('/').at(-1)===name&&request.method()==='POST';
   };
   let blockRequests=0,rateLimited=0;
+  // Permanent regression contract (SCORING-R1.4.15.2.18): each observer
+  // returning to Discovery with active blocks admits exactly one canonical
+  // first-page transport. Observe only Playwright network events, without
+  // Angular debug APIs, monkey patches, extra requests or raw profile logs.
+  const returnReads=new Map();
+  const isDiscoveryFirstPage=request=>{
+    if(!endpoint(request,'getPublicProfilesPage'))return false;
+    try{
+      const data=request.postDataJSON()?.data;
+      return data?.mode==='all'&&data.pageSize===24&&data.cursor==null
+        &&data.suggestByIntimateInterests===true&&!data.uids?.length
+        &&data.filters==null&&data.nearby==null;
+    }catch{return false;}
+  };
+  const returnReadEvidence=()=>[...returnReads.values()].map((reads,observer)=>({
+    observer,started:reads.size,http200:[...reads.values()].filter(status=>status===200).length,
+    otherHttp:[...reads.values()].filter(status=>status!==null&&status!==200).length,
+    withoutResponse:[...reads.values()].filter(status=>status===null).length,
+  }));
   const timelineEndpoints=['getAuthorizedPhotoOwnerPage','getPublicMediaDiscovery','getPublicPhotoAccessUrls'];
   const card=(page,user)=>page.locator('app-public-profiles-list').getByRole('link',{name:'Ver perfil adulto de '+names.get(user),exact:true});
   const pageResponse=(page,expectedTarget)=>page.waitForResponse(async response=>{
     const request=response.request();
-    if(!endpoint(request,'getPublicProfilesPage')||response.status()!==200)return false;
-    const data=request.postDataJSON()?.data;
-    if(data?.mode!=='all'||data.uids?.length)return false;
+    if(!isDiscoveryFirstPage(request)||response.status()!==200)return false;
     const items=(await response.json())?.result?.items;
     if(!Array.isArray(items))return false;
     const uids=new Set(items.map(item=>item.uid));
@@ -1027,8 +962,16 @@ async function certifyDiscoveryBlockAcrossTabs() {
     for(const context of contexts){
       const page=await newPage(context,{width:1440,height:1000});
       tabs.push(page);
-      page.on('request',request=>{if(endpoint(request,'blockUser'))blockRequests++;});
-      page.on('response',response=>{if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(response.request(),name)))rateLimited++;});
+      page.on('request',request=>{
+        if(endpoint(request,'blockUser'))blockRequests++;
+        const reads=returnReads.get(page);
+        if(reads&&isDiscoveryFirstPage(request))reads.set(request,null);
+      });
+      page.on('response',response=>{
+        const request=response.request(),reads=returnReads.get(page);
+        if(reads?.has(request))reads.set(request,response.status());
+        if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(request,name)))rateLimited++;
+      });
       // Use the real post-auth redirect, not a second document navigation
       // immediately after login. Independent contexts still share the backend
       // quota by UID, but each has its own browser admission ledger.
@@ -1210,55 +1153,11 @@ async function certifyDiscoveryBlockAcrossTabs() {
       await card(page,control).waitFor({state:'visible'});
       assert.equal(mountedDocumentNumbers.get(page),documents[i],'Block must not reload observer document');
       currentPhase=label+': return observer '+i;
-      try { await installDiscoveryReturnTrace(page,viewer,control,target); }
-      catch { /* optional diagnostic; never relax browser assertions */ }
       await enterMountedRoute(page,card(page,control),'/perfil/'+control);
       await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
-      const [returnResponse]=await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
-      try {
-        await card(page,control).waitFor({state:'visible'});
-      } catch (error) {
-        // Temporary SCORING-R1.4.15.2.9 evidence: remove after the return
-        // regression is certified. Synthetic fixture only; no raw payloads,
-        // identifiers, extra requests, subscriptions or relaxed assertions.
-        try {
-          const items=(await returnResponse.json())?.result?.items;
-          const dom=await page.evaluate(({controlUid,targetUid,expectedName})=>{
-            const list=document.querySelector('app-public-profiles-list');
-            const title=document.getElementById('uc-title-'+controlUid);
-            const targetTitle=document.getElementById('uc-title-'+targetUid);
-            const link=title?.closest('a')??[...(list?.querySelectorAll('a')??[])].find(node=>
-              node.getAttribute('aria-label')===expectedName||
-              node.getAttribute('href')==='/perfil/'+controlUid);
-            const chain=[];
-            for(let node=link??title;node&&chain.length<16;node=node.parentElement){
-              const style=getComputedStyle(node),rect=node.getBoundingClientRect();
-              chain.push({tag:node.tagName,display:style.display,visibility:style.visibility,
-                opacity:style.opacity,contentVisibility:style.contentVisibility,
-                hidden:node.hasAttribute('hidden'),inert:node.hasAttribute('inert'),
-                ariaHidden:node.getAttribute('aria-hidden')==='true',
-                width:Math.round(rect.width),height:Math.round(rect.height)});
-            }
-            return {listPresent:!!list,controlTitlePresent:!!title,targetTitlePresent:!!targetTitle,
-              linkPresent:!!link,linkLabelMatches:link?.getAttribute('aria-label')===expectedName,
-              listBusy:list?.getAttribute('aria-busy')==='true',
-              linkCount:list?.querySelectorAll('a').length??0,chain};
-          },{controlUid:control,targetUid:target,expectedName:'Ver perfil adulto de '+names.get(control)});
-          console.log('Discovery return diagnostic '+JSON.stringify({observer:i,
-            backend:{status:returnResponse.status(),count:Array.isArray(items)?items.length:null,
-              controlPresent:Array.isArray(items)&&items.some(item=>item.uid===control),
-              targetPresent:Array.isArray(items)&&items.some(item=>item.uid===target)},
-            mountedDocumentPreserved:mountedDocumentNumbers.get(page)===documents[i],
-            accessibleControlCount:await card(page,control).count(),dom}));
-        } catch {
-          console.log('Discovery return diagnostic unavailable');
-        }
-        const trace=await finishDiscoveryReturnTrace(page);
-        console.log('Discovery return reactive trace '+JSON.stringify({observer:i,trace}));
-        throw error;
-      }
-      const trace=await finishDiscoveryReturnTrace(page);
-      console.log('Discovery return reactive trace '+JSON.stringify({observer:i,trace}));
+      returnReads.set(page,new Map());
+      await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
+      await card(page,control).waitFor({state:'visible'});
       assert.equal(await card(page,target).count(),0,'Blocked card returned from stale cache');
       const observation=await page.evaluate(()=>window.__discoveryBlockCertification);
       assert.equal(observation?.marker,label,'Observer document replaced');
@@ -1283,10 +1182,22 @@ async function certifyDiscoveryBlockAcrossTabs() {
     assert.equal(accounting.rateLimited,0,'Discovery block pending friendship quota exhausted');
     assert.equal(accounting.unsettled,0,'Discovery block pending attempts require terminal transport evidence before closing contexts');
     assert.equal(accounting.httpFailures,0,'Discovery block pending friendship HTTP failure');
+    assert.equal(rateLimited,0,'Discovery block certification must not exhaust quota during drain');
+    const returnEvidence=returnReadEvidence();
+    assert.equal(returnEvidence.length,2,'Both observer returns must be measured');
+    for(const evidence of returnEvidence){
+      assert.equal(evidence.started,1,'Exactly one canonical first-page transport per observer return');
+      assert.equal(evidence.http200,1,'The coordinated Discovery return must receive HTTP 200');
+      assert.equal(evidence.otherHttp,0,'No failed first-page response during Discovery return');
+      assert.equal(evidence.withoutResponse,0,'No redundant or unfinished first-page transport');
+    }
     pass('Discovery block revalidates two independent observers and preserves authorized profile without reload or stale cache');
   }finally{
     try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);}
-    finally{await Promise.all(tabs.map(page=>page.context().close()));}
+    finally{
+      console.log('Discovery return read certification '+JSON.stringify(returnReadEvidence()));
+      await Promise.all(tabs.map(page=>page.context().close()));
+    }
   }
 }
 
