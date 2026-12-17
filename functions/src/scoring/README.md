@@ -117,8 +117,8 @@ Segurança exige status e moderação ativos, caso contrário discoveryScore zer
   0, 100), onde L é o sinal logarítmico V2. Sem baseline anterior válido,
   deltas e momentum começam em zero.
 
-Consumidores existentes mantêm imports via reexportação; testes históricos
-preservados. A auditoria de congelamento verifica as autoridades físicas e
+Consumidores migrados para imports canônicos; reexportações retiradas em
+R1.3.19 e certificadas em R1.3.20; testes históricos preservados. A auditoria de congelamento verifica as autoridades físicas e
 mantém OBSERVE_ONLY. Nenhuma promoção V3, alteração de pesos, versão ou
 persistência. Políticas auxiliares de ranking e diagnósticos permanecem
 pendentes de inventário específico; esta etapa não encerra R1.3.
@@ -147,7 +147,7 @@ sem consumidores. Manter comentários de transição e inventário até a retira
 | Pendência | Destino / justificativa | Condição de retirada ou encerramento | Etapa |
 | --- | --- | --- | --- |
 | Reexports de mídia (5 arquivos em media/application) | scoring/media; compatibilidade temporária | Imports e auditorias migrados, testes preservados, Quality Gate aprovado | R1.7 (ou antes, em intervenção certificada) |
-| Reexports de ranking V2 e V3 em community | scoring/community | Retirados em R1.3.19; certificação da retirada pendente | R1.3.19 |
+| Reexports de ranking V2 e V3 em community | scoring/community | Retirados em R1.3.19; Quality Gate 49933108759 aprovado | R1.3.20 |
 | Adaptador contextual em community/discovery | src/app/scoring/community; mantém ocultação e rótulos de apresentação | Preservar responsabilidades de apresentação; retirar apenas reexports sem consumidores | R1.3.8 |
 | Testes históricos de scoring | Próximos das autoridades canônicas quando viável | Cobertura e execução equivalentes, sem exclusão de testes | Por domínio / R1.7 |
 | rankScore legado | Fallback de rollout/rollback; não é score normalizado | Evidência de cutover seguro, ausência de consumidores e autorização de retirada; não remover agora | R1.3.8 / revisão de rollout |
@@ -255,3 +255,32 @@ dois caminhos legados e mantém verificação das autoridades canônicas.
 A imagem estática sem referência textual já aparecia no Quality Gate
 aprovado 49928300169; permanece fora desta intervenção. Nova certificação
 necessária para concluir a retirada. Preservados rankScore e OBSERVE_ONLY.
+
+### R1.3.20 — Certificação da retirada comunitária (16/12/2026)
+
+Quality Gate 49933108759, head ef1e4af1d7c6a10351389b8b459455ac6b7c3bb6:
+success. Árvore completa confirma ausência dos dois caminhos antigos e
+presença das autoridades V2/V3 e dos três arquivos de testes canônicos.
+Inventário textual caiu de 25 para 23 arquivos; production-orphans não
+identifica Functions órfãs; community-calibration-freeze aprovado.
+A certificação agregada não substitui a revisão exaustiva de consumidores
+nem a comparação individual de execução dos 18 casos históricos.
+
+Checklist específico:
+- [x] Retirada das duas reexportações e certificação agregada.
+- [x] Autoridades V2/V3 e arquivos de testes canônicos presentes.
+- [x] OBSERVE_ONLY preservado pela auditoria de congelamento.
+- [ ] Inventário residual de produtores, consumidores e políticas auxiliares.
+- [ ] Revisão de consumidores das reexportações contextuais e equivalência
+  individual dos testes históricos.
+
+O adaptador contextual não é código morto: personalizeCommunityDiscoveryCards
+filtra ocultações efêmeras e anexa relevância sem reordenar; communityContextualMatchLabel
+produz rótulos de apresentação. Preservar ambos. As reexportações de função e
+tipos exigem inventário próprio antes de retirada. A política de modo de
+ranking confirma rankScore como ordenação legacy e fallback quando V2 não
+está pronto; preservar contrato e rollback. Inventário de produtores ainda
+não exaustivo. Chat Integrated Browser 49933108652 e Pending Read Browser
+Migration 49933108993 reprovados, separadamente do agregado.
+Próxima prioridade R1.3.20.1: concluir inventário residual e equivalência
+individual; não declarar encerramento integral nem iniciar R1.4 ainda.
