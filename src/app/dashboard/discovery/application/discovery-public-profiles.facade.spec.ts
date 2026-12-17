@@ -105,7 +105,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
 
   const repoMock = {
     searchByNickname$: vi.fn(() => of<any[]>([])),
-    invalidateViewerCache$: vi.fn(() => of(void 0)),
+    invalidateViewerCache$: vi.fn(() => of<void>(void 0)),
     readContextualFriends$: vi.fn((_request: unknown, _uids: readonly string[]) => of<any[]>([])),
     readContextualProfiles$: vi.fn((_request: unknown, _uids: readonly string[]) => of<any[]>([])),
   };

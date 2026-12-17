@@ -607,3 +607,14 @@ Verifica cancelamento da leitura anterior, bypassCache após invalidação,
 retorno do controle e ausência do bloqueado. Não reproduz DOM nem IndexedDB.
 Hipótese de concorrência ainda não confirmada; sem alterações produtivas,
 sem flexibilização de assertions, sem recalibração. CI pendente.
+
+### R1.4.15.2.4 — Correção de tipagem do teste (17/12/2026)
+
+Quality Gate 50109866711 reprovado em 3af5989f: TS2345 na linha 745
+(Observable<void> incompatível com Observable<undefined> inferido pelo
+mock). O mock agora declara explicitamente Observable<void>, conforme
+contrato do repository; nenhuma assertion ou lógica produtiva alterada.
+Angular build e Firestore Rules aprovados; 400/400 testes de Rules.
+Discovery Visual 50109866432 aprovado. A hipótese de concorrência ainda
+não foi testada em execução: compilação anterior impediu o teste Angular.
+Nova CI pendente.
