@@ -10,10 +10,8 @@ import {
   COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
 } from '../scoring/community/community-ranking-candidate-v3.policy';
-import {
-  COMMUNITY_DISCOVERY_V3_RANKING_MODE,
-  evaluateCommunityRankingRollout,
-} from './community-ranking-rollout.policy';
+import { evaluateCommunityRankingRollout } from './community-ranking-rollout.policy';
+import { COMMUNITY_DISCOVERY_V3_RANKING_MODE } from './community-ranking-readiness.policy';
 import {
   COMMUNITY_RANKING_V3_ACCEPTANCE_POLICY_VERSION,
   COMMUNITY_RANKING_V3_MIN_CONSECUTIVE_PASSING_CYCLES,

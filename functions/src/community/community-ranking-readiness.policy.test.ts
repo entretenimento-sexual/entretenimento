@@ -6,10 +6,8 @@ import {
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
 } from '../scoring/community/community-ranking-candidate-v3.policy';
 import { resolveCommunityDiscoveryRankingMode } from './community-discovery-ranking-mode.policy';
-import {
-  evaluateCommunityRankingRollout,
-  COMMUNITY_DISCOVERY_V3_RANKING_MODE,
-} from './community-ranking-rollout.policy';
+import { evaluateCommunityRankingRollout } from './community-ranking-rollout.policy';
+import { COMMUNITY_DISCOVERY_V3_RANKING_MODE } from './community-ranking-readiness.policy';
 
 test('mode and rollout share ordered readiness denials', () => {
   const config = {

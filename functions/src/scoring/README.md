@@ -335,4 +335,21 @@ reprovados porque community-authority-boundary ainda buscava os gates V3
 no rollout após a extração. Formatação do teste ajustada sem mudar casos
 ou assertions. Auditoria verifica os gates na autoridade física e a delegação,
 rejeição e congelamento no rollout. Nenhuma mudança de política produtiva.
-Nova certificação pendente; Pending Read Browser Migration permanece separado.
+Quality Gate 50044912473 (63f57501) aprovado. Pending Read Browser Migration
+permanece separado.
+
+### R1.3.27 — Retirada dos reexports de modo V3 (17/12/2026)
+
+Inventário local em a43b2bc7, após fast-forward e sem alterações locais:
+git grep da constante retornou seis arquivos, incluindo a autoridade,
+dois consumidores produtivos e três testes. Migrados os três imports de
+teste para community-ranking-readiness.policy.ts; removidos os dois
+reexports. Nenhum caso, assertion, fórmula, gate ou fallback alterado.
+Auditoria exige import direto e rejeita a reintrodução dos reexports.
+Certificação CI desta retirada pendente.
+
+O inventário de rankScore, discoveryScore e rankingCandidate identificou
+também create-official-community.handler.ts, create-venue-community.handler.ts,
+community-lifecycle-execution.policy.ts e run-community-lifecycle.schedule.ts.
+Classificar suas referências antes de encerrar R1.3. Preservar índices,
+fixtures e isolamento comercial; não remover rankScore nem iniciar R1.4.

@@ -519,3 +519,24 @@ if (contextualReferenceInventory.error || ![0, 1].includes(contextualReferenceIn
 for (const referencePath of contextualReferenceInventory.stdout.split(/\r?\n/).filter(Boolean).sort()) {
   console.log('[community-contextual-reference-inventory] ' + referencePath);
 }
+
+// R1.3.27: the V3 mode constant has one authority; consumers import it directly.
+const readinessAuthority = read('functions/src/community/community-ranking-readiness.policy.ts');
+requireIncludes(readinessAuthority, 'export const COMMUNITY_DISCOVERY_V3_RANKING_MODE', 'V3 mode authority missing');
+for (const name of [
+  'community-discovery-ranking-mode.policy.ts',
+  'community-ranking-rollout.policy.ts',
+  'community-discovery-ranking-mode.policy.test.ts',
+  'community-ranking-rollout.policy.test.ts',
+  'community-ranking-readiness.policy.test.ts',
+]) {
+  const source = read('functions/src/community/' + name);
+  const canonicalImport = /\bimport\s*\{[^}]*\bCOMMUNITY_DISCOVERY_V3_RANKING_MODE\b[^}]*\}\s*from\s*['"]\.\/community-ranking-readiness\.policy['"]/s;
+  if (!canonicalImport.test(source)) {
+    throw new Error('[community-calibration-freeze] V3 mode canonical import missing: ' + name);
+  }
+  if (/\bexport\s+(?:\{[^}]*\bCOMMUNITY_DISCOVERY_V3_RANKING_MODE\b[^}]*\}|(?:const|let|var)\s+COMMUNITY_DISCOVERY_V3_RANKING_MODE\b)/s.test(source)
+      || /\bexport\s*\*\s*from\s*['"]\.\/community-ranking-readiness\.policy['"]/.test(source)) {
+    throw new Error('[community-calibration-freeze] retired V3 mode reexport reintroduced: ' + name);
+  }
+}

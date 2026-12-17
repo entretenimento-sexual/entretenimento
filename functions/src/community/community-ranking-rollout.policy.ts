@@ -23,8 +23,6 @@ import {
   resolveCommunityRankingV3Readiness,
 } from './community-ranking-readiness.policy';
 
-export { COMMUNITY_DISCOVERY_V3_RANKING_MODE } from './community-ranking-readiness.policy';
-
 export type CommunityRankingRolloutAction =
   | 'enable_current'
   | 'promote_v3'
