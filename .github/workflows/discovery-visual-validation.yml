@@ -193,7 +193,7 @@ jobs:
             });
             console.log(JSON.stringify(metrics));
             if (metrics.scrollWidth > metrics.viewportWidth + 1) throw new Error('Discovery desktop has horizontal overflow');
-            if (metrics.tabsCount !== 3 || !metrics.activeTabText.includes('Para você')) throw new Error('Discovery desktop tabs are incomplete or wrong');
+            if (metrics.tabsCount !== 6 || !metrics.activeTabText.includes('Para você')) throw new Error('Discovery desktop tabs are incomplete or wrong');
             if (metrics.minTabHeight < 44) throw new Error('Discovery tabs lost the 44px touch target');
             if (metrics.gridDisplay !== 'grid' || metrics.gridColumns < 3) throw new Error('Discovery desktop grid is too narrow');
             if (metrics.cardsCount !== 6 || metrics.minCardWidth < 220 || metrics.maxCardWidth > 301) throw new Error('Discovery desktop did not render the deterministic cards within the canonical width');
@@ -250,6 +250,30 @@ jobs:
             await page.waitForSelector('.public-profiles__item', { state: 'visible' });
             if (await page.locator('.public-profiles__item').count() !== 6) throw new Error('Clearing search did not restore suggestions');
             return { href, restored: 6 };
+          }"
+
+          run_checked "$OUT/cards/contextual-filters.metrics.log" "async (page) => {
+            const online = page.getByRole('button', { name: 'Somente online' });
+            const cards = page.locator('.public-profiles__item');
+            const expectCount = async (count) => {
+              await page.waitForFunction(n => document.querySelectorAll('.public-profiles__item').length === n, count);
+            };
+            await online.click();
+            await expectCount(3);
+            if (await online.getAttribute('aria-pressed') !== 'true') throw new Error('Online filter lost pressed state');
+            await page.getByRole('button', { name: 'Ver meus amigos' }).click();
+            await expectCount(1);
+            await online.click();
+            await expectCount(2);
+            await page.getByRole('button', { name: 'Ver perfis visitados recentemente' }).click();
+            await expectCount(2);
+            await page.getByRole('button', { name: 'Ver solicitações de amizade pendentes que enviei' }).click();
+            await expectCount(2);
+            await page.getByRole('button', { name: 'Explorar perfis sem prioridades de conexões' }).click();
+            await expectCount(6);
+            await page.getByRole('button', { name: 'Ver perfis selecionados para você' }).click();
+            await expectCount(6);
+            return { restored: await cards.count() };
           }"
 
           playwright-cli snapshot --filename="$OUT/cards/desktop.accessibility.yml"

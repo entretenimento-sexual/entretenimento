@@ -506,3 +506,16 @@ práticas 24%, disponibilidade 14%, modo 10%, geografia 10%, prontidão
 cidades antes de UF. Registrar para calibração posterior, sem alterar
 comportamento nesta etapa. Pending Read 50066647340 reprovado; Chat
 50066647187 em execução na consulta, certificações independentes.
+
+### R1.4.9.1 — Recuperação do harness visual (17/12/2026)
+
+Em 40b8e004, Discovery Visual Validation 50071198976 falhou nos três
+ambientes; log de Production confirma TS2339 no facade substituto.
+Quality Gate 50071198840 falhou em angular_tests e angular_build
+(causas detalhadas dessas etapas ainda não confirmadas). Facade de
+produção já possui o contrato; corrigido apenas o harness com estado
+reativo online/contextual/explore e relações sintéticas determinísticas.
+Workflow atualizado de três para seis abas conforme contrato vigente
+do componente, acrescentando verificações de filtro, aria-pressed e
+restauração da seleção. Nenhuma consulta real ou alteração de scoring.
+Adaptadores R1.4.8 mantidos até certificação; CI da correção pendente.
