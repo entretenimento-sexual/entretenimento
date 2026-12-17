@@ -159,8 +159,8 @@ now. scripts/dev/seed-community-preview.mjs usa valores predefinidos de fixture.
 Atualização de configurações e trigger de ranking preservam o campo; scheduler
 o mantém como fallback. A política community-discovery-ranking-mode.policy.ts
 resolve o campo de ordenação e fallback. Não misturar rankScore com discoveryScore
-V2/V3, nem converter fixtures em fórmula de negócio. Rastreamento não exaustivo:
-confirmar demais produtores antes de qualquer retirada do contrato legado.
+V2/V3, nem converter fixtures em fórmula de negócio. Rastreamento complementado em R1.3.28; preservar o contrato legado até
+cutover seguro, auditoria de consumidores e autorização de retirada.
 
 ### Critério de encerramento
 
@@ -346,10 +346,38 @@ dois consumidores produtivos e três testes. Migrados os três imports de
 teste para community-ranking-readiness.policy.ts; removidos os dois
 reexports. Nenhum caso, assertion, fórmula, gate ou fallback alterado.
 Auditoria exige import direto e rejeita a reintrodução dos reexports.
-Certificação CI desta retirada pendente.
+Quality Gate 50047611226 (7c4309c5) aprovado; retirada certificada.
 
 O inventário de rankScore, discoveryScore e rankingCandidate identificou
 também create-official-community.handler.ts, create-venue-community.handler.ts,
 community-lifecycle-execution.policy.ts e run-community-lifecycle.schedule.ts.
 Classificar suas referências antes de encerrar R1.3. Preservar índices,
 fixtures e isolamento comercial; não remover rankScore nem iniciar R1.4.
+
+### R1.3.28 — Produtores adicionais e ciclo de vida (17/12/2026)
+
+Inventário local a43b2bc7 e revisão de código em 7c4309c5:
+- create-community, create-official-community e create-venue-community
+  inicializam rankScore com now e delegam V2/V3 à projeção canônica.
+- sync-community-ranking e run-community-ranking delegam à mesma projeção;
+  preservam rankScore legado.
+- community-lifecycle-execution.policy.ts inclui rankScore = now no plano
+  de transição para active. O teste histórico exige essa renovação.
+- run-community-lifecycle.schedule.ts, na reativação de comunidade comum,
+  reconstrói a projeção com buildCommunityRankingProjectionPatch e rankScore
+  = now; grava a projeção ativa OU o patch de outros estados, não ambos.
+  Se não conseguir reconstruir, oculta a projeção existente. Não há dupla
+  escrita de rankScore pelos dois caminhos da mesma transação.
+- update-community-settings preserva rankScore. Seed de desenvolvimento,
+  índices e isolamento de Boost não constituem fórmulas concorrentes.
+
+Nos quatro arquivos adicionais revisados não há fórmula concorrente V2/V3.
+rankScore é uma chave temporal de compatibilidade, não score normalizado;
+seus produtores incluem criação e reativação. Preservar integralmente o
+contrato, índices e rollback. Não centralizar mutações de lifecycle no
+núcleo de fórmulas. Não alterar lógica produtiva nesta etapa.
+A revisão foi dirigida pelas referências do inventário local; não prova
+resolução de todos os imports indiretos nem autoriza retirada do fallback.
+Próxima etapa: revisar checklist de encerramento e pendências documentais.
+Pending Read Browser Migration 50047611279 reprovado; Chat Integrated
+Browser 50047611266 em execução na consulta. Certificações separadas.
