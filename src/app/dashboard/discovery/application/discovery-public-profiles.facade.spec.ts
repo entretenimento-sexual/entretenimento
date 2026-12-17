@@ -660,7 +660,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
     }));
 
     expect(states.at(-1)).toEqual({ loading: true, visible: 0 });
+    expect(storeMock.dispatch).not.toHaveBeenCalled();
     delayed.next([]);
+    expect(storeMock.dispatch).toHaveBeenCalledExactlyOnceWith(
+      DiscoveryActions.loadDiscoveryFirstPage({ request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 } })
+    );
     expect(states.at(-1)).toEqual({ loading: false, visible: 1 });
     sub.unsubscribe();
   });
@@ -752,7 +756,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     const observed: string[][] = [];
     const sub = facade.state$.subscribe(value => observed.push(value.profiles.map(card => card.uid)));
     try {
-      expect(loadPage$).toHaveBeenCalledTimes(1);
+      expect(loadPage$).not.toHaveBeenCalled();
       expect(stale.observers).toHaveLength(0);
       expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
       stale.next({
@@ -764,7 +768,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
       invalidation.next();
       invalidation.complete();
       expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
-      expect(loadPage$).toHaveBeenCalledTimes(2);
+      expect(loadPage$).toHaveBeenCalledTimes(1);
       fresh.next({
         items: [{ uid: 'control', nickname: 'Controle' }],
         nextCursor: null, reachedEnd: true, source: 'server', fetchedAt: 2,
@@ -868,23 +872,26 @@ describe('DiscoveryPublicProfilesFacade', () => {
         expect(ownBlockedUids$.observers).toHaveLength(0);
 
         mounted = mount();
-        expect(loadPage$).toHaveBeenCalledTimes(3);
+        expect(loadPage$).toHaveBeenCalledTimes(2);
+        // Inject a late emission from the previous transport, not a new read
+        // from the remounted facade. The pending block snapshot must hide it.
         if (arrival === 'before-block-snapshot') {
-          reads[2].next(page([control], 3));
-          expect(state.byQuery[key]?.items.map(item => item.uid), 'early HTTP must reach NgRx').toEqual(['control']);
+          reads[1].next(page([blocked, control], 3));
+          expect(state.byQuery[key]?.items.map(item => item.uid)).toEqual(['blocked', 'control']);
         }
         expect(mounted.observed.at(-1), 'authorization pending must hide the feed').toEqual([]);
         returnBlocks.next(['blocked']);
+        expect(loadPage$).toHaveBeenCalledTimes(2);
         if (arrival === 'after-block-snapshot') {
-          reads[2].next(page([control], 3));
+          reads[1].next(page([blocked, control], 3));
           expect(state.byQuery[key]?.items ?? [], 'invalidated HTTP must not repopulate NgRx').toEqual([]);
         }
         expect(mounted.observed.at(-1)).toEqual([]);
         returnPurge.next();
         returnPurge.complete();
-        expect(loadPage$).toHaveBeenCalledTimes(4);
+        expect(loadPage$).toHaveBeenCalledTimes(3);
         expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
-        reads[3].next(page([control], 4));
+        reads[2].next(page([control], 4));
         expect(state.byQuery[key]?.items.map(item => item.uid), 'fresh HTTP must reach NgRx').toEqual(['control']);
         const result = enrichment.mock.results.at(-1);
         expect(result?.type).toBe('return');
@@ -908,6 +915,51 @@ describe('DiscoveryPublicProfilesFacade', () => {
       }
     }
   );
+
+  // A preference revision during a mandatory purge must not open a parallel
+  // load; the latest confirmed request inherits the server-only admission.
+  it('coordena revisão de preferências com invalidação pendente sem duplicar leitura', () => {
+    const purge = new Subject<void>();
+    ownBlockedUids$.next(['blocked']);
+    repoMock.invalidateViewerCache$.mockReturnValue(purge.asObservable());
+    TestBed.inject(DiscoveryPublicProfilesFacade);
+    expect(storeMock.dispatch).toHaveBeenCalledExactlyOnceWith(DiscoveryActions.clearDiscoveryFeeds());
+    currentUser$.next({ ...viewer, discoveryPreferencesUpdatedAt: 123 });
+    expect(storeMock.dispatch).toHaveBeenCalledTimes(1);
+    purge.next();
+    purge.complete();
+    expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
+    expect(storeMock.dispatch).toHaveBeenCalledTimes(2);
+    expect(storeMock.dispatch).toHaveBeenLastCalledWith(DiscoveryActions.loadDiscoveryFirstPage({
+      request: { viewerUid: 'viewer', mode: 'all', pageSize: 24, preferencesRevision: 123 },
+      bypassCache: true,
+    }));
+  });
+
+  it('serializa bloqueios sucessivos e admite somente a última leitura autorizada', () => {
+    const first = new Subject<void>();
+    const second = new Subject<void>();
+    repoMock.invalidateViewerCache$
+      .mockReturnValueOnce(first.asObservable())
+      .mockReturnValueOnce(second.asObservable());
+    TestBed.inject(DiscoveryPublicProfilesFacade);
+    storeMock.dispatch.mockClear();
+    ownBlockedUids$.next(['blocked']);
+    ownBlockedUids$.next(['blocked', 'other']);
+    expect(storeMock.dispatch.mock.calls.map(([action]) => action)).toEqual([
+      DiscoveryActions.clearDiscoveryFeeds(), DiscoveryActions.clearDiscoveryFeeds(),
+    ]);
+    first.next();
+    first.complete();
+    expect(repoMock.invalidateViewerCache$).toHaveBeenCalledTimes(2);
+    expect(storeMock.dispatch).toHaveBeenCalledTimes(2);
+    second.next();
+    second.complete();
+    expect(storeMock.dispatch).toHaveBeenCalledTimes(3);
+    expect(storeMock.dispatch).toHaveBeenLastCalledWith(DiscoveryActions.loadDiscoveryFirstPage({
+      request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 }, bypassCache: true,
+    }));
+  });
 
   it('envia a localização runtime reativa do viewer para o enriquecimento dos cards', async () => {
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);

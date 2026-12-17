@@ -9,13 +9,11 @@ import {
   distinctUntilChanged,
   filter,
   map,
-  pairwise,
   shareReplay,
   startWith,
   switchMap,
   take,
   tap,
-  withLatestFrom,
 } from 'rxjs/operators';
 
 import type { IUserDados } from 'src/app/core/interfaces/iuser-dados';
@@ -87,6 +85,8 @@ function nicknameSearchState(
 }
 
 interface DiscoveryOwnBlockSnapshot {
+  readonly request: DiscoveryFeedRequest | null;
+  readonly refreshVersion: number;
   readonly viewerUid: string | null;
   readonly uids: readonly string[];
   readonly phase: 'inactive' | 'loading' | 'ready' | 'error';
@@ -152,6 +152,7 @@ export class DiscoveryPublicProfilesFacade {
   private readonly onlineOnlySubject = new BehaviorSubject(false);
   readonly onlineOnly$ = this.onlineOnlySubject.pipe(distinctUntilChanged());
   private readonly blockedRefreshSubject = new BehaviorSubject(0);
+  private feedRefreshVersion = 0;
   private readonly searchTermSubject = new Subject<string>();
   private readonly searchRetrySubject = new Subject<void>();
 
@@ -205,17 +206,20 @@ export class DiscoveryPublicProfilesFacade {
     this.blockedRefreshSubject,
   ]).pipe(
     switchMap(([request]): Observable<DiscoveryOwnBlockSnapshot> => {
+      const refreshVersion = this.feedRefreshVersion;
       if (!request) {
-        return of({ viewerUid: null, uids: [], phase: 'inactive' });
+        return of({ request, refreshVersion, viewerUid: null, uids: [], phase: 'inactive' });
       }
 
       return this.friendshipService.watchBlockedUids(request.viewerUid).pipe(
         map((uids): DiscoveryOwnBlockSnapshot => ({
+          request, refreshVersion,
           viewerUid: request.viewerUid,
           uids: Array.from(new Set(uids)).sort(),
           phase: 'ready',
         })),
         startWith({
+          request, refreshVersion,
           viewerUid: request.viewerUid,
           uids: [],
           phase: 'loading',
@@ -229,6 +233,7 @@ export class DiscoveryPublicProfilesFacade {
             metadata: { scope: 'DiscoveryPublicProfilesFacade' },
           });
           return of({
+            request, refreshVersion,
             viewerUid: request.viewerUid,
             uids: [],
             phase: 'error',
@@ -746,13 +751,6 @@ export class DiscoveryPublicProfilesFacade {
   );
 
   constructor() {
-    this.request$.pipe(takeUntilDestroyed(this.destroyRef)).subscribe((request) => {
-      if (!request) {
-        this.store.dispatch(DiscoveryActions.clearDiscoveryFeeds());
-        return;
-      }
-      this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request }));
-    });
     this.observeOwnBlockChanges();
     combineLatest([this.request$, this.contextualFilter$, this.exploreModeSubject, this.visitHistory.snapshot$]).pipe(
       map(([request, selection, exploring, snapshot]) => selection === 'visited' && !exploring &&
@@ -794,15 +792,14 @@ export class DiscoveryPublicProfilesFacade {
   }
 
   refresh(): void {
-    // Retry an unreadable block listener as well as the backend page.
+    // Reconfirm blocks before admitting a feed refresh. Search/history retries
+    // share the listener but do not independently reload the recommendation feed.
+    const visited = this.contextualFilterSubject.value === 'visited' && !this.exploreModeSubject.value;
+    if (!visited) this.feedRefreshVersion++;
     this.blockedRefreshSubject.next(this.blockedRefreshSubject.value + 1);
-    if (this.contextualFilterSubject.value === 'visited' && !this.exploreModeSubject.value) {
+    if (visited) {
       if (!this.visitHistory.refreshPersistentHistory()) this.visitedRefreshSubject.next(this.visitedRefreshSubject.value + 1);
-      return;
     }
-    this.withCurrentRequest((request) =>
-      this.store.dispatch(DiscoveryActions.refreshDiscoveryFeed({ request }))
-    );
   }
 
   retry(): void {
@@ -810,49 +807,95 @@ export class DiscoveryPublicProfilesFacade {
   }
 
   /**
-   * Reset NgRx immediately after a change in OWN blocks, then purge all
-   * viewer-scoped persisted pages before issuing a fresh backend request.
-   * The first empty snapshot is a baseline; entering with active blocks
-   * also invalidates prior-session persisted pages.
+   * Canonical first-page admission (SCORING-R1.4.15.2.16).
+   * Wait for the first confirmed owner-block snapshot: a normal load must not
+   * compete with the mandatory purge/bypass load on entry with active blocks.
+   * Clear NgRx immediately on revocation; serialize persistence invalidations
+   * and admit only the latest still-authorized request after they settle.
    */
   private observeOwnBlockChanges(): void {
+    let latest: DiscoveryOwnBlockSnapshot | null = null;
+    let previousReady: DiscoveryOwnBlockSnapshot | null = null;
+    let lastAdmitted: { key: string; refreshVersion: number } | null = null;
+    let sequence = 0;
+    const pendingBypass = new Set<string>();
+
     this.ownBlockedUids$.pipe(
-      filter((snapshot) => snapshot.phase === 'ready' && !!snapshot.viewerUid),
-      distinctUntilChanged((a, b) =>
-        a.viewerUid === b.viewerUid && this.sameStringArray(a.uids, b.uids)
-      ),
-      startWith({ viewerUid: null, uids: [], phase: 'inactive' } as DiscoveryOwnBlockSnapshot),
-      pairwise(),
-      filter(([previous, current]) =>
-        previous.viewerUid === current.viewerUid
+      map((current) => {
+        const previousPhase = latest?.phase;
+        latest = current;
+        const request = current.request;
+        if (!request) {
+          previousReady = null;
+          lastAdmitted = null;
+          sequence++;
+          if (previousPhase !== 'inactive') {
+            this.store.dispatch(DiscoveryActions.clearDiscoveryFeeds());
+          }
+          return null;
+        }
+        if (current.phase !== 'ready') return null;
+
+        const previous = previousReady;
+        previousReady = current;
+        const key = this.requestKey(request);
+        const invalidate = previous?.viewerUid === request.viewerUid
           ? !this.sameStringArray(previous.uids, current.uids)
-          : current.uids.length > 0
-      ),
-      tap(() => this.store.dispatch(DiscoveryActions.clearDiscoveryFeeds())),
-      // Serialize persistence deletions so rapid block/unblock events cannot
-      // race to repopulate the prior cache generation.
-      concatMap(([, current]) =>
-        this.repository.invalidateViewerCache$(current.viewerUid!).pipe(
-          map(() => current.viewerUid!),
-          catchError((error) => {
-            this.applicationError.report(error, {
-              feature: 'discovery',
-              operation: 'DiscoveryPublicProfilesFacade.invalidateViewerCache',
-              fallbackMessage: 'Não foi possível limpar o cache de descoberta.',
-              presentation: { surface: 'none', severity: 'error' },
-              metadata: { scope: 'DiscoveryPublicProfilesFacade' },
-            });
-            return of(current.viewerUid!);
+          : current.uids.length > 0;
+        const requestChanged = this.requestKey(previous?.request ?? null) !== key;
+        const refresh = current.refreshVersion !== (previous?.refreshVersion ?? 0);
+        // A purge may finish while a newer snapshot is still loading. Carry
+        // the bypass requirement until a confirmed request can consume it.
+        const resume = previousPhase !== 'ready' && (
+          pendingBypass.has(request.viewerUid) || lastAdmitted?.key !== key
+          || lastAdmitted.refreshVersion !== current.refreshVersion
+        );
+        if (!invalidate && !requestChanged && !refresh && !resume) return null;
+
+        if (invalidate) {
+          pendingBypass.add(request.viewerUid);
+          this.store.dispatch(DiscoveryActions.clearDiscoveryFeeds());
+        }
+        return { request, key, invalidate, refreshVersion: current.refreshVersion, sequence: ++sequence };
+      }),
+      filter((plan) => plan !== null),
+      concatMap((plan) => {
+        const purge$ = plan.invalidate
+          ? this.repository.invalidateViewerCache$(plan.request.viewerUid).pipe(
+              catchError((error) => {
+                this.applicationError.report(error, {
+                  feature: 'discovery',
+                  operation: 'DiscoveryPublicProfilesFacade.invalidateViewerCache',
+                  fallbackMessage: 'Não foi possível limpar o cache de descoberta.',
+                  presentation: { surface: 'none', severity: 'error' },
+                  metadata: { scope: 'DiscoveryPublicProfilesFacade' },
+                });
+                // A failed persistence cleanup still requires a server-only read.
+                return of(void 0);
+              })
+            )
+          : of(void 0);
+        return purge$.pipe(
+          defaultIfEmpty(void 0),
+          take(1),
+          tap(() => {
+            if (plan.sequence !== sequence || latest?.phase !== 'ready'
+                || this.requestKey(latest.request) !== plan.key) return;
+            const bypassCache = pendingBypass.delete(plan.request.viewerUid);
+            const refresh = lastAdmitted?.key === plan.key
+              && lastAdmitted.refreshVersion !== plan.refreshVersion;
+            lastAdmitted = { key: plan.key, refreshVersion: plan.refreshVersion };
+            if (bypassCache) {
+              this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({
+                request: plan.request, bypassCache: true,
+              }));
+            } else if (refresh) {
+              this.store.dispatch(DiscoveryActions.refreshDiscoveryFeed({ request: plan.request }));
+            } else {
+              this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request: plan.request }));
+            }
           })
-        )
-      ),
-      withLatestFrom(this.request$),
-      filter(([viewerUid, request]) => request?.viewerUid === viewerUid),
-      tap(([, request]) => {
-        this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({
-          request: request!,
-          bypassCache: true,
-        }));
+        );
       }),
       takeUntilDestroyed(this.destroyRef)
     ).subscribe();
