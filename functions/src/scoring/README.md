@@ -484,3 +484,25 @@ Browser 50064066835 em execução na consulta; pendências independentes.
 Próxima etapa: inventário de imports e scripts da compatibilidade pura
 frontend/backend antes de realocar sua autoridade e espelho. Preservar
 privacidade, equivalência e comportamento. Sem recalibração ou deploy.
+
+### R1.4.8 — Realocação da compatibilidade bilateral (17/12/2026)
+
+Quality Gate 50066647182, Media E2E 50066647188 e Video Reconciliation
+50066647234 aprovados em 901ec7ee. Inventário textual fornecido pelo
+proprietário: dois consumidores frontend, um backend e teste histórico;
+auditoria do espelho invocada pelo build Functions. Origem realocada para
+src/app/scoring/profile/profile-compatibility.util.ts, espelho para
+functions/src/scoring/profile/profile-compatibility.server.ts. Conteúdo
+da política preservado integralmente, exceto referências de caminho
+nos cabeçalhos; igualdade do espelho verificada. Imports diretos e
+auditoria atualizados; teste histórico preservado no caminho atual.
+Dois adaptadores temporários nos caminhos originais: retirar em R1.4.9
+após inventário de consumidores e certificação. Não alterar rootDir,
+contratos de privacidade, reatividade ou fórmula. CI pendente.
+
+Prévia CompatibilityPreviewService é política distinta: intenção 28%,
+práticas 24%, disponibilidade 14%, modo 10%, geografia 10%, prontidão
+14%. Prontidão inclui assinatura; geografia considera nomes iguais de
+cidades antes de UF. Registrar para calibração posterior, sem alterar
+comportamento nesta etapa. Pending Read 50066647340 reprovado; Chat
+50066647187 em execução na consulta, certificações independentes.

@@ -17,7 +17,7 @@ import {
 } from '../account_lifecycle/interaction-access.policy';
 import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
 import { isDiscoveryOwnerPurposeAllowed } from './discovery-owner-exposure.policy';
-import { evaluateProfileCompatibility } from './profile-compatibility.server';
+import { evaluateProfileCompatibility } from '../scoring/profile/profile-compatibility.server';
 import { buildIntimateInterestOrder, optedInIntimateInterests } from './intimate-interest-order';
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db } from '../firebaseApp';

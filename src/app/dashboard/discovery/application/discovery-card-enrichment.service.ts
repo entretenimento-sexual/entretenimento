@@ -29,7 +29,7 @@ import { compareDiscoverableProfilesStable } from 'src/app/core/utils/discovery/
 import {
   evaluateProfileCompatibility,
   ProfileCompatibilityResult,
-} from 'src/app/core/utils/discovery/profile-compatibility.util';
+} from 'src/app/scoring/profile/profile-compatibility.util';
 import {
   DiscoveryPreferenceRejectionReason,
   evaluateDiscoveryCandidatePreference,

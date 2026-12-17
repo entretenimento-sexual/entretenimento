@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   evaluateProfileCompatibility,
   type ProfileCompatibilityLike,
-} from './profile-compatibility.util';
+} from '../../../scoring/profile/profile-compatibility.util';
 
 function profile(
   uid: string,

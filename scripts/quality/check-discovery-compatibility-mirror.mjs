@@ -5,11 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
 
 const root = resolve(fileURLToPath(new URL('../..', import.meta.url)));
-const frontendPath = resolve(root, 'src/app/core/utils/discovery/profile-compatibility.util.ts');
-const backendPath = resolve(root, 'functions/src/discovery/profile-compatibility.server.ts');
+const frontendPath = resolve(root, 'src/app/scoring/profile/profile-compatibility.util.ts');
+const backendPath = resolve(root, 'functions/src/scoring/profile/profile-compatibility.server.ts');
 const frontend = readFileSync(frontendPath, 'utf8').replace(/\r\n/gu, '\n');
 const backend = readFileSync(backendPath, 'utf8').replace(/\r\n/gu, '\n');
-const marker = '// src/app/core/utils/discovery/profile-compatibility.util.ts';
+const marker = '// src/app/scoring/profile/profile-compatibility.util.ts';
 const offset = backend.indexOf(marker);
 if (offset < 0 || backend.slice(offset) !== frontend) {
   console.error('[discovery:compatibility] FAIL: políticas frontend/backend divergentes.');

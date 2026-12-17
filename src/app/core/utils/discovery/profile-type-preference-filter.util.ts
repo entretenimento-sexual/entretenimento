@@ -19,7 +19,7 @@ import {
   evaluateProfileCompatibility,
   getDiscoveryProfileTypeRejection,
   type DiscoveryProfileTypeRejection,
-} from './profile-compatibility.util';
+} from '../../../scoring/profile/profile-compatibility.util';
 
 export type DiscoveryPreferenceRejectionReason =
   | DiscoveryProfileTypeRejection
