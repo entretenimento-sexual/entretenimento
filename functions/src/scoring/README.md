@@ -467,3 +467,20 @@ integral dos consumidores e certificação. Auditoria de custo preservada
 e ampliada; testes puros adicionados. CI pendente.
 viewScore continua agregado de mídia; origem de profileCompletenessScore
 não confirmada. Não alterar campos ou recalibrar. Sem deploy.
+
+### R1.4.6 — Retirada da compatibilidade de engajamento (17/12/2026)
+
+Quality Gate 50064066967, Media E2E 50064066986 e Video Reconciliation
+Firestore Emulator 50064066805 aprovados em a22037bf. Inventário local
+fornecido pelo proprietário no HEAD a22037bf2: 21 ocorrências textuais
+em sete arquivos rastreados. Os três consumidores produtivos e o teste
+importam diretamente scoring/profile/profile-engagement-score.ts; as
+outras referências são declaração, reexport, documentação e auditoria.
+Retirada a reexportação temporária de public-profile-media-metrics.ts;
+auditoria rejeita sua reintrodução. Fórmula, assinatura, testes,
+transações e persistência intactos. Certificação da retirada pendente.
+Pending Read Browser Migration 50064067126 reprovado e Chat Integrated
+Browser 50064066835 em execução na consulta; pendências independentes.
+Próxima etapa: inventário de imports e scripts da compatibilidade pura
+frontend/backend antes de realocar sua autoridade e espelho. Preservar
+privacidade, equivalência e comportamento. Sem recalibração ou deploy.

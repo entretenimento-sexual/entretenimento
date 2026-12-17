@@ -74,6 +74,11 @@ if (metrics.includes('function calculatePublicProfileEngagementScore(')) {
   throw new Error('[media-profile-metrics-cost] duplicate profile score formula');
 }
 
+// R1.4.6: do not restore the retired application-layer compatibility export.
+if (/\bexport\s+(?:\{[^}]*\bcalculatePublicProfileEngagementScore\b[^}]*\}|\*\s*from\s*['"][^'"]*profile-engagement-score['"])/s.test(metrics)) {
+  throw new Error('[media-profile-metrics-cost] retired profile score reexport reintroduced');
+}
+
 const incrementalViewPaths = [
   'functions/src/media/application/record-photo-view.handler.ts',
   'functions/src/media/application/record-video-view.handler.ts',

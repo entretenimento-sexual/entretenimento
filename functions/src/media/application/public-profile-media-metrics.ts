@@ -15,10 +15,6 @@
 import { db, FieldValue } from '../../firebaseApp';
 import { calculatePublicProfileEngagementScore } from '../../scoring/profile/profile-engagement-score';
 
-// R1.4.5: compatibilidade temporária até inventário integral e certificação.
-// Retirar em R1.4.6 somente após confirmar ausência de consumidores legados.
-export { calculatePublicProfileEngagementScore } from '../../scoring/profile/profile-engagement-score';
-
 export const PROFILE_VIEWER_INDEX_VERSION = 1;
 export const PROFILE_VIEWERS_COLLECTION = 'profile_viewers';
 
