@@ -1,3 +1,4 @@
+import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Store, type Action } from '@ngrx/store';
 import { Actions } from '@ngrx/effects';
@@ -778,6 +779,135 @@ describe('DiscoveryPublicProfilesFacade', () => {
       storeMock.dispatch.mockReset();
     }
   });
+
+  // SCORING-R1.4.15.2.12: exercise the page-scoped lifetime with a shared
+  // reducer/effect and real enrichment. HTTP and block delivery are controlled
+  // independently; no browser timing, new listener, or production hook.
+  it.each(['before-block-snapshot', 'after-block-snapshot'] as const)(
+    'preserva perfil autorizado ao remontar a descoberta: %s', (arrival) => {
+      const firstPurge = new Subject<void>();
+      const returnPurge = new Subject<void>();
+      const returnBlocks = new Subject<readonly string[]>();
+      const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
+      const key = buildDiscoveryFeedQueryKey(request);
+      const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
+      let state: DiscoveryFeedState = { byQuery: {} };
+      const actions = new Subject<Action>();
+      const reads: Subject<DiscoveryFeedPage>[] = [];
+      const loadPage$ = vi.fn((_request: unknown, _cursor: unknown, _bypass: boolean) => {
+        const read = new Subject<DiscoveryFeedPage>();
+        reads.push(read);
+        return read.asObservable();
+      });
+      const card = (uid: string) => ({
+        uid, nickname: uid, gender: 'mulher', identityCode: 'mulher',
+        orientation: 'bissexual', estado: 'RJ', municipio: 'Rio de Janeiro',
+        viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.8,
+        viewerCompatibilityReason: 'compatible' as const,
+      });
+      const blocked = card('blocked');
+      const control = card('control');
+      const page = (items: DiscoveryFeedPage['items'], fetchedAt: number): DiscoveryFeedPage => ({
+        items, fetchedAt, nextCursor: null, reachedEnd: true, source: 'server',
+      });
+      currentUser$.next({ ...viewer, gender: 'mulher', identityCode: 'mulher', orientation: 'bissexual' });
+      friendshipMock.watchBlockedUids
+        .mockReturnValueOnce(ownBlockedUids$.asObservable())
+        .mockReturnValueOnce(returnBlocks.asObservable());
+      repoMock.invalidateViewerCache$
+        .mockReturnValueOnce(firstPurge.asObservable())
+        .mockReturnValueOnce(returnPurge.asObservable());
+      TestBed.configureTestingModule({ providers: [
+        DiscoveryFeedEffects,
+        { provide: Actions, useValue: new Actions(actions) },
+        { provide: GlobalErrorHandlerService, useValue: { handleError: vi.fn() } },
+        { provide: DistanceCalculationService, useValue: { calculateDistanceInKm: vi.fn(() => 10) } },
+      ] });
+      TestBed.overrideProvider(DiscoveryPublicProfilesRepository, {
+        useValue: { ...repoMock, loadPage$ },
+      });
+      TestBed.overrideProvider(DiscoveryCardEnrichmentService, {
+        useFactory: () => new DiscoveryCardEnrichmentService(),
+      });
+      storeMock.select.mockImplementation(selector => selector === selectAllFriends
+        ? of([]) as any : selector === selectFriendsStateSafe
+          ? of({ outboundRequests: [] }) as any : slices.asObservable());
+      storeMock.dispatch.mockImplementation((action: Action) => {
+        state = discoveryFeedReducer(state, action);
+        slices.next(state.byQuery[key] ?? emptyDiscoveryFeedSlice);
+        actions.next(action);
+      });
+      const effectSub = TestBed.inject(DiscoveryFeedEffects).loadFirstOrRefresh$.subscribe(action =>
+        storeMock.dispatch(action)
+      );
+      const enrichment = vi.spyOn(TestBed.inject(DiscoveryCardEnrichmentService), 'buildCardsResult');
+      const parent = TestBed.inject(EnvironmentInjector);
+      const mount = () => {
+        const injector = createEnvironmentInjector([DiscoveryPublicProfilesFacade], parent);
+        const observed: string[][] = [];
+        const sub = injector.get(DiscoveryPublicProfilesFacade).profiles$.subscribe(profiles =>
+          observed.push(profiles.map(profile => profile.uid))
+        );
+        return { injector, observed, sub };
+      };
+      let mounted: ReturnType<typeof mount> | undefined;
+      try {
+        mounted = mount();
+        expect(loadPage$).toHaveBeenCalledTimes(1);
+        reads[0].next(page([blocked, control], 1));
+        expect(mounted.observed.at(-1)).toEqual(expect.arrayContaining(['blocked', 'control']));
+        ownBlockedUids$.next(['blocked']);
+        firstPurge.next();
+        firstPurge.complete();
+        expect(loadPage$).toHaveBeenCalledTimes(2);
+        reads[1].next(page([control], 2));
+        expect(mounted.observed.at(-1)).toEqual(['control']);
+        mounted.sub.unsubscribe();
+        mounted.injector.destroy();
+        mounted = undefined;
+        expect(ownBlockedUids$.observers).toHaveLength(0);
+
+        mounted = mount();
+        expect(loadPage$).toHaveBeenCalledTimes(3);
+        if (arrival === 'before-block-snapshot') {
+          reads[2].next(page([control], 3));
+          expect(state.byQuery[key]?.items.map(item => item.uid), 'early HTTP must reach NgRx').toEqual(['control']);
+        }
+        expect(mounted.observed.at(-1), 'authorization pending must hide the feed').toEqual([]);
+        returnBlocks.next(['blocked']);
+        if (arrival === 'after-block-snapshot') {
+          reads[2].next(page([control], 3));
+          expect(state.byQuery[key]?.items ?? [], 'invalidated HTTP must not repopulate NgRx').toEqual([]);
+        }
+        expect(mounted.observed.at(-1)).toEqual([]);
+        returnPurge.next();
+        returnPurge.complete();
+        expect(loadPage$).toHaveBeenCalledTimes(4);
+        expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
+        reads[3].next(page([control], 4));
+        expect(state.byQuery[key]?.items.map(item => item.uid), 'fresh HTTP must reach NgRx').toEqual(['control']);
+        const result = enrichment.mock.results.at(-1);
+        expect(result?.type).toBe('return');
+        expect(result?.value.profiles.map((item: { uid: string }) => item.uid), 'enrichment must retain the authorized fixture').toEqual(['control']);
+        expect(mounted.observed.at(-1), 'facade must emit the authorized fixture').toEqual(['control']);
+        expect(mounted.observed.every(uids => !uids.includes('blocked'))).toBe(true);
+        expect(friendshipMock.watchBlockedUids).toHaveBeenCalledTimes(2);
+        expect(repoMock.invalidateViewerCache$).toHaveBeenCalledTimes(2);
+      } finally {
+        mounted?.sub.unsubscribe();
+        mounted?.injector.destroy();
+        effectSub.unsubscribe();
+        enrichment.mockRestore();
+        storeMock.dispatch.mockReset();
+        reads.forEach(read => read.complete());
+        firstPurge.complete();
+        returnPurge.complete();
+        returnBlocks.complete();
+        actions.complete();
+        slices.complete();
+      }
+    }
+  );
 
   it('envia a localização runtime reativa do viewer para o enriquecimento dos cards', async () => {
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
