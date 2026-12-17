@@ -564,3 +564,16 @@ Mantidos nomes averageOrNeutral e uniqueTokens, motivos de rejeição e
 ordem das decisões. Nenhum adaptador ou reexportação criado; testes
 históricos preservados e testes puros adicionados. CI pendente.
 Pending Read 50081971338 reprovado; Chat 50081971348 em execução.
+
+### R1.4.13.1 — Prévia de compatibilidade (17/12/2026)
+
+Quality Gate 50087489763 aprovado em 95b55d0. Extraídas as seis
+componentes e a composição agregada para
+src/app/scoring/profile/profile-compatibility-preview-score.ts.
+MatchProfile importado apenas como tipo; nomes e corpos dos helpers
+preservados. Serviço compare mantém razões, limiares, UIDs e timestamp;
+facade e tratamento de erros intactos. Jaccard, arredondamentos, pesos,
+precedência de cidade sobre UF e contribuição da assinatura preservados
+para calibração posterior, sem confundir preview com autorização.
+Seis testes puros adicionados; sem adaptadores. CI pendente.
+Pending Read 50087489770 e Chat 50087489959 em execução na consulta.
