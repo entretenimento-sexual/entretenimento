@@ -417,3 +417,37 @@ Encerramento do escopo de saneamento comunitário sujeito à certificação
 deste registro. Após aprovação, iniciar R1.4 pelo inventário de fórmulas,
 produtores, consumidores e testes de perfis, sem recalibração ou alteração
 de contratos. Nenhuma mudança produtiva nesta intervenção.
+
+### R1.4.2 — Baseline de compatibilidade e descoberta de perfis (17/12/2026)
+
+Encerramento comunitário certificado: Quality Gate 50054037322 (7eb928a9).
+Inspeção no mesmo commit: profile-compatibility.util.ts é a origem pura;
+profile-compatibility.server.ts é espelho gerado. Comparação integral após
+cabeçalho e normalização CRLF confirmou igualdade, conforme auditoria
+check-discovery-compatibility-mirror.mjs. Preservar isolamento de runtimes.
+Compatibilidade individual: aceitação explícita 0.62/0.38 (viewer/candidate),
+inferida 0.50/0.30, indeterminada 0.22/0.18; rejeições bilaterais ou
+unilaterais retornam incompatibilidade conforme política existente.
+Há fallbacks específicos de dados ausentes (0.28/0.30) e piso inferido 0.32.
+Não converter compatibilidade em relevância global.
+
+Discovery-profile-score.utils.ts: composição contextual de dez componentes
+em sete presets. Somas máximas teóricas: all 102.1, online 108.1, nearby
+103.1, region/recent/trending 99.1, compatible 100.1. Não é percentual
+universal. Candidatos a calibração futura, sem alteração nesta fase:
+- avatar participa da qualidade e da mídia; mídia agrega fotos, vídeos e
+  contagem total, com saturação em 1; mídia também participa do engajamento
+  quando não há score explícito. Verificar sobreposição intencional.
+- role/tier possui peso em todos os presets; avaliar separação comercial.
+- score opcional aceita escala 0..1 ou divide valores maiores que 1 por 100;
+  verificar contratos dos produtores antes de normalizar.
+- presença e recência podem compartilhar sinais; geografia contextual
+  suaviza somente componentes geográficos de amizade confirmada.
+
+Testes localizados: seis casos de compatibilidade e cinco de geografia
+na pontuação de descoberta. Contagem textual, não execução individual.
+Não inferir ausência de outros testes pelo nome dos arquivos.
+Próxima etapa R1.4.3: inventário de consumidores e produtores dos scores,
+contratos de escala e persistência, incluindo auditorias e scripts de build.
+Não mover espelho nem recalibrar pesos antes desse inventário. R1.5/R1.6
+continuam separados. Nenhum código produtivo alterado.
