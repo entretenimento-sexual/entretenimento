@@ -326,3 +326,13 @@ Ranking Sync permanece responsável pela projeção; Acceptance, Promotion
 Evidence e Shadow Readiness são governança, não fórmulas concorrentes.
 Testes de equivalência de rejeições adicionados; certificação CI pendente.
 Inventário integral de produtores permanece aberto. Não iniciar R1.4.
+
+### R1.3.26.1 — Recuperação do Quality Gate (17/12/2026)
+
+Quality Gate 50041620129 (a43b2bc7): functions_lint reprovado por nove
+linhas acima de 120 caracteres no teste novo; angular_tests e angular_build
+reprovados porque community-authority-boundary ainda buscava os gates V3
+no rollout após a extração. Formatação do teste ajustada sem mudar casos
+ou assertions. Auditoria verifica os gates na autoridade física e a delegação,
+rejeição e congelamento no rollout. Nenhuma mudança de política produtiva.
+Nova certificação pendente; Pending Read Browser Migration permanece separado.

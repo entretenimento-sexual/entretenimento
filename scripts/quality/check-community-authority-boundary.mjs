@@ -119,6 +119,9 @@ const FUNCTIONS_ROOT_INDEX = path.normalize('functions/src/index.ts');
 const COMMUNITY_RANKING_ROLLOUT_POLICY = path.normalize(
   'functions/src/community/community-ranking-rollout.policy.ts'
 );
+const COMMUNITY_RANKING_READINESS_POLICY = path.normalize(
+  'functions/src/community/community-ranking-readiness.policy.ts'
+);
 const COMMUNITY_RANKING_MODE_SERVICE = path.normalize(
   'functions/src/community/community-discovery-ranking-mode.service.ts'
 );
@@ -740,6 +743,10 @@ function validateCommunityRankingV3Boundary(architectureViolations) {
     COMMUNITY_RANKING_ROLLOUT_POLICY,
     architectureViolations
   );
+  const readinessSource = readRequiredSource(
+    COMMUNITY_RANKING_READINESS_POLICY,
+    architectureViolations
+  );
   const modeServiceSource = readRequiredSource(
     COMMUNITY_RANKING_MODE_SERVICE,
     architectureViolations
@@ -1036,15 +1043,36 @@ function validateCommunityRankingV3Boundary(architectureViolations) {
     for (const required of [
       "'promote_v3'",
       "'rollback_v2'",
+      "from './community-ranking-readiness.policy'",
+      'const v3Denial = resolveCommunityRankingV3Readiness(config, runtime, shadowRuntime)',
+      'if (v3Denial)',
+      'denialReason: v3Denial',
+      'isCommunityCalibrationChangeAllowed()',
+      "denialReason: 'calibration_observation_only'",
+    ]) {
+      if (!rolloutSource.includes(required)) {
+        architectureViolations.push(
+          `${COMMUNITY_RANKING_ROLLOUT_POLICY} (gate de promoção v3 ausente: ${required})`
+        );
+      }
+    }
+  }
+
+  // R1.3.24: inspect the physical authority, not duplicated rollout literals.
+  if (readinessSource) {
+    for (const required of [
+      'export function resolveCommunityRankingV3Readiness(',
       'candidate_shadow_acceptance_not_ready',
       'candidate_real_data_not_ready',
       'isCommunityRankingV3ProductionEvidenceReady',
       "shadowRuntime['promotionReady'] !== true",
       'discoveryCandidateV3IndexReady',
+      'candidate_runtime_not_ready',
+      'COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION',
     ]) {
-      if (!rolloutSource.includes(required)) {
+      if (!readinessSource.includes(required)) {
         architectureViolations.push(
-          `${COMMUNITY_RANKING_ROLLOUT_POLICY} (gate de promoção v3 ausente: ${required})`
+          `${COMMUNITY_RANKING_READINESS_POLICY} (gate de promoção v3 ausente: ${required})`
         );
       }
     }
