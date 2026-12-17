@@ -451,6 +451,10 @@ for (const fragment of ['relationshipIntent: 4', 'sexualPractice: 3', 'genderInt
   requireIncludes(contextual, fragment, 'contextual scoring baseline changed: ' + fragment);
 }
 requireIncludes(contextualAdapter, '../../scoring/community/community-contextual-relevance', 'contextual authority missing');
+// R1.3.22: the presentation adapter must not reexport scoring authorities.
+if (/\bexport\s+(?:type\s+)?(?:\{[^}]*\}|\*)\s*from\s*['"][^'"]*scoring\/community\/community-contextual-relevance['"]/s.test(contextualAdapter)) {
+  throw new Error('[community-calibration-freeze] retired contextual reexport reintroduced');
+}
 if (contextualAdapter.includes('SIGNAL_WEIGHTS') || contextualAdapter.includes('.sort(')) {
   throw new Error('[community-calibration-freeze] contextual adapter must not calculate weights or reorder cards');
 }

@@ -148,7 +148,7 @@ sem consumidores. Manter comentários de transição e inventário até a retira
 | --- | --- | --- | --- |
 | Reexports de mídia (5 arquivos em media/application) | scoring/media; compatibilidade temporária | Imports e auditorias migrados, testes preservados, Quality Gate aprovado | R1.7 (ou antes, em intervenção certificada) |
 | Reexports de ranking V2 e V3 em community | scoring/community | Retirados em R1.3.19; Quality Gate 49933108759 aprovado | R1.3.20 |
-| Adaptador contextual em community/discovery | src/app/scoring/community; mantém ocultação e rótulos de apresentação | Preservar responsabilidades de apresentação; retirar apenas reexports sem consumidores | R1.3.8 |
+| Adaptador contextual em community/discovery | Apresentação permanente; fórmula e tipos em src/app/scoring/community | Quatro reexports retirados em R1.3.22; certificação pendente | R1.3.22 |
 | Testes históricos de scoring | Próximos das autoridades canônicas quando viável | Cobertura e execução equivalentes, sem exclusão de testes | Por domínio / R1.7 |
 | rankScore legado | Fallback de rollout/rollback; não é score normalizado | Evidência de cutover seguro, ausência de consumidores e autorização de retirada; não remover agora | R1.3.8 / revisão de rollout |
 
@@ -295,3 +295,22 @@ função e tipos em todos os arquivos rastreados. Reexports mantidos até revis�
 das ocorrências e certificação; não confundir adaptador de apresentação com
 código morto. Comparação individual dos 18 casos backend ainda pendente.
 Preservar ordenação, cursor, privacidade, pesos e OBSERVE_ONLY.
+
+### R1.3.22 — Retirada das reexportações contextuais (17/12/2026)
+
+Quality Gate 50033727347 (a53e88a2acc7f9baeaae6dbfde49c827d41df407) aprovado.
+Inventário textual CI: sete arquivos únicos. Revisados os imports dos três
+consumidores: página de descoberta, teste contextual e teste de comportamento
+de sessão. Nenhum usa os quatro símbolos via adaptador; o teste da fórmula
+importa diretamente scoring/community. Os demais arquivos são autoridade,
+adaptador, auditoria e documentação. Retirados um reexport de função e três
+de tipos; preservados ocultação, rótulos, ordem e cursor. Auditoria rejeita
+reexports da autoridade pelo adaptador. Sem alteração de fórmula ou testes.
+
+Equivalência backend: comparados os três arquivos anteriores à realocação
+(cb7b78afe358e7fe780f08c3e259195000d122d7) com os atuais, ignorando apenas
+comentário de caminho e espaços externos: conteúdo equivalente. Logs do
+Quality Gate 50033727347, job 154237842496, confirmam individualmente 18/18
+casos aprovados (V2 6, V3 11, migração 1). Pendência individual resolvida.
+Certificação da retirada contextual ainda pendente. Inventário de produtores
+e políticas auxiliares comunitárias permanece aberto; não iniciar R1.4.

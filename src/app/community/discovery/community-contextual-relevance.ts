@@ -6,15 +6,8 @@ import type { CommunityDiscoverySessionBehaviorState } from './community-discove
 import { resolveCommunityCombinedRelevance } from '../../scoring/community/community-contextual-relevance';
 import type { CommunityContextualPreviewCard } from '../../scoring/community/community-contextual-relevance';
 
-export { resolveCommunityContextualRelevance } from '../../scoring/community/community-contextual-relevance';
-export type {
-  CommunityContextualMatch,
-  CommunityContextualRelevance,
-  CommunityContextualPreviewCard,
-} from '../../scoring/community/community-contextual-relevance';
-
 /**
- * Compatibilidade de API com a apresentação existente.
+ * Adaptador de apresentação permanente; tipos e fórmula em scoring/community.
  *
  * O backend define integralmente a ordem da descoberta e o cursor que continua
  * essa ordem. O cliente pode ocultar um card por decisão efêmera do próprio
