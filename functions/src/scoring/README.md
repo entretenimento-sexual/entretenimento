@@ -618,3 +618,16 @@ Angular build e Firestore Rules aprovados; 400/400 testes de Rules.
 Discovery Visual 50109866432 aprovado. A hipótese de concorrência ainda
 não foi testada em execução: compilação anterior impediu o teste Angular.
 Nova CI pendente.
+
+### R1.4.15.2.7 — Invalidação por prefixo e escrita pendente (17/12/2026)
+
+Quality Gate 50112606008 aprovado (3929 testes Angular; 400 Rules);
+Discovery Visual 50112606191 aprovado. Teste integrado de facade aprovado
+com transporte simulado. CachePersistenceService.deletePersistentByPrefix
+enumerava apenas chaves no IndexedDB, sem incluir mutações admitidas ainda
+não visíveis no disco. Agora inclui chaves pendentes do mesmo prefixo e
+encadeia sua exclusão na fila existente; evita duplicar exclusões de chaves
+já enumeradas. API Observable preservada. Teste com gate de escrita e store
+IndexedDB isolado verifica exclusão, isolamento do outro prefixo e nova
+escrita autorizada após purga. Não implica prova da causa do timeout E2E;
+sem alteração de scoring, autorização ou NgRx. CI pendente.

@@ -203,24 +203,26 @@ export class CachePersistenceService {
       return from(Promise.resolve(0));
     }
 
-    return from(
-      idbKeys(this.persistentStore).then((allKeys) => {
-        const matchingKeys = allKeys.filter(
-          (key): key is string =>
-            typeof key === 'string' && key.startsWith(safePrefix)
-        );
+    // Include already admitted writes even when their keys are not yet on disk.
+    // Queue deletion behind them before admitting a later write to those keys.
+    const pendingKeys = new Set([...this.mutationQueues.keys()]
+      .filter(key => key.startsWith(safePrefix)));
+    const remove = (key: string): Promise<void> => {
+      this.writeVersions.delete(key);
+      return this.enqueueMutation(key, () => del(key, this.persistentStore));
+    };
+    const pendingDeletes = Promise.all([...pendingKeys].map(remove));
+    const storedDeletes = idbKeys(this.persistentStore).then(async allKeys => {
+      const matchingKeys = allKeys.filter(
+        (key): key is string =>
+          typeof key === 'string' && key.startsWith(safePrefix) && !pendingKeys.has(key)
+      );
+      await Promise.all(matchingKeys.map(remove));
+      return matchingKeys.length;
+    });
 
-        return Promise.all(
-          matchingKeys.map((key) => {
-            this.writeVersions.delete(key);
-            return this.enqueueMutation(
-              key,
-              () => del(key, this.persistentStore)
-            );
-          })
-        ).then(() => matchingKeys.length);
-      })
-    );
+    return from(Promise.all([pendingDeletes, storedDeletes])
+      .then(([, storedCount]) => pendingKeys.size + storedCount));
   }
 
   /**

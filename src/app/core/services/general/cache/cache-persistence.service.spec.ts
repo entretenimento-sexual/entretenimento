@@ -231,6 +231,49 @@ describe('CachePersistenceService', () => {
     spy.mockRestore();
   });
 
+  it('inclui escrita pendente ainda não enumerável na exclusão por prefixo', async () => {
+    const prefix = key('discovery:viewer-a:');
+    const cacheKey = prefix + 'first';
+    const unrelatedKey = key('discovery:viewer-b:first');
+    await firstValueFrom(service.setPersistentEntry(unrelatedKey, { valid: true }, null));
+
+    const internal = service as unknown as {
+      enqueueMutation: (key: string, action: () => Promise<void>) => Promise<void>;
+    };
+    const enqueue = internal.enqueueMutation.bind(service);
+    let release!: () => void;
+    const gate = new Promise<void>(resolve => { release = resolve; });
+    let first = true;
+    const spy = vi.spyOn(internal, 'enqueueMutation').mockImplementation((entryKey, action) => {
+      if (entryKey === cacheKey && first) {
+        first = false;
+        return enqueue(entryKey, async () => {
+          await gate;
+          await action();
+        });
+      }
+      return enqueue(entryKey, action);
+    });
+
+    const staleWrite = firstValueFrom(service.setPersistentEntry(cacheKey, { stale: true }, null));
+    const purge = firstValueFrom(service.deletePersistentByPrefix(prefix));
+    try {
+      expect(await get(cacheKey, persistenceStore)).toBeUndefined();
+      // A chave ausente no disco precisa ter a exclusão admitida na fila.
+      expect(spy.mock.calls.filter(([entryKey]) => entryKey === cacheKey)).toHaveLength(2);
+    } finally {
+      release();
+      await Promise.all([staleWrite, purge]);
+      spy.mockRestore();
+    }
+    expect(await purge).toBe(1);
+    expect(await get(cacheKey, persistenceStore)).toBeUndefined();
+    expect(await firstValueFrom(service.getPersistent(unrelatedKey))).toEqual({ valid: true });
+
+    await firstValueFrom(service.setPersistentEntry(cacheKey, { authorized: true }, null));
+    expect(await firstValueFrom(service.getPersistent(cacheKey))).toEqual({ authorized: true });
+  });
+
   it('preserva escrita nova de B durante purga mesmo quando a chave é a mesma', async () => {
     const cacheKey = key('user:profile');
     await firstValueFrom(service.setPersistentEntry(
