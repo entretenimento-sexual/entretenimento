@@ -519,3 +519,20 @@ Workflow atualizado de três para seis abas conforme contrato vigente
 do componente, acrescentando verificações de filtro, aria-pressed e
 restauração da seleção. Nenhuma consulta real ou alteração de scoring.
 Adaptadores R1.4.8 mantidos até certificação; CI da correção pendente.
+
+### R1.4.10.2 — Retirada de órfãos (17/12/2026)
+
+Discovery Visual Validation 50074455687 aprovada nos três ambientes em
+7fbd05f2. Quality Gate 50074455561 reprovado em angular_tests e
+angular_build: ambos interrompidos por production-orphans antes da
+respectiva execução Angular. Lint/build/test Functions aprovados.
+A auditoria identificou os dois adaptadores R1.4.8 fora dos grafos
+produtivos, confirmando a migração dos consumidores conhecidos e o
+inventário anterior do proprietário. Retirados ambos os adaptadores;
+a auditoria do espelho rejeita sua reintrodução. Removida também a
+imagem FastStoneEditor1-removebg-preview.png, sem referência textual
+segundo a mesma auditoria, presente desde o baseline a117f02c.
+A imagem é recuperável no histórico Git (blob c23afed17fbd6ab295fab85334a595f571f4614c).
+Nenhum teste, fórmula ou critério do gate alterado. Sem exceções na
+verificação de órfãos. Certificação da retirada pendente. Pending Read
+50074455484 reprovado; Chat 50074455636 em execução na consulta.
