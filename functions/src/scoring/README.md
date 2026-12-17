@@ -148,7 +148,7 @@ sem consumidores. Manter comentários de transição e inventário até a retira
 | --- | --- | --- | --- |
 | Reexports de mídia (5 arquivos em media/application) | scoring/media; compatibilidade temporária | Imports e auditorias migrados, testes preservados, Quality Gate aprovado | R1.7 (ou antes, em intervenção certificada) |
 | Reexports de ranking V2 e V3 em community | scoring/community | Retirados em R1.3.19; Quality Gate 49933108759 aprovado | R1.3.20 |
-| Adaptador contextual em community/discovery | Apresentação permanente; fórmula e tipos em src/app/scoring/community | Quatro reexports retirados em R1.3.22; certificação pendente | R1.3.22 |
+| Adaptador contextual em community/discovery | Apresentação permanente; fórmula e tipos em src/app/scoring/community | Quatro reexports retirados em R1.3.22; Quality Gate 50035810399 aprovado | R1.3.22 |
 | Testes históricos de scoring | Próximos das autoridades canônicas quando viável | Cobertura e execução equivalentes, sem exclusão de testes | Por domínio / R1.7 |
 | rankScore legado | Fallback de rollout/rollback; não é score normalizado | Evidência de cutover seguro, ausência de consumidores e autorização de retirada; não remover agora | R1.3.8 / revisão de rollout |
 
@@ -312,5 +312,17 @@ Equivalência backend: comparados os três arquivos anteriores à realocação
 comentário de caminho e espaços externos: conteúdo equivalente. Logs do
 Quality Gate 50033727347, job 154237842496, confirmam individualmente 18/18
 casos aprovados (V2 6, V3 11, migração 1). Pendência individual resolvida.
-Certificação da retirada contextual ainda pendente. Inventário de produtores
+Retirada contextual certificada pelo Quality Gate 50035810399 e validação visual 50035810337. Inventário de produtores
 e políticas auxiliares comunitárias permanece aberto; não iniciar R1.4.
+
+### R1.3.24 — Prontidão compartilhada do ranking
+
+Ranking Mode e Rollout duplicavam sete gates operacionais. A autoridade
+community-ranking-readiness.policy.ts concentra os predicados V2/V3 e a
+constante do modo V3; os exports públicos anteriores permanecem compatíveis.
+Cada consumidor preserva normalização de entrada, ordem das decisões,
+razões de rejeição, fallback e congelamento OBSERVE_ONLY no rollout.
+Ranking Sync permanece responsável pela projeção; Acceptance, Promotion
+Evidence e Shadow Readiness são governança, não fórmulas concorrentes.
+Testes de equivalência de rejeições adicionados; certificação CI pendente.
+Inventário integral de produtores permanece aberto. Não iniciar R1.4.

@@ -8,7 +8,6 @@
 // -----------------------------------------------------------------------------
 
 import {
-  COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION,
   COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION,
 } from '../scoring/community/community-ranking-candidate-v3.policy';
 import {
@@ -16,11 +15,12 @@ import {
   COMMUNITY_DISCOVERY_SCORE_VERSION,
 } from '../scoring/community/community-ranking.policy';
 import {
-  isCommunityRankingV3ProductionEvidenceReady,
-} from './community-ranking-v3-promotion-evidence.policy';
+  COMMUNITY_DISCOVERY_V3_RANKING_MODE,
+  resolveCommunityRankingV2Readiness,
+  resolveCommunityRankingV3Readiness,
+} from './community-ranking-readiness.policy';
 
-export const COMMUNITY_DISCOVERY_V3_RANKING_MODE =
-  `score_v${COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION}` as const;
+export { COMMUNITY_DISCOVERY_V3_RANKING_MODE } from './community-ranking-readiness.policy';
 
 export type CommunityDiscoveryScoreRankingMode = `score_v${number}`;
 export type CommunityDiscoveryRankingMode =
@@ -73,32 +73,13 @@ function rankingModeScoreVersion(
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
-function v2Ready(
-  config: Record<string, unknown>,
-  runtime: Record<string, unknown>
-): CommunityDiscoveryRankingFallbackReason | null {
-  if (config['discoveryScoreIndexReady'] !== true) {
-    return 'score_index_not_ready';
-  }
-  if (runtime['ready'] !== true) {
-    return 'score_backfill_not_ready';
-  }
-  if (
-    Number(runtime['completedScoreVersion'])
-      !== COMMUNITY_DISCOVERY_SCORE_VERSION
-  ) {
-    return 'score_version_mismatch';
-  }
-  return null;
-}
-
 function fallbackDecision(
   requestedMode: CommunityDiscoveryRankingMode,
   reason: CommunityDiscoveryRankingFallbackReason,
   config: Record<string, unknown>,
   runtime: Record<string, unknown>
 ): CommunityDiscoveryRankingModeDecision {
-  const v2FallbackReady = v2Ready(config, runtime) === null;
+  const v2FallbackReady = resolveCommunityRankingV2Readiness(config, runtime) === null;
 
   return {
     requestedMode,
@@ -150,7 +131,7 @@ export function resolveCommunityDiscoveryRankingMode(
     };
   }
 
-  const v2Denial = v2Ready(config, runtime);
+  const v2Denial = resolveCommunityRankingV2Readiness(config, runtime);
   if (v2Denial) {
     return fallbackDecision(requestedMode, v2Denial, config, runtime);
   }
@@ -166,47 +147,9 @@ export function resolveCommunityDiscoveryRankingMode(
     };
   }
 
-  if (config['discoveryCandidateV3IndexReady'] !== true) {
-    return fallbackDecision(
-      requestedMode,
-      'candidate_index_not_ready',
-      config,
-      runtime
-    );
-  }
-
-  if (
-    Number(runtime['completedCandidateActivityMomentumModelVersion'])
-      !== COMMUNITY_ACTIVITY_MOMENTUM_MODEL_VERSION
-  ) {
-    return fallbackDecision(
-      requestedMode,
-      'candidate_runtime_not_ready',
-      config,
-      runtime
-    );
-  }
-
-  if (
-    Number(shadowRuntime['candidateScoreVersion'])
-      !== COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION
-    || shadowRuntime['promotionReady'] !== true
-  ) {
-    return fallbackDecision(
-      requestedMode,
-      'candidate_shadow_acceptance_not_ready',
-      config,
-      runtime
-    );
-  }
-
-  if (!isCommunityRankingV3ProductionEvidenceReady(shadowRuntime)) {
-    return fallbackDecision(
-      requestedMode,
-      'candidate_real_data_not_ready',
-      config,
-      runtime
-    );
+  const v3Denial = resolveCommunityRankingV3Readiness(config, runtime, shadowRuntime);
+  if (v3Denial) {
+    return fallbackDecision(requestedMode, v3Denial, config, runtime);
   }
 
   return {

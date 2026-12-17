@@ -464,6 +464,8 @@ if (contextualAdapter.includes('SIGNAL_WEIGHTS') || contextualAdapter.includes('
 for (const name of [
   'community-discovery-ranking-mode.policy.ts',
   'community-ranking-rollout.policy.ts',
+  'community-ranking-readiness.policy.ts',
+  'community-ranking-readiness.policy.test.ts',
   'community-ranking-sync.policy.ts',
   'community-ranking-v3-promotion-evidence.policy.ts',
   'run-community-ranking.schedule.ts',
