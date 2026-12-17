@@ -902,6 +902,88 @@ async function publishVisitedProfilePhoto(ownerUid) {
   }finally{await deleteApp(author);}
 }
 
+// Temporary SCORING-R1.4.15.2.14 evidence: remove after certification.
+// Dev-emu E2E only; no new subscriptions or transport. Never log raw
+// state, identifiers or keys; use bounded fixture membership and counts.
+async function installDiscoveryReturnTrace(page, viewer, control, target) {
+  return page.evaluate(({viewer,control,target})=>{
+    const host=document.querySelector('app-profiles-discovery-page');
+    const facade=host&&window.ng?.getComponent?.(host)?.publicProfilesFacade;
+    const store=facade?.store, enrichment=facade?.cardEnrichment;
+    const observer=store?.actionsObserver;
+    const events=[];
+    const summary=items=>({count:Array.isArray(items)?items.length:null,
+      controlPresent:Array.isArray(items)&&items.some(item=>item?.uid===control),
+      targetPresent:Array.isArray(items)&&items.some(item=>item?.uid===target)});
+    const snapshot=()=>{
+      const state=typeof store?.state==='function'?store.state():store?.source?.getValue?.();
+      const byQuery=state?.discoveryFeeds?.byQuery;
+      return {available:!!byQuery,slices:Object.entries(byQuery??{})
+        .filter(([key])=>key.includes('|viewer='+viewer+'|'))
+        .slice(0,8).map(([,slice])=>({...summary(slice.items),loading:!!slice.loadingInitial,
+          refreshing:!!slice.refreshing,error:!!slice.error}))};
+    };
+    const safeRecord=make=>{
+      try{
+        const event=make();
+        if(events.length===160)events.shift();
+        events.push({atMs:Math.round(performance.now()),...event});
+      }catch{/* diagnostics must not change application behavior */}
+    };
+    const originalNext=observer?.next;
+    const originalBuild=enrichment?.buildCardsResult;
+    const actionHook=typeof originalNext==='function';
+    const enrichmentHook=typeof originalBuild==='function';
+    const next=function(action){
+      if(typeof action?.type==='string'&&action.type.startsWith('[Discovery Feed]')){
+        safeRecord(()=>({stage:'action',type:action.type,bypass:action.bypassCache===true,
+          source:action.page?.source==='server'?'server':action.page?.source==='cache'?'cache':null,
+          page:summary(action.page?.items),state:snapshot()}));
+      }
+      return originalNext.apply(this,arguments);
+    };
+    const build=function(input){
+      const result=originalBuild.apply(this,arguments);
+      safeRecord(()=>({stage:'enrichment',input:summary(input?.profiles),output:summary(result?.profiles),
+        controlRejection:result?.rejected?.find(item=>item.uid===control)?.reason??null,
+        rejectedCount:result?.rejected?.length??null,viewerMatches:input?.currentUser?.uid===viewer,
+        state:snapshot()}));
+      return result;
+    };
+    if(actionHook)observer.next=next;
+    if(enrichmentHook)enrichment.buildCardsResult=build;
+    window.__discoveryReturnTrace={
+      finish(){
+        try{
+          const pageHost=document.querySelector('app-profiles-discovery-page');
+          const current=pageHost&&window.ng?.getComponent?.(pageHost)?.publicProfilesFacade;
+          const listHost=document.querySelector('app-public-profiles-list');
+          const list=listHost&&window.ng?.getComponent?.(listHost);
+          return {actionHook,enrichmentHook,state:snapshot(),events:[...events],
+            sameStore:!!current&&current.store===store,
+            sameFacade:!!current&&current===facade,
+            listInput:list?{...summary(list.profiles?.()),loading:!!list.loading?.(),
+              refreshing:!!list.refreshing?.(),error:!!list.errorMessage?.(),
+              hasMore:!!list.hasMore?.(),filteredByPreferences:!!list.filteredByPreferences?.()}:null,
+            filters:current?{onlineOnly:current.onlineOnlySubject?.value===true,
+              contextualRecommended:current.contextualFilterSubject?.value==='recommended'}:null};
+        }finally{
+          if(actionHook&&observer.next===next)observer.next=originalNext;
+          if(enrichmentHook&&enrichment.buildCardsResult===build)enrichment.buildCardsResult=originalBuild;
+          delete window.__discoveryReturnTrace;
+        }
+      }
+    };
+    safeRecord(()=>({stage:'before-leaving',state:snapshot()}));
+    return {actionHook,enrichmentHook};
+  },{viewer,control,target});
+}
+
+async function finishDiscoveryReturnTrace(page) {
+  try{return await page.evaluate(()=>window.__discoveryReturnTrace?.finish()??null);}
+  catch{return null;}
+}
+
 async function certifyDiscoveryBlockAcrossTabs() {
   const label='discovery-block-cross-tabs';
   const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
@@ -1128,6 +1210,8 @@ async function certifyDiscoveryBlockAcrossTabs() {
       await card(page,control).waitFor({state:'visible'});
       assert.equal(mountedDocumentNumbers.get(page),documents[i],'Block must not reload observer document');
       currentPhase=label+': return observer '+i;
+      try { await installDiscoveryReturnTrace(page,viewer,control,target); }
+      catch { /* optional diagnostic; never relax browser assertions */ }
       await enterMountedRoute(page,card(page,control),'/perfil/'+control);
       await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
       const [returnResponse]=await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
@@ -1169,8 +1253,12 @@ async function certifyDiscoveryBlockAcrossTabs() {
         } catch {
           console.log('Discovery return diagnostic unavailable');
         }
+        const trace=await finishDiscoveryReturnTrace(page);
+        console.log('Discovery return reactive trace '+JSON.stringify({observer:i,trace}));
         throw error;
       }
+      const trace=await finishDiscoveryReturnTrace(page);
+      console.log('Discovery return reactive trace '+JSON.stringify({observer:i,trace}));
       assert.equal(await card(page,target).count(),0,'Blocked card returned from stale cache');
       const observation=await page.evaluate(()=>window.__discoveryBlockCertification);
       assert.equal(observation?.marker,label,'Observer document replaced');
