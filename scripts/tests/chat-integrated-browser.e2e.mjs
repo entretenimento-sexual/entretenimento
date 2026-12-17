@@ -1130,8 +1130,47 @@ async function certifyDiscoveryBlockAcrossTabs() {
       currentPhase=label+': return observer '+i;
       await enterMountedRoute(page,card(page,control),'/perfil/'+control);
       await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
-      await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
-      await card(page,control).waitFor({state:'visible'});
+      const [returnResponse]=await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
+      try {
+        await card(page,control).waitFor({state:'visible'});
+      } catch (error) {
+        // Temporary SCORING-R1.4.15.2.9 evidence: remove after the return
+        // regression is certified. Synthetic fixture only; no raw payloads,
+        // identifiers, extra requests, subscriptions or relaxed assertions.
+        try {
+          const items=(await returnResponse.json())?.result?.items;
+          const dom=await page.evaluate(({controlUid,targetUid,expectedName})=>{
+            const list=document.querySelector('app-public-profiles-list');
+            const title=document.getElementById('uc-title-'+controlUid);
+            const targetTitle=document.getElementById('uc-title-'+targetUid);
+            const link=title?.closest('a')??[...(list?.querySelectorAll('a')??[])].find(node=>
+              node.getAttribute('aria-label')===expectedName||
+              node.getAttribute('href')==='/perfil/'+controlUid);
+            const chain=[];
+            for(let node=link??title;node&&chain.length<16;node=node.parentElement){
+              const style=getComputedStyle(node),rect=node.getBoundingClientRect();
+              chain.push({tag:node.tagName,display:style.display,visibility:style.visibility,
+                opacity:style.opacity,contentVisibility:style.contentVisibility,
+                hidden:node.hasAttribute('hidden'),inert:node.hasAttribute('inert'),
+                ariaHidden:node.getAttribute('aria-hidden')==='true',
+                width:Math.round(rect.width),height:Math.round(rect.height)});
+            }
+            return {listPresent:!!list,controlTitlePresent:!!title,targetTitlePresent:!!targetTitle,
+              linkPresent:!!link,linkLabelMatches:link?.getAttribute('aria-label')===expectedName,
+              listBusy:list?.getAttribute('aria-busy')==='true',
+              linkCount:list?.querySelectorAll('a').length??0,chain};
+          },{controlUid:control,targetUid:target,expectedName:'Ver perfil adulto de '+names.get(control)});
+          console.log('Discovery return diagnostic '+JSON.stringify({observer:i,
+            backend:{status:returnResponse.status(),count:Array.isArray(items)?items.length:null,
+              controlPresent:Array.isArray(items)&&items.some(item=>item.uid===control),
+              targetPresent:Array.isArray(items)&&items.some(item=>item.uid===target)},
+            mountedDocumentPreserved:mountedDocumentNumbers.get(page)===documents[i],
+            accessibleControlCount:await card(page,control).count(),dom}));
+        } catch {
+          console.log('Discovery return diagnostic unavailable');
+        }
+        throw error;
+      }
       assert.equal(await card(page,target).count(),0,'Blocked card returned from stale cache');
       const observation=await page.evaluate(()=>window.__discoveryBlockCertification);
       assert.equal(observation?.marker,label,'Observer document replaced');
