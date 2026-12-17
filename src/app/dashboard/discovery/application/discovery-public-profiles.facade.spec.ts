@@ -1,5 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { Store } from '@ngrx/store';
+import { Store, type Action } from '@ngrx/store';
+import { Actions } from '@ngrx/effects';
 import { BehaviorSubject, firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -11,7 +12,11 @@ import { FriendshipService } from 'src/app/core/services/interactions/friendship
 import { GeolocationTrackingService } from 'src/app/core/services/geolocation/geolocation-tracking.service';
 import { UserIntentStatusService } from 'src/app/core/services/discovery/user-intent-status.service';
 import { DiscoverySessionVisitHistoryService, type DiscoverySessionVisitSnapshot } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
-import { emptyDiscoveryFeedSlice } from 'src/app/store/states/states.discovery/discovery-feed.state';
+import { emptyDiscoveryFeedSlice, type DiscoveryFeedSlice, type DiscoveryFeedState } from 'src/app/store/states/states.discovery/discovery-feed.state';
+import { DiscoveryFeedEffects } from 'src/app/store/effects/effects.discovery/discovery-feed.effects';
+import { discoveryFeedReducer } from 'src/app/store/reducers/reducers.discovery/discovery-feed.reducer';
+import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
+import { buildDiscoveryFeedQueryKey, type DiscoveryFeedPage } from '../models/discovery-feed-page.model';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
 import type { FriendRequest } from 'src/app/core/interfaces/friendship/friend-request.interface';
@@ -698,6 +703,80 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(storeMock.dispatch).toHaveBeenCalledWith(
       DiscoveryActions.clearDiscoveryFeeds()
     );
+  });
+
+  it('reapresenta perfil autorizado após invalidação assíncrona na entrada com bloqueio ativo', () => {
+    const invalidation = new Subject<void>();
+    const slices = new BehaviorSubject<DiscoveryFeedSlice>({
+      ...emptyDiscoveryFeedSlice,
+      items: [{ uid: 'blocked', nickname: 'Bloqueado' }, { uid: 'control', nickname: 'Controle' }],
+    });
+    const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
+    const key = buildDiscoveryFeedQueryKey(request);
+    let state: DiscoveryFeedState = { byQuery: { [key]: slices.value } };
+    const actions = new Subject<Action>();
+    const stale = new Subject<DiscoveryFeedPage>();
+    const fresh = new Subject<DiscoveryFeedPage>();
+    const loadPage$ = vi.fn((_request: unknown, _cursor: unknown, bypass: boolean) =>
+      bypass ? fresh.asObservable() : stale.asObservable()
+    );
+    TestBed.configureTestingModule({
+      providers: [
+        DiscoveryFeedEffects,
+        { provide: Actions, useValue: new Actions(actions) },
+        { provide: GlobalErrorHandlerService, useValue: { handleError: vi.fn() } },
+      ],
+    });
+    TestBed.overrideProvider(DiscoveryPublicProfilesRepository, {
+      useValue: { ...repoMock, loadPage$ },
+    });
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any : slices.asObservable());
+    storeMock.dispatch.mockImplementation((action: Action) => {
+      state = discoveryFeedReducer(state, action);
+      slices.next(state.byQuery[key] ?? emptyDiscoveryFeedSlice);
+      actions.next(action);
+    });
+    cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
+      profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    }));
+    ownBlockedUids$.next(['blocked']);
+    repoMock.invalidateViewerCache$.mockReturnValue(invalidation.asObservable());
+
+    const effectSub = TestBed.inject(DiscoveryFeedEffects).loadFirstOrRefresh$.subscribe(action =>
+      storeMock.dispatch(action)
+    );
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const observed: string[][] = [];
+    const sub = facade.state$.subscribe(value => observed.push(value.profiles.map(card => card.uid)));
+    try {
+      expect(loadPage$).toHaveBeenCalledTimes(1);
+      expect(stale.observers).toHaveLength(0);
+      expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
+      stale.next({
+        items: [{ uid: 'blocked', nickname: 'Bloqueado' }],
+        nextCursor: null, reachedEnd: true, source: 'server', fetchedAt: 1,
+      });
+      expect(observed.at(-1)).toEqual([]);
+
+      invalidation.next();
+      invalidation.complete();
+      expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
+      expect(loadPage$).toHaveBeenCalledTimes(2);
+      fresh.next({
+        items: [{ uid: 'control', nickname: 'Controle' }],
+        nextCursor: null, reachedEnd: true, source: 'server', fetchedAt: 2,
+      });
+      expect(state.byQuery[key]?.items.map(card => card.uid)).toEqual(['control']);
+      expect(observed.at(-1)).toEqual(['control']);
+      expect(observed.every(uids => !uids.includes('blocked'))).toBe(true);
+      expect(friendshipMock.watchBlockedUids).toHaveBeenCalledTimes(1);
+    } finally {
+      sub.unsubscribe();
+      effectSub.unsubscribe();
+      storeMock.dispatch.mockReset();
+    }
   });
 
   it('envia a localização runtime reativa do viewer para o enriquecimento dos cards', async () => {

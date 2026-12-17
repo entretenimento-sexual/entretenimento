@@ -593,3 +593,17 @@ Preservados sete presets, dez componentes, desempate, escalas e
 geografia contextual; nenhuma normalização ou recalibração introduzida.
 CI da realocação pendente. Pending Read 50089997317 reprovado; Chat
 50089997090 em execução na consulta. Sem deploy.
+
+### R1.4.15.2.3 — Diagnóstico de retorno à descoberta (17/12/2026)
+
+Quality Gate 50095649300 reexecutado e aprovado; Discovery Visual
+50095649174 aprovado. Chat 50095649142: Edge e CSS Candidate falham
+na linha 1134 ao retornar do perfil de controle, após resposta 200
+contendo controle e excluindo bloqueado. WebKit registra 24 exceções
+no Chat e 6 no Pending Read 50095649207; causa não comprovada.
+Teste de integração determinístico em discovery-public-profiles.facade.spec.ts
+combina facade, Effect e Reducer reais com transporte e invalidação simulados.
+Verifica cancelamento da leitura anterior, bypassCache após invalidação,
+retorno do controle e ausência do bloqueado. Não reproduz DOM nem IndexedDB.
+Hipótese de concorrência ainda não confirmada; sem alterações produtivas,
+sem flexibilização de assertions, sem recalibração. CI pendente.
