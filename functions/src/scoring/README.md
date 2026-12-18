@@ -813,3 +813,83 @@ após as regras de sugestões, interesses e visitas.
 São cenários sintéticos antes dessas regras. Não estimam a frequência
 de inversões no feed real nem medem preferência dos usuários. Nenhuma
 mudança de elegibilidade, autorização, dados persistidos ou pesos.
+
+### R1.4.21 — Simulação de redistribuição e contribuição por domínio
+
+Base b7c67f86, em 18/12/2026. Somente análise. Não ativar pesos,
+contadores ou migrações com base neste ensaio.
+
+#### Histórico e limites da auditoria
+
+Na comparação com a33a5e65, os sete conjuntos de pesos e dez componentes
+de descoberta foram preservados. As políticas media-engagement-score.ts,
+community-ranking.policy.ts e profile-engagement-score.ts também coincidem
+nas duas revisões. Houve mudanças internas de comportamento na descoberta:
+
+- 7a1d32df protegeu consultas de papel e modo contra chaves herdadas.
+- 9bcfb217 adotou pontos públicos 0–100 e retirou a estimativa local de
+  engajamento por visualizações, curtidas e volume. Sem nota válida, o
+  componente agora vale zero. Isso afeta cartões sem projeção e merece
+  medição de cobertura. A fórmula anterior podia penalizar a primeira mídia.
+- 0e06e4a6 retirou a sobreposição por profileCompletenessScore sem produtor
+  confirmado. Os sete sinais de qualidade do cartão foram preservados.
+  Isso não identifica escritores externos nem apaga dados persistidos.
+
+Foto e vídeo têm resultados por item. O cálculo compartilhado diferencia
+a composição com sinais de audiência ou retenção. O ranking V2 de uma
+comunidade avalia o coletivo. O engajamento público do perfil usa volume,
+vídeos, visualizações, espectadores únicos e reações de mídia. A classificação
+contextual ainda usa contagens diretamente, além desse engajamento.
+Portanto existe sobreposição anterior ao ensaio. A contribuição individual
+em comunidades não integra essa fórmula. Afinidade entre duas pessoas não
+deve ser persistida como reputação global do autor.
+
+#### Simulação reproduzível
+
+Executar scoreDiscoveryProfile com o mesmo UID, papel free, apelido e
+relógio fixos. Base sem avatar nem mídia e compatibilidade composta 0,40.
+Usar calculatePublicProfileEngagementScore com contagens coerentes e
+zero visualizações, espectadores e reações. Cada célula é a diferença
+contra a base da própria variante, antes de sugestões, interesses e visitas.
+
+M é o peso de mídia do modo. Sem avatar em mídia, a parcela da galeria G
+vai até 0,64 M. O espaço de teto disponível é R = 0,36 M, distinto da
+perda de 0,58 M de um avatar sem galeria. Manter avatar na qualidade.
+Comparar a retirada simples com G / 0,64, G + R × C, G + R × A e
+G + R × (C + A) / 2. C é a compatibilidade contextual normalizada.
+A é a média de três sinais autorais sintéticos independentes (foto,
+vídeo e comunidade), cada qual limitado a min(1, n / 5). O número cinco
+e a divisão igual servem apenas para testar sensibilidade. Nenhuma
+interação de produção foi consultada. Na coluna mista, em all, R = 5,04
+e cada domínio autoral pode contribuir com até 0,84 ponto adicional.
+
+| Variação em all | Atual | Retirada | Galeria | Compatibilidade | Autoria | Mista |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Avatar isolado | 12,36 | 4,24 | 4,24 | 4,24 | 4,24 | 4,24 |
+| Compatibilidade de 0,40 para 0,90 | 5,00 | 5,00 | 5,00 | 7,52 | 5,00 | 6,26 |
+| Seis fotos e três vídeos | 10,40 | 10,40 | 15,44 | 10,40 | 10,40 | 10,40 |
+| Uma foto e sinal autoral de foto máximo | 1,065 | 1,065 | 1,5966 | 1,065 | 2,745 | 1,905 |
+| Um vídeo e sinal autoral de vídeo máximo | 1,465 | 1,465 | 2,1541 | 1,465 | 3,145 | 2,305 |
+| Só contribuição comunitária máxima | 0 | 0 | 0 | 0 | 1,68 | 0,84 |
+| Uma foto, um vídeo e três sinais máximos | 2,53 | 2,53 | 3,7506 | 2,53 | 7,57 | 5,05 |
+
+No ensaio de 42 pares da R1.4.20, vitórias do avatar menos compatível,
+na ordem das colunas: 38, 21, 21, 12, 21, 16. Como os pares não têm
+contribuição autoral, esse ensaio mede o peso relativo da compatibilidade
+e do avatar. Não permite escolher sozinho a melhor política de autoria.
+
+#### Critérios para a composição futura
+
+Testar a variante mista em separado. Distinguir a nota de cada objeto
+do crédito atribuível à pessoa. Exemplos a validar incluem avaliações
+independentes de fotos, retenção qualificada de vídeos e contribuições
+autorais em comunidades com resposta de terceiros. Não transferir o
+ranking coletivo, pontos pela mera associação, nem notas brutas inteiras.
+Um mesmo evento não deve alimentar novamente o perfil por outra via.
+Definir origem, identificador, janela temporal, limite por autor e
+participante, elegibilidade, revogação e tratamento de autointerações.
+Não revelar participação privada, valorizar denúncias ou remunerar
+atividade artificial. Separar visitas reais ao perfil das visualizações
+de mídia e dos efeitos locais de navegação. Avaliar publicações em R1.6.
+Antes de calibrar, verificar cobertura de projeções e medir inversões
+com e sem atividade, inclusive para quem opta por não publicar mídia.
