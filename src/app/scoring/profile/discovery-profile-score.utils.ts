@@ -38,6 +38,7 @@ export interface DiscoveryScoreProfileLike {
   lastOnlineAt?: unknown;
 
   compatibilityScore?: number | null;
+  /** Pontos públicos de engajamento (0 a 100), inclusive quando o valor é 1. */
   engagementScore?: number | null;
   mediaCount?: number | null;
   photosCount?: number | null;
@@ -438,28 +439,12 @@ function scoreCompatibility(profile: DiscoveryScoreProfileLike): number {
 }
 
 function scoreEngagement(profile: DiscoveryScoreProfileLike): number {
-  const explicit = normalizeOptionalScore(profile.engagementScore, Number.NaN);
-
-  if (Number.isFinite(explicit)) {
-    return explicit;
-  }
-
-  const views = normalizeCount(profile.viewsCount);
-  const likes = normalizeCount(profile.likesCount);
-  const media = Math.max(
-    normalizeCount(profile.mediaCount),
-    normalizeCount(profile.photosCount) + normalizeCount(profile.videosCount)
-  );
-
-  const viewScore = clamp01(Math.log10(views + 1) / 4);
-  const likeScore = clamp01(Math.log10(likes + 1) / 3);
-  const mediaScore = clamp01(media / 10);
-
-  if (!views && !likes && !media) {
-    return 0.5;
-  }
-
-  return clamp01(viewScore * 0.45 + likeScore * 0.35 + mediaScore * 0.2);
+  // A fórmula do servidor já agrega audiência e mídia. Sem projeção,
+  // não estimar engajamento a partir dos contadores públicos do cartão.
+  const points = profile.engagementScore;
+  return typeof points === 'number' && points >= 0 && points <= 100
+    ? points / 100
+    : 0;
 }
 
 function stableUidTieBreaker(uid: string | null | undefined): number {

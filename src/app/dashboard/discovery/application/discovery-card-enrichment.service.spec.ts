@@ -27,6 +27,28 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     service = TestBed.inject(DiscoveryCardEnrichmentService);
   });
 
+  it('transporta os pontos do perfil até a classificação sem inferir outra escala', () => {
+    const result = service.buildCardsResult({
+      profiles: [
+        candidate('absent'),
+        ...[0, 1, 2, 100].map(engagementScore => ({
+          ...candidate('points-' + engagementScore), engagementScore,
+        })),
+      ],
+      currentUser: user('viewer'),
+      mode: 'all',
+      applyVisibility: false,
+    });
+    expect(result.profiles.find(card => card.uid === 'absent')?.engagementScore).toBeNull();
+    expect(result.scores.find(row => row.uid === 'absent')?.score.engagement).toBe(0);
+    for (const points of [0, 1, 2, 100]) {
+      const uid = 'points-' + points;
+      expect(result.profiles.find(card => card.uid === uid)?.engagementScore).toBe(points);
+      expect(result.scores.find(row => row.uid === uid)?.score.engagement)
+        .toBeCloseTo(6 * points / 100, 8);
+    }
+  });
+
   it('respeita decisão de reciprocidade do backend sem importar filtros do alvo', () => {
     const viewer = user('viewer');
     const result = service.buildCardsResult({

@@ -25,6 +25,18 @@ function profile(overrides: Record<string, unknown> = {}) {
 }
 
 describe('get-public-profiles-page boundary', () => {
+  it('preserva pontos de engajamento e distingue ausência de zero', () => {
+    const points = (data: Record<string, unknown>) =>
+      serializePublicProfileForDiscovery('target', profile(data), NOW)?.['engagementScore'];
+    assert.equal(points({}), null);
+    for (const engagementScore of [null, '1', true, -1, 101, NaN, Infinity]) {
+      assert.equal(points({ engagementScore }), null);
+    }
+    for (const engagementScore of [0, 1, 2, 100]) {
+      assert.equal(points({ engagementScore }), engagementScore);
+    }
+  });
+
   it('prioriza interesse em comum com adesão bilateral e ignora códigos desconhecidos', () => {
     const preferences = (optedIn: boolean, interests: Record<string, string>) => ({
       visibility: { useIntimateInterestsInSuggestions: optedIn },

@@ -358,6 +358,7 @@ export function serializePublicProfileForDiscovery(
   }
   // Perfis antigos também passam pela limitação de precisão na saída.
   const location = buildPublicLocationProjection(data);
+  const engagement = data['engagementScore'];
 
   return {
     uid,
@@ -436,7 +437,10 @@ export function serializePublicProfileForDiscovery(
       finiteNumber(data['reactionsCount'])
       ?? finiteNumber(data['likesCount'] ?? data['publicLikesCount']),
     viewScore: finiteNumber(data['viewScore']),
-    engagementScore: finiteNumber(data['engagementScore']),
+    // Pontos do perfil (0 a 100). Preservar ausência sem converter null em zero.
+    engagementScore:
+      typeof engagement === 'number' && engagement >= 0 && engagement <= 100
+        ? engagement : null,
     profileCompletenessScore:
       finiteNumber(data['profileCompletenessScore']),
     mediaMetricsUpdatedAt:

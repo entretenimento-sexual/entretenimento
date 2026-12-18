@@ -100,3 +100,35 @@ describe('DiscoveryProfileScoreUtils / composição', () => {
     });
   }
 });
+
+describe('DiscoveryProfileScoreUtils / engajamento público', () => {
+  it('aplica a escala de 0 a 100 sem salto entre 1 e 2', () => {
+    for (const engagementScore of [0, 1, 2, 50, 100]) {
+      const score = scoreDiscoveryProfile({ engagementScore }, { mode: 'trending' });
+      expect(score.engagement).toBeCloseTo(30 * engagementScore / 100, 8);
+    }
+  });
+
+  it('não substitui pontos ausentes, inválidos ou zero por atividade inferida', () => {
+    for (const engagementScore of [undefined, null, 0, -1, 101, NaN, Infinity]) {
+      const score = scoreDiscoveryProfile({
+        engagementScore, viewsCount: 9999, likesCount: 999, mediaCount: 10,
+      });
+      expect(score.engagement).toBe(0);
+      expect(Number.isFinite(score.total)).toBe(true);
+    }
+  });
+
+  it('preserva o ganho da primeira mídia antes e depois da projeção', () => {
+    const context = { mode: 'trending', nowMs: 1_700_000_000_000 } as const;
+    const empty = scoreDiscoveryProfile({}, context);
+    const photo = { mediaCount: 1, photosCount: 1 };
+    const video = { mediaCount: 1, videosCount: 1 };
+    const gain = (item: Parameters<typeof scoreDiscoveryProfile>[0]) =>
+      scoreDiscoveryProfile(item, context).total - empty.total;
+    expect(gain(photo)).toBeCloseTo(0.81, 8);
+    expect(gain(video)).toBeCloseTo(1.05, 8);
+    expect(gain({ ...photo, engagementScore: 2 })).toBeCloseTo(1.41, 8);
+    expect(gain({ ...video, engagementScore: 4 })).toBeCloseTo(2.25, 8);
+  });
+});

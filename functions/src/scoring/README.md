@@ -709,3 +709,23 @@ Próxima etapa recomendada: testar o contrato de engagementScore desde
 a projeção até o cartão para campo ausente, null, zero e primeira mídia.
 Verificar também o limite 1, pois o cliente interpreta 1 como máximo
 e 2 como 2%. Preservar pesos, filtros e permissões durante essa análise.
+
+### R1.4.18 — Contrato de engajamento na descoberta (18/12/2026)
+
+A autoridade de cálculo permanece em calculatePublicProfileEngagementScore.
+O campo público engagementScore transporta pontos numéricos entre 0 e 100.
+O backend devolve null para ausência, null, tipos não numéricos ou valores
+fora da faixa. Zero é um valor medido. O cartão mantém os pontos e
+scoreEngagement divide por 100 uma única vez, inclusive para 1 ponto.
+
+Sem projeção válida, a contribuição é zero. Foi retirada a estimativa local
+por visualizações, curtidas e mídia, inclusive o valor inicial de 0,5 sem
+atividade. Cartões sem projeção podem mudar de posição. O componente de
+mídia permanece ativo. Em trending, partindo de um perfil sem atividade,
+a primeira foto soma 0,81 antes da projeção e 1,41 quando chegam os
+2 pontos do servidor. O primeiro vídeo soma 1,05 e depois 2,25 com 4 pontos.
+Os testes cobrem produtor, serialização, cartão e composição ponderada.
+
+A mudança não recalibra pesos, não altera escalas de compatibilidade ou
+qualidade e não reescreve dados persistidos. A sobreposição entre avatar,
+qualidade e mídia permanece separada desta correção. Sem deploy.

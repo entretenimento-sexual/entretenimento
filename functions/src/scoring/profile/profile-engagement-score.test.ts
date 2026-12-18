@@ -36,3 +36,12 @@ test('partial engagement retains rounding and logarithmic scales', () => {
     viewsCount: 99, uniqueViewersCount: 9, reactionsCount: 9,
   }), 41);
 });
+
+test('first photo and first video produce public points without audience', () => {
+  assert.equal(calculatePublicProfileEngagementScore({
+    ...empty, mediaCount: 1, photosCount: 1,
+  }), 2);
+  assert.equal(calculatePublicProfileEngagementScore({
+    ...empty, mediaCount: 1, videosCount: 1,
+  }), 4);
+});
