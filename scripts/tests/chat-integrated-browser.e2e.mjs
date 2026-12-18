@@ -44,6 +44,7 @@ const cssGlyphNames = new Set(cssCandidate ? [...cssCandidate.retained, ...cssCa
 const cssObserved = new Set();
 let cssObserverDocuments = 0;
 let bootstrapObserverControl = null;
+let nativeXhrObserverControl = null;
 const browserEngine = resolveBrowserEngine(process.env.CHAT_BROWSER_ENGINE);
 const browserChannel = resolveBrowserChannel(browserEngine,process.env.CHAT_BROWSER_CHANNEL);
 const browserName = browserChannel ?? browserEngine;
@@ -203,6 +204,114 @@ function pass(phase) {
   console.log('PASS ' + phase);
   currentPhase='after: '+phase;
 }
+// Shared receiver: the isolated positive control exercises the same observer,
+// binding validation and document attribution as the real WebKit scenarios.
+async function attachNativeXhrObservation(page,name,documentNumber,events) {
+  await page.exposeBinding('__chatCertificationReportXhr',(source,row)=>{
+    if(source.frame!==page.mainFrame()||!row||!['send','load','error','abort','timeout','loadend','throw'].includes(row.event)||
+      !['GET','POST','OPTIONS'].includes(row.method)||typeof row.token!=='string'||!Number.isInteger(row.sequence)||
+      !Number.isFinite(row.wallMs))return;
+    try{
+      const url=new URL(row.url);
+      if(url.origin!=='http://127.0.0.1:18080'&&url.origin!=='http://127.0.0.1:15001')return;
+      // Only runner-local memory contains the exact request URL and document token.
+      events.push({name,document:documentNumber(),token:row.token,sequence:row.sequence,
+        method:row.method,url:url.href,event:row.event,status:Number.isInteger(row.status)?row.status:null,
+        wallMs:row.wallMs,atMs:performance.now()});
+    }catch{/* invalid evidence is not attributed */}
+  });
+  await page.addInitScript(installNativeXhrObservation);
+}
+
+// SCORING-R1.4.15.2.20: diagnostic control only. Synthetic routes are fulfilled
+// inside a disposable browser context; no emulator/backend requests, app state,
+// quota measurements or global pageerror counters are modified. Remove this
+// probe once transport attribution is certified; retain the strict runtime gate.
+async function certifyNativeXhrObserver(browser) {
+  const origin='http://127.0.0.1:18080';
+  const prefix=origin+'/__chat-certification-observer/';
+  const events=[],pageErrors=[];
+  let context,documentNumber=0,stage='context';
+  const result={status:'CONTROL_FAILED',documents:0,xhrLoads:0,xhrAborts:0,fetchSuccess:false,
+    distinctDocuments:false,observedEvents:0,syntheticPageErrors:0};
+  try {
+    context=await browser.newContext({serviceWorkers:'block'});
+    await context.route('**/*',async route=>{
+      const url=route.request().url();
+      if(!url.startsWith(prefix))return route.abort();
+      if(['document-1','document-2'].some(name=>url===prefix+name))
+        return route.fulfill({status:200,contentType:'text/html',body:'<!doctype html><title>Observer control</title>'});
+      if(['xhr-1','xhr-2','fetch-1','abort-2'].some(name=>url===prefix+name))
+        return route.fulfill({status:200,contentType:'text/plain',body:'ok'});
+      return route.abort();
+    });
+    const page=await context.newPage();
+    page.on('domcontentloaded',()=>documentNumber++);
+    page.on('pageerror',()=>pageErrors.push(true));
+    stage='install';
+    await attachNativeXhrObservation(page,'xhr-observer-control',()=>documentNumber,events);
+    const evidence=(path,terminal,status,doc)=>{
+      const rows=events.filter(row=>row.url===prefix+path);
+      const sends=rows.filter(row=>row.event==='send');
+      const ends=rows.filter(row=>row.event==='loadend');
+      const terminals=rows.filter(row=>['load','error','abort','timeout','throw'].includes(row.event));
+      if(rows.length!==3||sends.length!==1||ends.length!==1||terminals.length!==1)return null;
+      if(terminals[0].event!==terminal||ends[0].status!==status||
+        rows.some(row=>row.document!==doc||row.token!==sends[0].token||row.sequence!==sends[0].sequence))return null;
+      return sends[0];
+    };
+    const runXhr=async(path,abort=false)=>page.evaluate(({path,abort})=>new Promise((resolve,reject)=>{
+      const xhr=new XMLHttpRequest();
+      xhr.open('GET',path);
+      xhr.timeout=5000;
+      xhr.addEventListener('loadend',()=>resolve(xhr.status),{once:true});
+      xhr.addEventListener('timeout',()=>reject(new Error('XHR control timeout')),{once:true});
+      xhr.send();
+      if(abort)xhr.abort();
+    }),{path:prefix+path,abort});
+    stage='document-1';
+    await page.goto(prefix+'document-1',{waitUntil:'domcontentloaded',timeout:15000});
+    assert.equal(documentNumber,1);
+    stage='xhr-1';
+    assert.equal(await runXhr('xhr-1'),200);
+    const first=await until('XHR observer first document',()=>evidence('xhr-1','load',200,1),Boolean,5000);
+    result.xhrLoads++;
+    stage='fetch';
+    assert.equal(await page.evaluate(async url=>(await fetch(url)).status,prefix+'fetch-1'),200);
+    result.fetchSuccess=true;
+    stage='document-2';
+    await page.goto(prefix+'document-2',{waitUntil:'domcontentloaded',timeout:15000});
+    assert.equal(documentNumber,2);
+    stage='xhr-2';
+    assert.equal(await runXhr('xhr-2'),200);
+    const second=await until('XHR observer replacement document',()=>evidence('xhr-2','load',200,2),Boolean,5000);
+    result.xhrLoads++;
+    assert.notEqual(first.token,second.token,'Observer token must identify a new document');
+    result.distinctDocuments=true;
+    stage='abort';
+    assert.equal(await runXhr('abort-2',true),0);
+    const aborted=await until('XHR observer explicit abort',()=>evidence('abort-2','abort',0,2),Boolean,5000);
+    assert.equal(aborted.token,second.token);
+    assert.notEqual(aborted.sequence,second.sequence);
+    result.xhrAborts++;
+    stage='isolation';
+    assert.equal(events.filter(row=>row.url===prefix+'fetch-1').length,0,'Fetch must not be attributed to XHR');
+    assert.equal(events.length,9,'Unexpected or duplicate observer events');
+    assert.equal(pageErrors.length,0,'Unexpected pageerror in synthetic observer control');
+    result.status='CONTROL_PASSED';
+  }catch{
+    // No arbitrary messages, URLs, stacks or document tokens in artifacts.
+    // Continue the real scenarios to retain independent failure evidence.
+    result.failedStage=stage;
+  }finally{
+    result.documents=documentNumber;
+    result.observedEvents=events.length;
+    result.syntheticPageErrors=pageErrors.length;
+    await context?.close();
+  }
+  return result;
+}
+
 async function newPage(name, viewport={width:1440,height:1000}, existingContext=null) {
   const context = existingContext ?? await browser.newContext({viewport,serviceWorkers:'block'});
   if(!existingContext) {
@@ -328,20 +437,7 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
     window.addEventListener('unhandledrejection',()=>report('unhandledrejection'));
   });
   if(browserEngine==='webkit'){
-    await page.exposeBinding('__chatCertificationReportXhr',(source,row)=>{
-      if(source.frame!==page.mainFrame()||!row||!['send','load','error','abort','timeout','loadend','throw'].includes(row.event)||
-        !['GET','POST','OPTIONS'].includes(row.method)||typeof row.token!=='string'||!Number.isInteger(row.sequence)||
-        !Number.isFinite(row.wallMs))return;
-      try{
-        const url=new URL(row.url);
-        if(url.origin!=='http://127.0.0.1:18080'&&url.origin!=='http://127.0.0.1:15001')return;
-        // Only runner-local memory contains the exact request URL and document token.
-        nativeXhrEvents.push({name,document:documentNumber,token:row.token,sequence:row.sequence,
-          method:row.method,url:url.href,event:row.event,status:Number.isInteger(row.status)?row.status:null,
-          wallMs:row.wallMs,atMs:performance.now()});
-      }catch{/* invalid evidence is not attributed */}
-    });
-    await page.addInitScript(installNativeXhrObservation);
+    await attachNativeXhrObservation(page,name,()=>documentNumber,nativeXhrEvents);
   }
   page.on('pageerror', error => {
     const message=String(error.message);
@@ -2266,6 +2362,11 @@ try {
     browser:browserName,engine:browserEngine,version:browser.version(),platform:process.platform,runnerKind,
     cdpMetrics:browserEngine==='chromium'
   },null,2));
+  if(browserEngine==='webkit'){
+    nativeXhrObserverControl=await certifyNativeXhrObserver(browser);
+    writeFileSync(resolve(out,'browser-native-xhr-observer-control.json'),JSON.stringify(nativeXhrObserverControl,null,2));
+    console.log('Browser native XHR observer control '+JSON.stringify(nativeXhrObserverControl));
+  }
   if (bootstrapCandidate) {
     bootstrapObserverControl = await verifyBootstrapObserverControl(browser, BASE, bootstrapCandidate);
     writeFileSync(resolve(out, 'bootstrap-observer-control.json'), JSON.stringify(bootstrapObserverControl, null, 2));
@@ -2278,6 +2379,7 @@ try {
     // Do not downgrade the WebKit runtime gate or filter navigation errors.
     assert.equal(nativeRuntimeFailures.length,0,'Unhandled native runtime exceptions during migration');
     assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions during migration');
+    if(browserEngine==='webkit')assert.equal(nativeXhrObserverControl?.status,'CONTROL_PASSED','WebKit XHR observer positive control');
     pass('atomic migration, concurrent tabs, reload, reactive recovery and logout cancellation');
     writeFileSync(resolve(out,'result.json'),JSON.stringify({status:'PASS',browserEngine,browserName,phases},null,2));
   }else{
@@ -2654,6 +2756,7 @@ try {
   pass('live revocation purges loaded history without affecting independent chat');
   assert.equal(nativeRuntimeFailures.length,0,'Native runtime exceptions or unhandled rejections');
   assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions');
+  if(browserEngine==='webkit')assert.equal(nativeXhrObserverControl?.status,'CONTROL_PASSED','WebKit XHR observer positive control');
   // Preserve the original request handles while the contexts are alive.
   // Closing first may lose both the response and the requestfailed event,
   // especially for a read started during the history reconnection.
