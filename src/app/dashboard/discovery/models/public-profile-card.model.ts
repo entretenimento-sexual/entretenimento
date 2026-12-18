@@ -110,6 +110,5 @@ export interface PublicProfileCard {
   reactionsCount?: number | null;
   viewScore?: number | null;
   engagementScore?: number | null;
-  profileCompletenessScore?: number | null;
   mediaMetricsUpdatedAt?: number | null;
 }

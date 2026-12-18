@@ -495,8 +495,6 @@ export class UserDiscoveryQueryService {
         this.firstNumber(raw, ['uniqueViewersCount']),
       viewScore: this.firstNumber(raw, ['viewScore']),
       engagementScore: this.firstNumber(raw, ['engagementScore']),
-      profileCompletenessScore:
-        this.firstNumber(raw, ['profileCompletenessScore']),
       mediaMetricsUpdatedAt:
         this.firstValue(raw, ['mediaMetricsUpdatedAt']) ?? null,
       ageEligibilityVerifiedAdult:

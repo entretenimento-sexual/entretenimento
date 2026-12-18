@@ -729,3 +729,28 @@ Os testes cobrem produtor, serialização, cartão e composição ponderada.
 A mudança não recalibra pesos, não altera escalas de compatibilidade ou
 qualidade e não reescreve dados persistidos. A sobreposição entre avatar,
 qualidade e mídia permanece separada desta correção. Sem deploy.
+
+### R1.4.19 — Qualidade do cartão de descoberta (18/12/2026)
+
+A busca em TypeScript, scripts MJS e regras em a33a5e65, complementada
+pelos 13 commits até 9bcfb217, encontrou leituras e repasses de
+profileCompletenessScore, sem produtor de domínio identificado. Isso não
+exclui documentos antigos ou escritores externos. O enriquecimento da
+descoberta já montava o cartão sem esse valor.
+
+A única fonte da qualidade na descoberta é scoreQuality em
+src/app/scoring/profile/discovery-profile-score.utils.ts. A composição
+considera UID (2), apelido (3), gênero (2), orientação (2), estado (2),
+município (2) e avatar (4), divididos por 17. Mede os campos disponíveis
+no cartão. Não serve como requisito de cadastro ou autorização.
+
+A projeção pública da descoberta omite a nota legada. Removidos os
+mapeamentos explícitos, a comparação e a sobreposição no cálculo.
+Dados antigos no cache não substituem a fórmula. Sem migração no banco.
+Os testes dos sete modos agora usam cartões completos de fato.
+
+O avatar é verificado uma vez por cartão. Permanecem as parcelas de
+4/17 em qualidade e 0,58 em mídia antes da saturação. No modo all, com
+os demais contadores de mídia zerados, o ganho conjunto é 12,3553 pontos.
+Eliminar uma das parcelas exigiria uma decisão de recalibração separada.
+Nenhum peso, filtro, permissão ou critério de certificação foi alterado.

@@ -441,8 +441,6 @@ export function serializePublicProfileForDiscovery(
     engagementScore:
       typeof engagement === 'number' && engagement >= 0 && engagement <= 100
         ? engagement : null,
-    profileCompletenessScore:
-      finiteNumber(data['profileCompletenessScore']),
     mediaMetricsUpdatedAt:
       timestampToMillis(data['mediaMetricsUpdatedAt']),
   };

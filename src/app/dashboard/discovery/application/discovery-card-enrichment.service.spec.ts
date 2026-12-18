@@ -27,6 +27,22 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     service = TestBed.inject(DiscoveryCardEnrichmentService);
   });
 
+  it('deriva qualidade do cartão mesmo quando o cache traz uma nota legada', () => {
+    const cached = { ...candidate('cached'), profileCompletenessScore: 100 };
+    const result = service.buildCardsResult({
+      profiles: [cached, candidate('fresh')],
+      currentUser: user('viewer'),
+      mode: 'all',
+      applyVisibility: false,
+    });
+    expect(result.profiles).toHaveLength(2);
+    for (const card of result.profiles) {
+      expect(card).not.toHaveProperty('profileCompletenessScore');
+      const score = result.scores.find(row => row.uid === card.uid)?.score;
+      expect(score?.quality).toBeCloseTo(18 * 11 / 17, 8);
+    }
+  });
+
   it('transporta os pontos do perfil até a classificação sem inferir outra escala', () => {
     const result = service.buildCardsResult({
       profiles: [

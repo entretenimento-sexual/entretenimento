@@ -88,7 +88,8 @@ describe('DiscoveryProfileScoreUtils / composição', () => {
     it(`preserva a soma ponderada de ${mode} e o desempate por UID`, () => {
       const nowMs = 1_700_000_000_000;
       const score = scoreDiscoveryProfile({
-        uid: 'a', profileCompletenessScore: 100, photoURL: 'avatar.jpg',
+        uid: 'a', nickname: 'Ana', gender: 'mulher', orientation: 'bissexual',
+        photoURL: 'avatar.jpg',
         photosCount: 6, videosCount: 3, distanciaKm: 0, municipio: 'Rio de Janeiro',
         estado: 'RJ', lastSeen: nowMs, role: 'vip', isOnline: true,
         compatibilityScore: 1, engagementScore: 100,
@@ -130,5 +131,35 @@ describe('DiscoveryProfileScoreUtils / engajamento público', () => {
     expect(gain(video)).toBeCloseTo(1.05, 8);
     expect(gain({ ...photo, engagementScore: 2 })).toBeCloseTo(1.41, 8);
     expect(gain({ ...video, engagementScore: 4 })).toBeCloseTo(2.25, 8);
+  });
+});
+
+describe('DiscoveryProfileScoreUtils / qualidade do cartão público', () => {
+  const base = { uid: 'a', nickname: 'Ana' };
+
+  it('ignora valores legados mesmo em cartões antigos no cache', () => {
+    const expected = scoreDiscoveryProfile(base);
+    expect(expected.quality).toBeCloseTo(18 * 5 / 17, 8);
+    for (const profileCompletenessScore of [null, 0, 1, 50, 100]) {
+      const cached = { ...base, profileCompletenessScore };
+      expect(scoreDiscoveryProfile(cached)).toEqual(expected);
+    }
+  });
+
+  it('preserva as contribuições do avatar e a saturação de mídia', () => {
+    const before = scoreDiscoveryProfile(base);
+    const avatar = { ...base, photoURL: 'avatar.jpg' };
+    const after = scoreDiscoveryProfile(avatar);
+    expect(after.quality - before.quality).toBeCloseTo(18 * 4 / 17, 8);
+    expect(after.media - before.media).toBeCloseTo(14 * 0.58, 8);
+    const gallery = scoreDiscoveryProfile({ ...avatar, photosCount: 6, videosCount: 3 });
+    expect(gallery.quality).toBe(after.quality);
+    expect(gallery.media).toBe(14);
+  });
+
+  it('ignora imagens padrão nos dois componentes', () => {
+    for (const photoURL of ['', 'imagem-padrao.png', 'DEFAULT.jpg', 'placeholder.png']) {
+      expect(scoreDiscoveryProfile({ ...base, photoURL })).toEqual(scoreDiscoveryProfile(base));
+    }
   });
 });

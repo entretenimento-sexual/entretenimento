@@ -25,6 +25,16 @@ function profile(overrides: Record<string, unknown> = {}) {
 }
 
 describe('get-public-profiles-page boundary', () => {
+  it('omite a completude legada da projeção pública sem remover o engajamento', () => {
+    const card = serializePublicProfileForDiscovery('target', profile({
+      profileCompletenessScore: 100,
+      engagementScore: 1,
+    }), NOW);
+    assert.ok(card);
+    assert.equal('profileCompletenessScore' in card, false);
+    assert.equal(card['engagementScore'], 1);
+  });
+
   it('preserva pontos de engajamento e distingue ausência de zero', () => {
     const points = (data: Record<string, unknown>) =>
       serializePublicProfileForDiscovery('target', profile(data), NOW)?.['engagementScore'];

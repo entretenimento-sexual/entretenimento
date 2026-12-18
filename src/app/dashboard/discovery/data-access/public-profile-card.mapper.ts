@@ -318,9 +318,6 @@ export function mapPublicProfileCard(
     reactionsCount,
     viewScore: firstNumber(source, ['viewScore']),
     engagementScore: firstNumber(source, ['engagementScore']),
-    profileCompletenessScore: firstNumber(source, [
-      'profileCompletenessScore',
-    ]),
     mediaMetricsUpdatedAt: toSerializableEpoch(
       firstValue(source, ['mediaMetricsUpdatedAt'])
     ),

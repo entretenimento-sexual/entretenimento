@@ -270,9 +270,6 @@ export class OnlineUsersProfileComparatorService {
       uniqueViewersCount: this.toOptionalNumber(anyUser.uniqueViewersCount),
       viewScore: this.toOptionalNumber(anyUser.viewScore),
       engagementScore: this.toOptionalNumber(anyUser.engagementScore),
-      profileCompletenessScore: this.toOptionalNumber(
-        anyUser.profileCompletenessScore
-      ),
 
       mediaMetricsUpdatedAt: this.toComparableText(anyUser.mediaMetricsUpdatedAt),
     };

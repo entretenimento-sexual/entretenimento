@@ -322,9 +322,6 @@ export class OnlineUsersProfileHydrationService {
     const uniqueViewersCount = this.firstNumber(source, ['uniqueViewersCount']);
     const viewScore = this.firstNumber(source, ['viewScore']);
     const engagementScore = this.firstNumber(source, ['engagementScore']);
-    const profileCompletenessScore = this.firstNumber(source, [
-      'profileCompletenessScore',
-    ]);
 
     return {
       mediaCount,
@@ -342,7 +339,6 @@ export class OnlineUsersProfileHydrationService {
       uniqueViewersCount,
       viewScore,
       engagementScore,
-      profileCompletenessScore,
       mediaMetricsUpdatedAt: this.firstValue(source, ['mediaMetricsUpdatedAt']),
     };
   }

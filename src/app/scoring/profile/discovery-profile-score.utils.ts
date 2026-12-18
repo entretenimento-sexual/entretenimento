@@ -45,7 +45,6 @@ export interface DiscoveryScoreProfileLike {
   videosCount?: number | null;
   viewsCount?: number | null;
   likesCount?: number | null;
-  profileCompletenessScore?: number | null;
 }
 
 export interface DiscoveryScoreContext {
@@ -284,16 +283,8 @@ function toMillis(value: unknown): number {
   return 0;
 }
 
-function scoreQuality(profile: DiscoveryScoreProfileLike): number {
-  const explicit = normalizeOptionalScore(
-    profile.profileCompletenessScore,
-    Number.NaN
-  );
-
-  if (Number.isFinite(explicit)) {
-    return explicit;
-  }
-
+// A qualidade da descoberta deriva apenas dos campos públicos do cartão.
+function scoreQuality(profile: DiscoveryScoreProfileLike, hasAvatar: boolean): number {
   let points = 0;
   let max = 0;
 
@@ -310,18 +301,18 @@ function scoreQuality(profile: DiscoveryScoreProfileLike): number {
   add(hasText(profile.orientation), 2);
   add(hasText(profile.estado), 2);
   add(hasText(profile.municipio), 2);
-  add(hasRealPhoto(profile.photoURL), 4);
+  add(hasAvatar, 4);
 
   return max ? points / max : 0;
 }
 
-function scoreMedia(profile: DiscoveryScoreProfileLike): number {
+function scoreMedia(profile: DiscoveryScoreProfileLike, hasAvatar: boolean): number {
   const photosCount = normalizeCount(profile.photosCount);
   const videosCount = normalizeCount(profile.videosCount);
   const explicitMediaCount = normalizeCount(profile.mediaCount);
   const mediaCount = Math.max(explicitMediaCount, photosCount + videosCount);
 
-  const photoBase = hasRealPhoto(profile.photoURL) ? 0.58 : 0;
+  const photoBase = hasAvatar ? 0.58 : 0;
   const photoBoost = clamp01(photosCount / 6) * 0.24;
   const videoBoost = clamp01(videosCount / 3) * 0.18;
   const mediaBoost = clamp01(mediaCount / 8) * 0.22;
@@ -478,8 +469,10 @@ export function scoreDiscoveryProfile<T extends DiscoveryScoreProfileLike>(
 ): DiscoveryScoreBreakdown {
   const mode = context.mode ?? 'all';
 
-  const qualityRaw = scoreQuality(profile);
-  const mediaRaw = scoreMedia(profile);
+  // Um só critério para o avatar. Preserva as duas contribuições históricas.
+  const hasAvatar = hasRealPhoto(profile.photoURL);
+  const qualityRaw = scoreQuality(profile, hasAvatar);
+  const mediaRaw = scoreMedia(profile, hasAvatar);
   const isContextualFriend = mode === 'all' && !!profile.uid && !!context.viewerUid
     && context.contextualGeography?.friendUids.has(profile.uid) === true;
   const hasDistance = typeof profile.distanciaKm === 'number'
