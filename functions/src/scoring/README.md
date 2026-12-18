@@ -20,7 +20,7 @@ Compatibilidade individual não equivale à relevância global.
 | Trend score shadow | scoring/media (R1.2); OBSERVE_ONLY |
 | Comunidades | scoring/community (V2/V3), src/app/scoring/community (afinidade local); encerramento do escopo R1.3.29 |
 | Perfis | Engajamento em scoring/profile e classificação contextual em src/app/scoring/profile (R1.4) |
-| Contribuição autoral e visitas | Política experimental pura em profile/profile-contribution.policy.ts (R1.5.1) |
+| Contribuição autoral e visitas | Política experimental pura em profile/profile-contribution.policy.test.ts (R1.5.1) |
 | Publicações | Evolução R1.6 |
 
 O domínio publication/ continua previsto para R1.6. O inventário ainda não é exaustivo.
@@ -895,7 +895,7 @@ com e sem atividade, inclusive para quem opta por não publicar mídia.
 
 ### R1.5.1 — Contribuição autoral e visitas recebidas (18/12/2026)
 
-A função pura summarizeProfileContribution em profile/profile-contribution.policy.ts
+A função pura summarizeProfileContribution em profile/profile-contribution.policy.test.ts
 é experimental (V1, OBSERVE_ONLY). Apenas testes a invocam. Não faz consultas,
 não persiste resultados, não altera descoberta, não expõe visitantes e
 não substitui calculatePublicProfileEngagementScore. Não adicionar sua
@@ -931,3 +931,9 @@ começando por avaliações de fotos. Demonstrar autoria, moderação, bloqueios
 unicidade, remoção e ausência de sobreposição com o engajamento atual.
 Antes de qualquer integração, definir limites de leitura em lote e aferir
 a cobertura. Não consultar eventos por cartão na descoberta.
+
+R1.5.1a — Os seis casos passaram em b0991b47, mas o Quality Gate
+50318380911 identificou a política isolada como órfã em produção.
+A simulação e os testes ficam juntos até existir um consumidor real.
+Ao integrar, extrair a função uma única vez, mantendo os testes.
+Sem exceções na auditoria, exports artificiais ou ativação do ranking.
