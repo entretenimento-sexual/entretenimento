@@ -19,12 +19,11 @@ Compatibilidade individual não equivale à relevância global.
 | Retenção de vídeo | scoring/media (R1.2) |
 | Trend score shadow | scoring/media (R1.2); OBSERVE_ONLY |
 | Comunidades | scoring/community (V2/V3), src/app/scoring/community (afinidade local); encerramento do escopo R1.3.29 |
-| Perfis | Inventariar e migrar R1.4 |
-| Contribuição autoral e visitas | Composição R1.5 |
+| Perfis | Engajamento em scoring/profile e classificação contextual em src/app/scoring/profile (R1.4) |
+| Contribuição autoral e visitas | Política experimental pura em profile/profile-contribution.policy.ts (R1.5.1) |
 | Publicações | Evolução R1.6 |
 
-Os caminhos de domínio profile/ e publication/ são metas,
-não implementações existentes. O inventário ainda não é exaustivo.
+O domínio publication/ continua previsto para R1.6. O inventário ainda não é exaustivo.
 
 ## Política de engajamento de mídia (baseline histórico, sem mudança de modelo)
 
@@ -893,3 +892,42 @@ atividade artificial. Separar visitas reais ao perfil das visualizações
 de mídia e dos efeitos locais de navegação. Avaliar publicações em R1.6.
 Antes de calibrar, verificar cobertura de projeções e medir inversões
 com e sem atividade, inclusive para quem opta por não publicar mídia.
+
+### R1.5.1 — Contribuição autoral e visitas recebidas (18/12/2026)
+
+A função pura summarizeProfileContribution em profile/profile-contribution.policy.ts
+é experimental (V1, OBSERVE_ONLY). Apenas testes a invocam. Não faz consultas,
+não persiste resultados, não altera descoberta, não expõe visitantes e
+não substitui calculatePublicProfileEngagementScore. Não adicionar sua
+saída a projeções públicas ou ao score de produção.
+
+Visitas recebidas usam exclusivamente registros diários autorizados de
+profile_visit_events, agrupados por visitante. summarizeProfileVisitReciprocity
+valida a identidade, recorrência, retenção e registros antigos. O resultado
+separa pessoas distintas, visitas qualificadas e pessoas com mais de uma
+visita qualificada, inclusive no mesmo dia. Histórico privado, acessos
+de saída e contadores de mídia não são entradas. A qualificação continua
+no registro transacional. Não há bônus de ranking por visita.
+
+Autoria usa uma fotografia atual de evidências qualificadas pelo backend.
+Os candidatos são avaliações independentes de foto, conclusões qualificadas
+de vídeo e respostas de terceiros à contribuição do autor em comunidade
+pública. A nota da comunidade e a mera associação não geram crédito.
+Reutiliza-se no ensaio a janela de 30 dias das visitas. Cada participante
+conta no máximo uma vez por domínio e autor. A hipótese de R1.4.21 usa
+min(1, participantes / 5) em cada domínio e a média das três frações.
+O parâmetro cinco e a média não estão calibrados para produção.
+
+O produtor deve fornecer um identificador estável e único por evento de
+origem entre domínios, autor, participante, instante e elegibilidade atual.
+Repetir um evento idêntico não soma. Divergência na mesma identidade
+invalida o lote. Autointerações, crédito anterior, ausência de elegibilidade,
+expiração e eventos futuros não pontuam. O recálculo parte do zero.
+Os marcadores de elegibilidade e crédito anterior dependem de verificação
+no servidor. Não confiar em valores do cliente nem em histórico parcial.
+
+R1.5.2: verificar as fontes reais e a revogação de crédito por domínio,
+começando por avaliações de fotos. Demonstrar autoria, moderação, bloqueios,
+unicidade, remoção e ausência de sobreposição com o engajamento atual.
+Antes de qualquer integração, definir limites de leitura em lote e aferir
+a cobertura. Não consultar eventos por cartão na descoberta.
