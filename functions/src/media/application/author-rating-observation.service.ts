@@ -41,6 +41,7 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
         const publication = (await tx.get(user.collection(kind + '_publications').doc(doc.id))).data();
         if (!publication || publication.ownerUid !== ownerUid || publication[kind + 'Id'] !== doc.id ||
             !isCurrentPublicMediaAssetExposure({
+              allowedVisibilities: ['PUBLIC'],
               publicMedia: item, publication, ownerExposureAllowed: exposure.allowed, nowMs: now,
             })) continue;
         const enabled = kind === 'photo'
