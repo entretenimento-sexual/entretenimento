@@ -1,3 +1,4 @@
+import { observeAuthorRatings } from './author-rating-observation.service';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { FUNCTIONS_REGION } from '../../config/functions-region';
 import { db } from '../../firebaseApp';
@@ -49,7 +50,7 @@ export const ratePhoto = onCall<Request>(
     const profile = db.doc(`public_profiles/${ownerUid}`);
     const ref = profile.collection('public_photos').doc(photoId);
     const vote = ref.collection('ratings').doc(uid);
-    return db.runTransaction(async (tx) => {
+    const result = await db.runTransaction(async (tx) => {
       await assertPublicMediaConsumptionAccessInTransaction(tx, uid);
       if (uid !== ownerUid) {
         await assertNoActiveBilateralBlockInTransaction(tx, uid, ownerUid, 'Foto indisponível.');
@@ -95,7 +96,7 @@ export const ratePhoto = onCall<Request>(
       if (action === 'read' || (action === 'set' && previous === rating) ||
           (action === 'remove' && previous === null)) {
         return {
-          rating: previous, ratingsCount: count, ratingAverage: photo.ratingAverage ?? 0, assetVersion: version,
+          changed: false, rating: previous, ratingsCount: count, ratingAverage: photo.ratingAverage ?? 0, assetVersion: version,
         };
       }
       const aggregate = action === 'set'
@@ -123,11 +124,14 @@ export const ratePhoto = onCall<Request>(
         updatedAt: nowMs,
       });
       return {
-        rating: action === 'remove' ? null : rating,
+        changed: true, rating: action === 'remove' ? null : rating,
         ratingsCount: aggregate.ratingsCount,
         ratingAverage: aggregate.ratingAverage,
         assetVersion: version,
       };
     });
+    const { changed, ...summary } = result;
+    if (changed) await observeAuthorRatings(db, ownerUid);
+    return summary;
   }
 );

@@ -1182,3 +1182,41 @@ cartão. Validar revogação e ausência de crédito duplicado com conclusões
 de vídeo e demais sinais antes de qualquer promoção. Extrair a lógica
 uma única vez ao integrá-la. Sem export novo, migração, deploy ou remoção
 de testes nesta etapa.
+
+### R1.5.9 — Integração interna das avaliações (18/12/2026)
+
+A função calculateAuthorRatingCredit sai do experimento de testes e passa
+a residir em profile/author-rating-credit.policy.ts. Os controles de pico
+e média simples continuam exclusivamente nos testes. A política recebe
+um mapa por UID e item já elegível. Uma nota por pessoa e versão atual,
+sem somar curtidas, conclusões de vídeo, comunidade ou visitas.
+
+Em media/application/author-rating-observation.service.ts a observação
+é opt-in do servidor (AUTHOR_RATING_OBSERVATION=true). Desligada por
+padrão, sem leituras adicionais nesse estado. Quando ligada, roda depois
+da gravação de nota de vídeo, alteração ou remoção efetiva de nota de foto
+e reconciliação de métricas públicas. Não há callable novo, consulta por
+cartão, listener, fila ou escrita de score. A leitura usa transação separada
+somente de leitura. Falha gera aviso genérico. Somente diagnósticos agregados
+OBSERVE_ONLY, sem UID ou valores individuais de votos. Mede eventos e não
+uma amostra uniforme de autores. Não usar como ranking nem como autorização.
+
+Conta e perfil do autor, publicação, projeção pública aprovada, preferência
+de interação, identidade, revisão do ativo, acesso de cada avaliador e
+bloqueios nas duas direções são reavaliados a cada execução. A janela
+é de 30 dias da criação do voto vigente. Edição não reinicia a janela.
+A próxima execução reflete revogações, sem invalidação imediata de logs
+históricos. Novas gravações de vídeo incluem assetVersion se a versão for
+comprovada nos dois documentos. Registros sem versão ficam fora do crédito
+e entram em unversioned. Sem migração. A cobertura pode ser parcial.
+
+Limites experimentais por execução: cinco documentos de mídia por tipo
+antes da filtragem, vinte documentos de notas no conjunto antes de excluir
+votos antigos ou inválidos. Uma sentinela detecta excesso. Em item_limit,
+vote_limit ou unverified_asset não há crédito. Ativos fora do escopo
+não geram consultas de notas. Limite conservador de 105 documentos lidos
+por tentativa (2 de autor, até 12 mídias, 10 publicações, 21 votos e até
+60 documentos de conta e bloqueios). Consultas vazias podem ter custo
+mínimo adicional. Não extrapolar o resultado para grandes galerias.
+Sem deploy ou ativação da variável. Conferir custo e cobertura antes de
+ampliar o recorte. Para reverter a observação basta desativar a variável.

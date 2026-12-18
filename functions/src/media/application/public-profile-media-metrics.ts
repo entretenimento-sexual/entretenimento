@@ -1,3 +1,4 @@
+import { observeAuthorRatings } from './author-rating-observation.service';
 // functions/src/media/application/public-profile-media-metrics.ts
 // -----------------------------------------------------------------------------
 // PUBLIC PROFILE MEDIA METRICS
@@ -434,4 +435,5 @@ export async function refreshPublicProfileMediaMetrics(
       { merge: true }
     );
   });
+  await observeAuthorRatings(db, safeOwnerUid);
 }

@@ -272,7 +272,22 @@ async function run() {
       assert.equal(data.ratingsCount, 1);
       assert.equal(data.ratingAverage, 5);
     }
+    const { readAuthorRatingObservation } = await import(
+      '../../functions/lib/media/application/author-rating-observation.service.js'
+    );
+    const observe = () => readAuthorRatingObservation(db, ownerUid);
+    assert.deepEqual(await observe(), {
+      status: 'observed', scanned: 1, unversioned: 0, eligibleActors: 1, credit: 0.14,
+    });
+    const reverse = visitorUserRef.collection('blocks').doc(ownerUid);
+    await reverse.set({ isBlocked: true });
+    assert.equal((await observe()).credit, 0);
+    await reverse.delete();
+    await voteRef.update({ assetVersion: assetVersion - 1 });
+    assert.equal((await observe()).credit, 0);
+    await voteRef.update({ assetVersion });
     const changed = await ratePhoto({ ...request, rating: 4 });
+    assert.equal((await observe()).credit, 0.076);
     assert.equal(changed.data.ratingsCount, 1);
     assert.equal(changed.data.ratingAverage, 4);
     assert.equal((await readDocumentData(voteRef)).rating, 4);
@@ -329,6 +344,34 @@ async function run() {
     assert.equal((await ratePhoto(remove)).data.ratingsCount, 0);
     assert.equal(await readDocumentData(voteRef), null);
     assert.equal((await readDocumentData(publicPhotoRef)).ratingTotal, 0);
+    assert.equal((await observe()).credit, 0);
+    const videoId = 'shadow-' + runId;
+    const videoRef = db.doc('public_profiles/' + ownerUid + '/public_videos/' + videoId);
+    const videoPub = ownerUserRef.collection('video_publications').doc(videoId);
+    const common = { ownerUid, assetVersion, visibility: 'PUBLIC', moderationStatus: 'APPROVED', ratingsEnabled: true };
+    await videoPub.set({ ...common, videoId, isPublished: true });
+    await videoRef.set({ ...common, id: videoId, publishedAt: assetVersion });
+    const rateVideo = httpsCallable(visitorClient.functions, 'rateVideo');
+    await rateVideo({ ownerUid, videoId, rating: 5 });
+    assert.equal((await observe()).credit, 0.14);
+    await ratePhoto(request);
+    assert.equal((await observe()).credit, 0.153);
+    await videoRef.collection('ratings').doc(visitorUid).set({
+      uid: visitorUid, rating: 5, createdAt: assetVersion,
+    });
+    const legacy = await observe();
+    assert.equal(legacy.unversioned, 1);
+    assert.equal(legacy.credit, 0.14);
+    const overflow = db.batch();
+    for (let i = 0; i < 20; i++) {
+      overflow.set(videoRef.collection('ratings').doc('fixture-' + i), { rating: 5 });
+    }
+    await overflow.commit();
+    assert.deepEqual(await observe(), { status: 'vote_limit' });
+    await db.recursiveDelete(videoRef);
+    await videoPub.delete();
+    await ratePhoto(remove);
+    console.log('✔ crédito autoral observado sem duplicação, com revogação e limite de leitura');
     console.log('✔ notas de foto respeitam publicação, bloqueio, concorrência, alteração e retirada');
     assert.equal(rootState.comment.authorUid, visitorUid);
     assert.equal(rootState.comment.authorNickname, 'Visitante');

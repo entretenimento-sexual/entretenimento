@@ -1,3 +1,4 @@
+import { observeAuthorRatings } from './author-rating-observation.service';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import {
@@ -47,6 +48,7 @@ interface PublicVideoDoc {
   ratingsCount?: number;
   ratingTotal?: number;
   ratingAverage?: number;
+  assetVersion?: number;
   publishedAt?: number;
   createdAt?: number;
   scoreBreakdown?: Partial<MediaScoreBreakdown>;
@@ -178,7 +180,12 @@ export const rateVideo = onCall<RateVideoRequest>(
       });
       const now = Date.now();
 
+      const version = video.assetVersion ?? video.publishedAt;
+      const publication = publicationSnap.data();
+      const verifiedVersion = typeof version === 'number' && Number.isSafeInteger(version) &&
+        version > 0 && version === (publication?.assetVersion ?? publication?.publishedAt);
       transaction.set(ratingRef, {
+        ...(verifiedVersion ? { assetVersion: version } : {}),
         uid: viewerUid,
         rating,
         createdAt: currentRating?.createdAt ?? now,
@@ -203,6 +210,7 @@ export const rateVideo = onCall<RateVideoRequest>(
       };
     });
 
+    await observeAuthorRatings(db, ownerUid);
     observeMediaTrendScoreShadow({
       mediaType: 'video',
       event: 'rating',

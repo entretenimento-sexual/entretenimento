@@ -1,3 +1,4 @@
+import { calculateAuthorRatingCredit } from '../profile/author-rating-credit.policy';
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
@@ -343,7 +344,6 @@ describe('individual votes and repeated audiences across photos and videos', () 
   function calibrate(rows: Snapshot) {
     const peak = { photos: 0, videos: 0 };
     const mean = { photos: 0, videos: 0 };
-    const balanced = { photos: 0, videos: 0 };
     const credit = (rating: number) => Math.max(0, (rating - 3) / 2);
     for (const items of rows.values()) {
       if (!items.size) continue;
@@ -367,7 +367,6 @@ describe('individual votes and repeated audiences across photos and videos', () 
       }
       const photoMean = photoCount ? photoSum / photoCount : 0;
       const videoMean = videoCount ? videoSum / videoCount : 0;
-      const domainCount = Number(photoCount > 0) + Number(videoCount > 0);
       const photoSupport = credit(photoMean);
       const totalSupport = photoSupport + credit(videoMean);
       // Same allocation across arms. If neither domain has positive mean
@@ -381,12 +380,11 @@ describe('individual votes and repeated audiences across photos and videos', () 
       };
       allocate(peak, Math.max(photoBest, videoBest));
       allocate(mean, (photoSum + videoSum) / items.size);
-      allocate(balanced, (photoMean + videoMean) / domainCount);
     }
     const curve = (units: number) => units / (units + 5);
     const points = (totals: typeof peak) =>
       Math.round(840 * (curve(totals.photos) + curve(totals.videos))) / 1000;
-    return { peak: points(peak), mean: points(mean), balanced: points(balanced) };
+    return { peak: points(peak), mean: points(mean), balanced: calculateAuthorRatingCredit(rows) };
   }
 
   it('compares peak, mean and balanced recognition with unequal publication volumes', () => {
@@ -452,4 +450,15 @@ describe('individual votes and repeated audiences across photos and videos', () 
     rows.delete('a');
     assert.deepEqual(calibrate(rows), { peak: 0, mean: 0, balanced: 0 });
   });
+});
+
+it('rejects malformed rating evidence and distributes mixed support once', () => {
+  const items = new Map([['photo/a', 5], ['video/b', 4]]);
+  const rows = new Map([['actor', items]]);
+  assert.equal(calculateAuthorRatingCredit(rows), 0.116);
+  items.set('video/b', 4.5);
+  assert.throws(() => calculateAuthorRatingCredit(rows));
+  items.delete('video/b');
+  items.set('community/c', 5);
+  assert.throws(() => calculateAuthorRatingCredit(rows));
 });
