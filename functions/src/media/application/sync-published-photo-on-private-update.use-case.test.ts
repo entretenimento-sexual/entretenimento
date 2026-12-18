@@ -145,6 +145,9 @@ describe('synchronizePublishedPhotoUpdate', () => {
       },
     });
     assert.deepEqual(harness.commitCalls[0].publicPhotoPatch, {
+      ratingsCount: 0,
+      ratingTotal: 0,
+      ratingAverage: 0,
       alt: 'Foto do perfil',
       updatedAt: 123456,
       assetVersion: 123456,
