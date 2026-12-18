@@ -1124,3 +1124,61 @@ saturação com grupos menores, mistos e parcialmente sobrepostos. Este
 ensaio não soma notas a conclusões de vídeo, visitas ou comunidade.
 Nenhum dado real, alteração de produção, leitura por cartão, serviço,
 export ou adaptador novo. O teste anterior continua como controle.
+
+### R1.5.8 — Decisão experimental sobre reconhecimento do autor (18/12/2026)
+
+Recomendar para a integração em observação a média por domínio com limite
+progressivo. Manter OBSERVE_ONLY. A prioridade é que o volume publicado
+em um tipo de mídia não determine a opinião atribuída a cada avaliador.
+A escolha é de produto, baseada em cenários sintéticos, sem calibração
+estatística em dados reais. A nota da mídia e o perfil vigente não mudam.
+
+Em media/media-engagement-score.test.ts, usar o mesmo recorte da R1.5.7
+de votos vigentes e elegíveis por autor e UID em 30 dias. Comparar a maior
+nota, a média de todas as notas e a média das médias de fotos e vídeos.
+Cada domínio presente pesa igualmente na terceira opção. Ausência não
+vira zero. Converter a nota resultante r em apoio max(0, (r − 3)/2).
+Cada pessoa dispõe de até uma unidade por autor. Uma opinião negativa
+pode reduzir apenas o apoio da própria pessoa.
+
+Distribuir a unidade efetiva entre fotos e vídeos proporcionalmente ao
+apoio das respectivas médias. Se ambas forem neutras ou negativas, só o
+controle de pico pode ter crédito. Nesse caso ele vai ao domínio com a
+maior nota ou é dividido igualmente no empate. Nos três cenários, somar
+as unidades por domínio e aplicar 0,84 × x/(x + 5) a cada soma x. Somar os
+dois resultados e arredondar apenas no fim para três casas. Cinco unidades
+atingem metade do teto de cada domínio. O limite conjunto é 1,68 ponto.
+A curva é comum para separar seu efeito da escolha da média.
+
+| Notas de uma pessoa para um autor | Pico | Simples | Por domínio |
+| --- | ---: | ---: | ---: |
+| Nove fotos 5, sem vídeo | 0,140 | 0,140 | 0,140 |
+| Nove fotos 5, um vídeo 1 | 0,140 | 0,116 | 0,000 |
+| Nove fotos 5, um vídeo 3 | 0,140 | 0,128 | 0,076 |
+| Nove fotos 5, um vídeo 5 | 0,153 | 0,153 | 0,153 |
+| Uma foto 5 e nove fotos 1 | 0,140 | 0,000 | 0,000 |
+
+O pico preserva aprovação isolada apesar de rejeição recorrente.
+A média simples favorece o domínio mais avaliado. A recomendada dá à
+única nota de vídeo o mesmo peso da média das nove fotos e vice-versa.
+Retirar a nota 1 pode elevar o crédito de 0 a 0,140. Recalcular a partir
+dos votos atuais, inclusive após perda de elegibilidade ou troca de versão.
+
+| Cinco notas máximas por domínio | Linear R1.5.7 | Progressiva |
+| --- | ---: | ---: |
+| Cinco pessoas em comum | 0,840 | 0,560 |
+| Três em comum | 1,176 | 0,692 |
+| Nenhuma em comum | 1,680 | 0,840 |
+
+Com cem avaliadores de fotos, cinco deles também avaliando um vídeo,
+o total passa de 0,800 para 1,079 em vez de 0,840 para 1,680. A curva
+mantém um bônus de diversidade mesmo sem novos UIDs. Não detecta fraude
+nem comprova independência entre contas. Os casos uniformes isolam a
+mudança da curva e do rateio, pois as três médias coincidem.
+
+Decisão para a etapa seguinte: validar um consumidor interno em observação
+com entradas autorizadas, cobertura e custo limitados, sem leitura por
+cartão. Validar revogação e ausência de crédito duplicado com conclusões
+de vídeo e demais sinais antes de qualquer promoção. Extrair a lógica
+uma única vez ao integrá-la. Sem export novo, migração, deploy ou remoção
+de testes nesta etapa.

@@ -337,4 +337,119 @@ describe('individual votes and repeated audiences across photos and videos', () 
     assert.equal(authorCredit(first).shared, 1.68);
     assert.equal(authorCredit(second).shared, 0.168);
   });
+
+  // R1.5.8 — Same progressive curve in all arms. The R1.5.7 linear
+  // comparison remains the control. Inputs are prequalified snapshots.
+  function calibrate(rows: Snapshot) {
+    const peak = { photos: 0, videos: 0 };
+    const mean = { photos: 0, videos: 0 };
+    const balanced = { photos: 0, videos: 0 };
+    const credit = (rating: number) => Math.max(0, (rating - 3) / 2);
+    for (const items of rows.values()) {
+      if (!items.size) continue;
+      let photoSum = 0;
+      let photoCount = 0;
+      let videoSum = 0;
+      let videoCount = 0;
+      let photoBest = 0;
+      let videoBest = 0;
+      for (const [key, rating] of items) {
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error('Invalid rating');
+        if (key.startsWith('photo/')) {
+          photoSum += rating;
+          photoCount++;
+          photoBest = Math.max(photoBest, rating);
+        } else if (key.startsWith('video/')) {
+          videoSum += rating;
+          videoCount++;
+          videoBest = Math.max(videoBest, rating);
+        } else throw new Error('Unknown media');
+      }
+      const photoMean = photoCount ? photoSum / photoCount : 0;
+      const videoMean = videoCount ? videoSum / videoCount : 0;
+      const domainCount = Number(photoCount > 0) + Number(videoCount > 0);
+      const photoSupport = credit(photoMean);
+      const totalSupport = photoSupport + credit(videoMean);
+      // Same allocation across arms. If neither domain has positive mean
+      // support, only the peak can contribute, assigned to its best domain.
+      const photoShare = totalSupport ? photoSupport / totalSupport :
+        photoBest === videoBest ? 0.5 : Number(photoBest > videoBest);
+      const allocate = (target: typeof peak, rating: number) => {
+        const units = credit(rating);
+        target.photos += units * photoShare;
+        target.videos += units * (1 - photoShare);
+      };
+      allocate(peak, Math.max(photoBest, videoBest));
+      allocate(mean, (photoSum + videoSum) / items.size);
+      allocate(balanced, (photoMean + videoMean) / domainCount);
+    }
+    const curve = (units: number) => units / (units + 5);
+    const points = (totals: typeof peak) =>
+      Math.round(840 * (curve(totals.photos) + curve(totals.videos))) / 1000;
+    return { peak: points(peak), mean: points(mean), balanced: points(balanced) };
+  }
+
+  it('compares peak, mean and balanced recognition with unequal publication volumes', () => {
+    const rows: Snapshot = new Map();
+    for (let i = 0; i < 9; i++) vote(rows, 'a', 'photo/' + i + '/v1', 5);
+    vote(rows, 'a', video, 1);
+    assert.deepEqual(calibrate(rows), { peak: 0.14, mean: 0.116, balanced: 0 });
+    vote(rows, 'a', video, 3);
+    assert.deepEqual(calibrate(rows), { peak: 0.14, mean: 0.128, balanced: 0.076 });
+    vote(rows, 'a', video, 5);
+    assert.deepEqual(calibrate(rows), { peak: 0.153, mean: 0.153, balanced: 0.153 });
+    rows.get('a')?.delete(video);
+    assert.deepEqual(calibrate(rows), { peak: 0.14, mean: 0.14, balanced: 0.14 });
+  });
+
+  it('rejects an isolated peak among weak ratings and scopes opposition to its own voter', () => {
+    const rows: Snapshot = new Map();
+    vote(rows, 'a', photo, 5);
+    for (let i = 2; i <= 10; i++) vote(rows, 'a', 'photo/' + i + '/v1', 1);
+    assert.deepEqual(calibrate(rows), { peak: 0.14, mean: 0, balanced: 0 });
+    group(rows, 'others', 100, 1, video);
+    vote(rows, 'independent', photo, 5);
+    assert.equal(calibrate(rows).balanced, 0.14);
+    rows.delete('independent');
+    assert.equal(calibrate(rows).balanced, 0);
+  });
+
+  it('measures progressive saturation at fixed overlap and after repeated updates', () => {
+    for (const [overlap, expected] of [[5, 0.56], [3, 0.692], [0, 0.84]] as const) {
+      const rows: Snapshot = new Map();
+      group(rows, 'p', 5, 5);
+      assert.equal(calibrate(rows).balanced, 0.42);
+      group(rows, 'p', overlap, 5, video);
+      group(rows, 'v', 5 - overlap, 5, video);
+      const result = { peak: expected, mean: expected, balanced: expected };
+      assert.deepEqual(calibrate(rows), result);
+      group(rows, 'p', 5, 5);
+      assert.deepEqual(calibrate(new Map([...rows].reverse())), result);
+    }
+  });
+
+  it('quantifies the residual diversity bonus and restores the baseline after withdrawal', () => {
+    const rows: Snapshot = new Map();
+    group(rows, 'p', 100, 5);
+    assert.equal(calibrate(rows).balanced, 0.8);
+    group(rows, 'p', 5, 5, video);
+    assert.equal(authorCredit(rows).shared, 1.68);
+    assert.equal(calibrate(rows).balanced, 1.079);
+    for (const items of rows.values()) items.delete(video);
+    assert.equal(calibrate(rows).balanced, 0.8);
+    group(rows, 'v', 100, 5, video);
+    assert.equal(calibrate(rows).balanced, 1.6);
+  });
+
+  it('is symmetric under domain exchange and ignores empty voters', () => {
+    const rows: Snapshot = new Map();
+    rows.set('empty', new Map());
+    for (let i = 0; i < 9; i++) vote(rows, 'a', 'video/' + i + '/v1', 5);
+    vote(rows, 'a', photo, 1);
+    assert.deepEqual(calibrate(rows), { peak: 0.14, mean: 0.116, balanced: 0 });
+    rows.get('a')?.delete(photo);
+    assert.equal(calibrate(rows).balanced, 0.14);
+    rows.delete('a');
+    assert.deepEqual(calibrate(rows), { peak: 0, mean: 0, balanced: 0 });
+  });
 });
