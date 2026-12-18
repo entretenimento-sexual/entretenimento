@@ -989,3 +989,46 @@ Nenhum peso novo no perfil ou descoberta. A atribuição autoral continua
 experimental até verificar revogação, ciclo de vida de contas, cobertura
 e impacto de notas baixas. Não gerar crédito apenas pelo envio de uma nota.
 Sem deploy. A Callable deverá estar disponível antes da liberação do controle.
+
+### R1.5.5 — Sensibilidade a notas de fotos e vídeos (18/12/2026)
+
+Ensaio OBSERVE_ONLY em media/media-engagement-score.test.ts, sobre a main
+aa5a89ffc. Nenhuma alteração de produção, crédito de perfil ou leitura
+de usuários. A R1.5.4 simulou autoria no perfil. Aqui a unidade é uma
+versão de uma mídia e a métrica da tabela é engajamento, antes do ranking.
+Usar uma nota vigente por UID para essa versão. Curtidas e comentários
+ficam em zero para isolar o efeito das notas.
+
+Para n notas e média m, a contribuição bruta atual é 3n × m/5.
+A alternativa centralizada troca m/5 por max(0, (m − 3)/2).
+A limitada também multiplica por 5/(n + 5). Cinco é um parâmetro
+experimental de sensibilidade que dá metade do teto bruto com cinco
+notas máximas. Os testes usam entradas equivalentes apenas em memória
+para reutilizar o cálculo canônico. Não gravar uma média transformada.
+
+| Notas | Atual | Centralizada | Limitada |
+| --- | ---: | ---: | ---: |
+| 1 × 5 | 25 | 25 | 23 |
+| 5 × 1 | 25 | 0 | 0 |
+| 5 × 3 | 41 | 0 | 0 |
+| 5 × 4 | 46 | 39 | 28 |
+| 5 × 5 | 50 | 50 | 39 |
+| 20 × 5 | 74 | 74 | 46 |
+| 100 × 1 | 74 | 0 | 0 |
+| 100 × 5 | 100 | 100 | 49 |
+| 10.000 × 5 | 100 | 100 | 50 |
+
+Na limitada, o teto de 50 vale apenas para notas isoladas. Com qualidade
+60 e segurança 80, o ranking da foto passa de 39 para 62 e o do vídeo
+de 46 para 61, com audiência 40 e retenção 60. O teste preserva a distinção
+entre as fórmulas. O limite contém volume positivo, mas não identifica
+coordenação. Uma nota 1 após cinco notas 5 reduz o bônus de 39 para 34.
+Removê-la restaura 39. Cinco notas 1 e cinco notas 5 zeram o bônus e são
+indistinguíveis de dez notas 3 por média e contagem.
+
+Não promover esta variante. Comparar a seguir uma alternativa que separe
+apoio positivo de polarização em votos individuais sintéticos, medindo
+ataques nos dois sentidos e repetição entre itens. Não presumir fraude
+por divergência. Antes de integrar, validar elegibilidade, revogação,
+cobertura e custo de agregação sem leituras por cartão. Nenhum segundo
+motor, export ou listener foi acrescentado.
