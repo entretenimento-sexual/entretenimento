@@ -132,7 +132,9 @@ export const ratePhoto = onCall<Request>(
       };
     });
     const { changed, ...summary } = result;
-    if (changed) await observeAuthorRatings(db, ownerUid);
+    if (changed) await observeAuthorRatings(db, ownerUid, {
+      actorUid: uid, kind: 'photo', itemId: photoId,
+    });
     return summary;
   }
 );

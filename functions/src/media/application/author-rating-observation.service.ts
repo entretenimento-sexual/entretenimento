@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { evaluateCanonicalOwnerLifecycle } from '../../account_lifecycle/public-owner-exposure.policy';
@@ -6,7 +6,9 @@ import {
   buildBilateralBlockPaths,
   isBilateralBlockActive,
 } from '../../friendship/application/bilateral-block-access.policy';
-import { calculateAuthorRatingCredit } from '../../scoring/profile/author-rating-credit.policy';
+import {
+  authorRatingPoints, authorRatingUnits, calculateAuthorRatingCredit,
+} from '../../scoring/profile/author-rating-credit.policy';
 import { assertPublicMediaConsumptionAccessData } from './public-media-consumption-access.policy';
 import { evaluatePublicMediaOwnerExposure, isCurrentPublicMediaAssetExposure } from './public-media-exposure.policy';
 import { normalizeVideoPublicationSettings } from './video-publication-settings';
@@ -16,6 +18,43 @@ const MAX_ITEMS_PER_KIND = 5;
 const MAX_VOTES = 20;
 const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const validId = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);
+
+type Data = DocumentData;
+type Kind = 'photo' | 'video';
+interface RatingChange { actorUid: string; kind: Kind; itemId: string }
+
+function currentVersion(ownerUid: string, kind: Kind, id: string, item: Data | undefined,
+  publication: Data | undefined, now: number): number | null | undefined {
+  if (!item || item.ownerUid !== ownerUid || item.id !== id || item.visibility !== 'PUBLIC' ||
+      !publication || publication.ownerUid !== ownerUid || publication[kind + 'Id'] !== id ||
+      !isCurrentPublicMediaAssetExposure({
+        allowedVisibilities: ['PUBLIC'], publicMedia: item, publication, ownerExposureAllowed: true, nowMs: now,
+      })) return undefined;
+  const enabled = kind === 'photo'
+    ? item.reactionsEnabled === true && publication.reactionsEnabled === true
+    : item.ratingsEnabled === true && normalizeVideoPublicationSettings(publication).ratingsEnabled;
+  if (!enabled) return undefined;
+  const version = item.assetVersion ?? item.publishedAt;
+  return Number.isSafeInteger(version) && version > 0 &&
+    version === (publication.assetVersion ?? publication.publishedAt) ? version : null;
+}
+
+function currentVote(data: Data | undefined, uid: string, version: number, now: number) {
+  if (!data || data.uid !== uid || data.assetVersion !== version || !Number.isSafeInteger(data.createdAt) ||
+      data.createdAt < version || data.createdAt > now || now - data.createdAt >= WINDOW_MS) return null;
+  return normalizeVideoRating(data.rating);
+}
+
+function canContribute(user: Data | undefined, actorBlock: Data | undefined, targetBlock: Data | undefined) {
+  if (isBilateralBlockActive({ actorBlock, targetBlock })) return false;
+  try {
+    assertPublicMediaConsumptionAccessData(user);
+    return true;
+  } catch (error) {
+    if (!(error instanceof HttpsError)) throw error;
+    return false;
+  }
+}
 
 // Never persist, expose to callers, or use a truncated prefix as a score.
 // Each run rechecks the complete bounded snapshot, including both block paths.
@@ -42,20 +81,9 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
         const item = doc.data();
         if (item.ownerUid !== ownerUid || item.id !== doc.id || item.visibility !== 'PUBLIC') continue;
         const publication = (await tx.get(user.collection(kind + '_publications').doc(doc.id))).data();
-        if (!publication || publication.ownerUid !== ownerUid || publication[kind + 'Id'] !== doc.id ||
-            !isCurrentPublicMediaAssetExposure({
-              allowedVisibilities: ['PUBLIC'],
-              publicMedia: item, publication, ownerExposureAllowed: exposure.allowed, nowMs: now,
-            })) continue;
-        const enabled = kind === 'photo'
-          ? item.reactionsEnabled === true && publication.reactionsEnabled === true
-          : item.ratingsEnabled === true && normalizeVideoPublicationSettings(publication).ratingsEnabled;
-        if (!enabled) continue;
-        const version = item.assetVersion ?? item.publishedAt;
-        if (!Number.isSafeInteger(version) || version <= 0 ||
-            version !== (publication.assetVersion ?? publication.publishedAt)) {
-          return { status: 'unverified_asset' };
-        }
+        const version = currentVersion(ownerUid, kind, doc.id, item, publication, now);
+        if (version === undefined) continue;
+        if (version === null) return { status: 'unverified_asset' };
         const votes = await tx.get(doc.ref.collection('ratings').limit(MAX_VOTES - scanned + 1));
         scanned += votes.size;
         if (scanned > MAX_VOTES) return { status: 'vote_limit' };
@@ -68,8 +96,7 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
             unversioned++;
             continue;
           }
-          if (data.assetVersion !== version || !Number.isSafeInteger(data.createdAt) ||
-              data.createdAt < version || data.createdAt > now || now - data.createdAt >= WINDOW_MS) continue;
+          if (currentVote(data, uid, version, now) === null) continue;
           const items = rows.get(uid) ?? new Map<string, number>();
           items.set(kind + '/' + doc.id, rating);
           rows.set(uid, items);
@@ -85,16 +112,7 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
       const docs = await tx.getAll(...refs);
       actors.forEach((uid, i) => {
         const offset = i * 3;
-        if (isBilateralBlockActive({
-          actorBlock: docs[offset + 1].data(), targetBlock: docs[offset + 2].data(),
-        })) {
-          rows.delete(uid);
-          return;
-        }
-        try {
-          assertPublicMediaConsumptionAccessData(docs[offset].data());
-        } catch (error) {
-          if (!(error instanceof HttpsError)) throw error;
+        if (!canContribute(docs[offset].data(), docs[offset + 1].data(), docs[offset + 2].data())) {
           rows.delete(uid);
         }
       });
@@ -106,12 +124,134 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
   }, { readOnly: true });
 }
 
+// An observation cohort starts empty. Store only bounded item references and
+// derived units in a server-private projection. Never trust event values.
+// Recheck the least recently checked actor too, so quiet actors rotate out.
+const MAX_ACTOR_ITEMS = 8;
+
+export async function reconcileAuthorRatings(db: Firestore, ownerUid: string, change?: RatingChange) {
+  if (!validId(ownerUid) || (change && (!validId(change.actorUid) || change.actorUid === ownerUid ||
+      !validId(change.itemId) || !['photo', 'video'].includes(change.kind)))) {
+    return { status: 'ineligible' };
+  }
+  const user = db.collection('users').doc(ownerUid);
+  const profile = db.collection('public_profiles').doc(ownerUid);
+  const rollup = user.collection('author_rating_observations').doc('v1');
+  const actors = rollup.collection('contributors');
+  return db.runTransaction(async tx => {
+    const [owner, parent, totals] = await tx.getAll(user, profile, rollup);
+    const now = Date.now();
+    const exposure = evaluatePublicMediaOwnerExposure({
+      publicProfile: parent.data(),
+      canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
+      viewerBlocked: false, nowMs: now,
+    });
+    if (!exposure.allowed) return { status: 'ineligible' };
+    const oldest = await tx.get(actors.orderBy('checkedAt').limit(1));
+    const pending = new Map<string, Data>();
+    for (const doc of oldest.docs) pending.set(doc.id, doc.data());
+    let reads = 3 + oldest.size;
+    if (change && !pending.has(change.actorUid)) {
+      const snapshot = await tx.get(actors.doc(change.actorUid));
+      reads++;
+      pending.set(change.actorUid, snapshot.data() ?? {});
+    }
+    let photos = totals.get('photos') ?? 0;
+    let videos = totals.get('videos') ?? 0;
+    let overflow = false;
+    // A strictly increasing cursor prevents starvation on equal millisecond timestamps.
+    const checkedAt = Math.max(now, (totals.get('checkedAt') ?? 0) + 1);
+    const updates = new Map<string, Data | null>();
+    for (const [uid, previous] of pending) {
+      if (!validId(uid) || uid === ownerUid) throw new Error('Invalid observer key');
+      photos -= previous.photos ?? 0;
+      videos -= previous.videos ?? 0;
+      const touched = change?.actorUid === uid;
+      if (previous.excludedUntil > now) {
+        overflow = true;
+        updates.set(uid, {
+          checkedAt, excludedUntil: touched ? now + WINDOW_MS : previous.excludedUntil,
+        });
+        continue;
+      }
+      const keys = new Set<string>(previous.keys ?? []);
+      if (change && touched) keys.add(change.kind + '/' + change.itemId);
+      if (!keys.size) {
+        updates.set(uid, null);
+        continue;
+      }
+      if (keys.size > MAX_ACTOR_ITEMS + 1) throw new Error('Invalid observer size');
+      const entries = [...keys].map(key => {
+        const [kind, id] = key.split('/');
+        if ((kind !== 'photo' && kind !== 'video') || !id || !validId(id)) throw new Error('Invalid item');
+        const media = profile.collection('public_' + kind + 's').doc(id);
+        return {
+          key, kind: kind as Kind, id,
+          refs: [media, user.collection(kind + '_publications').doc(id), media.collection('ratings').doc(uid)],
+        };
+      });
+      const refs = [
+        db.collection('users').doc(uid),
+        ...buildBilateralBlockPaths(uid, ownerUid).map(path => db.doc(path)),
+        ...entries.flatMap(entry => entry.refs),
+      ];
+      const docs = await tx.getAll(...refs);
+      reads += refs.length;
+      if (!docs[0].exists) {
+        updates.set(uid, null);
+        continue;
+      }
+      const allowed = canContribute(docs[0].data(), docs[1].data(), docs[2].data());
+      const retained: string[] = [];
+      const items = new Map<string, number>();
+      entries.forEach(({ kind, id, key }, i) => {
+        const offset = 3 + 3 * i;
+        const item = docs[offset].data();
+        const publication = docs[offset + 1].data();
+        const vote = docs[offset + 2].data();
+        const revision = item?.assetVersion ?? item?.publishedAt;
+        if (!Number.isSafeInteger(revision) || revision <= 0) return;
+        const rating = currentVote(vote, uid, revision, now);
+        if (rating === null) return;
+        retained.push(key);
+        if (allowed && currentVersion(ownerUid, kind, id, item, publication, now) === revision) {
+          items.set(key, rating);
+        }
+      });
+      if (retained.length > MAX_ACTOR_ITEMS) {
+        // Never treat an arbitrary prefix as this actor's full opinion.
+        overflow = true;
+        updates.set(uid, { checkedAt, excludedUntil: now + WINDOW_MS });
+        continue;
+      }
+      const units = authorRatingUnits(items);
+      photos += units.photos;
+      videos += units.videos;
+      updates.set(uid, retained.length ? { keys: retained, checkedAt, ...units } : null);
+    }
+    for (const [uid, state] of updates) {
+      if (state) tx.set(actors.doc(uid), state);
+      else tx.delete(actors.doc(uid));
+    }
+    photos = Math.max(0, photos);
+    videos = Math.max(0, videos);
+    if (updates.size) tx.set(rollup, { photos, videos, checkedAt });
+    return {
+      status: 'incremental_sample', reads, rechecked: updates.size,
+      overflow, sampleCredit: authorRatingPoints(photos, videos),
+    };
+  });
+}
+
 // Explicit server opt-in. Never log identifiers or raw errors. A committed
 // product action must not be retried because observation failed.
-export async function observeAuthorRatings(db: Firestore, ownerUid: string): Promise<void> {
+export async function observeAuthorRatings(db: Firestore, ownerUid: string, change?: RatingChange): Promise<void> {
   if (process.env['AUTHOR_RATING_OBSERVATION'] !== 'true') return;
   try {
-    const result = await readAuthorRatingObservation(db, ownerUid);
+    const incremental = process.env['AUTHOR_RATING_INCREMENTAL'] === 'true';
+    const result = incremental
+      ? await reconcileAuthorRatings(db, ownerUid, change)
+      : await readAuthorRatingObservation(db, ownerUid);
     logger.info('author_rating_observation', { mode: 'OBSERVE_ONLY', ...result });
   } catch {
     logger.warn('author_rating_observation_unavailable');

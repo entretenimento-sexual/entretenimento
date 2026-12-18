@@ -22,6 +22,9 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+import {
+  connectFirestoreEmulator, doc, getDocFromServer, getFirestore as clientFirestore, setDoc, terminate,
+} from 'firebase/firestore';
 
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 
@@ -272,22 +275,69 @@ async function run() {
       assert.equal(data.ratingsCount, 1);
       assert.equal(data.ratingAverage, 5);
     }
-    const { readAuthorRatingObservation } = await import(
+    const { readAuthorRatingObservation, reconcileAuthorRatings } = await import(
       '../../functions/lib/media/application/author-rating-observation.service.js'
     );
     const observe = () => readAuthorRatingObservation(db, ownerUid);
     assert.deepEqual(await observe(), {
       status: 'observed', scanned: 1, unversioned: 0, eligibleActors: 1, credit: 0.14,
     });
+    const photoChange = { kind: 'photo', itemId: photoId, actorUid: visitorUid };
+    const update = (change = photoChange) => reconcileAuthorRatings(db, ownerUid, change);
+    const rotate = () => reconcileAuthorRatings(db, ownerUid);
+    const firstSample = await update();
+    assert.equal(firstSample.sampleCredit, 0.14);
+    assert.equal(firstSample.reads, 10);
+    const copies = await Promise.all([update(), update()]);
+    assert.ok(copies.every(row => row.sampleCredit === 0.14 && row.reads === 10));
+    const shadow = ownerUserRef.collection('author_rating_observations').doc('v1');
+    const client = clientFirestore(ownerClient.app);
+    connectFirestoreEmulator(client, HOST, FIRESTORE_PORT);
+    try {
+      for (const ref of [shadow, shadow.collection('contributors').doc(visitorUid)]) {
+        const path = doc(client, ref.path);
+        await assert.rejects(getDocFromServer(path), { code: 'permission-denied' });
+        await assert.rejects(setDoc(path, { photos: 99 }), { code: 'permission-denied' });
+      }
+    } finally {
+      await terminate(client);
+    }
+    const peerUid = 'sample-' + runId;
+    const peer = db.collection('users').doc(peerUid);
+    const peerVote = publicPhotoRef.collection('ratings').doc(peerUid);
+    try {
+      const account = await readDocumentData(visitorUserRef);
+      await peer.set({
+        accountStatus: 'active', profileCompleted: true, acceptedTerms: account.acceptedTerms,
+      });
+      await peerVote.set({ uid: peerUid, rating: 5, createdAt: assetVersion, assetVersion });
+      const peerChange = { ...photoChange, actorUid: peerUid };
+      const twoActors = await update(peerChange);
+      assert.equal(twoActors.sampleCredit, 0.24);
+      assert.equal(twoActors.reads, 17);
+      assert.equal((await observe()).credit, twoActors.sampleCredit);
+      await peer.update({ accountLocked: true });
+      await rotate();
+      assert.equal((await rotate()).sampleCredit, 0.14);
+      await peerVote.delete();
+      assert.equal((await update(peerChange)).sampleCredit, 0.14);
+    } finally {
+      await peerVote.delete();
+      await db.recursiveDelete(peer);
+    }
     const reverse = visitorUserRef.collection('blocks').doc(ownerUid);
     await reverse.set({ isBlocked: true });
     assert.equal((await observe()).credit, 0);
+    assert.equal((await rotate()).sampleCredit, 0);
     await reverse.delete();
+    assert.equal((await rotate()).sampleCredit, 0.14);
     await voteRef.update({ assetVersion: assetVersion - 1 });
     assert.equal((await observe()).credit, 0);
+    assert.equal((await rotate()).sampleCredit, 0);
     await voteRef.update({ assetVersion });
     const changed = await ratePhoto({ ...request, rating: 4 });
     assert.equal((await observe()).credit, 0.076);
+    assert.equal((await update()).sampleCredit, 0.076);
     assert.equal(changed.data.ratingsCount, 1);
     assert.equal(changed.data.ratingAverage, 4);
     assert.equal((await readDocumentData(voteRef)).rating, 4);
@@ -345,6 +395,8 @@ async function run() {
     assert.equal(await readDocumentData(voteRef), null);
     assert.equal((await readDocumentData(publicPhotoRef)).ratingTotal, 0);
     assert.equal((await observe()).credit, 0);
+    assert.equal((await update()).sampleCredit, 0);
+    assert.equal((await update()).sampleCredit, 0);
     const videoId = 'shadow-' + runId;
     const videoRef = db.doc('public_profiles/' + ownerUid + '/public_videos/' + videoId);
     const videoPub = ownerUserRef.collection('video_publications').doc(videoId);
@@ -353,9 +405,14 @@ async function run() {
     await videoRef.set({ ...common, id: videoId, publishedAt: assetVersion });
     const rateVideo = httpsCallable(visitorClient.functions, 'rateVideo');
     await rateVideo({ ownerUid, videoId, rating: 5 });
+    const videoChange = { actorUid: visitorUid, kind: 'video', itemId: videoId };
+    assert.equal((await update(videoChange)).sampleCredit, 0.14);
     assert.equal((await observe()).credit, 0.14);
     await ratePhoto(request);
     assert.equal((await observe()).credit, 0.153);
+    const mixed = await update();
+    assert.equal(mixed.sampleCredit, 0.153);
+    assert.equal(mixed.reads, 13);
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });
@@ -368,6 +425,10 @@ async function run() {
     }
     await overflow.commit();
     assert.deepEqual(await observe(), { status: 'vote_limit' });
+    const limited = await update(videoChange);
+    assert.equal(limited.sampleCredit, 0.14);
+    assert.equal(limited.reads, 13);
+    console.log('✔ observação incremental privada: 10 leituras com uma mídia, 13 com duas, sem varrer os demais votos');
     await db.recursiveDelete(videoRef);
     await videoPub.delete();
     await ratePhoto(remove);

@@ -210,7 +210,9 @@ export const rateVideo = onCall<RateVideoRequest>(
       };
     });
 
-    await observeAuthorRatings(db, ownerUid);
+    await observeAuthorRatings(db, ownerUid, {
+      actorUid: viewerUid, kind: 'video', itemId: videoId,
+    });
     observeMediaTrendScoreShadow({
       mediaType: 'video',
       event: 'rating',

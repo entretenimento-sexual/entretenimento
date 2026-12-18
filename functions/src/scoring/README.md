@@ -1220,3 +1220,49 @@ por tentativa (2 de autor, até 12 mídias, 10 publicações, 21 votos e até
 mínimo adicional. Não extrapolar o resultado para grandes galerias.
 Sem deploy ou ativação da variável. Conferir custo e cobertura antes de
 ampliar o recorte. Para reverter a observação basta desativar a variável.
+
+### R1.5.10 — Consolidação incremental em observação (18/12/2026)
+
+A reconciliação completa de R1.5.9 continua sendo o controle para amostras
+pequenas. Sem AUTHOR_RATING_OBSERVATION=true não há custo adicional.
+Para testar a variante, habilitar também AUTHOR_RATING_INCREMENTAL=true
+no servidor. Desligar só a segunda variável retorna ao controle anterior.
+Não alternar modos tratando os resultados como uma série contínua.
+
+As notas individuais e as permissões continuam nas fontes de R1.5.9.
+Faltava localizar os itens de cada avaliador sem varrer galerias e votos.
+A projeção privada users/{autor}/author_rating_observations/v1 conserva
+somente somas de unidades de foto e vídeo e cursor. Em contributors/{uid}
+ficam referências limitadas aos itens, unidades anteriores e cursor ou
+prazo de exclusão. Nenhuma nota bruta ou score público é gravado.
+Sem permissão nova de cliente. Não usar para acesso, ranking ou cobrança.
+
+Após a escrita, o evento interno identifica autor, avaliador, tipo e item.
+A transação lê o estado atual, revalida IDs, titularidade, conta, bloqueios,
+audiência, moderação, versão, janela e preferências nas mesmas funções do
+controle. Subtrai as unidades anteriores, acrescenta as recalculadas e
+aplica a curva canônica uma vez. Repetição e entrega fora de ordem leem a
+fonte atual. Uma transação concorrente disputa o mesmo resumo do autor.
+A reconciliação de métricas sem voto revisa o participante mais antigo.
+Cada alteração também revisa esse participante se distinto do afetado.
+Retirada, bloqueio e expiração deixam de contar ao revalidar o participante.
+
+Orçamento lógico por tentativa: três documentos iniciais, até um retorno
+da consulta de rotação e mais um participante se necessário. Para cada
+um de até dois participantes, três documentos de acesso e três por item
+(mídia, publicação e voto). Máximo de oito itens por pessoa e uma sentinela
+para o afetado, até 62 leituras e três escritas. A contagem instrumentada
+inclui chaves inexistentes, sem estimar faturamento, índices, custo mínimo
+de consulta vazia ou repetições da transação. Não depende do número total
+de itens do autor ou dos votos de outras pessoas.
+
+Acima do limite individual descartar a contribuição inteira e aguardar
+30 dias sem alteração desse participante. Não calcular sobre um prefixo.
+A amostra inclui só referências observadas após a ativação. Não substitui
+a consulta completa. Votos ausentes, falhas após commit e mudanças de
+permissão de terceiros podem deixar a amostra incompleta ou defasada.
+A rotação depende de novos eventos. O prazo de crédito não é uma política
+de limpeza física. Sem varredura inicial, expurgo automático independente,
+migração ou deploy. Antes de uso fora de emulador, garantir expurgo de
+projeções inativas e após exclusão de contas, recuperação de eventos,
+controle de contenção e medição da cobertura. Não habilitar em produção.
