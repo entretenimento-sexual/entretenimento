@@ -204,6 +204,32 @@ function pass(phase) {
   console.log('PASS ' + phase);
   currentPhase='after: '+phase;
 }
+// SCORING-R1.4.15.2.21: temporary passive transport evidence. Do not
+// wrap fetch or consume its promises: that would affect rejection semantics.
+// Remove this diagnostic once transport attribution is certified.
+function browserResourceKind(request) {
+  const kind=request.resourceType();
+  return ['xhr','fetch','document','preflight'].includes(kind)?kind:'other';
+}
+function summarizeWebKitTransportKinds(errors,requests) {
+  const counts=rows=>rows.reduce((out,row)=>{
+    const kind=row.resourceKind??'other';
+    out[kind]=(out[kind]??0)+1;
+    return out;
+  },{});
+  return {diagnosticOnly:true,requestKinds:counts(requests),errors:errors.map(error=>{
+    const inWindow=row=>row.name===error.name&&row.document===error.document&&
+      row.startMs<=error.atMs&&Number.isFinite(row.endMs)&&Math.abs(row.endMs-error.atMs)<=500;
+    const exact=error.url?requests.filter(row=>inWindow(row)&&row.url===error.url):[];
+    const endpoint=error.endpoint?requests.filter(row=>inWindow(row)&&row.endpoint===error.endpoint):[];
+    return {id:error.id,document:error.document,endpoint:error.endpoint,
+      exactKinds:counts(exact),endpointKinds:counts(endpoint),exactCandidateCount:exact.length,
+      endpointCandidateCount:endpoint.length,
+      exactCandidates:exact.map(row=>({kind:row.resourceKind,terminal:row.terminal,status:row.status,
+        failureCategory:row.failureCategory??null,endDeltaMs:Math.round(row.endMs-error.atMs)}))};
+  })};
+}
+
 // Shared receiver: the isolated positive control exercises the same observer,
 // binding validation and document attribution as the real WebKit scenarios.
 async function attachNativeXhrObservation(page,name,documentNumber,events) {
@@ -230,10 +256,10 @@ async function attachNativeXhrObservation(page,name,documentNumber,events) {
 async function certifyNativeXhrObserver(browser) {
   const origin='http://127.0.0.1:18080';
   const prefix=origin+'/__chat-certification-observer/';
-  const events=[],pageErrors=[];
+  const events=[],pageErrors=[],network=new Map();
   let context,documentNumber=0,stage='context';
   const result={status:'CONTROL_FAILED',documents:0,xhrLoads:0,xhrAborts:0,fetchSuccess:false,
-    distinctDocuments:false,observedEvents:0,syntheticPageErrors:0};
+    distinctDocuments:false,observedEvents:0,syntheticPageErrors:0,transportKinds:{}};
   try {
     context=await browser.newContext({serviceWorkers:'block'});
     await context.route('**/*',async route=>{
@@ -248,6 +274,23 @@ async function certifyNativeXhrObserver(browser) {
     const page=await context.newPage();
     page.on('domcontentloaded',()=>documentNumber++);
     page.on('pageerror',()=>pageErrors.push(true));
+    page.on('request',request=>{
+      if(!['xhr-1','xhr-2','fetch-1'].some(name=>request.url()===prefix+name))return;
+      network.set(request,{path:request.url().slice(prefix.length),
+        kind:browserResourceKind(request),document:documentNumber,status:null,terminal:null});
+    });
+    page.on('response',response=>{
+      const row=network.get(response.request());
+      if(row)row.status=response.status();
+    });
+    page.on('requestfinished',request=>{
+      const row=network.get(request);
+      if(row)row.terminal='finished';
+    });
+    page.on('requestfailed',request=>{
+      const row=network.get(request);
+      if(row)row.terminal='failed';
+    });
     stage='install';
     await attachNativeXhrObservation(page,'xhr-observer-control',()=>documentNumber,events);
     const evidence=(path,terminal,status,doc)=>{
@@ -294,6 +337,17 @@ async function certifyNativeXhrObserver(browser) {
     assert.equal(aborted.token,second.token);
     assert.notEqual(aborted.sequence,second.sequence);
     result.xhrAborts++;
+    stage='transport-kind';
+    await until('WebKit transport kind control',()=>[...network.values()],
+      rows=>rows.length===3&&rows.every(row=>row.terminal!==null),5000);
+    for(const [path,kind,doc] of [['xhr-1','xhr',1],['fetch-1','fetch',1],['xhr-2','xhr',2]]){
+      const rows=[...network.values()].filter(row=>row.path===path);
+      assert.equal(rows.length,1);
+      assert.equal(rows[0].kind,kind);
+      assert.equal(rows[0].document,doc);
+      assert.equal(rows[0].status,200);
+      assert.equal(rows[0].terminal,'finished');
+    }
     stage='isolation';
     assert.equal(events.filter(row=>row.url===prefix+'fetch-1').length,0,'Fetch must not be attributed to XHR');
     assert.equal(events.length,9,'Unexpected or duplicate observer events');
@@ -307,6 +361,7 @@ async function certifyNativeXhrObserver(browser) {
     result.documents=documentNumber;
     result.observedEvents=events.length;
     result.syntheticPageErrors=pageErrors.length;
+    result.transportKinds=Object.fromEntries([...network.values()].map(row=>[row.path,row.kind]));
     await context?.close();
   }
   return result;
@@ -365,7 +420,7 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   page.on('request',request=>{
     const url=new URL(request.url());
     if(browserEngine==='webkit' && url.hostname==='127.0.0.1' && ['15001','18080'].includes(url.port)) {
-      browserNetworkRequests.set(request,{name,url:url.href,endpoint:url.origin+url.pathname,method:request.method(),document:documentNumber,
+      browserNetworkRequests.set(request,{name,url:url.href,endpoint:url.origin+url.pathname,method:request.method(),resourceKind:browserResourceKind(request),document:documentNumber,
         phase:currentPhase,startMs:performance.now(),status:null,endMs:null,terminal:null});
     }
     if(request.isNavigationRequest() && request.resourceType()==='document' && request.frame()===page.mainFrame()) {
@@ -2953,6 +3008,21 @@ try {
     navigations:provenanceNavigations
   },null,2));
   console.log('Browser pageerror provenance '+JSON.stringify({diagnosticOnly:true,counts:classificationCounts,total:classifications.length}));
+  if(browserEngine==='webkit'){
+    const transportEvidence=summarizeWebKitTransportKinds(provenanceErrors,[...browserNetworkRequests.values()]);
+    writeFileSync(resolve(out,'browser-transport-kind-evidence.json'),JSON.stringify(transportEvidence,null,2));
+    const unique=transportEvidence.errors.filter(row=>row.exactCandidateCount===1);
+    const uniqueKinds=unique.reduce((counts,row)=>{
+      const kind=Object.keys(row.exactKinds)[0];
+      counts[kind]=(counts[kind]??0)+1;return counts;
+    },{});
+    console.log('Browser transport kind evidence '+JSON.stringify({
+      diagnosticOnly:true,requestKinds:transportEvidence.requestKinds,errors:transportEvidence.errors.length,
+      uniqueExactCandidates:unique.length,uniqueExactKinds:uniqueKinds,
+      ambiguousExactCandidates:transportEvidence.errors.filter(row=>row.exactCandidateCount>1).length,
+      withoutExactCandidate:transportEvidence.errors.filter(row=>row.exactCandidateCount===0).length
+    }));
+  }
   const xhrEvidence=summarizeNativeXhrEvidence(provenanceErrors,nativeXhrEvents,[...browserNetworkRequests.values()]);
   const signatures=xhrEvidence.reduce((counts,row)=>{
     const key=(row.signature?.nameKind??'other')+':'+(row.signature?.messageKind??'other');
