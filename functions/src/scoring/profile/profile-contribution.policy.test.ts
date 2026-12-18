@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildMediaEngagementScore } from '../media/media-engagement-score';
+import { calculatePublicProfileEngagementScore } from './profile-engagement-score';
 import {
   buildProfileVisitEvent,
   PROFILE_VISIT_DAY_MS,
@@ -183,4 +185,24 @@ test('profile contribution excludes revoked, self, previously credited and out-o
   }
   assert.throws(() => summarizeProfileContribution('', [], [], now));
   assert.throws(() => summarizeProfileContribution(owner, [], [], NaN));
+});
+
+test('photo reactions already affect profile engagement and are not independent author ratings', () => {
+  const photo = { reactionsCount: 0, commentsCount: 0 };
+  const profile = {
+    mediaCount: 1, photosCount: 1, videosCount: 0, viewsCount: 0,
+    uniqueViewersCount: 0, reactionsCount: 0,
+  };
+  const liked = { ...photo, reactionsCount: 1 };
+  assert.ok(buildMediaEngagementScore(liked).engagementScore > buildMediaEngagementScore(photo).engagementScore);
+  assert.equal(calculatePublicProfileEngagementScore(profile), 2);
+  assert.equal(calculatePublicProfileEngagementScore({ ...profile, reactionsCount: liked.reactionsCount }), 4);
+  assert.throws(() => summarize([{ ...sample, kind: 'photo-like' } as unknown as AuthorEvidence]));
+});
+
+test('photo totals and legacy rating aggregates cannot identify an independent participant', () => {
+  const aggregates = { ratingsCount: 5, ratingAverage: 5, commentsCount: 2, reactionsCount: 3 };
+  assert.throws(() => summarize([aggregates as unknown as AuthorEvidence]));
+  assert.throws(() => summarize([{ uid: 'other', createdAt: now } as unknown as AuthorEvidence]));
+  assert.deepEqual(summarize([{ ...sample, alreadyCredited: true }]), summarize());
 });

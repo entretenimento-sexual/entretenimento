@@ -937,3 +937,28 @@ R1.5.1a — Os seis casos passaram em b0991b47, mas o Quality Gate
 A simulação e os testes ficam juntos até existir um consumidor real.
 Ao integrar, extrair a função uma única vez, mantendo os testes.
 Sem exceções na auditoria, exports artificiais ou ativação do ranking.
+
+### R1.5.2 — Origem das avaliações de fotos (18/12/2026)
+
+Na revisão c0fe85fd, photo-rating é uma hipótese da simulação R1.5.1.
+A fórmula de mídia aceita ratingsCount e ratingAverage. A existência
+desses campos não demonstra a existência de avaliações individuais de foto.
+
+- Em functions/src/media/index.ts, rateVideo grava uma nota por avaliador
+  em ratings do vídeo. Não foi localizado um produtor equivalente de fotos.
+- toggle-photo-reaction.handler.ts usa likes por UID, impede autorreação,
+  valida o dono, a audiência e a moderação, e remove o documento ao descurtir.
+  public-profile-media-metrics.ts agrega reações na reconciliação de mídias
+  públicas aprovadas. Creditar likes como avaliações duplicaria o sinal.
+- manage-photo-comment.handler.ts distingue comentários raiz e respostas
+  do autor. Ocultar, restaurar ou excluir uma raiz altera a contagem da
+  foto. O agregado de engajamento do perfil não recebe commentsCount.
+  Comentário não equivale a nota. Não há conversão automática.
+- A média e o total de notas não permitem identificar avaliadores distintos,
+  autointeração, duplicidade ou revogação. Os testes recusam esses agregados
+  e documentos de curtida como evidência individual de nota.
+
+Antes de conectar uma origem, verificar elegibilidade atual do avaliador,
+autoria e publicação pública aprovada, bloqueio bilateral, moderação,
+remoção, retenção e ausência de crédito anterior. Sem leitura de dados
+de usuários, alteração do ranking ou nova função implantável.
