@@ -247,21 +247,21 @@ async function run() {
     const assetVersion = Date.now();
     await publicPhotoRef.update({ assetVersion });
     await publicationRef.set({
-      ownerUid, photoId, assetVersion, isPublished: true, visibility: 'PUBLIC',
+      ownerUid, photoId, assetVersion, isPublished: false, visibility: 'PUBLIC',
       moderationStatus: 'APPROVED', reactionsEnabled: true,
     });
+    // Publication starts inactive. A true-to-false transition schedules recursive cleanup.
     const request = { ownerUid, photoId, assetVersion, action: 'set', rating: 5 };
     const voteRef = publicPhotoRef.collection('ratings').doc(visitorUid);
     await expectCallableFailure(ownerRating, request);
     await expectCallableFailure(ratePhoto, { ...request, rating: 1.5 });
-    await expectCallableFailure(ratePhoto, { ...request, assetVersion: assetVersion - 1 });
-    await publicationRef.update({ isPublished: false });
     await expectCallableFailure(ratePhoto, request);
     await publicationRef.update({ isPublished: true, moderationStatus: 'PENDING' });
     await expectCallableFailure(ratePhoto, request);
     await publicationRef.update({ moderationStatus: 'APPROVED', visibility: 'FRIENDS' });
     await expectCallableFailure(ratePhoto, request);
     await publicationRef.update({ visibility: 'PUBLIC' });
+    await expectCallableFailure(ratePhoto, { ...request, assetVersion: assetVersion - 1 });
     const block = ownerUserRef.collection('blocks').doc(visitorUid);
     await block.set({ isBlocked: true });
     await expectCallableFailure(ratePhoto, request);
@@ -355,6 +355,8 @@ async function run() {
     assert.equal(reply.parentCommentId, rootCommentId);
     assert.equal((await readDocumentData(publicPhotoRef)).commentsCount, 1);
 
+    await ratePhoto(request);
+    assert.equal((await readDocumentData(voteRef)).rating, 5);
     await ownerUserRef.set(
       {
         ageReverification: { status: 'REQUIRED' },
@@ -393,6 +395,13 @@ async function run() {
     assert.equal(restored.data.status, 'VISIBLE');
     assert.equal(restored.data.commentsCount, 1);
 
+    await expectCallableFailure(ratePhoto, read);
+    await publicationRef.update({ isPublished: false });
+    await expectCallableFailure(ratePhoto, request);
+    await waitFor('remoção da foto e da nota após despublicação', async () =>
+      Promise.all([readDocumentData(publicPhotoRef), readDocumentData(voteRef)]),
+    ([photo, vote]) => photo === null && vote === null);
+    console.log('✔ despublicação removeu a árvore de avaliações da foto');
     console.log('✔ usuário sem elegibilidade adulta foi bloqueado na reação');
     console.log('✔ reação elegível alternou estado e contador no backend');
     console.log('✔ comentário respeitou preferência do autor e elegibilidade');
