@@ -53,3 +53,50 @@ describe('DiscoveryProfileScoreUtils / geografia contextual', () => {
     expect(score(null, '', '', { ...noLocation, contextualGeography: { friendUids: new Set(['target']) } })).toEqual(score(null, '', '', noLocation));
   });
 });
+
+describe('DiscoveryProfileScoreUtils / composição', () => {
+  it.each(['constructor', '__proto__', 'desconhecido'])(
+    'usa a contribuição de free para role ou tier desconhecido (%s)',
+    value => {
+      const expected = scoreDiscoveryProfile({ role: 'free' });
+      expect(scoreDiscoveryProfile({ role: value })).toEqual(expected);
+      expect(scoreDiscoveryProfile({ tier: value })).toEqual(expected);
+      expect(Number.isFinite(expected.total)).toBe(true);
+    }
+  );
+
+  it('preserva normalização e precedência de role sobre tier', () => {
+    expect(scoreDiscoveryProfile({ role: ' VIP ', tier: 'free' }).role).toBe(8);
+    expect(scoreDiscoveryProfile({ tier: 'premium' }).role).toBeCloseTo(6.88);
+  });
+
+  it('usa os pesos de all para chaves herdadas recebidas em tempo de execução', () => {
+    for (const mode of ['constructor', '__proto__']) {
+      const context = { mode } as DiscoveryScoreContext;
+      const score = scoreDiscoveryProfile({}, context);
+      expect(score.total).toBe(scoreDiscoveryProfile({}).total);
+      expect(Number.isFinite(score.total)).toBe(true);
+    }
+  });
+
+  const totals = {
+    all: 102, online: 108, nearby: 103, region: 99,
+    recent: 99, trending: 99, compatible: 100,
+  } as const;
+
+  for (const mode of Object.keys(totals) as Array<keyof typeof totals>) {
+    it(`preserva a soma ponderada de ${mode} e o desempate por UID`, () => {
+      const nowMs = 1_700_000_000_000;
+      const score = scoreDiscoveryProfile({
+        uid: 'a', profileCompletenessScore: 100, photoURL: 'avatar.jpg',
+        photosCount: 6, videosCount: 3, distanciaKm: 0, municipio: 'Rio de Janeiro',
+        estado: 'RJ', lastSeen: nowMs, role: 'vip', isOnline: true,
+        compatibilityScore: 1, engagementScore: 100,
+      }, { mode, nowMs, viewerMunicipio: 'Rio de Janeiro', viewerEstado: 'RJ' });
+
+      expect(score.mode).toBe(mode);
+      expect(score.tieBreaker).toBeCloseTo(0.0097, 8);
+      expect(score.total).toBeCloseTo(totals[mode] + 0.0097, 8);
+    });
+  }
+});

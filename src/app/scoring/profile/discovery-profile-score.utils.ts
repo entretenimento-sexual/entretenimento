@@ -426,7 +426,7 @@ function scoreRecency(
 function scoreRole(profile: DiscoveryScoreProfileLike): number {
   const role = normalizeText(profile.role || profile.tier || 'free');
 
-  return ROLE_SCORE[role] ?? ROLE_SCORE['free'];
+  return Object.hasOwn(ROLE_SCORE, role) ? ROLE_SCORE[role] : ROLE_SCORE['free'];
 }
 
 function scoreOnline(profile: DiscoveryScoreProfileLike): number {
@@ -481,7 +481,9 @@ function stableUidTieBreaker(uid: string | null | undefined): number {
 export function getDiscoveryScoreWeights(
   mode: DiscoveryScoreMode = 'all'
 ): DiscoveryScoreWeights {
-  return DISCOVERY_SCORE_PRESETS[mode] ?? DISCOVERY_SCORE_PRESETS.all;
+  return Object.hasOwn(DISCOVERY_SCORE_PRESETS, mode)
+    ? DISCOVERY_SCORE_PRESETS[mode]
+    : DISCOVERY_SCORE_PRESETS.all;
 }
 
 export function scoreDiscoveryProfile<T extends DiscoveryScoreProfileLike>(

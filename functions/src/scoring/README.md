@@ -631,3 +631,18 @@ já enumeradas. API Observable preservada. Teste com gate de escrita e store
 IndexedDB isolado verifica exclusão, isolamento do outro prefixo e nova
 escrita autorizada após purga. Não implica prova da causa do timeout E2E;
 sem alteração de scoring, autorização ou NgRx. CI pendente.
+
+### R1.4.16 — Pontuação finita na descoberta (18/12/2026)
+
+Em 6bedf4f0, Quality Gate 50205820185 e Media E2E 50205820319 aprovados.
+Chat 50205820232 passou em 7/8 após reexecução do Firefox. Pending Read
+50205820192 passou em 4/5. WebKit permanece pendente nos dois fluxos
+(24 e 6 pageerrors). A reexecução não comprova a causa do timeout do Firefox.
+
+A consulta por role, tier e modo deve considerar somente chaves próprias
+dos mapas de pontuação. Antes, constructor e __proto__ podiam produzir
+NaN no total e comprometer a ordenação. Mantidos os padrões existentes
+de free para a contribuição de papel e all para os pesos desconhecidos.
+Esses padrões não concedem acesso nem alteram permissões. Os testes
+cobrem as sete somas ponderadas, incluindo o desempate por UID.
+Sem recalibração de pesos ou alteração dos critérios de certificação.
