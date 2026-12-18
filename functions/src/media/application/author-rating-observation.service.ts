@@ -2,7 +2,10 @@ import type { Firestore } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { evaluateCanonicalOwnerLifecycle } from '../../account_lifecycle/public-owner-exposure.policy';
-import { buildBilateralBlockPaths, isBilateralBlockActive } from '../../friendship/application/bilateral-block-access.policy';
+import {
+  buildBilateralBlockPaths,
+  isBilateralBlockActive,
+} from '../../friendship/application/bilateral-block-access.policy';
 import { calculateAuthorRatingCredit } from '../../scoring/profile/author-rating-credit.policy';
 import { assertPublicMediaConsumptionAccessData } from './public-media-consumption-access.policy';
 import { evaluatePublicMediaOwnerExposure, isCurrentPublicMediaAssetExposure } from './public-media-exposure.policy';

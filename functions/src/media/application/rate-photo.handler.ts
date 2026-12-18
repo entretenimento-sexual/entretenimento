@@ -96,7 +96,8 @@ export const ratePhoto = onCall<Request>(
       if (action === 'read' || (action === 'set' && previous === rating) ||
           (action === 'remove' && previous === null)) {
         return {
-          changed: false, rating: previous, ratingsCount: count, ratingAverage: photo.ratingAverage ?? 0, assetVersion: version,
+          changed: false, rating: previous, ratingsCount: count,
+          ratingAverage: photo.ratingAverage ?? 0, assetVersion: version,
         };
       }
       const aggregate = action === 'set'
