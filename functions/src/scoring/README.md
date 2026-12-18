@@ -754,3 +754,62 @@ O avatar é verificado uma vez por cartão. Permanecem as parcelas de
 os demais contadores de mídia zerados, o ganho conjunto é 12,3553 pontos.
 Eliminar uma das parcelas exigiria uma decisão de recalibração separada.
 Nenhum peso, filtro, permissão ou critério de certificação foi alterado.
+
+### R1.4.20 — Influência do avatar na ordem da descoberta (18/12/2026)
+
+Recomendação para validação: manter o avatar na qualidade (4/17) e
+retirar a parcela de mídia atribuída ao avatar. A fórmula em uso continua
+inalterada. O critério adotado nesta comparação é que um avatar isolado
+não deveria superar uma vantagem de 50 pontos percentuais na compatibilidade
+contextual entre perfis elegíveis, nem uma galeria de seis fotos e três
+vídeos sem audiência. É uma proposta de produto, não uma regra vigente.
+
+#### Como reproduzir a comparação
+
+Executado com scoreDiscoveryProfile de 0e06e4a6 em Node 22.22.1.
+Comparar versões do mesmo cartão com UID fixo para isolar o desempate,
+mesmos dados de perfil, papel free, localização e relógio fixos.
+Usar compatibilidade já composta de 0,40, engajamento zero e nenhuma
+mídia na base. Variar apenas a presença de avatar válido. Para as
+alternativas, manter o resultado calculado de qualidade e substituir
+apenas a mídia por min(peso de mídia, mídia ponderada sem avatar +
+coeficiente × peso de mídia) no cartão com avatar. Conferir o resultado
+de 0,58 contra a função original com e sem galeria.
+
+As quatro primeiras colunas numéricas mostram o ganho do avatar sem
+galeria. A quinta mostra o ganho atual ao adicionar avatar a uma galeria
+existente. A última mede a galeria isolada contra a base sem avatar.
+A galeria tem seis fotos e três vídeos, nove mídias no total e 24 pontos
+de engajamento do servidor (18 por volume e 6 por vídeos, sem audiência).
+
+| Modo | Atual 0,58 | 0,29 | 0,12 | Só qualidade | Avatar com galeria | Só galeria |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| all | 12,36 | 8,30 | 5,92 | 4,24 | 9,28 | 10,40 |
+| online | 10,72 | 7,24 | 5,20 | 3,76 | 8,08 | 9,12 |
+| nearby | 8,62 | 5,72 | 4,02 | 2,82 | 6,42 | 7,36 |
+| region | 9,09 | 6,19 | 4,49 | 3,29 | 6,89 | 7,36 |
+| recent | 9,09 | 6,19 | 4,49 | 3,29 | 6,89 | 7,36 |
+| trending | 9,78 | 6,30 | 4,26 | 2,82 | 7,14 | 14,88 |
+| compatible | 8,62 | 5,72 | 4,02 | 2,82 | 6,42 | 7,36 |
+
+Em cada modo, comparar o cartão com avatar a cartões sem avatar com
+compatibilidade de 0,50 a 1,00 em passos de 0,10, sem galeria. Em 42
+comparações, o cartão menos compatível com avatar vence 38 vezes no
+modelo atual, 37 com 0,29, 31 com 0,12 e 21 apenas com qualidade.
+Com vantagem de 0,50, o perfil mais compatível vence em 1/7 modos nos
+três primeiros cenários e em 7/7 apenas com qualidade. Em all, passa
+de uma desvantagem de 7,3553 pontos para vantagem de 0,7647. A presença
+online vale 6 pontos nesse modo, entre os ganhos de 4,2353 e 12,3553.
+
+#### Consequências e limites
+
+Sem a parcela de avatar, fotos, vídeos e volume atingem juntos no máximo
+0,64 do peso de mídia (0,24 + 0,18 + 0,22). Em all, o teto efetivo de
+mídia cai de 14 para 8,96. Não redistribuir automaticamente a diferença,
+pois isso também alteraria os pontos de perfis sem avatar. A próxima
+comparação deve verificar o efeito desse teto e a ordem dos cartões
+após as regras de sugestões, interesses e visitas.
+
+São cenários sintéticos antes dessas regras. Não estimam a frequência
+de inversões no feed real nem medem preferência dos usuários. Nenhuma
+mudança de elegibilidade, autorização, dados persistidos ou pesos.
