@@ -646,3 +646,66 @@ de free para a contribuição de papel e all para os pesos desconhecidos.
 Esses padrões não concedem acesso nem alteram permissões. Os testes
 cobrem as sete somas ponderadas, incluindo o desempate por UID.
 Sem recalibração de pesos ou alteração dos critérios de certificação.
+
+### R1.4.17 — Sobreposição de sinais na descoberta (18/12/2026)
+
+Base auditada em `7a1d32df`. Quality Gate 50272886505 aprovado (3.946
+testes Angular e 400 de regras). Chat 50272886446 em 7/8 após reexecução
+do Chromium e Pending Read 50272886449 em 4/5. WebKit segue pendente.
+
+#### Caminho dos dados
+
+- `functions/src/discovery/get-public-profiles-page.handler.ts` projeta
+  contagens, engagementScore e profileCompletenessScore. Em finiteNumber,
+  um campo ausente (undefined) vira null e um null explícito vira 0 por
+  Number(null). Verificar essa diferença antes de migrar dados.
+- `src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts`
+  mapeia engagementScore e contagens em toPublicProfileCard, mas omite
+  profileCompletenessScore. Nesse caminho, a qualidade usa os campos do
+  cartão. O tipo PublicProfileCard admitir o campo não comprova seu uso.
+- `src/app/scoring/profile/discovery-profile-score.utils.ts` atribui ao
+  avatar reconhecido 4/17 da qualidade inferida e 0,58 da mídia antes
+  do teto. Em all, sem outras mídias, são 4,2353 + 8,12 pontos.
+  Fotos e vídeos recebem parcelas próprias e afetam o volume agregado.
+  O volume usa max(mediaCount, photosCount + videosCount), sem somar o
+  total aos subtotais. O componente satura em 1, inclusive com avatar,
+  seis fotos e três vídeos. A soma bruta nesse caso é 1,22.
+- `functions/src/scoring/profile/profile-engagement-score.ts` atribui
+  até 20 pontos ao volume e mais 8 aos vídeos, mesmo sem interação.
+  Dez mídias, das quais quatro vídeos, geram 28/100 sem audiência.
+  No modo trending, são 8,4 pontos de engajamento além do componente
+  de mídia. A regra local de contingência só roda sem valor finito.
+  Não se acumulam os dois cálculos de engajamento.
+
+#### Variação no total antes de ordenar
+
+Execução isolada das duas funções puras no Node 22.22.1. Mesmo UID,
+apelido e relógio, sem avatar ou publicações na base, demais sinais
+constantes e zero visualizações, espectadores únicos, reações e curtidas.
+Cada coluna altera apenas o item indicado, atualizando os respectivos
+contadores. Em servidor, recalcular calculatePublicProfileEngagementScore
+na base e no cenário. Em local, omitir o score nos dois. Usar
+scoreDiscoveryProfile e subtrair o total da respectiva base.
+Unidade em pontos, arredondada a três casas.
+
+| Modo | Avatar isolado | 1 foto, servidor | 1 vídeo, servidor | 1 foto, local | 1 vídeo, local |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| all | +12,355 | +1,065 | +1,465 | −1,935 | −1,655 |
+| online | +10,725 | +0,930 | +1,290 | −2,070 | −1,830 |
+| nearby | +8,624 | +0,755 | +1,035 | −1,245 | −1,045 |
+| region | +9,094 | +0,755 | +1,035 | −1,245 | −1,045 |
+| recent | +9,094 | +0,755 | +1,035 | −1,245 | −1,045 |
+| trending | +9,784 | +1,410 | +2,250 | −13,590 | −13,350 |
+| compatible | +8,624 | +0,755 | +1,035 | −1,245 | −1,045 |
+
+Em trending, sem score explícito e sem atividade, o engajamento local
+começa em 0,5 × 30 = 15. A primeira foto leva a 0,02 × 30 = 0,6
+e acrescenta 0,0675 × 12 = 0,81 em mídia. Variação líquida de −13,59.
+Com o cálculo do servidor, a base é zero e a mesma foto acrescenta 1,41.
+A sobreposição é comprovada nas fórmulas. Frequência em produção e
+mudança de posição no feed não foram medidas.
+
+Próxima etapa recomendada: testar o contrato de engagementScore desde
+a projeção até o cartão para campo ausente, null, zero e primeira mídia.
+Verificar também o limite 1, pois o cliente interpreta 1 como máximo
+e 2 como 2%. Preservar pesos, filtros e permissões durante essa análise.
