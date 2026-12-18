@@ -6,15 +6,17 @@ import {
 
 type PublicPhotoSocialInteractionKind = Extract<
   PublicMediaSocialInteractionKind,
-  'reaction' | 'comment'
+  'reaction' | 'comment' | 'rating'
 >;
 
 const ACTION_BY_KIND: Record<PublicPhotoSocialInteractionKind, string> = {
+  rating: 'public-media-rating',
   reaction: 'public-media-reaction',
   comment: 'public-media-comment',
 };
 
 const MESSAGE_BY_KIND: Record<PublicPhotoSocialInteractionKind, string> = {
+  rating: 'Muitas avaliações foram enviadas em pouco tempo.',
   reaction: 'Muitas reações foram enviadas em pouco tempo.',
   comment: 'Muitos comentários foram enviados em pouco tempo.',
 };

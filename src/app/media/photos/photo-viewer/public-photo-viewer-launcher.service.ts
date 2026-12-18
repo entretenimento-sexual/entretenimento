@@ -170,6 +170,8 @@ export class PublicPhotoViewerLauncherService {
       officialMediaContext: item.officialMediaContext ?? null,
       commentsEnabled: item.commentsEnabled ?? false,
       commentsPolicy: item.commentsPolicy ?? 'OFF',
+      visibility: item.visibility,
+      assetVersion: item.assetVersion ?? item.publishedAt,
       reactionsEnabled: item.reactionsEnabled ?? false,
       moderationStatus: item.moderationStatus ?? 'PRIVATE',
     };

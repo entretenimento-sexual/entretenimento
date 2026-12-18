@@ -360,6 +360,42 @@
         }
       </section>
 
+      @if (photoRating$ | async; as panel) {
+        <section class="photo-rating" aria-label="Avaliação da foto" [attr.aria-busy]="panel.busy">
+          <button class="reaction-button" type="button" [attr.aria-expanded]="!!panel.summary"
+            [attr.aria-disabled]="panel.busy" (click)="ratePhoto(panel.summary ? 'close' : 'read')">
+            <span aria-hidden="true">★</span>
+            {{ panel.summary ? 'Fechar avaliações' : (panel.canVote ? 'Avaliar foto' : 'Ver avaliações') }}
+          </button>
+          <span role="status">
+            @if (panel.busy) {
+              Aguarde…
+            } @else if (panel.summary; as summary) {
+              @if (summary.ratingsCount) {
+                Média {{ summary.ratingAverage | number:'1.1-2' }} de 5 · {{ summary.ratingsCount }}
+                {{ summary.ratingsCount === 1 ? 'nota' : 'notas' }}
+              } @else {
+                Nenhuma avaliação
+              }
+              @if (summary.rating) { · Sua nota {{ summary.rating }} }
+            }
+          </span>
+          @if (panel.summary && panel.canVote) {
+            <div role="group" aria-label="Escolha uma nota de 1 a 5">
+              @for (value of ratingValues; track value) {
+                <button type="button" class="reaction-button" [attr.aria-label]="'Nota ' + value + ' de 5'"
+                  [attr.aria-pressed]="panel.summary.rating === value" [attr.aria-disabled]="panel.busy"
+                  (click)="ratePhoto(value)">{{ value }}</button>
+              }
+              @if (panel.summary.rating) {
+                <button type="button" class="reaction-button" [attr.aria-disabled]="panel.busy"
+                  (click)="ratePhoto('remove')">Retirar nota</button>
+              }
+            </div>
+          }
+        </section>
+      }
+
       <section class="reaction-bar" aria-label="Interações da foto">
         <button
           type="button"

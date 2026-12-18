@@ -57,6 +57,8 @@ type PublicPhotoDoc = {
   reactionsCount?: number;
   likesCount?: number;
   commentsCount?: number;
+  ratingsCount?: number;
+  ratingAverage?: number;
   score?: number;
   engagementScore?: number;
   publishedAt?: number;
@@ -75,6 +77,8 @@ function buildNextScore(
   return buildMediaEngagementScore({
     reactionsCount: nextReactionsCount,
     commentsCount: normalizeMediaCount(photo.commentsCount),
+    ratingsCount: photo.ratingsCount,
+    ratingAverage: photo.ratingAverage,
     currentBreakdown: photo.scoreBreakdown,
   });
 }

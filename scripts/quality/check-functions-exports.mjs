@@ -216,6 +216,7 @@ const expectedDeploymentExports = [
   'sweepIncompleteRegistrations',
   'queueHighRiskModerationLegalReview',
   'queuePrivateVideoProcessing',
+  'ratePhoto',
   'rateVideo',
   'reactivateSelfSuspension',
   'reconcileAccountLifecycleBilling',

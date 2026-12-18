@@ -256,6 +256,9 @@ export const replacePublishedPhoto = onCall<ReplacePublishedPhotoRequest>(
           scoreBreakdown,
         });
         tx.update(projectionRef, {
+          ratingsCount: 0,
+          ratingTotal: 0,
+          ratingAverage: 0,
           assetVersion: now,
           updatedAt: now,
           contentSafetyAssessment: safety,

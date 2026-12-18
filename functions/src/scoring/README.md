@@ -962,3 +962,30 @@ Antes de conectar uma origem, verificar elegibilidade atual do avaliador,
 autoria e publicação pública aprovada, bloqueio bilateral, moderação,
 remoção, retenção e ausência de crédito anterior. Sem leitura de dados
 de usuários, alteração do ranking ou nova função implantável.
+
+### R1.5.3 — Notas individuais de fotos (18/12/2026)
+
+A auditoria R1.5.2 não encontrou gravação de nota individual de foto.
+A nova Callable ratePhoto centraliza leitura sob demanda, inclusão,
+alteração e retirada. MediaReactionsService usa o tratamento de erros
+existente e o viewer não abre listeners por item. O acesso exige conta
+autorizada, ausência de bloqueio bilateral, proprietário elegível e
+publicação e projeção públicas aprovadas e consistentes. A preferência
+reactionsEnabled governa também as notas. FRIENDS fica fora desta versão.
+A consulta do dono mostra somente o resumo. App Check segue a configuração
+de mídia e o limite public-media-rating é compartilhado com vídeos.
+
+Uma nota inteira de 1 a 5 por conta, no caminho
+public_profiles/{ownerUid}/public_photos/{photoId}/ratings/{uid}.
+Sem permissão nova de leitura ou escrita direta. A transação usa a revisão
+do ativo, substitui a nota pela diferença e preserva o total ao repetir.
+A troca da imagem zera o agregado. Notas de versões antigas não são lidas
+como vigentes e podem ser sobrescritas pelo mesmo usuário. A limpeza
+recursiva da árvore continua vinculada à despublicação. Não há migração.
+
+O cálculo reutiliza video-rating-aggregate.ts com os nomes existentes,
+sem segunda fórmula. Curtidas e comentários preservam as avaliações.
+Nenhum peso novo no perfil ou descoberta. A atribuição autoral continua
+experimental até verificar revogação, ciclo de vida de contas, cobertura
+e impacto de notas baixas. Não gerar crédito apenas pelo envio de uma nota.
+Sem deploy. A Callable deverá estar disponível antes da liberação do controle.

@@ -1,6 +1,7 @@
 // functions/src/media/index.ts
 export { togglePhotoReaction } from './application/toggle-photo-reaction.handler';
 export { toggleVideoReaction } from './application/toggle-video-reaction.handler';
+export { ratePhoto } from './application/rate-photo.handler';
 export { rateVideo } from './application/rate-video.handler';
 export { reportPhotoContent } from './application/report-photo-content.handler';
 export { reportVideoContent } from './application/report-video-content.handler';

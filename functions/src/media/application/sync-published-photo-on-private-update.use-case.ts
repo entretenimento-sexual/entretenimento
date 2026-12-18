@@ -254,6 +254,9 @@ export async function synchronizePublishedPhotoUpdate(
      * mudando `updatedAt` sem invalidar o acesso ao mesmo arquivo.
      */
     publicPhotoPatch['assetVersion'] = now;
+    publicPhotoPatch['ratingsCount'] = 0;
+    publicPhotoPatch['ratingTotal'] = 0;
+    publicPhotoPatch['ratingAverage'] = 0;
     publicPhotoPatch['moderationStatus'] = moderationStatus;
     publicPhotoPatch['moderationReason'] = null;
     publicPhotoPatch['safetyScore'] = null;

@@ -92,6 +92,9 @@ describe('PhotoViewerComponent mixed-owner safety', () => {
   const reactions = {
     getPhotoLikesCount$: vi.fn(() => of(0)),
     isPhotoLikedByViewer$: vi.fn(() => of(false)),
+    ratePhoto$: vi.fn((_request: unknown) => of({
+      rating: null as number | null, ratingsCount: 0, ratingAverage: 0, assetVersion: 123,
+    })),
     toggleLikePhoto$: vi.fn(() => of({ liked: true })),
   };
   const publicPhotoContinuation = {
@@ -159,6 +162,54 @@ describe('PhotoViewerComponent mixed-owner safety', () => {
   afterEach(() => {
     continuationSubject.complete();
     fixture.destroy();
+  });
+
+  it('lê notas sob demanda, ignora cliques simultâneos e descarta resposta da foto anterior', () => {
+    data.items[0].visibility = 'PUBLIC';
+    data.items[1].visibility = 'PUBLIC';
+    const component = fixture.componentInstance;
+    component.next();
+    component.prev();
+    fixture.detectChanges();
+    const button = () => fixture.nativeElement.querySelector('.photo-rating button') as HTMLButtonElement;
+    expect(reactions.ratePhoto$).not.toHaveBeenCalled();
+    button().click();
+    fixture.detectChanges();
+    expect(reactions.ratePhoto$).toHaveBeenCalledWith(expect.objectContaining({
+      ownerUid: 'owner-a', photoId: 'a-1', action: 'read',
+    }));
+    const pending = new Subject<{ rating: number; ratingsCount: number; ratingAverage: number; assetVersion: number }>();
+    reactions.ratePhoto$.mockReturnValueOnce(pending.asObservable());
+    const vote = fixture.nativeElement.querySelector('[aria-label="Nota 4 de 5"]');
+    vote.click();
+    vote.click();
+    expect(reactions.ratePhoto$).toHaveBeenCalledTimes(2);
+    expect(reactions.ratePhoto$).toHaveBeenLastCalledWith({
+      ownerUid: 'owner-a', photoId: 'a-1', action: 'set', rating: 4, assetVersion: 123,
+    });
+    component.next();
+    pending.next({ rating: 4, ratingsCount: 1, ratingAverage: 4, assetVersion: 123 });
+    fixture.detectChanges();
+    expect(button().getAttribute('aria-expanded')).toBe('false');
+    expect(fixture.nativeElement.textContent).not.toContain('Sua nota');
+    pending.complete();
+  });
+
+  it('não oferece notas em fotos de amigos e reseta a seleção na troca de sessão', () => {
+    data.items[1].visibility = 'PUBLIC';
+    data.items[0].visibility = 'FRIENDS';
+    const component = fixture.componentInstance;
+    component.next();
+    fixture.detectChanges();
+    fixture.nativeElement.querySelector('.photo-rating button').click();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-label="Nota 1 de 5"]')).not.toBeNull();
+    userSubject.next({ uid: 'owner-b', nickname: 'Owner' });
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('[aria-label="Nota 1 de 5"]')).toBeNull();
+    component.prev();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('.photo-rating')).toBeNull();
   });
 
   it('fecha a foto já aberta quando o autor fica indisponível', () => {

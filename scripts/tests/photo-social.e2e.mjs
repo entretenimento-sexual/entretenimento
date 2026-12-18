@@ -241,6 +241,46 @@ async function run() {
         && state.visitor?.nickname === 'Visitante'
     );
 
+    const ratePhoto = httpsCallable(visitorClient.functions, 'ratePhoto');
+    const ownerRating = httpsCallable(ownerClient.functions, 'ratePhoto');
+    const publicationRef = ownerUserRef.collection('photo_publications').doc(photoId);
+    const assetVersion = Date.now();
+    await publicPhotoRef.update({ assetVersion });
+    await publicationRef.set({
+      ownerUid, photoId, assetVersion, isPublished: true, visibility: 'PUBLIC',
+      moderationStatus: 'APPROVED', reactionsEnabled: true,
+    });
+    const request = { ownerUid, photoId, assetVersion, action: 'set', rating: 5 };
+    const voteRef = publicPhotoRef.collection('ratings').doc(visitorUid);
+    await expectCallableFailure(ownerRating, request);
+    await expectCallableFailure(ratePhoto, { ...request, rating: 1.5 });
+    await expectCallableFailure(ratePhoto, { ...request, assetVersion: assetVersion - 1 });
+    await publicationRef.update({ isPublished: false });
+    await expectCallableFailure(ratePhoto, request);
+    await publicationRef.update({ isPublished: true, moderationStatus: 'PENDING' });
+    await expectCallableFailure(ratePhoto, request);
+    await publicationRef.update({ moderationStatus: 'APPROVED', visibility: 'FRIENDS' });
+    await expectCallableFailure(ratePhoto, request);
+    await publicationRef.update({ visibility: 'PUBLIC' });
+    const block = ownerUserRef.collection('blocks').doc(visitorUid);
+    await block.set({ isBlocked: true });
+    await expectCallableFailure(ratePhoto, request);
+    await block.delete();
+    assert.equal(await readDocumentData(voteRef), null);
+    const votes = await Promise.all([ratePhoto(request), ratePhoto(request)]);
+    for (const { data } of votes) {
+      assert.equal(data.ratingsCount, 1);
+      assert.equal(data.ratingAverage, 5);
+    }
+    const changed = await ratePhoto({ ...request, rating: 4 });
+    assert.equal(changed.data.ratingsCount, 1);
+    assert.equal(changed.data.ratingAverage, 4);
+    assert.equal((await readDocumentData(voteRef)).rating, 4);
+    const read = { action: 'read', photoId, ownerUid };
+    assert.equal((await ratePhoto(read)).data.rating, 4);
+    assert.equal((await ownerRating(read)).data.rating, null);
+    assert.equal((await readDocumentData(publicPhotoRef)).ratingTotal, 4);
+
     const firstLike = await togglePhotoReaction({ ownerUid, photoId });
     assert.equal(firstLike.data.liked, true);
     assert.equal(firstLike.data.reactionsCount, 1);
@@ -282,6 +322,14 @@ async function run() {
         state.comment?.status === 'VISIBLE' &&
         state.photo?.commentsCount === 1
     );
+    assert.equal(rootState.photo.ratingsCount, 1);
+    assert.equal(rootState.photo.engagementScore, Math.round(18 * Math.log1p(4 + 3 * 4 / 5)));
+    const remove = { ...read, assetVersion, action: 'remove' };
+    assert.equal((await ratePhoto(remove)).data.ratingsCount, 0);
+    assert.equal((await ratePhoto(remove)).data.ratingsCount, 0);
+    assert.equal(await readDocumentData(voteRef), null);
+    assert.equal((await readDocumentData(publicPhotoRef)).ratingTotal, 0);
+    console.log('✔ notas de foto respeitam publicação, bloqueio, concorrência, alteração e retirada');
     assert.equal(rootState.comment.authorUid, visitorUid);
     assert.equal(rootState.comment.authorNickname, 'Visitante');
 

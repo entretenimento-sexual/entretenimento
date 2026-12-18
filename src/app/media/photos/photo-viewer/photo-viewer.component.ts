@@ -38,10 +38,11 @@ import { RouterModule } from '@angular/router';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { FormControl, ReactiveFormsModule, Validators } from '@angular/forms';
 
-import { BehaviorSubject, EMPTY, Observable, combineLatest, of } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, Subject, combineLatest, of } from 'rxjs';
 import {
   catchError,
   distinctUntilChanged,
+  exhaustMap,
   finalize,
   map,
   shareReplay,
@@ -66,7 +67,7 @@ import { PrivacyDebugLoggerService } from 'src/app/core/services/privacy/privacy
 import { MediaApplicationErrorService } from 'src/app/core/services/media/media-application-error.service';
 import { MediaPhotoCommentsService } from 'src/app/core/services/media/media-photo-comments.service';
 import { MediaPublicationService } from 'src/app/core/services/media/media-publication.service';
-import { MediaReactionsService } from 'src/app/core/services/media/media-reactions.service';
+import { MediaReactionsService, type PhotoRatingRequest, type PhotoRatingSummary } from 'src/app/core/services/media/media-reactions.service';
 import { PublicPhotoContinuationService } from 'src/app/core/services/media/public-photo-continuation.service';
 import { PublicPhotoAccessService } from 'src/app/core/services/media/public-photo-access.service';
 import { PublicVideoPlaybackExposureService } from 'src/app/core/services/media/public-video-playback-exposure.service';
@@ -100,6 +101,8 @@ export interface IProfilePhotoItem {
   path?: string;
   fileName?: string;
   ownerUid?: string;
+  visibility?: IPublicPhotoItem['visibility'];
+  assetVersion?: number;
 
   ownerNickname?: string | null;
   ownerPhotoURL?: string | null;
@@ -295,6 +298,45 @@ export class PhotoViewerComponent {
     distinctUntilChanged(),
     shareReplay({ bufferSize: 1, refCount: true })
   );
+
+  readonly ratingValues = [1, 2, 3, 4, 5] as const;
+  private readonly ratingActions = new Subject<'read' | 'close' | 'remove' | number>();
+  readonly photoRating$ = combineLatest([this.currentPhoto$, this.viewerUid$]).pipe(
+    switchMap(([photo, viewer]) => {
+      const ownerUid = this.resolvePhotoOwnerUid(photo);
+      if (!photo || !viewer || !ownerUid || !this.canReactToPhoto(photo) ||
+          (photo.visibility ?? photo.publication?.visibility) !== 'PUBLIC') return of(null);
+      let summary: PhotoRatingSummary | null = null;
+      const state = (busy: boolean) => ({ busy, summary, canVote: viewer !== ownerUid });
+      return this.ratingActions.pipe(
+        exhaustMap(action => {
+          if (action === 'close') {
+            summary = null;
+            return of(state(false));
+          }
+          if (action !== 'read' && (!summary || viewer === ownerUid)) return EMPTY;
+          const request: PhotoRatingRequest = {
+            ownerUid, photoId: photo.id,
+            assetVersion: summary?.assetVersion ?? photo.assetVersion,
+            ...(typeof action === 'number' ? { action: 'set' as const, rating: action } : { action }),
+          };
+          return this.mediaReactionsService.ratePhoto$(request).pipe(
+            map(result => {
+              summary = result;
+              return state(false);
+            }),
+            startWith(state(true))
+          );
+        }),
+        startWith(state(false))
+      );
+    }),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  ratePhoto(action: 'read' | 'close' | 'remove' | number): void {
+    this.ratingActions.next(action);
+  }
 
   readonly likesCount$: Observable<number> = this.currentPhoto$.pipe(
     switchMap((photo) => {
