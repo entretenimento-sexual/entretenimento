@@ -1032,3 +1032,55 @@ ataques nos dois sentidos e repetição entre itens. Não presumir fraude
 por divergência. Antes de integrar, validar elegibilidade, revogação,
 cobertura e custo de agregação sem leituras por cartão. Nenhum segundo
 motor, export ou listener foi acrescentado.
+
+### R1.5.6 — Apoio, oposição e repetição entre mídias (18/12/2026)
+
+Ensaio OBSERVE_ONLY em media/media-engagement-score.test.ts sobre f1f82a59.
+Amostra sintética de um autor numa janela comum de 30 dias, seguindo R1.5.1.
+A entrada pressupõe apenas votos vigentes de terceiros elegíveis, um por
+UID, tipo, item e versão atual. Os testes simulam a retirada e a perda de
+elegibilidade removendo entradas. Não verificam permissões nem leem dados
+reais. Não há mudança de ranking, perfil, média exibida ou persistência.
+
+As notas 5 e 4 dão 1 e 0,5 de apoio. A nota 3 é neutra. As notas 2 e 1
+dão 0,5 e 1 de oposição. Dividir cada intensidade pelo número de itens
+do autor que o mesmo UID avaliou no mesmo sentido, juntando fotos e vídeos.
+Somar por item para obter apoio P e oposição N. Assim cada UID fornece
+no máximo uma unidade por sentido ao autor, antes da curva de engajamento.
+Contar separadamente as pessoas em cada grupo. O índice de polarização
+é duas vezes o menor grupo entre positivos e negativos, dividido pelo
+total de avaliadores, incluindo neutros. Sem votos o índice é zero.
+É um diagnóstico de divisão de opiniões, sem inferência de fraude.
+
+Comparar duas entradas equivalentes para a parcela bruta das notas na
+fórmula canônica. Apoio isolado usa 15 × P/(P + 5). A segunda multiplica
+esse termo por 1 − 0,20 × N/(N + 5). O parâmetro 5 mantém a escala da
+R1.5.5. O desconto experimental de até 20% atinge somente o apoio bruto,
+antes do logaritmo e arredondamento. Não incide sobre curtidas ou comentários.
+A tabela mede apenas engajamento por item, sem outros sinais.
+
+| Cenário | Apoio isolado | Desconto limitado |
+| --- | ---: | ---: |
+| Dez notas 3 | 0 | 0 |
+| Cinco notas 5 | 39 | 39 |
+| Cinco notas 5 e uma nota 1 | 39 | 38 |
+| Cinco notas 5 e cinco notas 1 | 39 | 37 |
+| Cinco notas 5 e cem notas 1 | 39 | 35 |
+| Cinco notas 5 e dez mil notas 1 | 39 | 35 |
+| Cem notas 5 | 49 | 49 |
+| Dez mil notas 5 | 50 | 50 |
+| Mesmas cinco contas dando 5 em dez itens | 15 | 15 |
+| Cinco contas distintas por item dando 5 em dez itens | 39 | 39 |
+
+A mesma média 3 com dez votos pode representar neutralidade ou divisão
+completa. O desconto preserva parte do apoio mesmo sob oposição extrema,
+mas também favorece uma minoria diante de rejeição legítima. O teto limita
+a promoção artificial sem distinguir contas coordenadas de pessoas
+independentes. O rateio contém repetição, mas dilui também o apoio legítimo
+de quem acompanha o autor. Retirar os outros nove itens faz o primeiro
+voltar de 15 para 39. Um recálculo apenas no item alterado ficaria obsoleto.
+
+Manter ambas as hipóteses fora da produção. Na próxima avaliação, comparar
+o rateio por item com um limite aplicado apenas à contribuição ao perfil.
+Medir estabilidade dos itens, cobertura, custo e revogação antes de integrar.
+Não consultar votos por cartão. Nenhum export, serviço ou adaptador novo.

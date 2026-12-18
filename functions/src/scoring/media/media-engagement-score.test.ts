@@ -119,3 +119,134 @@ describe('rating sensitivity for a single public asset', () => {
     assert.equal(read(), compare(10, 5).bounded.engagementScore);
   });
 });
+
+// R1.5.6 — OBSERVE_ONLY. One synthetic author's current, eligible public
+// assets in one window. A key includes media kind, item and revision.
+describe('individual votes and repeated audiences across photos and videos', () => {
+  type Snapshot = Map<string, Map<string, number>>;
+  const photo = 'photo/1/v1';
+  const video = 'video/1/v1';
+
+  function vote(rows: Snapshot, uid: string, item: string, value: number) {
+    const items = rows.get(uid) ?? new Map<string, number>();
+    items.set(item, value);
+    rows.set(uid, items);
+  }
+
+  function group(rows: Snapshot, prefix: string, size: number, value: number, item = photo) {
+    for (let i = 0; i < size; i++) vote(rows, prefix + i, item, value);
+  }
+
+  function simulate(rows: Snapshot, item = photo) {
+    let support = 0;
+    let opposition = 0;
+    let positive = 0;
+    let negative = 0;
+    let neutral = 0;
+    for (const items of rows.values()) {
+      const rating = items.get(item);
+      if (rating === undefined) continue;
+      if (rating === 3) {
+        neutral++;
+        continue;
+      }
+      // Split each actor's influence across the same author's items of
+      // the same polarity. An unrelated negative cannot dilute support.
+      const sameSide = [...items.values()].filter(value => (value - 3) * (rating - 3) > 0);
+      const share = Math.abs(rating - 3) / (2 * sameSide.length);
+      if (rating > 3) {
+        positive++;
+        support += share;
+      } else {
+        negative++;
+        opposition += share;
+      }
+    }
+    const distinct = positive + neutral + negative;
+    const polarization = distinct ? 2 * Math.min(positive, negative) / distinct : 0;
+    const scale = 5;
+    // Equivalent synthetic inputs only, never a replacement for the displayed average.
+    const measure = (discount: number) => buildMediaEngagementScore({
+      reactionsCount: 0, commentsCount: 0,
+      ratingsCount: scale,
+      ratingAverage: 5 * support / (support + scale) *
+        (1 - discount * opposition / (opposition + scale)),
+    }).engagementScore;
+    return {
+      distinct, positive, neutral, negative, polarization,
+      supportOnly: measure(0), limitedDiscount: measure(0.2),
+    };
+  }
+
+  it('distinguishes neutral votes from a split audience with the same average', () => {
+    const neutral: Snapshot = new Map();
+    group(neutral, 'n', 10, 3);
+    assert.deepEqual(simulate(neutral), {
+      distinct: 10, positive: 0, neutral: 10, negative: 0, polarization: 0,
+      supportOnly: 0, limitedDiscount: 0,
+    });
+    const split: Snapshot = new Map();
+    group(split, 'p', 5, 5);
+    group(split, 'n', 5, 1);
+    assert.deepEqual(simulate(split), {
+      distinct: 10, positive: 5, neutral: 0, negative: 5, polarization: 1,
+      supportOnly: 39, limitedDiscount: 37,
+    });
+  });
+
+  it('bounds both extremes while exposing the residual advantage of independent accounts', () => {
+    for (const [high, low, supportOnly, limitedDiscount] of [
+      [0, 100, 0, 0], [1, 0, 23, 23], [5, 0, 39, 39],
+      [5, 1, 39, 38], [5, 100, 39, 35], [5, 10000, 39, 35],
+      [100, 0, 49, 49], [10000, 0, 50, 50],
+    ] as const) {
+      const rows: Snapshot = new Map();
+      group(rows, 'p', high, 5);
+      group(rows, 'n', low, 1);
+      const result = simulate(rows);
+      assert.equal(result.supportOnly, supportOnly);
+      assert.equal(result.limitedDiscount, limitedDiscount);
+    }
+  });
+
+  it('recalculates on replacement, withdrawal and loss of eligibility', () => {
+    const rows: Snapshot = new Map();
+    group(rows, 'p', 5, 4);
+    assert.equal(simulate(rows).supportOnly, 32);
+    group(rows, 'p', 5, 5);
+    const baseline = simulate(rows);
+    for (let i = 0; i < 100; i++) vote(rows, 'p0', photo, 5);
+    assert.deepEqual(simulate(rows), baseline);
+    vote(rows, 'n', photo, 2);
+    assert.equal(simulate(rows).negative, 1);
+    rows.get('n')?.delete(photo);
+    assert.deepEqual(simulate(rows), baseline);
+    rows.delete('p0');
+    assert.ok(simulate(rows).supportOnly < baseline.supportOnly);
+    vote(rows, 'p0', photo, 5);
+    assert.deepEqual(simulate(rows), baseline);
+  });
+
+  it('distinguishes reused and distinct groups across ten items in both directions', () => {
+    const reused: Snapshot = new Map();
+    const independent: Snapshot = new Map();
+    const items = [photo, video, ...Array.from({ length: 8 }, (_, i) => 'photo/' + (i + 2) + '/v1')];
+    for (const item of items) {
+      group(reused, 'p', 5, 5, item);
+      group(independent, item + '-p', 5, 5, item);
+    }
+    for (const item of items) {
+      assert.equal(simulate(reused, item).supportOnly, 15);
+      assert.equal(simulate(independent, item).supportOnly, 39);
+      assert.equal(simulate(reused, item).limitedDiscount, 15);
+      assert.equal(simulate(independent, item).limitedDiscount, 39);
+      group(independent, 'n', 5, 1, item);
+    }
+    assert.equal(simulate(independent, video).limitedDiscount, 38);
+    for (const item of items.slice(1)) {
+      for (const votes of reused.values()) votes.delete(item);
+    }
+    assert.equal(simulate(reused).supportOnly, 39);
+    assert.equal(simulate(reused, video).distinct, 0);
+  });
+});
