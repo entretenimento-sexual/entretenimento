@@ -1084,3 +1084,43 @@ Manter ambas as hipóteses fora da produção. Na próxima avaliação, comparar
 o rateio por item com um limite aplicado apenas à contribuição ao perfil.
 Medir estabilidade dos itens, cobertura, custo e revogação antes de integrar.
 Não consultar votos por cartão. Nenhum export, serviço ou adaptador novo.
+
+### R1.5.7 — Mérito local e crédito por autor (18/12/2026)
+
+OBSERVE_ONLY sobre 7b33cf48 em media/media-engagement-score.test.ts.
+Mesma entrada sintética elegível da R1.5.6, por autor e janela de 30 dias.
+Na variante local, retirar o divisor entre itens para os dois sentidos.
+As avaliações de outra mídia deixam de alterar o resultado desta. Com
+cinco notas máximas por item, o apoio experimental vale 39 em cada uma
+das dez mídias, mesmo após a retirada das outras nove. Com o rateio
+anterior valia 15 e depois 39. A fórmula vigente produz 50 nessas
+condições. Os números de engajamento não são pontos de perfil.
+
+Para isolar o efeito da repetição, usar nos dois cenários de perfil a
+escala linear da R1.5.1 e o teto experimental de 0,84 por domínio da
+variante mista em all da R1.4.21. Não comparar diretamente com a curva
+de sensibilidade da R1.5.4. Por UID, obter a maior intensidade positiva
+em fotos e a maior em vídeos (5 vale 1, 4 vale 0,5 e demais valem zero).
+Somar por domínio, limitando cada soma a cinco unidades. No cenário
+compartilhado limitar também o total à soma do maior valor de cada UID
+entre os dois domínios. Uma unidade equivale a 0,168 ponto. Recalcular
+a partir dos votos vigentes após troca, retirada ou perda de elegibilidade.
+
+| Cinco notas 5 na foto e cinco no vídeo | Por domínio | Limite compartilhado |
+| --- | ---: | ---: |
+| Cinco UIDs em comum | 1,680 | 0,840 |
+| Três em comum | 1,680 | 1,176 |
+| Nenhum em comum | 1,680 | 1,680 |
+
+Com cem pessoas dando nota máxima em fotos, cinco delas podem avaliar
+um vídeo e elevar o total de 0,84 para 1,68. As outras 95 já cobrem o
+teto de fotos. O limite restringe o total agregado, sem vincular cada
+pessoa a um domínio fixo. Não garante crescimento apenas com novos UIDs.
+Contas coordenadas distintas ainda podem atingir os tetos. O pico também
+favorece uma única nota máxima mesmo entre muitas avaliações fracas.
+
+Não integrar ainda. Comparar pico com média por avaliador e medir a
+saturação com grupos menores, mistos e parcialmente sobrepostos. Este
+ensaio não soma notas a conclusões de vídeo, visitas ou comunidade.
+Nenhum dado real, alteração de produção, leitura por cartão, serviço,
+export ou adaptador novo. O teste anterior continua como controle.

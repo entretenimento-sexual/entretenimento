@@ -137,7 +137,7 @@ describe('individual votes and repeated audiences across photos and videos', () 
     for (let i = 0; i < size; i++) vote(rows, prefix + i, item, value);
   }
 
-  function simulate(rows: Snapshot, item = photo) {
+  function simulate(rows: Snapshot, item = photo, splitAcrossItems = true) {
     let support = 0;
     let opposition = 0;
     let positive = 0;
@@ -152,8 +152,10 @@ describe('individual votes and repeated audiences across photos and videos', () 
       }
       // Split each actor's influence across the same author's items of
       // the same polarity. An unrelated negative cannot dilute support.
-      const sameSide = [...items.values()].filter(value => (value - 3) * (rating - 3) > 0);
-      const share = Math.abs(rating - 3) / (2 * sameSide.length);
+      const divisor = splitAcrossItems
+        ? [...items.values()].filter(value => (value - 3) * (rating - 3) > 0).length
+        : 1;
+      const share = Math.abs(rating - 3) / (2 * divisor);
       if (rating > 3) {
         positive++;
         support += share;
@@ -248,5 +250,91 @@ describe('individual votes and repeated audiences across photos and videos', () 
     }
     assert.equal(simulate(reused).supportOnly, 39);
     assert.equal(simulate(reused, video).distinct, 0);
+  });
+
+  // R1.5.7 — Compare the linear R1.5.1 participation scale in both arms.
+  // Only the shared arm caps repeated positive recognition across domains.
+  function authorCredit(rows: Snapshot) {
+    let photos = 0;
+    let videos = 0;
+    let unique = 0;
+    for (const items of rows.values()) {
+      let photoPeak = 0;
+      let videoPeak = 0;
+      for (const [key, rating] of items) {
+        if (!Number.isInteger(rating) || rating < 1 || rating > 5) throw new Error('Invalid rating');
+        const strength = Math.max(0, (rating - 3) / 2);
+        if (key.startsWith('photo/')) photoPeak = Math.max(photoPeak, strength);
+        else if (key.startsWith('video/')) videoPeak = Math.max(videoPeak, strength);
+        else throw new Error('Unknown media');
+      }
+      photos += photoPeak;
+      videos += videoPeak;
+      unique += Math.max(photoPeak, videoPeak);
+    }
+    const scale = 5;
+    const points = (units: number) => Math.round(840 * units / scale) / 1000;
+    const separate = Math.min(scale, photos) + Math.min(scale, videos);
+    return { perDomain: points(separate), shared: points(Math.min(unique, separate)) };
+  }
+
+  it('keeps local recognition unchanged across ten items and their withdrawal', () => {
+    const rows: Snapshot = new Map();
+    group(rows, 'p', 5, 5);
+    const before = simulate(rows, photo, false);
+    assert.equal(before.supportOnly, 39);
+    const others = [video, ...Array.from({ length: 8 }, (_, i) => 'photo/' + (i + 2) + '/v1')];
+    for (const item of others) group(rows, 'p', 5, 5, item);
+    assert.equal(simulate(rows, photo).supportOnly, 15);
+    assert.deepEqual(simulate(rows, photo, false), before);
+    assert.deepEqual(simulate(rows, video, false), before);
+    assert.deepEqual(authorCredit(rows), { perDomain: 1.68, shared: 0.84 });
+    for (const items of rows.values()) for (const key of others) items.delete(key);
+    assert.deepEqual(simulate(rows, photo, false), before);
+    assert.deepEqual(authorCredit(rows), { perDomain: 0.84, shared: 0.84 });
+  });
+
+  it('distinguishes full, partial and absent overlap at fixed local merit', () => {
+    for (const [overlap, expected] of [[5, 0.84], [3, 1.176], [0, 1.68]] as const) {
+      const rows: Snapshot = new Map();
+      group(rows, 'p', 5, 5);
+      group(rows, 'p', overlap, 5, video);
+      group(rows, 'v', 5 - overlap, 5, video);
+      assert.deepEqual(simulate(rows, photo, false), simulate(rows, video, false));
+      assert.deepEqual(authorCredit(rows), { perDomain: 1.68, shared: expected });
+    }
+  });
+
+  it('recalculates the strongest surviving vote without adding repeats or opposition', () => {
+    const rows: Snapshot = new Map();
+    vote(rows, 'a', photo, 4);
+    vote(rows, 'a', video, 5);
+    group(rows, 'neutral', 10, 3);
+    group(rows, 'negative', 100, 1, video);
+    assert.deepEqual(authorCredit(rows), { perDomain: 0.252, shared: 0.168 });
+    vote(rows, 'a', video, 2);
+    assert.equal(authorCredit(rows).shared, 0.084);
+    vote(rows, 'a', video, 5);
+    rows.get('a')?.delete(video);
+    assert.equal(authorCredit(rows).shared, 0.084);
+    rows.delete('a');
+    assert.deepEqual(authorCredit(rows), { perDomain: 0, shared: 0 });
+  });
+
+  it('keeps the domain ceiling and isolates each author snapshot', () => {
+    const first: Snapshot = new Map();
+    const second: Snapshot = new Map();
+    group(first, 'p', 100, 5);
+    vote(second, 'p0', video, 5);
+    assert.equal(authorCredit(first).shared, 0.84);
+    assert.equal(authorCredit(second).shared, 0.168);
+    // Five of the original hundred can support video while the other
+    // ninety-five still saturate photos. No additional UID is required.
+    group(first, 'p', 5, 5, video);
+    assert.equal(first.size, 100);
+    assert.equal(authorCredit(first).shared, 1.68);
+    group(first, 'v', 100, 5, video);
+    assert.equal(authorCredit(first).shared, 1.68);
+    assert.equal(authorCredit(second).shared, 0.168);
   });
 });
