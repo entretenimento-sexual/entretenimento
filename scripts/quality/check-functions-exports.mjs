@@ -189,6 +189,7 @@ const expectedDeploymentExports = [
   'manageCommunityHighlight',
   'manageCommunityMember',
   'managePhotoPromotionCampaign',
+  'maintainAuthorRatingObservations',
   'markAllNotificationsRead',
   'markNotificationRead',
   'moderateCommunityFeedComment',

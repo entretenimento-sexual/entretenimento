@@ -1,4 +1,4 @@
-import type { DocumentData, Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, Transaction } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { evaluateCanonicalOwnerLifecycle } from '../../account_lifecycle/public-owner-exposure.policy';
@@ -60,68 +60,72 @@ function canContribute(user: Data | undefined, actorBlock: Data | undefined, tar
 // Each run rechecks the complete bounded snapshot, including both block paths.
 export async function readAuthorRatingObservation(db: Firestore, ownerUid: string) {
   if (!validId(ownerUid)) return { status: 'ineligible' };
+  return db.runTransaction(tx => readSnapshot(db, tx, ownerUid, new Map()), { readOnly: true });
+}
+
+// The full read and the repair must use the very same transaction snapshot.
+async function readSnapshot(
+  db: Firestore, tx: Transaction, ownerUid: string, rows: Map<string, Map<string, number>>
+) {
   const user = db.collection('users').doc(ownerUid);
   const profile = db.collection('public_profiles').doc(ownerUid);
-  return db.runTransaction(async tx => {
-    const [owner, parent] = await tx.getAll(user, profile);
-    const now = Date.now();
-    const exposure = evaluatePublicMediaOwnerExposure({
-      publicProfile: parent.data(),
-      canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
-      viewerBlocked: false, nowMs: now,
-    });
-    if (!exposure.allowed) return { status: 'ineligible' };
-    const rows = new Map<string, Map<string, number>>();
-    let scanned = 0;
-    let unversioned = 0;
-    for (const kind of ['photo', 'video'] as const) {
-      const media = await tx.get(profile.collection('public_' + kind + 's').limit(MAX_ITEMS_PER_KIND + 1));
-      if (media.size > MAX_ITEMS_PER_KIND) return { status: 'item_limit' };
-      for (const doc of media.docs) {
-        const item = doc.data();
-        if (item.ownerUid !== ownerUid || item.id !== doc.id || item.visibility !== 'PUBLIC') continue;
-        const publication = (await tx.get(user.collection(kind + '_publications').doc(doc.id))).data();
-        const version = currentVersion(ownerUid, kind, doc.id, item, publication, now);
-        if (version === undefined) continue;
-        if (version === null) return { status: 'unverified_asset' };
-        const votes = await tx.get(doc.ref.collection('ratings').limit(MAX_VOTES - scanned + 1));
-        scanned += votes.size;
-        if (scanned > MAX_VOTES) return { status: 'vote_limit' };
-        for (const vote of votes.docs) {
-          const data = vote.data();
-          const uid = vote.id;
-          const rating = normalizeVideoRating(data.rating);
-          if (!validId(uid) || uid === ownerUid || data.uid !== uid || rating === null) continue;
-          if (data.assetVersion == null) {
-            unversioned++;
-            continue;
-          }
-          if (currentVote(data, uid, version, now) === null) continue;
-          const items = rows.get(uid) ?? new Map<string, number>();
-          items.set(kind + '/' + doc.id, rating);
-          rows.set(uid, items);
+  const [owner, parent] = await tx.getAll(user, profile);
+  const now = Date.now();
+  const exposure = evaluatePublicMediaOwnerExposure({
+    publicProfile: parent.data(),
+    canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
+    viewerBlocked: false, nowMs: now,
+  });
+  if (!exposure.allowed) return { status: 'ineligible' };
+  let scanned = 0;
+  let unversioned = 0;
+  for (const kind of ['photo', 'video'] as const) {
+    const media = await tx.get(profile.collection('public_' + kind + 's').limit(MAX_ITEMS_PER_KIND + 1));
+    if (media.size > MAX_ITEMS_PER_KIND) return { status: 'item_limit' };
+    for (const doc of media.docs) {
+      const item = doc.data();
+      if (item.ownerUid !== ownerUid || item.id !== doc.id || item.visibility !== 'PUBLIC') continue;
+      const publication = (await tx.get(user.collection(kind + '_publications').doc(doc.id))).data();
+      const version = currentVersion(ownerUid, kind, doc.id, item, publication, now);
+      if (version === undefined) continue;
+      if (version === null) return { status: 'unverified_asset' };
+      const votes = await tx.get(doc.ref.collection('ratings').limit(MAX_VOTES - scanned + 1));
+      scanned += votes.size;
+      if (scanned > MAX_VOTES) return { status: 'vote_limit' };
+      for (const vote of votes.docs) {
+        const data = vote.data();
+        const uid = vote.id;
+        const rating = normalizeVideoRating(data.rating);
+        if (!validId(uid) || uid === ownerUid || data.uid !== uid || rating === null) continue;
+        if (data.assetVersion == null) {
+          unversioned++;
+          continue;
         }
+        if (currentVote(data, uid, version, now) === null) continue;
+        const items = rows.get(uid) ?? new Map<string, number>();
+        items.set(kind + '/' + doc.id, rating);
+        rows.set(uid, items);
       }
     }
-    const actors = [...rows.keys()];
-    if (actors.length) {
-      const refs = actors.flatMap(uid => [
-        db.collection('users').doc(uid),
-        ...buildBilateralBlockPaths(uid, ownerUid).map(path => db.doc(path)),
-      ]);
-      const docs = await tx.getAll(...refs);
-      actors.forEach((uid, i) => {
-        const offset = i * 3;
-        if (!canContribute(docs[offset].data(), docs[offset + 1].data(), docs[offset + 2].data())) {
-          rows.delete(uid);
-        }
-      });
-    }
-    return {
-      status: 'observed', scanned, unversioned, eligibleActors: rows.size,
-      credit: calculateAuthorRatingCredit(rows),
-    };
-  }, { readOnly: true });
+  }
+  const actors = [...rows.keys()];
+  if (actors.length) {
+    const refs = actors.flatMap(uid => [
+      db.collection('users').doc(uid),
+      ...buildBilateralBlockPaths(uid, ownerUid).map(path => db.doc(path)),
+    ]);
+    const docs = await tx.getAll(...refs);
+    actors.forEach((uid, i) => {
+      const offset = i * 3;
+      if (!canContribute(docs[offset].data(), docs[offset + 1].data(), docs[offset + 2].data())) {
+        rows.delete(uid);
+      }
+    });
+  }
+  return {
+    status: 'observed', scanned, unversioned, eligibleActors: rows.size,
+    credit: calculateAuthorRatingCredit(rows),
+  };
 }
 
 // An observation cohort starts empty. Store only bounded item references and
@@ -129,7 +133,9 @@ export async function readAuthorRatingObservation(db: Firestore, ownerUid: strin
 // Recheck the least recently checked actor too, so quiet actors rotate out.
 const MAX_ACTOR_ITEMS = 8;
 
-export async function reconcileAuthorRatings(db: Firestore, ownerUid: string, change?: RatingChange) {
+export async function reconcileAuthorRatings(
+  db: Firestore, ownerUid: string, change?: RatingChange, replay = false
+) {
   if (!validId(ownerUid) || (change && (!validId(change.actorUid) || change.actorUid === ownerUid ||
       !validId(change.itemId) || !['photo', 'video'].includes(change.kind)))) {
     return { status: 'ineligible' };
@@ -147,6 +153,7 @@ export async function reconcileAuthorRatings(db: Firestore, ownerUid: string, ch
       viewerBlocked: false, nowMs: now,
     });
     if (!exposure.allowed) return { status: 'ineligible' };
+    if (totals.get('draining')) return { status: 'draining' };
     const oldest = await tx.get(actors.orderBy('checkedAt').limit(1));
     const pending = new Map<string, Data>();
     for (const doc of oldest.docs) pending.set(doc.id, doc.data());
@@ -168,9 +175,15 @@ export async function reconcileAuthorRatings(db: Firestore, ownerUid: string, ch
       videos -= previous.videos ?? 0;
       const touched = change?.actorUid === uid;
       if (previous.excludedUntil > now) {
+        const excluded = await tx.get(db.collection('users').doc(uid));
+        reads++;
+        if (!excluded.exists) {
+          updates.set(uid, null);
+          continue;
+        }
         overflow = true;
         updates.set(uid, {
-          checkedAt, excludedUntil: touched ? now + WINDOW_MS : previous.excludedUntil,
+          checkedAt, excludedUntil: touched && !replay ? now + WINDOW_MS : previous.excludedUntil,
         });
         continue;
       }
@@ -256,4 +269,65 @@ export async function observeAuthorRatings(db: Firestore, ownerUid: string, chan
   } catch {
     logger.warn('author_rating_observation_unavailable');
   }
+}
+
+// Server only. Restore even if the first post-commit notification was lost.
+// Never replace an aggregate using a truncated snapshot or a stale read.
+export async function repairAuthorRatings(db: Firestore, ownerUid: string) {
+  if (!validId(ownerUid)) return 'invalid';
+  const root = db.collection('users').doc(ownerUid).collection('author_rating_observations').doc('v1');
+  const actors = root.collection('contributors');
+  return db.runTransaction(async tx => {
+    const rows = new Map<string, Map<string, number>>();
+    const summary = await tx.get(root);
+    const source = await readSnapshot(db, tx, ownerUid, rows);
+    if (!summary.get('draining') && source.status !== 'observed' && source.status !== 'ineligible') {
+      return source.status;
+    }
+    const previous = await tx.get(actors.limit(MAX_VOTES + 1));
+    if (source.status === 'ineligible' || !rows.size || summary.get('draining')) {
+      // Firestore does not cascade deletes. Drain orphaned children too.
+      for (const doc of previous.docs.slice(0, MAX_VOTES)) tx.delete(doc.ref);
+      if (previous.size > MAX_VOTES) {
+        tx.set(root, { photos: 0, videos: 0, draining: true });
+        return 'draining';
+      }
+      if (summary.get('draining') && source.status !== 'ineligible' && source.status !== 'observed') {
+        tx.delete(root);
+        return 'purged';
+      }
+      if (summary.get('draining') && rows.size) {
+        tx.set(root, { photos: 0, videos: 0, checkedAt: Date.now() });
+        return 'draining';
+      }
+      if (summary.exists) tx.delete(root);
+      return summary.exists || previous.size ? 'purged' : 'empty';
+    }
+    if (previous.size > MAX_VOTES) return 'actor_limit';
+    if ([...rows.values()].some(items => items.size > MAX_ACTOR_ITEMS)) return 'actor_item_limit';
+    const existing = new Map(previous.docs.map(doc => [doc.id, doc]));
+    let photos = 0;
+    let videos = 0;
+    let changed = false;
+    const checkedAt = Date.now();
+    for (const [uid, items] of rows) {
+      const units = authorRatingUnits(items);
+      photos += units.photos;
+      videos += units.videos;
+      const before = existing.get(uid)?.data();
+      existing.delete(uid);
+      const keys = [...items.keys()].sort();
+      if (before && !before.excludedUntil && Number.isSafeInteger(before.checkedAt) &&
+          before.photos === units.photos && before.videos === units.videos &&
+          Array.isArray(before.keys) && JSON.stringify([...before.keys].sort()) === JSON.stringify(keys)) continue;
+      tx.set(actors.doc(uid), { keys, checkedAt, ...units });
+      changed = true;
+    }
+    for (const doc of existing.values()) tx.delete(doc.ref);
+    if (!changed && !existing.size && !summary.get('draining') &&
+        summary.get('photos') === photos && summary.get('videos') === videos &&
+        Number.isSafeInteger(summary.get('checkedAt'))) return 'verified';
+    tx.set(root, { photos, videos, checkedAt });
+    return 'repaired';
+  });
 }

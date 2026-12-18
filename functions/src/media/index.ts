@@ -222,3 +222,5 @@ export {
 
 export { finalizeProfileAvatar } from './application/finalize-profile-avatar.handler';
 export { getProfileAvatar } from './application/get-profile-avatar.handler';
+
+export { maintainAuthorRatingObservations } from './application/author-rating-maintenance.schedule';

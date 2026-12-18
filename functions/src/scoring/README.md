@@ -1266,3 +1266,41 @@ de limpeza física. Sem varredura inicial, expurgo automático independente,
 migração ou deploy. Antes de uso fora de emulador, garantir expurgo de
 projeções inativas e após exclusão de contas, recuperação de eventos,
 controle de contenção e medição da cobertura. Não habilitar em produção.
+
+### R1.5.11 — Recuperação e expurgo automáticos (18/12/2026)
+
+A rotação durante novas interações não atende perfis inativos e não encontra
+o primeiro evento perdido. A rotina interna maintainAuthorRatingObservations
+é agendada a cada hora. Não há endpoint de cliente. Os dois controles da
+R1.5.10 precisam estar ativos no servidor. Sem eles a função retorna antes
+de acessar o Firestore. Desativar a manutenção também suspende a limpeza.
+Sem deploy, alteração de configuração ou migração nesta etapa.
+
+A cada rodada, uma página de até quatro nomes de documento por grupo
+(author_rating_observations, contributors e ratings). Buscar só chaves,
+validar os caminhos exatos e agrupar por autor. Isso permite localizar uma
+subcoleção mesmo quando o documento pai sumiu. O documento privado
+author_rating_maintenance/v1 guarda a última posição de cada página cheia.
+A transação verifica a versão do cursor para impedir regressão por rodadas
+concorrentes. No fim da lista a busca retorna ao início. Os caminhos podem
+conter UIDs e não devem ser expostos nos logs. Uma falha por autor é contada
+e o autor volta a ser considerado na próxima passagem.
+
+A mesma leitura canônica da R1.5.9 é usada dentro da transação de reparo.
+Quando completa, recalcular as unidades por participante, substituir
+divergências, remover contribuições obsoletas e recompor os totais.
+O caminho sem divergência não regrava a projeção. Contas ausentes ou
+inelegíveis e amostras vazias perdem o estado derivado em páginas de até
+20 participantes. O marcador draining suspende deltas durante a limpeza.
+Votos originais não são alterados. O vencimento de 30 dias continua
+contado da criação do voto. A limpeza física depende da passagem do cursor.
+
+Em caso de limite ou versão não verificável, não substituir o resumo por
+um cálculo parcial. Revalidar incrementalmente os eventos encontrados e
+o participante mais antigo. Uma releitura agendada não prolonga a exclusão
+por excesso de itens. Para grandes galerias continua sendo uma amostra,
+sem garantia de equivalência ao histórico completo. O ciclo de varredura
+e seu custo dependem da cardinalidade dos grupos, inclusive notas antigas.
+O orçamento de manutenção é separado do caminho de interação. Validar
+vazão, retenção, custo e cobertura antes de ativar. Sem influência sobre
+ranking, elegibilidade, moderação ou perfil público.

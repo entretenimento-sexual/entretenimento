@@ -98,6 +98,88 @@ function createClientApp(name) {
   return { app, auth, functions };
 }
 
+
+// Keep sweep fixtures isolated from all concurrent product scenarios.
+async function certifyRatingMaintenance(source, ownerUid, visitorUid, photoId, runId) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  const maintenance = await import('../../functions/lib/media/application/author-rating-maintenance.schedule.js');
+  const service = await import('../../functions/lib/media/application/author-rating-observation.service.js');
+  const app = initializeAdminApp({
+    credential: applicationDefault(), projectId: 'demo-rating-' + runId.slice(0, 8),
+  }, 'rating-maintenance-' + runId);
+  const store = getFirestore(app);
+  const owner = store.doc('users/' + ownerUid);
+  const voter = store.doc('users/' + visitorUid);
+  const profile = store.doc('public_profiles/' + ownerUid);
+  const item = profile.collection('public_photos').doc(photoId);
+  const publication = owner.collection('photo_publications').doc(photoId);
+  const vote = item.collection('ratings').doc(visitorUid);
+  const root = owner.collection('author_rating_observations').doc('v1');
+  const actor = root.collection('contributors').doc(visitorUid);
+  const run = async () => {
+    const counts = await maintenance.runAuthorRatingMaintenance(store);
+    assert.equal(counts.failed, undefined);
+    return counts;
+  };
+  try {
+    for (const ref of [owner, voter, profile, item, publication, vote]) {
+      await ref.set((await source.doc(ref.path).get()).data());
+    }
+    // Lost first delivery: no root or contributor exists.
+    assert.equal((await run()).repaired, 1);
+    assert.equal((await root.get()).get('photos'), 1);
+    assert.equal((await run()).verified, 1);
+    await root.update({ photos: 99 });
+    await actor.update({ photos: 77 });
+    await vote.update({ rating: 4 });
+    assert.equal((await run()).repaired, 1);
+    assert.equal((await root.get()).get('photos'), 0.5);
+    assert.equal((await actor.get()).get('photos'), 0.5);
+    await vote.delete();
+    assert.equal((await run()).purged, 1);
+    assert.equal((await root.get()).exists, false);
+    assert.equal((await actor.get()).exists, false);
+
+    const original = (await source.doc(vote.path).get()).data();
+    await vote.set(original);
+    await run();
+    const old = Date.now() - 31 * 86400000;
+    await item.update({ assetVersion: old });
+    await publication.update({ assetVersion: old });
+    await vote.update({ assetVersion: old, createdAt: old + 1 });
+    assert.equal((await run()).purged, 1);
+    assert.equal((await vote.get()).exists, true);
+    await item.update({ assetVersion: original.assetVersion });
+    await publication.update({ assetVersion: original.assetVersion });
+    await vote.set(original);
+    await run();
+    await voter.delete();
+    assert.equal((await run()).purged, 1);
+    await voter.set((await source.doc(voter.path).get()).data());
+    await run();
+    const batch = store.batch();
+    for (let i = 0; i < 21; i++) batch.set(item.collection('ratings').doc('extra' + i), { rating: 1 });
+    await batch.commit();
+    assert.equal(await service.repairAuthorRatings(store, ownerUid), 'vote_limit');
+    assert.equal((await root.get()).get('photos'), 1);
+    await root.delete();
+    await owner.delete();
+    await item.collection('ratings').get().then(snap => Promise.all(snap.docs.map(row => row.ref.delete())));
+    assert.equal((await run()).purged, 1);
+    assert.equal((await actor.get()).exists, false);
+    assert.equal((await item.get()).exists, true);
+    const orphans = Array.from({ length: 5 }, (_, i) =>
+      store.doc('users/absent-' + i + '/author_rating_observations/v1/contributors/old'));
+    await Promise.all(orphans.map(ref => ref.set({ checkedAt: old })));
+    assert.equal((await run()).purged, 4);
+    assert.equal((await run()).purged, 1);
+    assert.ok((await store.getAll(...orphans)).every(doc => !doc.exists));
+    console.log('✔ manutenção autoral recuperou evento perdido, divergência, expiração, exclusão e órfãos');
+  } finally {
+    await deleteAdminApp(app);
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
@@ -282,6 +364,7 @@ async function run() {
     assert.deepEqual(await observe(), {
       status: 'observed', scanned: 1, unversioned: 0, eligibleActors: 1, credit: 0.14,
     });
+    await certifyRatingMaintenance(db, ownerUid, visitorUid, photoId, runId);
     const photoChange = { kind: 'photo', itemId: photoId, actorUid: visitorUid };
     const update = (change = photoChange) => reconcileAuthorRatings(db, ownerUid, change);
     const rotate = () => reconcileAuthorRatings(db, ownerUid);
