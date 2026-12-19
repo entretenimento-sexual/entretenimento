@@ -761,6 +761,8 @@ test('R1.6.7 fractional edits reconcile in different orders without carrying old
   const peers = Array.from({ length: 17 }, (_, i) => 'peer' + i);
   const sync = (uid: string) => state.refresh(uid, input.ratings.get(uid) ?? new Map<string, number>(),
     input.events.filter(event => event.actorUid === uid));
+  for (const event of input.events) sync(event.actorUid);
+  assert.equal(state.score(), flexibleCredit(input), 'initial community snapshot');
   for (let step = 0; step < 1024; step++) {
     const uid = peers[(step * 7) % peers.length];
     const count = step % 9;
