@@ -54,7 +54,7 @@ assert.ok(metrics.overlaps > 1000);
 assert.ok(metrics.groups >= (scenario === 'two-groups' ? 2 : 10));
 
 // Instrument only this experiment. Never return a partial estimate on exhaustion.
-const exhausted = new Error('benchmark budget reached');
+const exhausted = new Error('R1.6.11 benchmark budget reached');
 let peak = loaded;
 let transitions = 0;
 let states = 0;
@@ -67,38 +67,40 @@ function probe(steps, live) {
 
 const begin = performance.now();
 let seed;
-try {
-  const score = state.score(probe);
-  metrics.firstMs = round(performance.now() - begin);
-  peak = Math.max(peak, heap());
-  assert.ok(score > 0 && score <= 2.52);
-  if (scenario === 'two-groups') assert.ok(transitions > 0);
-  const durations = [];
-  const extra = new Map([['photo/a', 5]]);
-  let changed;
-  for (let i = 0; i < 24; i++) {
-    const start = performance.now();
-    const copy = incrementalCredit({ summary, uid: 'extra' });
-    copy.replace('extra', extra, []);
-    const updated = copy.score(i === 0 ? probe : undefined);
-    const elapsed = performance.now() - start;
-    if (i >= 3) durations.push(elapsed);
-    assert.ok(updated >= score);
-    changed ??= updated;
-    assert.equal(updated, changed);
-    peak = Math.max(peak, heap());
-  }
-  durations.sort((a, b) => a - b);
-  metrics.updateP50Ms = round(durations[10]);
-  metrics.updateP95Ms = round(durations[19]);
-  metrics.score = score;
-  metrics.status = 'complete';
-  if (scenario === 'balanced' && count === 16384) seed = { summary, changed };
-} catch (error) {
-  if (error !== exhausted || scenario !== 'skewed') throw error;
-  metrics.status = 'budget-exceeded';
-  metrics.elapsedMs = round(performance.now() - begin);
+const score = state.score(probe);
+metrics.firstMs = round(performance.now() - begin);
+peak = Math.max(peak, heap());
+assert.ok(score > 0 && score <= 2.52);
+if (scenario === 'skewed' || scenario === 'two-groups') {
+  // Mirror the reservations without changing any participation counts.
+  const swap = row => ({ ...row, photo: row.video, video: row.photo });
+  const mirror = { ...swap(summary), shared: summary.shared.map(swap) };
+  const reversed = incrementalCredit({ summary: mirror, uid: 'extra' });
+  assert.equal(reversed.score(probe), score);
+  assert.equal(score, scenario === 'two-groups' ? 2.48 : count === 4096 ? 2.498 : 2.515);
+  metrics.mirrored = true;
 }
+const durations = [];
+const extra = new Map([['photo/a', 5]]);
+let changed;
+for (let i = 0; i < 24; i++) {
+  const start = performance.now();
+  const copy = incrementalCredit({ summary, uid: 'extra' });
+  copy.replace('extra', extra, []);
+  const updated = copy.score(i === 0 ? probe : undefined);
+  const elapsed = performance.now() - start;
+  if (i >= 3) durations.push(elapsed);
+  assert.ok(updated >= score);
+  changed ??= updated;
+  assert.equal(updated, changed);
+  peak = Math.max(peak, heap());
+}
+durations.sort((a, b) => a - b);
+metrics.updateP50Ms = round(durations[10]);
+metrics.updateP95Ms = round(durations[19]);
+metrics.score = score;
+metrics.status = 'complete';
+if (scenario === 'balanced' && count === 16384) seed = { summary, changed };
 Object.assign(metrics, {
   transitions, states, sampledHeapGrowthKiB: Math.round((peak - loaded) / 1024),
   processMaxRssKiB: process.resourceUsage().maxRSS,

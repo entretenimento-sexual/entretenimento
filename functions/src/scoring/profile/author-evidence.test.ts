@@ -310,8 +310,15 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
   let best = points(0, start.photo, start.video, start.movable);
   if (!halves) return best / 1000;
 
-  // For k halves, even the k largest supports cannot beat a perfectly
-  // flexible allocation of their sum. Stop only with a matching witness.
+  // R1.6.11. For k media halves, the k largest supports bound their sum.
+  // Even assigning every movable unit to one domain cannot exceed its cap.
+  // Use all groups for each cap, so this relaxation includes every feasible split.
+  let photoCap = start.photo + start.movable;
+  let videoCap = start.video + start.movable;
+  for (const group of groups) {
+    photoCap += 2 * group.count * (group.photo + group.movable);
+    videoCap += 2 * group.count * (group.video + group.movable);
+  }
   const ordered = [...groups].sort((a, b) => support(b) - support(a) ||
     (a.photo - a.video) - (b.photo - b.video));
   const bounds = [best];
@@ -329,8 +336,10 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
       video += group.video;
       movable += group.movable;
       best = Math.max(best, points(used, photo, video, movable));
-      bounds.push(points(used, start.photo, start.video,
-        movable + (photo - start.photo) + (video - start.video)));
+      const total = photo + video + movable;
+      const minPhoto = Math.max(start.photo, total - videoCap);
+      const minVideo = Math.max(start.video, total - photoCap);
+      bounds.push(points(used, minPhoto, minVideo, total - minPhoto - minVideo));
       left[index]--;
       if (!left[index]) {
         if (index === lo) lo++;
@@ -339,8 +348,28 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
     }
     while (lo < ordered.length && !left[lo]) lo++;
   }
+  if (groups.length === 1 || bounds.every(bound => bound <= best)) return best / 1000;
+
+  // Try a feasible prefix favouring the scarcer domain. This ordering
+  // supplies a lower bound only. Unresolved cases still use exact search.
+  const scarce = photoCap < videoCap ? 'photo' : 'video';
+  const capacity = (row: MediaTicks) => row[scarce] + row.movable;
+  ordered.sort((a, b) => capacity(b) - capacity(a) || support(b) - support(a));
+  let pSum = start.photo;
+  let vSum = start.video;
+  let free = start.movable;
+  let kSum = 0;
+  for (const group of ordered) {
+    for (let i = 0; i < 2 * group.count; i++) {
+      pSum += group.photo;
+      vSum += group.video;
+      free += group.movable;
+      kSum++;
+      if (bounds[kSum] > best) best = Math.max(best, points(kSum, pSum, vSum, free));
+    }
+  }
   const first = bounds.findIndex(bound => bound > best);
-  if (first < 0 || groups.length === 1) return best / 1000;
+  if (first < 0) return best / 1000;
   let last = halves;
   while (bounds[last] <= best) last--;
 

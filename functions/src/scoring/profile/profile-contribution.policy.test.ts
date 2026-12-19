@@ -756,3 +756,40 @@ test('R1.6.9 balancing two equally sized groups reaches the relaxed upper bound'
   }
   assert.equal(state.score(), Math.round(upper * 1000) / 1000);
 });
+
+test('R1.6.11 keep exact search when neither ordering proves the upper bound', () => {
+  const input = audienceInputs(['a'], ['a', 'b'], ['a', 'b']);
+  input.ratings.get('a')?.set('video/b', 4);
+  const state = incrementalCredit();
+  for (const [uid, items] of input.ratings) {
+    state.replace(uid, items, input.events.filter(event => event.actorUid === uid));
+  }
+  let transitions = 0;
+  const score = state.score(steps => { transitions = steps; });
+  assert.ok(transitions > 0);
+  assert.equal(score, flexibleCredit(input));
+  assert.equal(score, 0.28);
+});
+
+test('R1.6.11 asymmetric caps preserve the exhaustive optimum with fixed and shared participants', () => {
+  for (const scarce of ['photo', 'video']) {
+    const common = scarce === 'photo' ? 'video' : 'photo';
+    for (let run = 0; run < 64; run++) {
+      const peers = Array.from({ length: run % 8 + 1 }, (_, i) => 'peer' + i);
+      const input = audienceInputs([], [], [...peers, 'communityOnly']);
+      const state = incrementalCredit();
+      const fixed = new Map([[common + '/fixed', 5]]);
+      input.ratings.set('fixed', fixed);
+      state.replace('fixed', fixed, []);
+      state.replace('communityOnly', new Map(), input.events.filter(event => event.actorUid === 'communityOnly'));
+      for (const [i, uid] of peers.entries()) {
+        const items = new Map([[common + '/a', 4 + (run + i) % 2]]);
+        if (i % 3 === 0) items.set(scarce + '/b', 1 + (run + i) % 5);
+        if (i % 4 === 1) items.set(common + '/c', 3 + (run + i) % 3);
+        input.ratings.set(uid, items);
+        state.replace(uid, items, input.events.filter(event => event.actorUid === uid));
+      }
+      assert.equal(state.score(), flexibleCredit(input), scarce + ' ' + run);
+    }
+  }
+});

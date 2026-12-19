@@ -1822,3 +1822,41 @@ No emulador, carregar o resumo equilibrado de 16.384 pessoas e medir
 do custo preparação, escritas de origem, verificação e limpeza. A base
 sintética inicial não grava 16.384 documentos. Não extrapolar esses
 tempos para produção nem inferir preço a partir das operações lógicas.
+
+### R1.6.11 — Limites por mídia em distribuições assimétricas (OBSERVE_ONLY)
+
+Na R1.6.10, 4.096 e 16.384 pessoas com avaliações concentradas em
+fotos excederam o orçamento de estados. Na R1.6.11, todos os cinco
+cenários precisam concluir. Atingir o limite reprova o ensaio. Mantidos
+os mesmos geradores, 50 mil estados, quatro milhões de transições e
+as regras de crédito. Executar npm run test:community:e2e.
+
+Para cada quantidade de meias unidades destinadas à mídia, manter o
+limite T dado pelos maiores apoios disponíveis. Calcular também F e V,
+os máximos de foto e vídeo com todos os grupos e toda a parcela móvel
+atribuída à respectiva mídia. Esses máximos são limites independentes.
+Com total T, a reserva mínima de foto passa a ser o maior valor entre
+a reserva fixa e T − V. Aplicar a regra simétrica ao vídeo. O teto
+continua válido porque qualquer distribuição com soma menor pode ser
+completada até T dentro desses máximos relaxados, sem reduzir nenhuma
+das duas parcelas. A curva de comunidade fica fixa para essa quantidade
+de meias unidades.
+
+Se a primeira ordenação não certificar o máximo, testar uma segunda
+ordenação dando preferência ao domínio com menor capacidade. Só aceitar
+o encerramento quando uma alocação viável atingir o limite na precisão
+canônica. Caso contrário, manter a programação dinâmica exata para os
+estados que ainda podem melhorar o resultado. Não alterar pesos, notas,
+unidades de apoio, resumo persistido ou critérios de elegibilidade.
+
+Os testes comparam 128 públicos assimétricos pequenos com a busca
+exaustiva e exigem a busca complementar em um caso de duas pessoas.
+Nos dois cenários concentrados e no de dois grupos, trocar as reservas
+de foto e vídeo deve preservar a pontuação. A simetria é do ensaio
+autoral e não implica pesos idênticos na descoberta pública. A medição
+de heap inclui essa verificação adicional. O tempo do primeiro cálculo
+e os percentis das atualizações não a incluem.
+
+O pior caso da programação dinâmica segue dependente da diversidade
+dos estados. Aprovação desses públicos sintéticos não garante tempo
+máximo para qualquer distribuição ou autorização para uso em produção.

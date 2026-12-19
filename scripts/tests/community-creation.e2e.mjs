@@ -465,7 +465,7 @@ async function certifyCreditTransactions(db) {
     // snapshots can seed the emulator. No partial result is persisted.
     const script = fileURLToPath(new URL('./author-credit-stress.mjs', import.meta.url));
     let large;
-    let fallbackMeasured = false;
+    let mirrored = 0;
     for (const [scenario, count] of [
       ['balanced', 4096], ['balanced', 16384], ['two-groups', 2048],
       ['skewed', 4096], ['skewed', 16384],
@@ -474,14 +474,13 @@ async function certifyCreditTransactions(db) {
         ['--expose-gc', script, scenario, String(count)],
         { encoding: 'utf8', timeout: 90000 }));
       console.log('[SCORING-R1.6.10] sample', JSON.stringify(metrics));
-      if (metrics.status === 'complete' && metrics.transitions > 0) fallbackMeasured = true;
-      if (metrics.status !== 'complete') {
-        assert.equal(scenario, 'skewed');
-        assert.equal(seed, undefined);
-      }
+      assert.equal(metrics.status, 'complete');
+      if (metrics.mirrored) mirrored++;
       if (seed) large = seed;
     }
-    assert.ok(large && fallbackMeasured);
+    assert.ok(large);
+    assert.equal(mirrored, 3);
+    console.log('[SCORING-R1.6.11] PASS five complete workloads and three mirrored controls');
     // Bootstrap the aggregate only. The new voter has no prior row.
     uids.push('extra');
     await root.set(large.summary);
