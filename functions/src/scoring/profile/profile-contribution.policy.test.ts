@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { calculateAuthorRatingCredit } from './author-rating-credit.policy';
 import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
 import { now, owner, responseEvidence, summarizeAuthorship, thread, validUid } from './author-evidence.test';
 import type { AuthorEvidence } from './author-evidence.test';
@@ -272,4 +273,58 @@ test('R1.6.2 already represented participants consume the same cap across groups
   assert.equal(summarizeAuthorship(owner, events, now, prior).community, 0.2);
   prior.add(events[4].eventId);
   assert.equal(summarizeAuthorship(owner, events, now, prior).community, 0);
+});
+
+// R1.6.3 OBSERVE_ONLY. R1.4.21 mixed scenario in all. Keep rating points
+// separate from video completions and do not add a second photo signal.
+function simulateAudience(photos: string[], videos: string[], replies: string[]) {
+  const ratings = new Map<string, Map<string, number>>();
+  function rate(uid: string, key: string) {
+    const items = ratings.get(uid) ?? new Map<string, number>();
+    items.set(key, 5);
+    ratings.set(uid, items);
+  }
+  photos.forEach(uid => rate(uid, 'photo/a'));
+  videos.forEach(uid => rate(uid, 'video/b'));
+  const events = replies.flatMap((uid, i) =>
+    responseEvidence(thread('comment', uid, 'group' + i), owner, now));
+  const media = calculateAuthorRatingCredit(ratings);
+  const community = 0.84 * summarize(events).authorship.community;
+  return {
+    people: new Set([...ratings.keys(), ...events.map(e => e.actorUid)]).size,
+    media, community, additional: Math.round((media + community) * 1000) / 1000,
+  };
+}
+
+test('R1.6.3 identical action counts can conceal concentrated audiences', () => {
+  const group = (prefix: string) => Array.from({ length: 5 }, (_, i) => prefix + i);
+  const a = group('a');
+  const b = group('b');
+  const c = group('c');
+  assert.deepEqual(simulateAudience(a, a, a), { people: 5, media: 0.56, community: 0.84, additional: 1.4 });
+  assert.deepEqual(simulateAudience(a, a, b), { people: 10, media: 0.56, community: 0.84, additional: 1.4 });
+  assert.deepEqual(simulateAudience(a, b, a), { people: 10, media: 0.84, community: 0.84, additional: 1.68 });
+  assert.deepEqual(simulateAudience(a, b, c), { people: 15, media: 0.84, community: 0.84, additional: 1.68 });
+  assert.deepEqual(simulateAudience(a, [], []), { people: 5, media: 0.42, community: 0, additional: 0.42 });
+  assert.deepEqual(simulateAudience([], a, []), simulateAudience(a, [], []));
+  assert.equal(simulateAudience([], [], a).additional, 0.84);
+});
+
+test('R1.6.3 repetition does not simulate new people, independent actions still accumulate', () => {
+  const one = ['peer'];
+  const repeated = Array.from({ length: 100 }, () => 'peer');
+  const single = simulateAudience(one, one, one);
+  assert.equal(single.additional, 0.321);
+  assert.deepEqual(simulateAudience(repeated, repeated, repeated), single);
+  assert.equal(simulateAudience(['a', 'b'], ['c', 'd'], ['e']).additional, 0.648);
+  assert.equal(simulateAudience([], [], []).additional, 0);
+});
+
+test('R1.6.3 profile controls isolate publishing volume from audience and authorship', () => {
+  const engagement = (photosCount: number, videosCount: number) =>
+    calculatePublicProfileEngagementScore({
+      mediaCount: photosCount + videosCount, photosCount, videosCount,
+      viewsCount: 0, uniqueViewersCount: 0, reactionsCount: 0,
+    });
+  assert.deepEqual([engagement(0, 0), engagement(1, 1), engagement(6, 3)], [0, 6, 24]);
 });

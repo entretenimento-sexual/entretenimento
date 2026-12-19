@@ -1451,3 +1451,61 @@ O emulador simula crédito parcial e integral com os caminhos dos documentos
 gravados pelas callables. Não existe histórico persistente de créditos neste
 ensaio. O formato da chave não comprova sozinho a origem de um evento.
 A simulação não soma essas frações aos pontos de avaliação da R1.5.
+
+### R1.6.3 — Concentração de público e influência no perfil (OBSERVE_ONLY)
+
+Simulação sintética em profile/profile-contribution.policy.test.ts e
+src/app/scoring/profile/discovery-profile-score.utils.spec.ts. Os testes
+separam o ganho atual do cartão em all da hipótese de crédito adicional.
+As parcelas abaixo não são gravadas nem consumidas pela descoberta.
+
+#### Público e mérito individual
+
+Cada participante de mídia avalia com nota 5 um único item por domínio.
+Aplicar calculateAuthorRatingCredit uma vez ao conjunto das avaliações,
+sem somar conclusões de vídeo, curtidas ou outra parcela pelas fotos.
+Cada interlocutor responde uma vez ao autor em comunidade elegível.
+Multiplicar a fração comunitária da R1.6.2 por 0,84, teto experimental
+da variante mista em all. A, B e C são grupos disjuntos de cinco contas.
+
+| Foto | Vídeo | Comunidade | Pessoas distintas | Mídia | Comunidade em pontos | Adicional hipotético |
+| --- | --- | --- | ---: | ---: | ---: | ---: |
+| A | — | — | 5 | 0,420 | 0 | 0,420 |
+| — | A | — | 5 | 0,420 | 0 | 0,420 |
+| — | — | A | 5 | 0 | 0,840 | 0,840 |
+| A | A | A | 5 | 0,560 | 0,840 | 1,400 |
+| A | A | B | 10 | 0,560 | 0,840 | 1,400 |
+| A | B | A | 10 | 0,840 | 0,840 | 1,680 |
+| A | B | C | 15 | 0,840 | 0,840 | 1,680 |
+
+Com 15 ações, cinco pessoas alcançam 83,3% do resultado de quinze.
+A mídia já reparte apoio por avaliador. O cálculo é insensível à
+sobreposição entre avaliadores e interlocutores. Redistribuir as mesmas
+dez pessoas entre os domínios muda o resultado em 0,280. Uma única
+pessoa nos três domínios rende 0,321 mesmo com cem repetições por
+domínio. Cinco pessoas com uma ação cada, distribuídas em 2/2/1,
+rendem 0,648. Mais ações legítimas e coordenação artificial podem gerar
+o mesmo padrão. Esses exemplos não permitem concluir fraude.
+
+#### Controle do perfil
+
+Mesmo cartão e relógio em all, variando somente avatar e galeria.
+Zerar visualizações, espectadores e reações para isolar publicação.
+Comparar diferenças no total contra o cartão sem avatar e sem mídia.
+
+| Controle | Engajamento do servidor | Ganho em all |
+| --- | ---: | ---: |
+| Uma foto e um vídeo | 6 | 2,530 |
+| Seis fotos e três vídeos | 24 | 10,400 |
+| Só avatar | 0 | 12,355 |
+
+Mesmo somando ao primeiro controle o limite teórico de 2,520 da
+hipótese autoral, o ganho de 5,050 fica abaixo de 10,400. Este é um
+teste de limite, sem simular que uma audiência real geraria zero
+visualizações. O avatar participa da qualidade e da mídia no cartão
+atual. Não extrapolar para outros modos ou somar ganhos isolados,
+pois há saturação. Não houve recalibração.
+
+Próximo controle proposto: manter fixas as ações e os públicos acima e
+comparar a curva comunitária linear com uma curva gradual, separando o
+efeito da saturação do efeito de compartilhar um limite por pessoa.

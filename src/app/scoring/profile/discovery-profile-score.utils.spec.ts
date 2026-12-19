@@ -163,3 +163,25 @@ describe('DiscoveryProfileScoreUtils / qualidade do cartão público', () => {
     }
   });
 });
+
+describe('R1.6.3 / sensibilidade do perfil em all', () => {
+  it('mede o efeito da galeria e do avatar antes da hipótese de autoria', () => {
+    const context = { mode: 'all', nowMs: 1_700_000_000_000 } as const;
+    const base = { uid: 'target', nickname: 'Ana', role: 'free' };
+    const initial = scoreDiscoveryProfile(base, context).total;
+    // Controles sem audiência de profile-contribution.policy.test.ts.
+    const gain = (photosCount: number, videosCount: number, engagementScore: number, photoURL = '') =>
+      scoreDiscoveryProfile({
+        ...base, photosCount, videosCount, mediaCount: photosCount + videosCount, engagementScore, photoURL,
+      }, context).total - initial;
+    const pair = gain(1, 1, 6);
+    const gallery = gain(6, 3, 24);
+    const avatar = gain(0, 0, 0, 'avatar.jpg');
+    expect(pair).toBeCloseTo(2.53, 8);
+    expect(gallery).toBeCloseTo(10.4, 8);
+    expect(avatar).toBeCloseTo(12.36, 2);
+    // Limite superior teórico da parcela autoral mista da R1.4.21.
+    expect(pair + 3 * 0.84).toBeLessThan(gallery);
+    expect(gallery).toBeLessThan(avatar);
+  });
+});
