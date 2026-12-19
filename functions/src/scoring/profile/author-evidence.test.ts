@@ -49,7 +49,7 @@ function matchesSource(event: AuthorEvidence): boolean {
   }
 }
 
-export function summarizeAuthorship(
+export function collectParticipants(
   ownerUid: string,
   events: readonly AuthorEvidence[],
   nowMs: number,
@@ -85,6 +85,16 @@ export function summarizeAuthorship(
     if (creditedSources.has(event.eventId)) credited[domain].add(event.actorUid);
   }
 
+  return { participants, credited };
+}
+
+export function summarizeAuthorship(
+  ownerUid: string,
+  events: readonly AuthorEvidence[],
+  nowMs: number,
+  creditedSources: ReadonlySet<string> = new Set()
+) {
+  const { participants, credited } = collectParticipants(ownerUid, events, nowMs, creditedSources);
   // Only current eligible sources occupy slots. Apply the cap before subtracting.
   function remaining(domain: keyof typeof participants) {
     const total = Math.min(PARTICIPANTS_PER_DOMAIN, participants[domain].size);

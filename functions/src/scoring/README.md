@@ -1564,3 +1564,55 @@ acima e não identifica contas coordenadas. Próxima comparação: testar
 um limite que preserve o crédito existente e verificar se acrescentar
 uma resposta elegível jamais reduz o total, inclusive com notas mistas,
 remoção, bloqueio e mudanças na ordem de processamento.
+
+### R1.6.5 — Preservação do crédito ao receber respostas (OBSERVE_ONLY)
+
+Referência exaustiva em profile/profile-contribution.policy.test.ts.
+Usar avaliações vigentes de mídias elegíveis e respostas válidas do
+mesmo retrato. Reutilizar a validação de origem, janela e unicidade da
+R1.6.2. Bloqueios simulados excluem os dois tipos de sinal da pessoa.
+
+Para cada pessoa presente nos dois conjuntos com apoio positivo de
+mídia, testar três escolhas. Preservar as unidades de authorRatingUnits,
+usar uma unidade comunitária ou usar metade de cada alternativa. A soma
+por pessoa fica em até uma unidade. Avaliar as combinações pelas curvas
+graduais de R1.6.4 e escolher o maior total, com precisão de milésimos.
+A escolha é conjunta porque as curvas dependem do público de cada domínio.
+Não persistir a alocação nem o maior valor histórico.
+
+Com notas, tempo e elegibilidade fixos, acrescentar uma resposta de um
+avaliador mantém disponível a combinação anterior. Para um novo
+interlocutor, a curva comunitária é crescente. Repetir a pessoa não
+acrescenta unidade. Logo uma resposta adicional não reduz o total.
+A retirada de evidência recalcula o conjunto inteiro.
+
+| Cenário | Proporcional gradual R1.6.4 | Melhor das combinações R1.6.5 |
+| --- | ---: | ---: |
+| Um avaliador de foto e cinco outros interlocutores | 0,560 | 0,560 |
+| Mesmo caso após resposta do avaliador | 0,516 | 0,560 |
+| Cinco pessoas nos três domínios | 0,616 | 0,630 |
+| Cinco avaliadores de ambas as mídias e cinco outros interlocutores | 0,980 | 0,980 |
+| Cinco avaliadores de foto também respondem e cinco outros avaliam vídeo | 0,980 | 0,980 |
+| Quinze pessoas distintas, cinco por domínio | 1,260 | 1,260 |
+
+O ensaio cobre 108 combinações de notas e audiência. Cada mídia pode
+estar ausente ou receber uma nota de 1 a 5, com 0, 5 ou 20 outros
+interlocutores. Também verifica repetição, ordem inversa, bloqueio,
+expiração, revogação e mudança de nota. Com foto 5 e vídeo 1 da mesma
+pessoa, a política de mídia mantém zero apoio. Uma resposta elegível
+dessa pessoa ainda pode valer 0,140. Revogada a resposta, volta a zero.
+
+#### Limites da conclusão
+
+A busca testa três opções discretas e cresce como 3 elevado ao número
+de sobreposições positivas. O teste rejeita mais de oito. Não é um
+algoritmo de produção nem prova de ótimo entre divisões contínuas.
+
+A garantia acima vale para respostas, sem modificar a política de mídia.
+No controle sem comunidade, cinco pessoas dão nota 5 a uma foto e uma
+sexta dá nota 5 a um vídeo. Se a sexta também der 5 à foto, sua unidade
+passa de somente vídeo a metade em cada mídia. A soma cai de 0,560
+para 0,516 por saturação da foto, inclusive em calculateAuthorRatingCredit.
+Esse comportamento independe da escolha comunitária. Próxima prioridade:
+testar a preservação de apoio ao acrescentar nota máxima entre mídias,
+sem ocultar avaliações divergentes nem conservar crédito revogado.

@@ -3,7 +3,7 @@ import test from 'node:test';
 import { authorRatingPoints, authorRatingUnits, calculateAuthorRatingCredit } from './author-rating-credit.policy';
 import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
 import {
-  now, owner, PARTICIPANTS_PER_DOMAIN, responseEvidence, summarizeAuthorship, thread, validUid,
+  collectParticipants, now, owner, PARTICIPANTS_PER_DOMAIN, responseEvidence, summarizeAuthorship, thread, validUid,
 } from './author-evidence.test';
 import type { AuthorEvidence } from './author-evidence.test';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
@@ -427,4 +427,115 @@ test('R1.6.4 proportional sharing can lower total credit after an additional val
   assert.deepEqual(after.separate, { linear: 0.98, gradual: 0.598 });
   assert.ok(after.shared.gradual < before.shared.gradual);
   assert.ok(after.separate.gradual > before.separate.gradual);
+});
+
+// R1.6.5 OBSERVE_ONLY. Exhaustive reference for small snapshots, not a
+// serving algorithm. Use the current eligible set, never a historical peak.
+function bestCurrentCredit(
+  input: ReturnType<typeof audienceInputs>,
+  blocked: ReadonlySet<string> = new Set()
+) {
+  const { participants } = collectParticipants(owner, input.events, now);
+  const replies = participants.community;
+  const uids = new Set([...input.ratings.keys(), ...replies]);
+  let photo = 0;
+  let video = 0;
+  let community = 0;
+  const overlaps: ReturnType<typeof authorRatingUnits>[] = [];
+  for (const uid of [...uids].sort()) {
+    if (uid === owner || blocked.has(uid)) continue;
+    if (!validUid(uid)) throw new Error('Invalid voter');
+    const units = authorRatingUnits(input.ratings.get(uid) ?? new Map<string, number>());
+    if (replies.has(uid)) {
+      if (units.photos + units.videos > 0) overlaps.push(units);
+      else community++;
+    } else {
+      photo += units.photos;
+      video += units.videos;
+    }
+  }
+  if (overlaps.length > 8) throw new Error('Too many overlaps for exhaustive test');
+
+  // Compare integer thousandths, retaining the existing precision of each curve.
+  function best(index: number, photos: number, videos: number, responses: number): number {
+    if (index === overlaps.length) {
+      return Math.round(1000 * (authorRatingPoints(photos, videos) + authorRatingPoints(responses, 0)));
+    }
+    const units = overlaps[index];
+    return Math.max(...[0, 0.5, 1].map(share => best(index + 1,
+      photos + share * units.photos, videos + share * units.videos, responses + (1 - share))));
+  }
+  return best(0, photo, video, community) / 1000;
+}
+
+test('R1.6.5 a new reply preserves the previous allocation even near saturation', () => {
+  const peers = ['a', 'b', 'c', 'd', 'e'];
+  const before = audienceInputs(['voter'], [], peers);
+  const after = audienceInputs(['voter'], [], [...peers, 'voter']);
+  assert.equal(bestCurrentCredit(before), 0.56);
+  assert.equal(bestCurrentCredit(after), 0.56);
+  assert.equal(bestCurrentCredit(audienceInputs(['voter'], [], ['voter'])), 0.152);
+  assert.equal(bestCurrentCredit(audienceInputs(peers, peers, peers)), 0.63);
+  assert.equal(bestCurrentCredit(audienceInputs(peers, peers, ['f', 'g', 'h', 'i', 'j'])), 0.98);
+  assert.equal(bestCurrentCredit(audienceInputs(peers, ['f', 'g', 'h', 'i', 'j'], peers)), 0.98);
+  assert.equal(bestCurrentCredit(audienceInputs(peers, ['f', 'g', 'h', 'i', 'j'], ['k', 'l', 'm', 'n', 'o'])), 1.26);
+});
+
+test('R1.6.5 every pair of ratings preserves credit on reply, including absent and conflicting votes', () => {
+  for (let photo = 0; photo <= 5; photo++) {
+    for (let video = 0; video <= 5; video++) {
+      for (const size of [0, 5, 20]) {
+        const peers = Array.from({ length: size }, (_, i) => 'peer' + i);
+        const input = audienceInputs([], [], peers);
+        const votes = new Map<string, number>();
+        if (photo) votes.set('photo/a', photo);
+        if (video) votes.set('video/b', video);
+        input.ratings.set('voter', votes);
+        const before = bestCurrentCredit(input);
+        const [reply] = responseEvidence(thread('post', 'voter'), owner, now);
+        input.events.push(reply);
+        const after = bestCurrentCredit(input);
+        assert.ok(after >= before);
+        input.events.push(reply);
+        assert.equal(bestCurrentCredit(input), after);
+        input.events = input.events.filter(event => event.actorUid !== 'voter');
+        assert.equal(bestCurrentCredit(input), before);
+      }
+    }
+  }
+});
+
+test('R1.6.5 snapshot order, blocks and revocations never retain a stale maximum', () => {
+  const input = audienceInputs(['a', 'b'], ['a', 'c'], ['a', 'b', 'c']);
+  const initial = bestCurrentCredit(input);
+  assert.equal(bestCurrentCredit({
+    ratings: new Map([...input.ratings].reverse().map(([uid, items]) => [uid, new Map([...items].reverse())])),
+    events: [...input.events].reverse(),
+  }), initial);
+  assert.equal(bestCurrentCredit(input, new Set(['a'])), bestCurrentCredit(audienceInputs(['b'], ['c'], ['b', 'c'])));
+  assert.equal(bestCurrentCredit(input, new Set(['a', 'b', 'c'])), 0);
+  assert.equal(bestCurrentCredit(input), initial);
+  const single = audienceInputs(['a'], ['a'], ['a']);
+  assert.equal(bestCurrentCredit(single), 0.156);
+  const [event] = single.events;
+  for (const patch of [
+    { publicAndEligible: false }, { occurredAtMs: now - PRIVATE_VISIT_HISTORY_MAX_AGE_MS },
+  ]) {
+    assert.equal(bestCurrentCredit({ ...single, events: [{ ...event, ...patch }] }), 0.153);
+  }
+  single.ratings.get('a')?.set('video/b', 1);
+  assert.equal(bestCurrentCredit(single), 0.14);
+  single.events = [];
+  assert.equal(bestCurrentCredit(single), 0);
+  single.ratings.get('a')?.delete('video/b');
+  assert.equal(bestCurrentCredit(single), 0.14);
+});
+
+test('R1.6.5 media-only control isolates redistribution when a voter adds another maximum rating', () => {
+  const peers = ['a', 'b', 'c', 'd', 'e'];
+  const before = audienceInputs(peers, ['voter'], []);
+  const after = audienceInputs([...peers, 'voter'], ['voter'], []);
+  assert.equal(bestCurrentCredit(before), 0.56);
+  assert.equal(bestCurrentCredit(after), 0.516);
+  assert.equal(bestCurrentCredit(after), calculateAuthorRatingCredit(after.ratings));
 });
