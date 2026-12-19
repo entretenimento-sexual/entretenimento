@@ -141,13 +141,19 @@ export async function reconcileAuthorRatings(
 ) {
   const replay = Array.isArray(change);
   const events = Array.isArray(change) ? change : change ? [change] : [];
-  if (!validId(ownerUid) || events.length > RATING_REPLAY_BATCH) return { status: 'ineligible' };
+  if (!validId(ownerUid) || events.length > RATING_REPLAY_BATCH) {
+    return { status: 'ineligible', reads: 0, writes: 0 };
+  }
   const requested = new Map<string, Set<string>>();
   for (const event of events) {
-    if (!validId(event.actorUid) || event.actorUid === ownerUid) return { status: 'ineligible' };
+    if (!validId(event.actorUid) || event.actorUid === ownerUid) {
+      return { status: 'ineligible', reads: 0, writes: 0 };
+    }
     const keys = requested.get(event.actorUid) ?? new Set<string>();
     if ('itemId' in event) {
-      if (!validId(event.itemId) || !['photo', 'video'].includes(event.kind)) return { status: 'ineligible' };
+      if (!validId(event.itemId) || !['photo', 'video'].includes(event.kind)) {
+        return { status: 'ineligible', reads: 0, writes: 0 };
+      }
       keys.add(event.kind + '/' + event.itemId);
     }
     requested.set(event.actorUid, keys);
@@ -164,8 +170,8 @@ export async function reconcileAuthorRatings(
       canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
       viewerBlocked: false, nowMs: now,
     });
-    if (!exposure.allowed) return { status: 'ineligible' };
-    if (totals.get('draining')) return { status: 'draining' };
+    if (!exposure.allowed) return { status: 'ineligible', reads: 3, writes: 0 };
+    if (totals.get('draining')) return { status: 'draining', reads: 3, writes: 0 };
     const oldest = await tx.get(actors.orderBy('checkedAt').limit(1));
     const pending = new Map<string, Data>();
     for (const doc of oldest.docs) pending.set(doc.id, doc.data());
