@@ -1616,3 +1616,52 @@ para 0,516 por saturação da foto, inclusive em calculateAuthorRatingCredit.
 Esse comportamento independe da escolha comunitária. Próxima prioridade:
 testar a preservação de apoio ao acrescentar nota máxima entre mídias,
 sem ocultar avaliações divergentes nem conservar crédito revogado.
+
+### R1.6.6 — Preservação de apoio entre mídias (OBSERVE_ONLY)
+
+O ensaio em profile/profile-contribution.policy.test.ts mantém a divisão
+proporcional como controle da R1.6.5. A alternativa usa a mesma função
+authorRatingUnits para obter três valores por pessoa. T é o apoio total
+com todas as notas. F e V são os limites de apoio calculados apenas com
+as fotos ou apenas com os vídeos, respectivamente. Cada média inclui
+também as notas baixas e neutras. Não somar F e V como crédito.
+
+Para distribuir T, reservar pelo menos max(0, T − V) para fotos e
+max(0, T − F) para vídeos. O restante pode variar entre os dois sem
+ultrapassar nenhum limite. Uma nota 5 em foto e 4 em vídeo dá T de 0,75.
+Pelo menos 0,25 fica em fotos e até 0,50 pode ir para vídeo. Com 5 e 1,
+T continua zero. Revogar a nota 1 restaura o apoio do item restante.
+
+Somar as reservas e a parcela flexível das pessoas elegíveis. Como as
+duas curvas de authorRatingPoints são iguais e côncavas, a melhor soma
+fica na divisão mais próxima de metade permitida pelas reservas.
+A soma de intervalos também é um intervalo. Isso evita enumerar divisões
+por avaliador. As escolhas de comunidade da R1.6.5 continuam discretas
+e limitadas a oito sobreposições no ensaio. Cada escolha reduz na mesma
+proporção as reservas e a parcela flexível antes de otimizar a mídia.
+
+Com elegibilidade e demais notas fixas, adicionar uma nota 5 nunca
+reduz a média do domínio nem o apoio conjunto. Mesmo ao passar de um
+para dois domínios, a média anterior não excede 5. Os limites individuais
+continuam suficientes para a distribuição anterior e o apoio adicional
+cabe no espaço livre. A curva crescente preserva o total. Uma opinião
+divergente ou uma revogação exige novo cálculo, sem guardar máximos.
+
+| Cenário com seis avaliadores | Proporcional | Flexível |
+| --- | ---: | ---: |
+| Cinco avaliam foto e um avalia vídeo, todos com nota 5 | 0,560 | 0,560 |
+| O avaliador do vídeo também dá 5 à foto | 0,516 | 0,560 |
+| Mesmo caso com os tipos de mídia invertidos | 0,516 | 0,560 |
+| Bloqueio do avaliador presente nos dois domínios | 0,420 | 0,420 |
+
+Os testes percorrem 432 combinações. São seis estados iniciais por
+domínio (ausente ou nota de 1 a 5), duas mídias para a nova nota,
+três distribuições de público e dois cenários de comunidade. Cada caso
+confere nova nota máxima, comparação com o controle, ordem inversa e
+remoção da nova avaliação. A distribuição serve apenas à simulação do
+perfil e não altera a nota dos itens ou o ranking da comunidade.
+
+O cálculo incremental existente conserva a divisão proporcional. Antes
+de adotar a alternativa, comparar a recomposição completa com a atualização
+das somas de reservas e parcela flexível em inclusões, trocas, exclusões
+e bloqueios. Não reaproveitar somas proporcionais como se fossem reservas.

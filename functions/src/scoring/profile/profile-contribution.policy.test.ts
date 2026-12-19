@@ -429,11 +429,41 @@ test('R1.6.4 proportional sharing can lower total credit after an additional val
   assert.ok(after.separate.gradual > before.separate.gradual);
 });
 
+// R1.6.6 OBSERVE_ONLY. The joint mean still includes every rating.
+// Each isolated domain limits how much of that support can go there.
+function mediaAllocation(items: ReadonlyMap<string, number>, flexible: boolean) {
+  const units = authorRatingUnits(items);
+  const total = units.photos + units.videos;
+  if (!flexible || !units.photos || !units.videos) return { ...units, movable: 0 };
+
+  const photoItems = new Map<string, number>();
+  const videoItems = new Map<string, number>();
+  for (const [key, value] of items) {
+    if (key.startsWith('photo/')) photoItems.set(key, value);
+    else videoItems.set(key, value);
+  }
+  const photoLimit = authorRatingUnits(photoItems).photos;
+  const videoLimit = authorRatingUnits(videoItems).videos;
+  const photos = Math.max(0, total - videoLimit);
+  const videos = Math.max(0, total - photoLimit);
+  return { photos, videos, movable: Math.max(0, total - photos - videos) };
+}
+
+// Equal concave curves maximize the sum at the feasible point closest to a tie.
+// The sum of individual intervals is an interval, so no search over media splits.
+function balancedPoints(photos: number, videos: number, movable: number) {
+  if (!movable) return authorRatingPoints(photos, videos);
+  const total = photos + videos + movable;
+  const assigned = Math.max(photos, Math.min(photos + movable, total / 2));
+  return authorRatingPoints(assigned, total - assigned);
+}
+
 // R1.6.5 OBSERVE_ONLY. Exhaustive reference for small snapshots, not a
 // serving algorithm. Use the current eligible set, never a historical peak.
 function bestCurrentCredit(
   input: ReturnType<typeof audienceInputs>,
-  blocked: ReadonlySet<string> = new Set()
+  blocked: ReadonlySet<string> = new Set(),
+  flexibleMedia = false
 ) {
   const { participants } = collectParticipants(owner, input.events, now);
   const replies = participants.community;
@@ -441,31 +471,34 @@ function bestCurrentCredit(
   let photo = 0;
   let video = 0;
   let community = 0;
-  const overlaps: ReturnType<typeof authorRatingUnits>[] = [];
+  let movable = 0;
+  const overlaps: ReturnType<typeof mediaAllocation>[] = [];
   for (const uid of [...uids].sort()) {
     if (uid === owner || blocked.has(uid)) continue;
     if (!validUid(uid)) throw new Error('Invalid voter');
-    const units = authorRatingUnits(input.ratings.get(uid) ?? new Map<string, number>());
+    const units = mediaAllocation(input.ratings.get(uid) ?? new Map<string, number>(), flexibleMedia);
     if (replies.has(uid)) {
-      if (units.photos + units.videos > 0) overlaps.push(units);
+      if (units.photos + units.videos + units.movable > 0) overlaps.push(units);
       else community++;
     } else {
       photo += units.photos;
       video += units.videos;
+      movable += units.movable;
     }
   }
   if (overlaps.length > 8) throw new Error('Too many overlaps for exhaustive test');
 
   // Compare integer thousandths, retaining the existing precision of each curve.
-  function best(index: number, photos: number, videos: number, responses: number): number {
+  function best(index: number, photos: number, videos: number, responses: number, free: number): number {
     if (index === overlaps.length) {
-      return Math.round(1000 * (authorRatingPoints(photos, videos) + authorRatingPoints(responses, 0)));
+      return Math.round(1000 * (balancedPoints(photos, videos, free) + authorRatingPoints(responses, 0)));
     }
     const units = overlaps[index];
     return Math.max(...[0, 0.5, 1].map(share => best(index + 1,
-      photos + share * units.photos, videos + share * units.videos, responses + (1 - share))));
+      photos + share * units.photos, videos + share * units.videos, responses + (1 - share),
+      free + share * units.movable)));
   }
-  return best(0, photo, video, community) / 1000;
+  return best(0, photo, video, community, movable) / 1000;
 }
 
 test('R1.6.5 a new reply preserves the previous allocation even near saturation', () => {
@@ -538,4 +571,77 @@ test('R1.6.5 media-only control isolates redistribution when a voter adds anothe
   assert.equal(bestCurrentCredit(before), 0.56);
   assert.equal(bestCurrentCredit(after), 0.516);
   assert.equal(bestCurrentCredit(after), calculateAuthorRatingCredit(after.ratings));
+});
+
+const flexibleCredit = (input: ReturnType<typeof audienceInputs>, blocked = new Set<string>()) =>
+  bestCurrentCredit(input, blocked, true);
+
+test('R1.6.6 a maximum rating preserves the scarce domain in both directions', () => {
+  const peers = ['a', 'b', 'c', 'd', 'e'];
+  const both = [...peers, 'voter'];
+  for (const input of [audienceInputs(both, ['voter'], []), audienceInputs(['voter'], both, [])]) {
+    assert.equal(bestCurrentCredit(input), 0.516);
+    assert.equal(flexibleCredit(input), 0.56);
+    assert.equal(flexibleCredit(input, new Set(['voter'])), 0.42);
+    assert.equal(flexibleCredit(input), 0.56);
+  }
+  const single = audienceInputs(['voter'], ['voter'], []);
+  assert.equal(flexibleCredit(single), 0.153);
+  single.ratings.get('voter')?.delete('photo/a');
+  assert.equal(flexibleCredit(single), 0.14);
+  single.ratings.clear();
+  assert.equal(flexibleCredit(single), 0);
+});
+
+test('R1.6.6 maximum additions preserve credit across mixed ratings, audience skew and community overlap', () => {
+  const peers = ['a', 'b', 'c', 'd', 'e'];
+  let checked = 0;
+  for (let photo = 0; photo <= 5; photo++) {
+    for (let video = 0; video <= 5; video++) {
+      for (const key of ['photo/new', 'video/new']) {
+        for (const skew of ['photo', 'video', 'neither']) {
+          for (const replies of [[], ['voter', 'other']]) {
+            const input = audienceInputs(skew === 'photo' ? peers : [], skew === 'video' ? peers : [], replies);
+            const votes = new Map<string, number>();
+            if (photo) votes.set('photo/a', photo);
+            if (video) votes.set('video/b', video);
+            input.ratings.set('voter', votes);
+            const before = flexibleCredit(input);
+            votes.set(key, 5);
+            const after = flexibleCredit(input);
+            assert.ok(after >= before, JSON.stringify({ photo, video, key, skew, replies, before, after }));
+            assert.ok(after >= bestCurrentCredit(input));
+            assert.equal(flexibleCredit({
+              ratings: new Map([...input.ratings].reverse().map(([uid, items]) =>
+                [uid, new Map([...items].reverse())])),
+              events: [...input.events].reverse(),
+            }), after);
+            votes.delete(key);
+            assert.equal(flexibleCredit(input), before);
+            checked++;
+          }
+        }
+      }
+    }
+  }
+  assert.equal(checked, 432);
+});
+
+test('R1.6.6 domain bounds retain opposing and neutral opinions without creating support', () => {
+  const input = audienceInputs(['voter'], ['voter'], []);
+  const votes = input.ratings.get('voter');
+  assert.ok(votes);
+  votes.set('video/b', 4);
+  assert.deepEqual(mediaAllocation(votes, true), { photos: 0.25, videos: 0, movable: 0.5 });
+  votes.set('video/b', 3);
+  assert.deepEqual(mediaAllocation(votes, true), { photos: 0.5, videos: 0, movable: 0 });
+  assert.equal(flexibleCredit(input), authorRatingPoints(0.5, 0));
+  votes.set('video/b', 1);
+  assert.equal(flexibleCredit(input), 0);
+  votes.delete('video/b');
+  assert.equal(flexibleCredit(input), 0.14);
+  votes.set('photo/another', 1);
+  assert.equal(flexibleCredit(input), 0);
+  votes.set('photo/another', 6);
+  assert.throws(() => flexibleCredit(input), /Invalid rating/);
 });
