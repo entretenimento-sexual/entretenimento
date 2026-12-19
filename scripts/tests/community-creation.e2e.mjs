@@ -163,7 +163,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
   }
 
-  async function observe() {
+  async function observe(creditedSources = new Set()) {
     const snapshots = await db.runTransaction(tx => tx.getAll(
       group, ...members, ...users, ...blocks, posts.doc(postId), feed.doc(postId),
       posts.doc(answerId), feed.doc(answerId), parentRef, comments.doc(citationId), nestedRef
@@ -190,14 +190,14 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         community, communityId, post, projection, answer, answerProjection, parent, reply, kind,
         authorMember: recipient === owner ? first : second,
         actorMember: recipient === owner ? second : first,
-        accountsEligible, blocked, alreadyCredited: false,
+        accountsEligible, blocked,
       }, recipient, now);
     }
     const toPost = evidence('post', null, owner);
     const toRoot = evidence('comment', parent, owner);
     const flat = evidence('citation', citation, peer);
     const child = evidence('nested', nested, peer);
-    const score = (uid, events) => summarizeAuthorship(uid, events, now).community;
+    const score = (uid, events) => summarizeAuthorship(uid, events, now, creditedSources).community;
     return {
       post: score(owner, toPost), comment: score(owner, toRoot),
       citation: score(peer, flat), nested: score(peer, child),
@@ -239,6 +239,14 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await group.update({ membershipDisclosure: { profileMembership: 'opt_in', policyVersion: 1 } });
     await members[0].update(consent);
     assert.deepEqual(await observe(), active, 'direct recipients and distinct participants');
+    // Use document references independently of the event IDs built by the adapter.
+    const prior = new Set([posts.doc(answerId).path, comments.doc(citationId).path]);
+    assert.deepEqual(await observe(prior), { ...none, comment: 0.2, nested: 0.2 },
+      'another path from the same actor must not increase either combined total');
+    prior.add(parentRef.path);
+    prior.add(nestedRef.path);
+    assert.deepEqual(await observe(prior), none, 'full replay');
+    console.log('[SCORING-R1.6.2] PASS partial and full replay of operational paths');
     for (const block of blocks) {
       await revoke('bilateral block', () => block.set({ isBlocked: true }), () => block.delete());
     }

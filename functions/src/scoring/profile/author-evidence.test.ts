@@ -14,7 +14,6 @@ export interface AuthorEvidence {
   readonly kind: 'photo-rating' | 'video-completion' | 'community-reply';
   readonly occurredAtMs: number;
   readonly publicAndEligible: boolean;
-  readonly alreadyCredited: boolean;
 }
 
 const DOMAINS = {
@@ -30,39 +29,71 @@ export function validUid(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
 }
 
-export function summarizeAuthorship(ownerUid: string, events: readonly AuthorEvidence[], nowMs: number) {
+// Identify the original action, never a projection, aggregate or delivery ID.
+// Video completion remains a logical test key, not a Firestore collection.
+function matchesSource(event: AuthorEvidence): boolean {
+  const parts = event.eventId.split('/');
+  if (!parts.every(validUid)) return false;
+  const [root, id, collection, , child, actor, nested] = parts;
+  switch (event.kind) {
+    case 'photo-rating':
+      return parts.length === 6 && root === 'public_profiles' && id === event.authorUid &&
+        collection === 'public_photos' && child === 'ratings' && actor === event.actorUid;
+    case 'video-completion':
+      return parts.length === 4 && root === 'video-completion' && id === event.authorUid &&
+        parts[3] === event.actorUid;
+    case 'community-reply':
+      return root === 'community_feed_posts' && collection === 'items' &&
+        (parts.length === 4 || (child === 'comments' &&
+          (parts.length === 6 || (parts.length === 8 && nested === 'replies'))));
+  }
+}
+
+export function summarizeAuthorship(
+  ownerUid: string,
+  events: readonly AuthorEvidence[],
+  nowMs: number,
+  creditedSources: ReadonlySet<string> = new Set()
+) {
   const participants = {
     photo: new Set<string>(),
     video: new Set<string>(),
     community: new Set<string>(),
   };
+  const credited = { photo: new Set<string>(), video: new Set<string>(), community: new Set<string>() };
   const seen = new Map<string, AuthorEvidence>();
   for (const event of events) {
     if (!event || typeof event.eventId !== 'string' || !event.eventId.trim() ||
         event.authorUid !== ownerUid || !validUid(event.actorUid) ||
-        typeof event.kind !== 'string' || !Object.hasOwn(DOMAINS, event.kind) ||
+        typeof event.kind !== 'string' || !Object.hasOwn(DOMAINS, event.kind) || !matchesSource(event) ||
         !Number.isSafeInteger(event.occurredAtMs) || event.occurredAtMs <= 0) {
       throw new Error('Invalid author evidence.');
     }
     const previous = seen.get(event.eventId);
     if (previous) {
       if (previous.actorUid !== event.actorUid || previous.kind !== event.kind ||
-          previous.occurredAtMs !== event.occurredAtMs || previous.publicAndEligible !== event.publicAndEligible ||
-          previous.alreadyCredited !== event.alreadyCredited) {
+          previous.occurredAtMs !== event.occurredAtMs || previous.publicAndEligible !== event.publicAndEligible) {
         throw new Error('Conflicting author evidence.');
       }
       continue;
     }
     seen.set(event.eventId, event);
-    if (event.publicAndEligible !== true || event.alreadyCredited !== false || event.actorUid === ownerUid ||
+    if (event.publicAndEligible !== true || event.actorUid === ownerUid ||
         event.occurredAtMs > nowMs || nowMs - event.occurredAtMs >= PRIVATE_VISIT_HISTORY_MAX_AGE_MS) continue;
-    participants[DOMAINS[event.kind]].add(event.actorUid);
+    const domain = DOMAINS[event.kind];
+    participants[domain].add(event.actorUid);
+    if (creditedSources.has(event.eventId)) credited[domain].add(event.actorUid);
   }
 
-  const normalized = (actors: Set<string>) => Math.min(1, actors.size / PARTICIPANTS_PER_DOMAIN);
-  const photo = normalized(participants.photo);
-  const video = normalized(participants.video);
-  const community = normalized(participants.community);
+  // Only current eligible sources occupy slots. Apply the cap before subtracting.
+  function remaining(domain: keyof typeof participants) {
+    const total = Math.min(PARTICIPANTS_PER_DOMAIN, participants[domain].size);
+    const used = Math.min(PARTICIPANTS_PER_DOMAIN, credited[domain].size);
+    return (total - used) / PARTICIPANTS_PER_DOMAIN;
+  }
+  const photo = remaining('photo');
+  const video = remaining('video');
+  const community = remaining('community');
   return { photo, video, community, contribution: (photo + video + community) / 3 };
 }
 
@@ -101,7 +132,7 @@ export function thread(kind: ResponseKind, actorUid = 'peer', communityId = 'gro
   return {
     kind, communityId, community, post, projection: { ...post }, parent, reply, answer,
     answerProjection: { ...answer }, authorMember: { ...membership }, actorMember: { ...membership },
-    accountsEligible: true, blocked: false, alreadyCredited: false,
+    accountsEligible: true, blocked: false,
   };
 }
 
@@ -128,7 +159,7 @@ export function responseEvidence(row: ReturnType<typeof thread>, owner: string, 
     if (recipient !== owner || !validUid(actorUid) || occurredAtMs < since) return [];
     return [{
       kind: 'community-reply' as const, authorUid: recipient, actorUid, occurredAtMs, eventId,
-      publicAndEligible: true, alreadyCredited: row.alreadyCredited,
+      publicAndEligible: true,
     }];
   }
 

@@ -44,7 +44,8 @@ function summarizeProfileContribution(
   ownerUid: string,
   events: readonly AuthorEvidence[],
   visitBuckets: readonly unknown[],
-  nowMs: number
+  nowMs: number,
+  creditedSources: ReadonlySet<string> = new Set()
 ) {
   if (!validUid(ownerUid) || !Number.isSafeInteger(nowMs) || nowMs <= 0 ||
       !Number.isSafeInteger(nowMs + PRIVATE_VISIT_HISTORY_MAX_AGE_MS)) {
@@ -53,14 +54,15 @@ function summarizeProfileContribution(
   return {
     version: 1 as const,
     mode: 'OBSERVE_ONLY' as const,
-    authorship: summarizeAuthorship(ownerUid, events, nowMs),
+    authorship: summarizeAuthorship(ownerUid, events, nowMs, creditedSources),
     visits: summarizeIncomingVisits(ownerUid, visitBuckets, nowMs),
   };
 }
 
 const sample: AuthorEvidence = {
-  authorUid: owner, actorUid: 'other', eventId: 'rating', kind: 'photo-rating',
-  occurredAtMs: now, publicAndEligible: true, alreadyCredited: false,
+  authorUid: owner, actorUid: 'other',
+  eventId: 'public_profiles/owner/public_photos/a/ratings/other', kind: 'photo-rating',
+  occurredAtMs: now, publicAndEligible: true,
 };
 const summarize = (events: AuthorEvidence[] = [], visits: unknown[] = []) =>
   summarizeProfileContribution(owner, events, visits, now);
@@ -98,11 +100,13 @@ test('profile contribution rejects duplicate, self, outgoing and malformed visit
 
 test('profile contribution caps distinct participants independently for each domain', () => {
   const events: AuthorEvidence[] = Array.from({ length: 8 }, (_, index) => ({
-    ...sample, eventId: 'photo' + index, actorUid: 'visitor' + index,
+    ...sample, eventId: 'public_profiles/owner/public_photos/a/ratings/visitor' + index, actorUid: 'visitor' + index,
   }));
-  events.push({ ...sample, eventId: 'retention', kind: 'video-completion' });
-  events.push({ ...sample, eventId: 'reply', kind: 'community-reply' });
-  events.push({ ...sample, eventId: 'reply2', kind: 'community-reply', actorUid: 'another' });
+  events.push({ ...sample, eventId: 'video-completion/owner/movie/other', kind: 'video-completion' });
+  events.push({ ...sample, eventId: 'community_feed_posts/g/items/reply', kind: 'community-reply' });
+  events.push({
+    ...sample, eventId: 'community_feed_posts/g/items/reply2', kind: 'community-reply', actorUid: 'another',
+  });
   const result = summarize(events);
   assert.deepEqual(result.authorship, { photo: 1, video: 0.2, community: 0.4, contribution: (1 + 0.2 + 0.4) / 3 });
   assert.deepEqual(result.visits, summarize().visits);
@@ -110,16 +114,17 @@ test('profile contribution caps distinct participants independently for each dom
 });
 
 test('profile contribution deduplicates repeats and rejects conflicting evidence across domains', () => {
-  assert.deepEqual(summarize([sample, { ...sample }, { ...sample, eventId: 'other' }]), summarize([sample]));
+  const second = { ...sample, eventId: sample.eventId.replace('/a/', '/b/') };
+  assert.deepEqual(summarize([sample, { ...sample }, second]), summarize([sample]));
   assert.throws(() => summarize([sample, { ...sample, kind: 'community-reply' }]));
   assert.throws(() => summarize([sample, { ...sample, publicAndEligible: false }]));
   assert.throws(() => summarize([{ ...sample, authorUid: 'another' }]));
   assert.throws(() => summarize([{ ...sample, kind: 'membership' } as unknown as AuthorEvidence]));
 });
 
-test('profile contribution excludes revoked, self, previously credited and out-of-window events', () => {
+test('profile contribution excludes revoked, self and out-of-window events', () => {
   for (const patch of [
-    { actorUid: owner }, { publicAndEligible: false }, { alreadyCredited: true },
+    { actorUid: owner, eventId: sample.eventId.replace('/other', '/owner') }, { publicAndEligible: false },
     { occurredAtMs: now + 1 }, { occurredAtMs: now - PRIVATE_VISIT_HISTORY_MAX_AGE_MS },
   ]) {
     assert.deepEqual(summarize([{ ...sample, ...patch }]), summarize());
@@ -145,7 +150,7 @@ test('photo totals and legacy rating aggregates cannot identify an independent p
   const aggregates = { ratingsCount: 5, ratingAverage: 5, commentsCount: 2, reactionsCount: 3 };
   assert.throws(() => summarize([aggregates as unknown as AuthorEvidence]));
   assert.throws(() => summarize([{ uid: 'other', createdAt: now } as unknown as AuthorEvidence]));
-  assert.deepEqual(summarize([{ ...sample, alreadyCredited: true }]), summarize());
+  assert.deepEqual(summarizeAuthorship(owner, [sample], now, new Set([sample.eventId])), summarize().authorship);
 });
 
 function communitySignal(...rows: ReturnType<typeof thread>[]) {
@@ -207,7 +212,7 @@ test('community recognition is revoked on privacy, account, block and publicatio
     { answer: { ...row.answer, audience: 'members_only' } },
     { answerProjection: { ...row.answerProjection, moderationState: 'removed' } },
     { answer: { ...row.answer, replyToPostId: 'other' } },
-    { accountsEligible: false }, { blocked: true }, { alreadyCredited: true },
+    { accountsEligible: false }, { blocked: true },
   ]) assert.equal(communitySignal({ ...row, ...patch }), 0);
   assert.equal(communitySignal(row), 0.2);
 });
@@ -230,4 +235,41 @@ test('community responses require current, consistent parents and a valid time w
   assert.equal(communitySignal(row), 0);
   row.reply.createdAt++;
   assert.equal(communitySignal(row), 0.2);
+});
+
+test('R1.6.2 rejects projection aliases, aggregate counters and cross-domain relabeling even in isolation', () => {
+  const [reply] = responseEvidence(thread('post', sample.actorUid), owner, now);
+  for (const event of [
+    { ...reply, eventId: reply.eventId.replace('community_feed_posts', 'community_public_feed') },
+    { ...reply, eventId: reply.eventId + '/metrics/postCount' },
+    { ...reply, kind: 'photo-rating' as const },
+    { ...sample, kind: 'video-completion' as const },
+    { ...sample, eventId: sample.eventId.replace('/ratings/', '/likes/') },
+    { ...sample, actorUid: 'different' },
+  ]) assert.throws(() => summarize([event]), /Invalid author evidence/);
+});
+
+test('R1.6.2 independent actions by one person survive credit in another domain', () => {
+  const [reply] = responseEvidence(thread('post', sample.actorUid), owner, now);
+  const [comment] = responseEvidence(thread('comment', sample.actorUid), owner, now);
+  const video = { ...sample, kind: 'video-completion' as const, eventId: 'video-completion/owner/movie/other' };
+  const events = [sample, video, reply, comment];
+  const prior = new Set([reply.eventId, sample.eventId]);
+  const result = summarizeProfileContribution(owner, events, [visit(sample.actorUid)], now, prior);
+  assert.deepEqual(result.authorship, { photo: 0, video: 0.2, community: 0, contribution: 0.2 / 3 });
+  assert.equal(result.visits.qualifiedVisits, 1);
+  assert.deepEqual(summarizeAuthorship(owner, events.reverse(), now, prior), result.authorship);
+  const all = new Set(events.map(e => e.eventId));
+  assert.deepEqual(summarizeAuthorship(owner, events, now, all), summarize().authorship);
+  const revoked = { ...reply, publicAndEligible: false };
+  assert.equal(summarizeAuthorship(owner, [revoked, comment], now, prior).community, 0.2);
+});
+
+test('R1.6.2 already represented participants consume the same cap across groups', () => {
+  const events = Array.from({ length: 6 }, (_, i) =>
+    responseEvidence(thread('post', 'peer' + i, 'group' + i), owner, now)[0]);
+  const prior = new Set(events.slice(0, 4).map(e => e.eventId));
+  assert.equal(summarizeAuthorship(owner, events, now, prior).community, 0.2);
+  prior.add(events[4].eventId);
+  assert.equal(summarizeAuthorship(owner, events, now, prior).community, 0);
 });

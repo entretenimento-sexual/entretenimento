@@ -1428,3 +1428,26 @@ publicação retira o crédito restante.
 
 O crédito prévio continua simulado como ausente. Não há escrita de score,
 alteração de pesos, exposição de identidades nem promoção ao ranking.
+
+### R1.6.2 — Sobreposição de crédito no perfil (OBSERVE_ONLY)
+
+O ensaio substitui o indicador individual de crédito por um conjunto de
+origens já representadas para o autor na mesma janela. A entrada precisa
+conter o lote completo atual, inclusive as origens já contabilizadas.
+O resultado mede somente a fração adicional. Não persistir nem acumular
+esse valor entre janelas. Recalcular após remoção ou mudança de acesso.
+
+- A avaliação de foto usa a origem individual por autor, foto e avaliador.
+  Curtidas e totais de mídia não são avaliações. A conclusão de vídeo usa
+  uma chave lógica de teste por autor, vídeo e espectador.
+- Uma resposta no mural pode compor a atividade coletiva. Para o perfil
+  do destinatário só vale a origem operacional, nunca a projeção pública
+  ou o contador de publicações. A descoberta coletiva mantém sua fórmula.
+- Dentro de cada domínio, limitar a cinco participantes distintos antes de
+  descontar os já representados e elegíveis. Outra ação da mesma pessoa em
+  outro domínio continua independente. Visitas permanecem separadas.
+
+O emulador simula crédito parcial e integral com os caminhos dos documentos
+gravados pelas callables. Não existe histórico persistente de créditos neste
+ensaio. O formato da chave não comprova sozinho a origem de um evento.
+A simulação não soma essas frações aos pontos de avaliação da R1.5.
