@@ -688,3 +688,71 @@ test('R1.6.7 one replacement in a large audience only supplies the affected vote
   assert.ok(after > before);
   assert.equal(state.size(), 2048);
 });
+
+test('R1.6.9 grouped scores match exhaustive choices across mixed audiences', () => {
+  for (let run = 0; run < 32; run++) {
+    const peers = Array.from({ length: 8 }, (_, i) => 'voter' + i);
+    const state = incrementalCredit();
+    const input = audienceInputs([], [], []);
+    for (const [index, uid] of peers.entries()) {
+      const items = new Map<string, number>();
+      const kind = (run + index * 3) % 5;
+      if (kind !== 1) items.set('photo/a', 5);
+      if (kind !== 0) items.set('video/a', kind === 3 ? 4 : 5);
+      if (kind === 4) items.set('photo/b', 2 + run % 4);
+      const events = responseEvidence(thread('comment', uid, 'group' + index), owner, now);
+      input.ratings.set(uid, items);
+      input.events.push(...events);
+      assert.equal(state.refresh(uid, items, events), flexibleCredit(input), 'run ' + run + ' voter ' + index);
+    }
+    const initial = state.score();
+    for (const uid of peers.reverse()) {
+      const events = input.events.filter(event => event.actorUid === uid);
+      const votes = input.ratings.get(uid);
+      assert.ok(votes);
+      assert.equal(state.refresh(uid, votes, events, true), flexibleCredit(input, new Set([uid])));
+      assert.equal(state.refresh(uid, votes, events), initial);
+    }
+  }
+});
+
+test('R1.6.9 thousands of overlapping voters share a single group and retain the optimal split', () => {
+  const state = incrementalCredit();
+  const votes = new Map([['photo/a', 5], ['video/b', 5]]);
+  const count = 2048;
+  for (let i = 0; i < count; i++) {
+    const uid = 'voter' + i;
+    const events = responseEvidence(thread('comment', uid, 'group' + i), owner, now);
+    state.refresh(uid, votes, events);
+  }
+  // For identical flexible participants the optimum is a one-dimensional scan.
+  let expected = 0;
+  for (let k = 0; k <= count * 2; k++) {
+    expected = Math.max(expected, authorRatingPoints(k / 4, k / 4) + authorRatingPoints(count - k / 2, 0));
+  }
+  assert.equal(state.score(), Math.round(expected * 1000) / 1000);
+  assert.equal(state.size(), count);
+  const { summary, fixed } = state.snapshot('voter0');
+  assert.equal(summary.shared.length, 1);
+  assert.equal(summary.shared[0].count, count);
+  assert.equal(JSON.stringify(summary).includes('voter'), false);
+  const restored = incrementalCredit({ summary, uid: 'voter0', previous: fixed });
+  restored.refresh('voter0', votes, [], true);
+  assert.equal(restored.snapshot('voter0').summary.shared[0].count, count - 1);
+  assert.equal(summary.shared[0].count, count);
+});
+
+test('R1.6.9 balancing two equally sized groups reaches the relaxed upper bound', () => {
+  const state = incrementalCredit();
+  for (let i = 0; i < 600; i++) {
+    const uid = 'peer' + i;
+    const items = new Map([[i % 2 ? 'photo/a' : 'video/a', 5]]);
+    state.refresh(uid, items, responseEvidence(thread('post', uid), owner, now));
+  }
+  assert.equal(state.snapshot('peer0').summary.shared.length, 2);
+  let upper = 0;
+  for (let k = 0; k <= 1200; k++) {
+    upper = Math.max(upper, authorRatingPoints(k / 4, k / 4) + authorRatingPoints(600 - k / 2, 0));
+  }
+  assert.equal(state.score(), Math.round(upper * 1000) / 1000);
+});

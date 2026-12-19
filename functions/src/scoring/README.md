@@ -1739,3 +1739,47 @@ resumo e crédito reidratado com a recomposição a partir das origens.
 
 A simulação não encerra o processo nem mede recuperação de infraestrutura.
 Ainda exige origem atual autorizada e o limite de sobreposições da R1.6.5.
+
+### R1.6.9 — Sobreposição sem corte por quantidade de participantes (OBSERVE_ONLY)
+
+A simulação incremental em profile/author-evidence.test.ts substitui a
+busca de três escolhas por pessoa pelo cálculo agrupado. A referência
+exaustiva continua limitada a oito pessoas para comparação de amostras.
+O limite distinto de oito itens de mídia por avaliador continua vigente.
+
+Cada contribuição compartilhada tem três reservas em frações inteiras
+de 1/3.360. Pessoas com reservas iguais formam um grupo. Para n pessoas,
+qualquer número inteiro de zero a 2n meias unidades pode ir para mídia.
+As demais vão para a comunidade. Isso representa as mesmas escolhas de
+0%, 50% ou 100% de mídia da R1.6.5. Usar escala dupla para as metades.
+
+Para cada quantidade de metades, somar os maiores apoios e permitir
+distribuição livre dessa soma entre foto e vídeo fornece um limite
+superior. Uma distribuição viável que atinge o melhor limite encerra a
+busca. Se houver diferença, usar programação dinâmica nos grupos.
+Para o mesmo número de metades e as mesmas reservas fixas de foto e
+vídeo, basta preservar o maior saldo móvel. Qualquer continuação da
+alternativa menor também cabe na maior. O cálculo usa as curvas e a
+precisão em milésimos da referência, sem descartar grupos por tamanho.
+
+O resumo do emulador passa a guardar contagens por combinação de
+reservas, sem lista de UIDs. A linha individual também identifica
+participação compartilhada para permitir subtração exata na próxima
+transação. O nome da subcoleção experimental fixed foi preservado.
+O formato mudou apenas nos documentos efêmeros de teste. A gravação
+da linha adicional eleva de 19 para 22 as escritas confirmadas no
+cenário R1.6.8. A repetição sem alteração continua sem escrita.
+
+- Comparar com a referência em 32 sequências até oito pessoas, inclusive
+  bloqueio, retorno, notas divergentes e processamento em ordem inversa.
+- Comparar 2.048 pessoas de um grupo com varredura unidimensional e 600
+  de dois grupos com o limite superior. Conferir restauração e remoção.
+- No Firestore local, usar 12 pessoas em três grupos de quatro. Verificar
+  o ótimo de 1,120 ponto, repetição, bloqueio, retorno e exclusão total.
+
+Os casos grandes medem grupos repetidos. O custo inicial cresce com a
+quantidade de meias unidades. Quando a estimativa não fecha o resultado,
+tempo e memória dependem dos estados distintos da programação dinâmica.
+Não há garantia de latência para públicos heterogêneos. Medir essa
+distribuição antes de considerar uso em produção. Nenhuma mudança na
+projeção pública, na configuração do servidor ou nas regras de acesso.

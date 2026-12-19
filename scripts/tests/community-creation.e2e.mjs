@@ -385,7 +385,7 @@ async function certifyCreditTransactions(db) {
     await source('c').set({ photo: 5, video: 5, reply: true });
     const simultaneous = await Promise.all([refresh('a'), refresh('b')]);
     assert.deepEqual(simultaneous, [2, 2]);
-    assert.equal(await refresh('c'), 1);
+    assert.equal(await refresh('c'), 2);
     const initial = await verify();
     assert.ok(initial > 0);
     assert.equal(await refresh('a'), 0);
@@ -408,7 +408,7 @@ async function certifyCreditTransactions(db) {
     assert.equal(await refresh('b'), 0);
     await verify();
     await source('a').update({ blocked: true });
-    assert.equal(await refresh('a'), 1);
+    assert.equal(await refresh('a'), 2);
     await verify();
     await source('a').set({ photo: 5 });
     await source('b').update({ video: 5 });
@@ -421,9 +421,43 @@ async function certifyCreditTransactions(db) {
       await verify();
     }
     assert.equal(await verify(), 0);
-    assert.equal(cost.committed, 19);
+    assert.equal(cost.committed, 22);
     assert.equal(cost.reads, 3 * cost.attempts);
     console.log('[SCORING-R1.6.8] PASS concurrency, replay, rollback and recovery', JSON.stringify(cost));
+
+    // R1.6.9. Four photo-only, four video-only and four flexible voters.
+    // At eight media units and four replies, 4/4/4 is attainable. Compare
+    // to the relaxed upper bound for every possible number of media halves.
+    const { authorRatingPoints } = await import('../../functions/lib/scoring/profile/author-rating-credit.policy.js');
+    const peers = Array.from({ length: 12 }, (_, i) => 'peer' + i);
+    uids.push(...peers);
+    let upper = 0;
+    for (let k = 0; k <= 24; k++) {
+      upper = Math.max(upper, authorRatingPoints(k / 4, k / 4) + authorRatingPoints(12 - k / 2, 0));
+    }
+    const baseline = cost.committed;
+    for (const [i, uid] of peers.entries()) {
+      await source(uid).set({ photo: i < 8 ? 5 : null, video: i >= 4 ? 5 : null, reply: true });
+      assert.equal(await refresh(uid), 2);
+    }
+    const [summary] = await persisted();
+    assert.equal(summary.shared.length, 3);
+    assert.ok(summary.shared.every(group => group.count === 4));
+    const restored = incrementalCredit({ summary, uid: 'a' });
+    assert.equal(restored.score(), Math.round(upper * 1000) / 1000);
+    assert.equal(await refresh(peers[0]), 0);
+    await source(peers[0]).update({ blocked: true });
+    assert.equal(await refresh(peers[0]), 2);
+    await source(peers[0]).update({ blocked: false });
+    assert.equal(await refresh(peers[0]), 2);
+    assert.deepEqual((await persisted())[0], summary);
+    for (const uid of peers.reverse()) {
+      await source(uid).delete();
+      await refresh(uid);
+    }
+    assert.equal(await verify(), 0);
+    assert.equal(cost.committed - baseline, 52);
+    console.log('[SCORING-R1.6.9] PASS 12 overlaps, 3 groups, replay and removal', JSON.stringify(cost));
   } finally {
     const cleanup = db.batch();
     for (const ref of [root, ...uids.map(source), ...uids.map(fixed)]) cleanup.delete(ref);

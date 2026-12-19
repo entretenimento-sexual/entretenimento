@@ -286,30 +286,131 @@ function scoreAllocations(
 const UNIT_SCALE = 3360;
 const ticks = (value: number) => Math.round(value * UNIT_SCALE);
 
-type FixedCredit = { photo: number; video: number; movable: number; community: number };
-type SharedCredit = { uid: string; units: ReturnType<typeof mediaAllocation> };
-type CreditSummary = FixedCredit & { shared: SharedCredit[] };
+type MediaTicks = { photo: number; video: number; movable: number };
+type Contributor = MediaTicks & { community: number; shared: boolean };
+type Group = MediaTicks & { count: number };
+type CreditSummary = MediaTicks & { community: number; shared: Group[] };
 
-// R1.6.8. Hydrate only the aggregate, bounded overlaps and affected fixed row.
-export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; previous?: FixedCredit }) {
-  const current = new Map<string, FixedCredit>();
+const groupKey = (row: MediaTicks) => [row.photo, row.video, row.movable].join('/');
+const support = (row: MediaTicks) => row.photo + row.video + row.movable;
+
+// R1.6.9. A group of n identical voters offers every integer from 0 to
+// 2n half-shares of media. The remaining halves go to community.
+function groupedCredit(base: CreditSummary) {
+  const groups = base.shared;
+  const halves = groups.reduce((sum, group) => sum + 2 * group.count, 0);
+  const scale = 2 * UNIT_SCALE;
+  function points(used: number, p: number, v: number, m: number) {
+    const media = balancedPoints(p / scale, v / scale, m / scale);
+    const replies = authorRatingPoints(base.community + (halves - used) / 2, 0);
+    return Math.round(1000 * (media + replies));
+  }
+  const start = { photo: 2 * base.photo, video: 2 * base.video, movable: 2 * base.movable, used: 0 };
+  let best = points(0, start.photo, start.video, start.movable);
+  if (!halves) return best / 1000;
+
+  // For k halves, even the k largest supports cannot beat a perfectly
+  // flexible allocation of their sum. Stop only with a matching witness.
+  const ordered = [...groups].sort((a, b) => support(b) - support(a) ||
+    (a.photo - a.video) - (b.photo - b.video));
+  const bounds = [best];
+  let { photo, video, movable, used } = start;
+  const left = ordered.map(group => 2 * group.count);
+  for (let lo = 0; lo < ordered.length;) {
+    let hi = lo;
+    while (hi + 1 < ordered.length && support(ordered[hi + 1]) === support(ordered[lo])) hi++;
+    // Among equal supports, try to fill the weaker domain first.
+    while (lo <= hi) {
+      const index = photo > video ? lo : hi;
+      const group = ordered[index];
+      used++;
+      photo += group.photo;
+      video += group.video;
+      movable += group.movable;
+      best = Math.max(best, points(used, photo, video, movable));
+      bounds.push(points(used, start.photo, start.video,
+        movable + (photo - start.photo) + (video - start.video)));
+      left[index]--;
+      if (!left[index]) {
+        if (index === lo) lo++;
+        else hi--;
+      }
+    }
+    while (lo < ordered.length && !left[lo]) lo++;
+  }
+  const first = bounds.findIndex(bound => bound > best);
+  if (first < 0 || groups.length === 1) return best / 1000;
+  let last = halves;
+  while (bounds[last] <= best) last--;
+
+  // Sparse dynamic programming. Equal half count and fixed portions give
+  // identical continuations. Only the largest flexible remainder can win.
+  const byCount = [...groups].sort((a, b) => a.count - b.count);
+  let states = [start];
+  let remaining = halves;
+  for (const group of byCount) {
+    const limit = 2 * group.count;
+    remaining -= limit;
+    const next = new Map<string, typeof start>();
+    for (const row of states) {
+      const min = Math.max(0, first - remaining - row.used);
+      const max = Math.min(limit, last - row.used);
+      for (let i = min; i <= max; i++) {
+        const k = row.used + i;
+        const p = row.photo + i * group.photo;
+        const v = row.video + i * group.video;
+        const m = row.movable + i * group.movable;
+        if (!remaining) {
+          if (bounds[k] > best) best = Math.max(best, points(k, p, v, m));
+          continue;
+        }
+        const key = [k, p, v].join('/');
+        const prev = next.get(key);
+        if (!prev || prev.movable < m) next.set(key, { used: k, photo: p, video: v, movable: m });
+      }
+    }
+    states = [...next.values()];
+  }
+  return best / 1000;
+}
+
+// Persist counts, not a growing list of participant IDs in the summary.
+export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; previous?: Contributor }) {
+  const current = new Map<string, Contributor>();
   if (seed?.previous) current.set(seed.uid, seed.previous);
-  const overlaps = new Map<string, ReturnType<typeof mediaAllocation>>();
-  for (const { uid, units } of seed?.summary.shared ?? []) overlaps.set(uid, units);
+  const groups = new Map<string, Group>();
+  for (const row of seed?.summary.shared ?? []) groups.set(groupKey(row), { ...row });
   let photo = seed?.summary.photo ?? 0;
   let video = seed?.summary.video ?? 0;
   let movable = seed?.summary.movable ?? 0;
   let community = seed?.summary.community ?? 0;
 
+  function summary() {
+    const shared = [...groups].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, row]) => ({ ...row }));
+    return { photo, video, movable, community, shared };
+  }
+
   function snapshot(uid: string) {
-    const shared = [...overlaps].map(([key, units]) => ({ uid: key, units }));
-    shared.sort((a, b) => a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0);
-    return { summary: { photo, video, movable, community, shared }, fixed: current.get(uid) };
+    return { summary: summary(), fixed: current.get(uid) };
   }
 
   function score() {
-    const choices = [...overlaps].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, units]) => units);
-    return scoreAllocations(photo / UNIT_SCALE, video / UNIT_SCALE, community, movable / UNIT_SCALE, choices);
+    return groupedCredit(summary());
+  }
+
+  function apply(row: Contributor, delta: 1 | -1) {
+    if (!row.shared) {
+      photo += delta * row.photo;
+      video += delta * row.video;
+      movable += delta * row.movable;
+      community += delta * row.community;
+      return;
+    }
+    const key = groupKey(row);
+    const count = (groups.get(key)?.count ?? 0) + delta;
+    if (count < 0) throw new Error('Missing shared contribution');
+    if (count === 0) groups.delete(key);
+    else groups.set(key, { photo: row.photo, video: row.video, movable: row.movable, count });
   }
 
   // Notifications identify a voter. Replace only that voter's current
@@ -321,27 +422,18 @@ export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; 
     const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
     const reply = eligible && collectParticipants(owner, events, now).participants.community.has(uid);
     const shared = reply && units.photos + units.videos + units.movable > 0;
-    if (shared && !overlaps.has(uid) && overlaps.size >= 8) throw new Error('Too many overlaps for exhaustive test');
-
-    // Validate before touching the old contribution. A shared voter is
-    // counted exclusively by the bounded search, never in the fixed sums.
     const previous = current.get(uid);
     const next = {
-      photo: shared ? 0 : ticks(units.photos),
-      video: shared ? 0 : ticks(units.videos),
-      movable: shared ? 0 : ticks(units.movable),
-      community: Number(reply && !shared),
+      photo: ticks(units.photos), video: ticks(units.videos), movable: ticks(units.movable),
+      community: Number(reply && !shared), shared,
     };
-    photo += next.photo - (previous?.photo ?? 0);
-    video += next.video - (previous?.video ?? 0);
-    movable += next.movable - (previous?.movable ?? 0);
-    community += next.community - (previous?.community ?? 0);
-    if (shared) overlaps.set(uid, units);
-    else overlaps.delete(uid);
-    if (next.photo || next.video || next.movable || next.community) current.set(uid, next);
-    else current.delete(uid);
+    if (previous) apply(previous, -1);
+    if (support(next) || next.community) {
+      apply(next, 1);
+      current.set(uid, next);
+    } else current.delete(uid);
     return score();
   }
 
-  return { refresh, score, snapshot, size: () => current.size + overlaps.size };
+  return { refresh, score, snapshot, size: () => current.size };
 }
