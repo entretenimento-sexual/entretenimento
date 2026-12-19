@@ -1348,3 +1348,70 @@ novos registros alteram a latência. A amostra não cobre integralmente
 mais de oito itens por pessoa e autor. A conferência em produção segue
 limitada a cinco mídias de cada tipo e vinte votos por perfil. A prova
 de carga não autoriza promover o resultado ao ranking.
+
+### R1.6 — Contribuição individual em comunidades (19/12/2026)
+
+Auditoria sobre fb03747a. Hipótese OBSERVE_ONLY em
+profile/profile-contribution.policy.test.ts. Nenhuma leitura de pessoas,
+mudança em produção, export novo ou nova autoridade de pontuação.
+
+#### O que já existe
+
+- O V2 calcula descoberta coletiva com 25% de qualidade, 45% de
+  atividade e 30% de frescor. Exige comunidade e moderação ativas.
+  Dentro da atividade, membros pesam 40%, publicações 35%, mídias 10%
+  e densidade 15%. O candidato V3 continua separado. Nenhum desses
+  totais identifica a autoria de uma contribuição útil.
+- create-community.handler.ts grava createdBy e ownerUid, além do papel
+  inicial. Criação, titularidade atual e manutenção efetiva são fatos
+  diferentes. Uma transferência não deve transferir mérito histórico.
+- community-feed-write.handler.ts cria o documento operacional
+  community_feed_posts/{communityId}/items/{postId} com actorUid e
+  a projeção community_public_feed. Uma resposta no mural também é um
+  post e aponta para replyToPostId. O contador postCount inclui respostas.
+  Não duplicar crédito por publicar e responder.
+- community-feed-comment-write.handler.ts grava comments/{commentId}.
+  Sem referência, o destinatário é o autor do post. Com replyToCommentId,
+  é o autor do comentário citado. community-feed-comment-reply-write.handler.ts
+  também grava comments/{commentId}/replies/{replyId}. Tratar esta forma
+  de compatibilidade enquanto houver documentos válidos. Nunca atribuir
+  a resposta a dois níveis de autoria.
+- sync-community-feed-activity.trigger.ts e community-feed-activity.policy.ts
+  consolidam atividade e crescimento de comentários. O acumulado não
+  comprova autoria, independência ou permanência de uma interação.
+- community-feed-reaction.handler.ts grava reactions por UID. A reação é
+  reversível e fica separada de resposta. As rotinas de moderação e revisão
+  registram ações, não uma medida validada da qualidade da decisão.
+
+#### Critérios propostos para o perfil
+
+| Situação | Decisão no ensaio | Motivo |
+| --- | --- | --- |
+| Fundação, cargo, manutenção cadastral ou filiação | Sem bônus direto | Não comprovam resultado para terceiros |
+| Publicação própria com comentário ou resposta direta elegível | Reconhecer o autor da publicação | Há interlocutor identificável |
+| Participação por comentário que recebe resposta | Reconhecer o autor diretamente citado | Evita crédito ao dono do grupo ou da discussão |
+| Responder, curtir ou postar em massa | Sem bônus pelo envio | Reduz incentivo ao volume |
+| Denunciar, remover, punir ou restaurar | Sem bônus por ação | Evita premiar punições ou conflito |
+| Manutenção e moderação efetivas | Pendentes de evidência independente | Exigir resultado revisado e atribuível antes de criar peso |
+
+Reusar os sanitizadores do mural, comentários e respostas e a decisão
+resolveCommunityMembershipVisibility. Só considerar origem community,
+prévia pública autenticada, moderação ativa e vínculos ativos com opção
+visível na versão vigente para ambas as partes. Esta última restrição
+é uma hipótese conservadora. A autorização para mostrar o vínculo não
+constitui por si só autorização para uso em ranking. Não converter
+participação privada em sinal público.
+
+O ensaio mantém a janela de 30 dias da R1.5.1 e um participante por
+autor em todas as comunidades. Um interlocutor representa 0,2 na fração
+experimental do domínio. Cinco atingem 1. Não são pontos de perfil.
+O mesmo UID em cem comunidades continua em 0,2. Eventos com a mesma
+identidade e autores conflitantes invalidam o lote. Não somar histórico
+de visita, popularidade do grupo ou contadores de reação.
+
+O ensaio usa fixtures para elegibilidade das contas, bloqueios bilaterais
+e crédito anterior. Recalcular sobre estado atual, sem identificar pessoas
+no resultado. A repetição por UID não detecta conluio de contas distintas
+e uma resposta não comprova avaliação favorável. Nenhuma promoção.
+Próxima etapa: validar a atribuição e sua revogação nos documentos reais
+do emulador, incluindo remoção, saída, bloqueio, visibilidade e consentimento.

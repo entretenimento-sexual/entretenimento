@@ -1,5 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
+import { sanitizeCommunityFeedProjection } from '../../community/community-feed.model';
+import {
+  sanitizeCommunityFeedComment, sanitizeCommunityFeedCommentReply,
+} from '../../community/community-feed-comment.model';
+import { resolveCommunityMembershipVisibility } from '../../community/community-membership-visibility.policy';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
 import { calculatePublicProfileEngagementScore } from './profile-engagement-score';
 import {
@@ -205,4 +211,178 @@ test('photo totals and legacy rating aggregates cannot identify an independent p
   assert.throws(() => summarize([aggregates as unknown as AuthorEvidence]));
   assert.throws(() => summarize([{ uid: 'other', createdAt: now } as unknown as AuthorEvidence]));
   assert.deepEqual(summarize([{ ...sample, alreadyCredited: true }]), summarize());
+});
+
+// R1.6 OBSERVE_ONLY. Synthetic snapshots of operational documents and their
+// current projections. Account, block and prior-credit decisions are inputs
+// from trusted fixtures, never inferred from a public label or a counter.
+type ResponseKind = 'post' | 'comment' | 'citation' | 'nested';
+
+function thread(kind: ResponseKind, actorUid = 'peer', communityId = 'group') {
+  const community = {
+    source: { type: 'community' }, visibility: 'public_preview', status: 'active',
+    moderation: { state: 'active' }, ownerUid: 'founder',
+    membershipDisclosure: { profileMembership: 'opt_in', policyVersion: 1 },
+    metrics: { memberCount: 2, postCount: 1, mediaCount: 0 },
+  };
+  const membership = { status: 'active', profileVisibility: 'visible', profileVisibilityPolicyVersion: 1 };
+  const base = {
+    communityId, status: 'active', moderationState: 'active', author: { label: 'Pessoa' }, text: 'Mensagem',
+  };
+  const post = {
+    ...base, postId: 'original', actorUid: owner, kind: 'text', audience: 'public_preview',
+    publishedAt: now - 100, replyToPostId: null as string | null,
+  };
+  const parent = { ...base, postId: post.postId, commentId: 'parent', actorUid: owner, createdAt: now - 50 };
+  const reply = {
+    ...base, actorUid, postId: post.postId, createdAt: now,
+    commentId: kind === 'nested' ? parent.commentId : 'answer', replyId: 'answer',
+    replyToCommentId: kind === 'citation' ? parent.commentId : null,
+  };
+  const answer = {
+    ...post, postId: 'answer', actorUid, publishedAt: now, replyToPostId: post.postId,
+  };
+  return {
+    kind, communityId, community, post, projection: { ...post }, parent, reply, answer,
+    answerProjection: { ...answer }, authorMember: { ...membership }, actorMember: { ...membership },
+    accountsEligible: true, blocked: false, alreadyCredited: false,
+  };
+}
+
+function responseEvidence(row: ReturnType<typeof thread>): AuthorEvidence[] {
+  const { community, communityId, post, parent, reply, answer, kind } = row;
+  if (community.source.type !== 'community' || !validUid(communityId) ||
+      !resolveCommunityMembershipVisibility(community, row.authorMember).visible ||
+      !resolveCommunityMembershipVisibility(community, row.actorMember).visible ||
+      row.accountsEligible !== true || row.blocked !== false) return [];
+
+  function publicPost(doc: typeof post, projection: typeof post) {
+    const raw = sanitizeCommunityFeedProjection(doc.postId, doc, now);
+    const visible = sanitizeCommunityFeedProjection(doc.postId, projection, now);
+    return doc.communityId === communityId && raw?.audience === 'public_preview' &&
+      visible?.audience === 'public_preview' && raw.item.postId === doc.postId &&
+      visible.item.kind === raw.item.kind && raw.replyToPostId === visible.replyToPostId &&
+      raw.item.publishedAt === visible.item.publishedAt ? raw : null;
+  }
+
+  const root = publicPost(post, row.projection);
+  if (!root || !validUid(post.actorUid)) return [];
+  const path = 'community_feed_posts/' + communityId + '/items/';
+  function direct(recipient: string, actorUid: string, eventId: string, occurredAtMs: number, since: number) {
+    if (recipient !== owner || !validUid(actorUid) || occurredAtMs < since) return [];
+    return [{
+      kind: 'community-reply' as const, authorUid: recipient, actorUid, occurredAtMs, eventId,
+      publicAndEligible: true, alreadyCredited: row.alreadyCredited,
+    }];
+  }
+
+  if (kind === 'post') {
+    const response = publicPost(answer, row.answerProjection);
+    if (!response || response.replyToPostId !== post.postId) return [];
+    return direct(post.actorUid, answer.actorUid, path + answer.postId,
+      response.item.publishedAt, root.item.publishedAt);
+  }
+  if (reply.communityId !== communityId || reply.postId !== post.postId) return [];
+  const comments = path + post.postId + '/comments/';
+  const target = sanitizeCommunityFeedComment(parent.commentId, parent, now);
+  if (kind === 'nested' || reply.replyToCommentId !== null) {
+    if (!target || parent.communityId !== communityId || parent.postId !== post.postId ||
+        target.item.createdAt < root.item.publishedAt) return [];
+    if (kind === 'nested') {
+      const response = sanitizeCommunityFeedCommentReply(reply.replyId, reply, parent.commentId, now);
+      return response ? direct(target.actorUid, response.actorUid,
+        comments + parent.commentId + '/replies/' + reply.replyId, response.item.createdAt,
+        target.item.createdAt) : [];
+    }
+    if (reply.replyToCommentId !== parent.commentId || reply.commentId === parent.commentId) return [];
+  }
+  const response = sanitizeCommunityFeedComment(reply.commentId, reply, now);
+  if (!response) return [];
+  return direct(reply.replyToCommentId ? parent.actorUid : post.actorUid, response.actorUid,
+    comments + reply.commentId, response.item.createdAt,
+    reply.replyToCommentId ? parent.createdAt : root.item.publishedAt);
+}
+
+function communitySignal(...rows: ReturnType<typeof thread>[]) {
+  return summarize(rows.flatMap(responseEvidence)).authorship.community;
+}
+
+test('community recognition follows the direct recipient across four reply paths', () => {
+  for (const kind of ['post', 'comment', 'citation', 'nested'] as const) {
+    const row = thread(kind);
+    if (kind === 'citation' || kind === 'nested') row.post.actorUid = 'someoneElse';
+    assert.equal(communitySignal(row), 0.2);
+    row.post.actorUid = kind === 'post' || kind === 'comment' ? 'someoneElse' : owner;
+    row.parent.actorUid = 'anotherMember';
+    assert.equal(communitySignal(row), 0);
+  }
+});
+
+test('community rank, founding, membership and moderation do not confer personal credit', () => {
+  const row = thread('comment');
+  row.community.ownerUid = owner;
+  row.post.actorUid = 'anotherMember';
+  const rank = () => buildCommunityDiscoveryRanking({ rawCommunity: row.community, now }).discoveryScore;
+  const baseline = rank();
+  row.community.metrics = { memberCount: 250, postCount: 500, mediaCount: 100 };
+  assert.ok(rank() > baseline);
+  assert.equal(communitySignal(row), 0);
+  row.post.actorUid = owner;
+  assert.equal(communitySignal(row), 0.2);
+  row.reply.moderationState = 'removed';
+  assert.equal(communitySignal(row), 0);
+  row.reply.moderationState = 'active';
+  assert.equal(communitySignal(row), 0.2);
+});
+
+test('community recognition deduplicates people across items, paths and groups', () => {
+  const repeated = Array.from({ length: 100 }, (_, i) => thread('post', 'peer', 'group' + i));
+  assert.equal(communitySignal(...repeated, thread('comment'), thread('nested')), 0.2);
+  const independent = Array.from({ length: 5 }, (_, i) => thread('comment', 'peer' + i, 'group' + i));
+  assert.equal(communitySignal(...independent), 1);
+  assert.equal(communitySignal(...independent, ...repeated), 1);
+  const response = thread('comment');
+  assert.equal(communitySignal(response, response), 0.2);
+  assert.throws(() => communitySignal(response, thread('comment', 'different')), /Conflicting/);
+  assert.equal(communitySignal(thread('comment', owner)), 0);
+});
+
+test('community recognition is revoked on privacy, account, block and publication changes', () => {
+  const row = thread('post');
+  for (const patch of [
+    { community: { ...row.community, visibility: 'members_only' } },
+    { community: { ...row.community, moderation: { state: 'removed' } } },
+    { community: { ...row.community, status: 'paused' } },
+    { community: { ...row.community, source: { type: 'venue' } } },
+    { authorMember: { ...row.authorMember, profileVisibility: 'hidden' } },
+    { actorMember: { ...row.actorMember, profileVisibilityPolicyVersion: 2 } },
+    { actorMember: { ...row.actorMember, status: 'removed' } },
+    { post: { ...row.post, status: 'deleted' } },
+    { projection: { ...row.projection, audience: 'members_only' } },
+    { answer: { ...row.answer, audience: 'members_only' } },
+    { answerProjection: { ...row.answerProjection, moderationState: 'removed' } },
+    { answer: { ...row.answer, replyToPostId: 'other' } },
+    { accountsEligible: false }, { blocked: true }, { alreadyCredited: true },
+  ]) assert.equal(communitySignal({ ...row, ...patch }), 0);
+  assert.equal(communitySignal(row), 0.2);
+});
+
+test('community responses require current, consistent parents and a valid time window', () => {
+  const nested = thread('nested');
+  nested.reply.commentId = 'wrong';
+  assert.equal(communitySignal(nested), 0);
+  const citation = thread('citation');
+  citation.parent.status = 'deleted';
+  assert.equal(communitySignal(citation), 0);
+  const row = thread('comment');
+  row.reply.postId = 'other';
+  assert.equal(communitySignal(row), 0);
+  row.reply.postId = row.post.postId;
+  row.reply.createdAt = now + 1;
+  assert.equal(communitySignal(row), 0);
+  row.post.publishedAt = row.projection.publishedAt = now - PRIVATE_VISIT_HISTORY_MAX_AGE_MS - 1;
+  row.reply.createdAt = now - PRIVATE_VISIT_HISTORY_MAX_AGE_MS;
+  assert.equal(communitySignal(row), 0);
+  row.reply.createdAt++;
+  assert.equal(communitySignal(row), 0.2);
 });
