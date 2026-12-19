@@ -36,16 +36,16 @@ function matchesSource(event: AuthorEvidence): boolean {
   if (!parts.every(validUid)) return false;
   const [root, id, collection, , child, actor, nested] = parts;
   switch (event.kind) {
-    case 'photo-rating':
-      return parts.length === 6 && root === 'public_profiles' && id === event.authorUid &&
-        collection === 'public_photos' && child === 'ratings' && actor === event.actorUid;
-    case 'video-completion':
-      return parts.length === 4 && root === 'video-completion' && id === event.authorUid &&
-        parts[3] === event.actorUid;
-    case 'community-reply':
-      return root === 'community_feed_posts' && collection === 'items' &&
-        (parts.length === 4 || (child === 'comments' &&
-          (parts.length === 6 || (parts.length === 8 && nested === 'replies'))));
+  case 'photo-rating':
+    return parts.length === 6 && root === 'public_profiles' && id === event.authorUid &&
+      collection === 'public_photos' && child === 'ratings' && actor === event.actorUid;
+  case 'video-completion':
+    return parts.length === 4 && root === 'video-completion' && id === event.authorUid &&
+      parts[3] === event.actorUid;
+  case 'community-reply':
+    return root === 'community_feed_posts' && collection === 'items' &&
+      (parts.length === 4 || (child === 'comments' &&
+        (parts.length === 6 || (parts.length === 8 && nested === 'replies'))));
   }
 }
 
