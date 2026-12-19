@@ -1509,3 +1509,58 @@ pois há saturação. Não houve recalibração.
 Próximo controle proposto: manter fixas as ações e os públicos acima e
 comparar a curva comunitária linear com uma curva gradual, separando o
 efeito da saturação do efeito de compartilhar um limite por pessoa.
+
+### R1.6.4 — Curva da comunidade e limite por pessoa (OBSERVE_ONLY)
+
+Quatro testes em profile/profile-contribution.policy.test.ts reutilizam
+as entradas da R1.6.3. Cada execução confere o controle linear separado
+contra simulateAudience. São ações sintéticas elegíveis com avaliações 5.
+O efeito medido é o adicional experimental do perfil em all. Os demais
+componentes do cartão ficam fixos. Nenhum peso ou cálculo público mudou.
+
+- Linear: 0,84 × min(1, x/5). Gradual: 0,84 × x/(x + 5), usando a curva
+  canônica de um domínio de mídia como controle de sensibilidade. Para
+  1, 5, 10 e 100 interlocutores distintos, o linear rende 0,168, 0,840,
+  0,840 e 0,840. O gradual rende 0,140, 0,420, 0,560 e 0,800.
+- Separado: preservar o limite de mídia por avaliador e contar uma
+  unidade por interlocutor na comunidade. Compartilhado: dividir as
+  unidades de foto, vídeo e comunidade de cada pessoa pelo maior valor
+  entre 1 e a soma das suas unidades. A divisão ocorre antes das curvas.
+  Com nota máxima nos dois tipos de mídia e uma resposta, as unidades
+  ficam em 0,25, 0,25 e 0,50. Essa divisão é uma hipótese do ensaio.
+- x é a soma das unidades comunitárias. Preservar a precisão de três
+  casas retornada por authorRatingPoints para mídia e para o controle
+  gradual, sem arredondar por participante.
+
+A, B e C são grupos disjuntos de cinco contas. Cada linha tem 15 ações.
+A primeira coluna identifica os grupos de foto, vídeo e comunidade, nessa
+ordem. A mistura 3A+2C usa três pessoas de A e duas de C.
+
+| Grupos | Pessoas | Linear separado | Gradual separado | Linear compartilhado | Gradual compartilhado |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| A / A / A | 5 | 1,400 | 0,980 | 0,756 | 0,616 |
+| A / A / B | 10 | 1,400 | 0,980 | 1,400 | 0,980 |
+| A / B / A | 10 | 1,680 | 1,260 | 1,120 | 0,980 |
+| A / B / 3A+2C | 12 | 1,680 | 1,260 | 1,354 | 1,112 |
+| A / B / C | 15 | 1,680 | 1,260 | 1,680 | 1,260 |
+
+A proporção entre a primeira e a última linha cai de 83,3% para 77,8%
+com a troca isolada da curva e para 48,9% com as duas mudanças. Uma
+pessoa nos três domínios mantém o mesmo resultado após cem repetições
+em cada domínio. A curva gradual separada continua insensível à
+sobreposição entre avaliadores e interlocutores.
+
+#### Contraexemplo e decisão experimental
+
+Com um avaliador de foto e cinco outros interlocutores, acrescentar uma
+resposta válida do avaliador reduz sua unidade de foto para metade.
+O total compartilhado cai de 0,980 para 0,916 no linear e de 0,560 para
+0,516 no gradual. Revogar essa resposta elevaria o total. No gradual
+separado o total sobe de 0,560 para 0,598 como esperado.
+
+Manter o gradual separado como referência experimental. Descartar a
+divisão proporcional para promoção. A conclusão vale para os cenários
+acima e não identifica contas coordenadas. Próxima comparação: testar
+um limite que preserve o crédito existente e verificar se acrescentar
+uma resposta elegível jamais reduz o total, inclusive com notas mistas,
+remoção, bloqueio e mudanças na ordem de processamento.

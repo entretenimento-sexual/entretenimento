@@ -23,7 +23,7 @@ const DOMAINS = {
 } as const;
 
 // R1.4.21 sensitivity parameter, not a production threshold.
-const PARTICIPANTS_PER_DOMAIN = 5;
+export const PARTICIPANTS_PER_DOMAIN = 5;
 
 export function validUid(value: unknown): value is string {
   return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);

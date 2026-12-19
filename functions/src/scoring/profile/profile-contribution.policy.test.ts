@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { calculateAuthorRatingCredit } from './author-rating-credit.policy';
+import { authorRatingPoints, authorRatingUnits, calculateAuthorRatingCredit } from './author-rating-credit.policy';
 import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
-import { now, owner, responseEvidence, summarizeAuthorship, thread, validUid } from './author-evidence.test';
+import {
+  now, owner, PARTICIPANTS_PER_DOMAIN, responseEvidence, summarizeAuthorship, thread, validUid,
+} from './author-evidence.test';
 import type { AuthorEvidence } from './author-evidence.test';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
 import { calculatePublicProfileEngagementScore } from './profile-engagement-score';
@@ -277,7 +279,7 @@ test('R1.6.2 already represented participants consume the same cap across groups
 
 // R1.6.3 OBSERVE_ONLY. R1.4.21 mixed scenario in all. Keep rating points
 // separate from video completions and do not add a second photo signal.
-function simulateAudience(photos: string[], videos: string[], replies: string[]) {
+function audienceInputs(photos: string[], videos: string[], replies: string[]) {
   const ratings = new Map<string, Map<string, number>>();
   function rate(uid: string, key: string) {
     const items = ratings.get(uid) ?? new Map<string, number>();
@@ -288,6 +290,11 @@ function simulateAudience(photos: string[], videos: string[], replies: string[])
   videos.forEach(uid => rate(uid, 'video/b'));
   const events = replies.flatMap((uid, i) =>
     responseEvidence(thread('comment', uid, 'group' + i), owner, now));
+  return { ratings, events };
+}
+
+function simulateAudience(photos: string[], videos: string[], replies: string[]) {
+  const { ratings, events } = audienceInputs(photos, videos, replies);
   const media = calculateAuthorRatingCredit(ratings);
   const community = 0.84 * summarize(events).authorship.community;
   return {
@@ -327,4 +334,97 @@ test('R1.6.3 profile controls isolate publishing volume from audience and author
       viewsCount: 0, uniqueViewersCount: 0, reactionsCount: 0,
     });
   assert.deepEqual([engagement(0, 0), engagement(1, 1), engagement(6, 3)], [0, 6, 24]);
+});
+
+// R1.6.4 OBSERVE_ONLY. The two axes are independent. Each synthetic voter
+// already has one media budget across both types. Only the shared variant
+// divides that budget with an eligible community response by the same UID.
+function compareCommunityCurves(photos: string[], videos: string[], replies: string[]) {
+  const { ratings, events } = audienceInputs(photos, videos, replies);
+  const actors = new Set(events.map(event => event.actorUid));
+  const people = new Set([...ratings.keys(), ...actors]);
+  const round = (value: number) => Math.round(value * 1000) / 1000;
+
+  function scenario(shared: boolean) {
+    let photo = 0;
+    let video = 0;
+    let community = 0;
+    for (const uid of people) {
+      const items = ratings.get(uid);
+      const units = items ? authorRatingUnits(items) : { photos: 0, videos: 0 };
+      const reply = Number(actors.has(uid));
+      const divisor = shared ? Math.max(1, units.photos + units.videos + reply) : 1;
+      photo += units.photos / divisor;
+      video += units.videos / divisor;
+      community += reply / divisor;
+    }
+    const media = authorRatingPoints(photo, video);
+    // Reuse the single-domain media curve as a sensitivity control.
+    const gradual = authorRatingPoints(community, 0);
+    const linear = 0.84 * Math.min(1, community / PARTICIPANTS_PER_DOMAIN);
+    return { linear: round(media + linear), gradual: round(media + gradual) };
+  }
+
+  const separate = scenario(false);
+  assert.equal(separate.linear, simulateAudience(photos, videos, replies).additional);
+  return { separate, shared: scenario(true) };
+}
+
+test('R1.6.4 gradual community credit keeps growing past five independent participants', () => {
+  for (const [size, linear, gradual] of [
+    [0, 0, 0], [1, 0.168, 0.14], [5, 0.84, 0.42], [10, 0.84, 0.56], [100, 0.84, 0.8],
+  ]) {
+    const actors = Array.from({ length: size }, (_, i) => 'peer' + i);
+    const result = compareCommunityCurves([], [], actors);
+    assert.deepEqual(result.separate, { linear, gradual });
+    assert.deepEqual(result.shared, result.separate);
+    assert.equal(result.separate.gradual, simulateAudience(actors, [], []).media);
+  }
+});
+
+test('R1.6.4 same fifteen actions isolate curve and shared budget effects', () => {
+  const group = (prefix: string) => Array.from({ length: 5 }, (_, i) => prefix + i);
+  const a = group('a');
+  const b = group('b');
+  const c = group('c');
+  const mixed = [...a.slice(0, 3), ...c.slice(3)];
+  for (const [videos, replies, linear, gradual, sharedLinear, sharedGradual] of [
+    [a, a, 1.4, 0.98, 0.756, 0.616],
+    [a, b, 1.4, 0.98, 1.4, 0.98],
+    [b, a, 1.68, 1.26, 1.12, 0.98],
+    [b, mixed, 1.68, 1.26, 1.354, 1.112],
+    [b, c, 1.68, 1.26, 1.68, 1.26],
+  ] as const) {
+    const result = compareCommunityCurves(a, videos, replies);
+    assert.deepEqual(result, {
+      separate: { linear, gradual },
+      shared: { linear: sharedLinear, gradual: sharedGradual },
+    });
+    assert.deepEqual(compareCommunityCurves(a, videos, [...replies].reverse()), result);
+  }
+});
+
+test('R1.6.4 one recurring participant cannot manufacture audience breadth', () => {
+  const one = ['peer'];
+  const repeated = Array.from({ length: 100 }, () => 'peer');
+  const single = compareCommunityCurves(one, one, one);
+  assert.deepEqual(single, {
+    separate: { linear: 0.321, gradual: 0.293 },
+    shared: { linear: 0.164, gradual: 0.156 },
+  });
+  assert.deepEqual(compareCommunityCurves(repeated, repeated, repeated), single);
+  const split = compareCommunityCurves(['a', 'b'], ['c', 'd'], ['e']);
+  assert.deepEqual(split.separate, { linear: 0.648, gradual: 0.62 });
+  assert.deepEqual(split.shared, split.separate);
+});
+
+test('R1.6.4 proportional sharing can lower total credit after an additional valid reply', () => {
+  const respondents = ['a', 'b', 'c', 'd', 'e'];
+  const before = compareCommunityCurves(['voter'], [], respondents);
+  const after = compareCommunityCurves(['voter'], [], [...respondents, 'voter']);
+  assert.deepEqual(before.shared, { linear: 0.98, gradual: 0.56 });
+  assert.deepEqual(after.shared, { linear: 0.916, gradual: 0.516 });
+  assert.deepEqual(after.separate, { linear: 0.98, gradual: 0.598 });
+  assert.ok(after.shared.gradual < before.shared.gradual);
+  assert.ok(after.separate.gradual > before.separate.gradual);
 });
