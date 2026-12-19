@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { maintainAuthorCredits, observeAuthorCredit, resumeAuthorCredit } from './author-credit-observer.mjs';
+import {
+  drainCreditQueue, maintainAuthorCredits, observeAuthorCredit, publishCreditEvent, resumeAuthorCredit,
+} from './author-credit-observer.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -343,6 +345,75 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
 
   // R1.6.14. Restart from persisted identifiers only. The previous
   // observer cannot see any of these writes after pause() resolves.
+  async function certifyQueuedCredit(run, id) {
+    await reverse.pause();
+    const root = db.collection('scoring_emulator_tests').doc(run);
+    const session = root.collection('sessions').doc(id);
+    const fixed = session.collection('fixed').doc(peer);
+    const job = root.collection('pending').doc(id);
+    const ids = new Set();
+    const publish = (key, stage) => {
+      ids.add(key);
+      return publishCreditEvent(db, run, id, key, stage);
+    };
+    const fail = () => { throw new Error('Injected precommit failure'); };
+    try {
+      await assert.rejects(publish('rollback', tx => {
+        tx.update(photoPub, { reactionsEnabled: false });
+        fail();
+      }), /Injected precommit/);
+      assert.equal((await photoPub.get()).get('reactionsEnabled'), true);
+      assert.equal((await job.get()).exists, false);
+      assert.equal(await publish('disable', tx => tx.update(photoPub, { reactionsEnabled: false })), true);
+      assert.equal(await publish('disable', fail), false);
+      await publish('replace', tx => tx.update(videoVote, { assetVersion: assetVersion - 1 }));
+      const workers = await Promise.all([drainCreditQueue(db, run), drainCreditQueue(db, run)]);
+      const processed = workers.flat().filter(result => !result.skipped);
+      assert.equal(processed.length, 1);
+      assert.equal(processed[0].score, 0);
+      assert.equal(processed[0].writes, 3);
+      assert.equal(await publish('disable', fail), false);
+      assert.deepEqual(await drainCreditQueue(db, run), []);
+
+      await publish('restore', tx => {
+        tx.update(photoPub, { reactionsEnabled: true });
+        tx.update(videoVote, { assetVersion });
+      });
+      const now = Date.now();
+      const before = (await session.get()).data();
+      const [retry] = await drainCreditQueue(db, run, now, fail);
+      assert.equal(retry.status, 'retry');
+      assert.equal(retry.error, 'Injected precommit failure');
+      assert.deepEqual((await session.get()).data(), before);
+      assert.equal((await fixed.get()).exists, false);
+      assert.deepEqual(await drainCreditQueue(db, run, now + 999), []);
+      const [restored] = await drainCreditQueue(db, run, now + 1000);
+      assert.equal(restored.score, 0.153);
+      assert.equal(restored.writes, 3);
+
+      await publish('block', tx => tx.set(blocks[0], { isBlocked: true }));
+      for (const [offset, status] of [[0, 'retry'], [1000, 'retry'], [3000, 'failed']]) {
+        const [result] = await drainCreditQueue(db, run, now + offset, fail);
+        assert.equal(result.status, status);
+      }
+      assert.deepEqual(await drainCreditQueue(db, run, now + 10000), []);
+      assert.equal((await job.get()).get('failed'), true);
+      await publish('recheck', () => {});
+      const [blocked] = await drainCreditQueue(db, run);
+      assert.equal(blocked.score, 0);
+      await publish('unblock', tx => tx.delete(blocks[0]));
+      const [unblocked] = await drainCreditQueue(db, run);
+      assert.equal(unblocked.score, 0.153);
+      assert.equal((await job.get()).exists, false);
+      console.log('[SCORING-R1.6.15] PASS transactional queue, deduplication, contention and retry',
+        JSON.stringify({ processed, restored, blocked, unblocked }));
+    } finally {
+      const cleanup = db.batch().delete(job);
+      for (const key of ids) cleanup.delete(session.collection('receipts').doc(key));
+      await cleanup.commit();
+    }
+  }
+
   async function certifyDurableCredit() {
     const { run, id } = incoming;
     const original = await incoming.pause();
@@ -359,6 +430,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const replay = await incoming.pause();
     assert.equal(replay.writes, 0);
     assert.equal(replay.transactions, 1, 'initial dependency snapshots must not trigger redundant reads');
+    await certifyQueuedCredit(run, id);
 
     await ratePhoto({ ownerUid: owner, photoId, assetVersion, action: 'remove' });
     await blocks[0].set({ isBlocked: true });

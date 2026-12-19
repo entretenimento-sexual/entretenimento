@@ -1976,3 +1976,30 @@ durante a pausa e confere a única nota restante um milissegundo antes
 do vencimento, no instante limite e após nova chamada. A simulação
 preserva o Firestore local entre instâncias e não testa uma queda
 física do banco. Não altera o score público.
+
+### R1.6.15 — Fila transacional de crédito (OBSERVE_ONLY)
+
+No emulador, os produtores do cenário gravam a mutação da origem, o
+recibo por sessão e evento e uma pendência por sessão na mesma transação.
+O produtor deve reutilizar o identificador em reentregas e apenas preparar
+escritas no callback, que pode ser repetido pelo Firestore. Uma nova
+invalidação substitui a anterior porque o consumidor relê o estado atual.
+Os recibos duram até a limpeza do cenário.
+
+Cada chamada busca até oito pendências disponíveis. A versão do documento
+impede que um consumidor atrasado apague trabalho novo. A confirmação
+ocorre junto com o resumo e a contribuição. Cada consulta admite até 64
+candidatos e lê no máximo 65 para detectar excesso. Acima desse limite ou
+de 256 referências adicionais, o cálculo é interrompido sem publicar
+resultado parcial. Após esperas de um e dois segundos, a terceira falha
+retira a pendência da consulta até uma nova invalidação da sessão.
+Os contadores das execuções concluídas incluem leitura e exclusão da
+pendência na transação, excluem listagem, publicação, falhas e limpeza
+e não medem cobrança.
+
+O teste pausa ambas as assinaturas e verifica rollback do produtor,
+concorrência, duplicatas antes e após confirmação, falha do consumidor,
+recuperação e bloqueio bilateral. A sessão vem da etapa anterior. O
+consumidor é invocado pelo teste. A manutenção por vencimento da R1.6.14
+continua independente. Não há gatilhos implantados, migração dos produtores
+reais, alteração de pesos ou efeito no ranking público.

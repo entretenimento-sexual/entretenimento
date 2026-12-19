@@ -36,6 +36,56 @@ export async function maintainAuthorCredits(db, run, now = Date.now()) {
   return results;
 }
 
+// R1.6.15. A producer stages its source mutation and invalidation together.
+// Event IDs are stable across retries. Only the latest invalidation needs work.
+export async function publishCreditEvent(db, run, id, eventId, stage) {
+  if (![id, eventId].every(key => typeof key === 'string' && /^[a-z0-9-]{1,64}$/i.test(key))) {
+    throw new Error('Invalid credit event');
+  }
+  const session = sessions(db, run).doc(id);
+  const receipt = session.collection('receipts').doc(eventId);
+  const job = session.parent.parent.collection('pending').doc(id);
+  return db.runTransaction(async tx => {
+    if ((await tx.get(receipt)).exists) return false;
+    const scope = (await tx.get(session)).data();
+    if (!scope) throw new Error('Missing credit session');
+    const { owner, actor, since } = scope;
+    await stage(tx);
+    tx.create(receipt, { accepted: true });
+    tx.set(job, { owner, actor, since, eventId, attempts: 0, availableAt: 0 });
+    return true;
+  });
+}
+
+export async function drainCreditQueue(db, run, now = Date.now(), beforeCommit) {
+  if (!Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid queue time');
+  const pending = sessions(db, run).parent.collection('pending');
+  const batch = await pending.where('availableAt', '<=', now).orderBy('availableAt').limit(8).get();
+  const results = [];
+  for (const job of batch.docs) {
+    const { owner, actor, since, attempts } = job.data();
+    try {
+      results.push(await observeAuthorCredit(db, owner, actor, since, run, {
+        id: job.id, now, job, beforeCommit,
+      }));
+    } catch (error) {
+      // A concurrent publication or acknowledgement supersedes this failure.
+      const status = await db.runTransaction(async tx => {
+        const current = await tx.get(job.ref);
+        if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return 'superseded';
+        if (attempts >= 2) {
+          tx.set(job.ref, { owner, actor, since, eventId: job.get('eventId'), attempts: attempts + 1, failed: true });
+          return 'failed';
+        }
+        tx.update(job.ref, { attempts: attempts + 1, availableAt: now + 1000 * 2 ** attempts });
+        return 'retry';
+      });
+      results.push({ status, error: error.message });
+    }
+  }
+  return results;
+}
+
 export async function observeAuthorCredit(db, owner, actor, since, run = randomUUID(), recovery = {}) {
   const collection = sessions(db, run);
   const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
@@ -175,10 +225,17 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
     const live = once ? null : buildPlan();
     if (live) await watch(live.refs);
     const result = await db.runTransaction(async tx => {
+      const { job } = recovery;
+      if (job) {
+        const current = await tx.get(job.ref);
+        cost.reads++;
+        if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return { writes: 0, skipped: true };
+      }
       if (once) {
         sources.clear();
         for (const [type, query] of queries) {
-          const snapshot = await tx.get(query);
+          const snapshot = await tx.get(job ? query.limit(65) : query);
+          if (job && snapshot.size > 64) throw new Error('Credit source budget exceeded');
           cost.reads += snapshot.size;
           for (const doc of snapshot.docs) sources.set(doc.ref.path, { type, doc });
         }
@@ -186,6 +243,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       const { refs, user, profile, plan, candidates } = live ?? buildPlan();
       // One-shot recovery already read the candidate documents in this transaction.
       const required = [...refs.values()].filter(ref => !once || !sources.has(ref.path));
+      if (job && required.length > 256) throw new Error('Credit dependency budget exceeded');
       const docs = await tx.getAll(...required, summary, contributor);
       cost.transactions++;
       cost.reads += docs.length;
@@ -199,7 +257,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       if (aggregate && (aggregate.owner !== owner || aggregate.actor !== actor || aggregate.since !== since)) {
         throw new Error('Invalid credit session');
       }
-      if (once && aggregate.dueAt > now) return { writes: 0, skipped: true };
+      if (once && !job && aggregate.dueAt > now) return { writes: 0, skipped: true };
       const allowed = eligible(data.get(user), owner) && eligible(data.get(plan.account), actor);
       const blocked = isBilateralBlockActive({
         actorBlock: data.get(plan.outgoing), targetBlock: data.get(plan.incoming),
@@ -228,6 +286,11 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         if (next.fixed) tx.set(contributor, next.fixed);
         else tx.delete(contributor);
         writes++;
+      }
+      if (job) {
+        tx.delete(job.ref);
+        writes++;
+        recovery.beforeCommit?.();
       }
       return { writes, score, items, events, dueAt };
     });
