@@ -1,3 +1,4 @@
+import { authorRatingPoints, authorRatingUnits } from './author-rating-credit.policy';
 import { sanitizeCommunityFeedProjection } from '../../community/community-feed.model';
 import {
   sanitizeCommunityFeedComment, sanitizeCommunityFeedCommentReply,
@@ -199,4 +200,148 @@ export function responseEvidence(row: ReturnType<typeof thread>, owner: string, 
   if (!response) return [];
   return direct(reply.replyToCommentId ? parent.actorUid : post.actorUid, response.actorUid,
     comments + reply.commentId, response.item.createdAt, since);
+}
+
+// R1.6.6 OBSERVE_ONLY. The joint mean still includes every rating.
+// Each isolated domain limits how much of that support can go there.
+export function mediaAllocation(items: ReadonlyMap<string, number>, flexible: boolean) {
+  const units = authorRatingUnits(items);
+  const total = units.photos + units.videos;
+  if (!flexible || !units.photos || !units.videos) return { ...units, movable: 0 };
+
+  const photoItems = new Map<string, number>();
+  const videoItems = new Map<string, number>();
+  for (const [key, value] of items) {
+    if (key.startsWith('photo/')) photoItems.set(key, value);
+    else videoItems.set(key, value);
+  }
+  const photoLimit = authorRatingUnits(photoItems).photos;
+  const videoLimit = authorRatingUnits(videoItems).videos;
+  const photos = Math.max(0, total - videoLimit);
+  const videos = Math.max(0, total - photoLimit);
+  return { photos, videos, movable: Math.max(0, total - photos - videos) };
+}
+
+// Equal concave curves maximize the sum at the feasible point closest to a tie.
+// The sum of individual intervals is an interval, so no search over media splits.
+function balancedPoints(photos: number, videos: number, movable: number) {
+  if (!movable) return authorRatingPoints(photos, videos);
+  const total = photos + videos + movable;
+  const assigned = Math.max(photos, Math.min(photos + movable, total / 2));
+  return authorRatingPoints(assigned, total - assigned);
+}
+
+// R1.6.5 OBSERVE_ONLY. Exhaustive reference for small snapshots, not a
+// serving algorithm. Use the current eligible set, never a historical peak.
+export function bestCurrentCredit(
+  input: { ratings: Map<string, Map<string, number>>; events: AuthorEvidence[] },
+  blocked: ReadonlySet<string> = new Set(),
+  flexibleMedia = false
+) {
+  const { participants } = collectParticipants(owner, input.events, now);
+  const replies = participants.community;
+  const uids = new Set([...input.ratings.keys(), ...replies]);
+  let photo = 0;
+  let video = 0;
+  let community = 0;
+  let movable = 0;
+  const overlaps: ReturnType<typeof mediaAllocation>[] = [];
+  for (const uid of [...uids].sort()) {
+    if (uid === owner || blocked.has(uid)) continue;
+    if (!validUid(uid)) throw new Error('Invalid voter');
+    const units = mediaAllocation(input.ratings.get(uid) ?? new Map<string, number>(), flexibleMedia);
+    if (replies.has(uid)) {
+      if (units.photos + units.videos + units.movable > 0) overlaps.push(units);
+      else community++;
+    } else {
+      photo += units.photos;
+      video += units.videos;
+      movable += units.movable;
+    }
+  }
+  return scoreAllocations(photo, video, community, movable, overlaps);
+}
+
+function scoreAllocations(
+  photo: number, video: number, community: number, movable: number,
+  overlaps: readonly ReturnType<typeof mediaAllocation>[]
+) {
+  if (overlaps.length > 8) throw new Error('Too many overlaps for exhaustive test');
+
+  // Compare integer thousandths, retaining the existing precision of each curve.
+  function best(index: number, photos: number, videos: number, responses: number, free: number): number {
+    if (index === overlaps.length) {
+      return Math.round(1000 * (balancedPoints(photos, videos, free) + authorRatingPoints(responses, 0)));
+    }
+    const units = overlaps[index];
+    return Math.max(...[0, 0.5, 1].map(share => best(index + 1,
+      photos + share * units.photos, videos + share * units.videos, responses + (1 - share),
+      free + share * units.movable)));
+  }
+  return best(0, photo, video, community, movable) / 1000;
+}
+
+// R1.6.7 OBSERVE_ONLY. With at most eight items, the two domain means
+// and support conversion have denominators dividing 4 * lcm(1..8).
+const UNIT_SCALE = 3360;
+const ticks = (value: number) => Math.round(value * UNIT_SCALE);
+
+type FixedCredit = { photo: number; video: number; movable: number; community: number };
+type SharedCredit = { uid: string; units: ReturnType<typeof mediaAllocation> };
+type CreditSummary = FixedCredit & { shared: SharedCredit[] };
+
+// R1.6.8. Hydrate only the aggregate, bounded overlaps and affected fixed row.
+export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; previous?: FixedCredit }) {
+  const current = new Map<string, FixedCredit>();
+  if (seed?.previous) current.set(seed.uid, seed.previous);
+  const overlaps = new Map<string, ReturnType<typeof mediaAllocation>>();
+  for (const { uid, units } of seed?.summary.shared ?? []) overlaps.set(uid, units);
+  let photo = seed?.summary.photo ?? 0;
+  let video = seed?.summary.video ?? 0;
+  let movable = seed?.summary.movable ?? 0;
+  let community = seed?.summary.community ?? 0;
+
+  function snapshot(uid: string) {
+    const shared = [...overlaps].map(([key, units]) => ({ uid: key, units }));
+    shared.sort((a, b) => a.uid < b.uid ? -1 : a.uid > b.uid ? 1 : 0);
+    return { summary: { photo, video, movable, community, shared }, fixed: current.get(uid) };
+  }
+
+  function score() {
+    const choices = [...overlaps].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, units]) => units);
+    return scoreAllocations(photo / UNIT_SCALE, video / UNIT_SCALE, community, movable / UNIT_SCALE, choices);
+  }
+
+  // Notifications identify a voter. Replace only that voter's current
+  // authorized snapshot, regardless of delivery order or previous values.
+  function refresh(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
+    if (seed && uid !== seed.uid) throw new Error('Wrong contributor');
+    if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
+    const eligible = !blocked && uid !== owner && items.size <= 8;
+    const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
+    const reply = eligible && collectParticipants(owner, events, now).participants.community.has(uid);
+    const shared = reply && units.photos + units.videos + units.movable > 0;
+    if (shared && !overlaps.has(uid) && overlaps.size >= 8) throw new Error('Too many overlaps for exhaustive test');
+
+    // Validate before touching the old contribution. A shared voter is
+    // counted exclusively by the bounded search, never in the fixed sums.
+    const previous = current.get(uid);
+    const next = {
+      photo: shared ? 0 : ticks(units.photos),
+      video: shared ? 0 : ticks(units.videos),
+      movable: shared ? 0 : ticks(units.movable),
+      community: Number(reply && !shared),
+    };
+    photo += next.photo - (previous?.photo ?? 0);
+    video += next.video - (previous?.video ?? 0);
+    movable += next.movable - (previous?.movable ?? 0);
+    community += next.community - (previous?.community ?? 0);
+    if (shared) overlaps.set(uid, units);
+    else overlaps.delete(uid);
+    if (next.photo || next.video || next.movable || next.community) current.set(uid, next);
+    else current.delete(uid);
+    return score();
+  }
+
+  return { refresh, score, snapshot, size: () => current.size + overlaps.size };
 }

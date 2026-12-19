@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -298,6 +299,135 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       db.doc(`community_feed_user_state/${peer}`),
     ]) batch.delete(ref);
     await batch.commit();
+  }
+}
+
+// R1.6.8. Private synthetic snapshots, isolated from all application paths.
+// Each transaction rebuilds its working state, including on SDK retries.
+async function certifyCreditTransactions(db) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  assert.equal(db.projectId, PROJECT_ID);
+  const { bestCurrentCredit, incrementalCredit, now, owner, responseEvidence, thread } =
+    await import('../../functions/lib/scoring/profile/author-evidence.test.js');
+  const root = db.collection('scoring_emulator_tests').doc(randomUUID());
+  const source = uid => root.collection('sources').doc(uid);
+  const fixed = uid => root.collection('fixed').doc(uid);
+  const uids = ['a', 'b', 'c'];
+  const cost = { attempts: 0, reads: 0, staged: 0, committed: 0 };
+
+  function decode(uid, data = {}) {
+    const items = new Map();
+    if (data.photo != null) items.set('photo/a', data.photo);
+    if (data.video != null) items.set('video/b', data.video);
+    const events = data.reply ? responseEvidence(thread('post', uid, 'group-' + uid), owner, now) : [];
+    return { items, events, blocked: data.blocked === true };
+  }
+
+  async function refresh(uid, interrupt) {
+    const writes = await db.runTransaction(async tx => {
+      cost.attempts++;
+      const [summary, row, origin] = await tx.getAll(root, fixed(uid), source(uid));
+      cost.reads += 3;
+      const { items, events, blocked } = decode(uid, origin.data());
+      const state = incrementalCredit(summary.exists
+        ? { uid, summary: summary.data(), previous: row.data() }
+        : undefined);
+      state.refresh(uid, items, events, blocked);
+      const next = state.snapshot(uid);
+      let changes = 0;
+      if (!isDeepStrictEqual(summary.data(), next.summary)) {
+        tx.set(root, next.summary);
+        changes++;
+      }
+      if (!isDeepStrictEqual(row.data(), next.fixed)) {
+        if (next.fixed) tx.set(fixed(uid), next.fixed);
+        else tx.delete(fixed(uid));
+        changes++;
+      }
+      cost.staged += changes;
+      if (interrupt === 'before') throw new Error('simulated interruption before commit');
+      return changes;
+    });
+    cost.committed += writes;
+    if (interrupt === 'after') throw new Error('simulated lost acknowledgement');
+    return writes;
+  }
+
+  // These independent control reads are outside the measured transaction.
+  async function persisted() {
+    return (await db.getAll(root, ...uids.map(fixed))).map(doc => doc.data());
+  }
+
+  async function verify() {
+    const ratings = new Map();
+    const events = [];
+    const blocked = new Set();
+    const control = incrementalCredit();
+    for (const doc of await db.getAll(...uids.map(source))) {
+      const uid = doc.id;
+      const item = decode(uid, doc.data());
+      ratings.set(uid, item.items);
+      events.push(...item.events);
+      if (item.blocked) blocked.add(uid);
+      control.refresh(uid, item.items, item.events, item.blocked);
+    }
+    const [summary, ...rows] = await persisted();
+    assert.deepEqual(summary, control.snapshot('a').summary);
+    assert.deepEqual(rows, uids.map(uid => control.snapshot(uid).fixed));
+    const restored = incrementalCredit({ summary, uid: 'a', previous: rows[0] });
+    assert.equal(restored.score(), bestCurrentCredit({ ratings, events }, blocked, true));
+    return restored.score();
+  }
+
+  try {
+    await source('a').set({ photo: 5 });
+    await source('b').set({ video: 5 });
+    await source('c').set({ photo: 5, video: 5, reply: true });
+    const simultaneous = await Promise.all([refresh('a'), refresh('b')]);
+    assert.deepEqual(simultaneous, [2, 2]);
+    assert.equal(await refresh('c'), 1);
+    const initial = await verify();
+    assert.ok(initial > 0);
+    assert.equal(await refresh('a'), 0);
+    assert.equal(await refresh('c'), 0);
+
+    // Fail after scheduling both writes. No partial state may survive.
+    const before = await persisted();
+    await source('a').update({ reply: true });
+    await assert.rejects(refresh('a', 'before'), /simulated interruption before commit/);
+    assert.deepEqual(await persisted(), before);
+    await assert.rejects(refresh('a', 'after'), /simulated lost acknowledgement/);
+    await verify();
+    assert.equal(await refresh('a'), 0);
+
+    // Two deliveries of the same
+    // change compete for one row, then an old notification reads current data.
+    await source('b').update({ video: 4 });
+    const duplicate = await Promise.all([refresh('b'), refresh('b')]);
+    assert.deepEqual(duplicate.sort(), [0, 2]);
+    assert.equal(await refresh('b'), 0);
+    await verify();
+    await source('a').update({ blocked: true });
+    assert.equal(await refresh('a'), 1);
+    await verify();
+    await source('a').set({ photo: 5 });
+    await source('b').update({ video: 5 });
+    await Promise.all([refresh('b'), refresh('a')]);
+    assert.equal(await verify(), initial);
+
+    for (const uid of uids) {
+      await source(uid).delete();
+      await refresh(uid);
+      await verify();
+    }
+    assert.equal(await verify(), 0);
+    assert.equal(cost.committed, 19);
+    assert.equal(cost.reads, 3 * cost.attempts);
+    console.log('[SCORING-R1.6.8] PASS concurrency, replay, rollback and recovery', JSON.stringify(cost));
+  } finally {
+    const cleanup = db.batch();
+    for (const ref of [root, ...uids.map(source), ...uids.map(fixed)]) cleanup.delete(ref);
+    await cleanup.commit();
   }
 }
 
@@ -1363,6 +1493,8 @@ async function run() {
     await certifyCommunityRecognition(
       db, communityId, creatorUid, incompleteUid, creatorClient, incompleteClient
     );
+
+    await certifyCreditTransactions(db);
 
     console.log(
       '[community-creation:e2e] Criação direta de Comunidade validada com sucesso.'

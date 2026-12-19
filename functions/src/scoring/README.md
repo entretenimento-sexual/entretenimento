@@ -1703,3 +1703,39 @@ participante alterado e conferir contra a recomposição completa.
 Sem escrita em Firestore ou mudança no cálculo incremental em operação.
 A equivalência cobre os cenários simulados. Concorrência, persistência,
 custo de consultas e recuperação após interrupção exigem testes próprios.
+
+### R1.6.8 — Persistência transacional no emulador (OBSERVE_ONLY)
+
+O cenário scripts/tests/community-creation.e2e.mjs usa somente o projeto
+demo e o Firestore local. Cada execução cria um documento aleatório em
+scoring_emulator_tests e remove as origens e parcelas de teste no fim.
+As origens simulam notas, respostas e bloqueios já resolvidos. Não há
+integração com a projeção v1, leitura de contas reais ou score público.
+Executar com npm run test:community:e2e.
+
+As funções compartilhadas de cálculo completo e incremental das etapas
+anteriores ficam em profile/author-evidence.test.ts, sem importação pela
+aplicação. O resumo contém as reservas inteiras, o saldo flexível, a
+quantidade de interlocutores exclusivos e até oito sobreposições.
+A subcoleção fixed guarda somente a parcela fixa de cada participante.
+Uma pessoa compartilhada sai da parcela fixa na mesma transação.
+Não persistir o resultado arredondado como fonte para o próximo cálculo.
+
+Cada tentativa lê três documentos em transação, inclusive os ausentes.
+São o resumo, a parcela fixa da pessoa e sua origem sintética atual.
+Reconstituir o estado a cada tentativa. Gravar somente diferenças, de
+zero a duas escritas. Uma notificação repetida sem mudança não grava.
+As contagens do log separam tentativas, leituras, escritas solicitadas
+e escritas confirmadas. Excluem preparação, conferência independente
+e limpeza. Não estimam cobrança ou custo de montar a origem em produção.
+
+O teste concorre pelo mesmo resumo com pessoas diferentes e pela mesma
+parcela com entregas duplicadas. Uma exceção após agendar as escritas e
+antes do commit deve preservar integralmente o estado anterior. Outra
+exceção após o commit simula perda de confirmação. Reprocessar deve
+conservar o resultado sem nova escrita. Conferir bloqueio, retorno,
+exclusões e saldo final zero. A cada ponto de controle comparar parcelas,
+resumo e crédito reidratado com a recomposição a partir das origens.
+
+A simulação não encerra o processo nem mede recuperação de infraestrutura.
+Ainda exige origem atual autorizada e o limite de sobreposições da R1.6.5.
