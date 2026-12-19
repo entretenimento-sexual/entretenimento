@@ -236,9 +236,10 @@ function balancedPoints(photos: number, videos: number, movable: number) {
 export function bestCurrentCredit(
   input: { ratings: Map<string, Map<string, number>>; events: AuthorEvidence[] },
   blocked: ReadonlySet<string> = new Set(),
-  flexibleMedia = false
+  flexibleMedia = false,
+  context = { owner, now }
 ) {
-  const { participants } = collectParticipants(owner, input.events, now);
+  const { participants } = collectParticipants(context.owner, input.events, context.now);
   const replies = participants.community;
   const uids = new Set([...input.ratings.keys(), ...replies]);
   let photo = 0;
@@ -247,7 +248,7 @@ export function bestCurrentCredit(
   let movable = 0;
   const overlaps: ReturnType<typeof mediaAllocation>[] = [];
   for (const uid of [...uids].sort()) {
-    if (uid === owner || blocked.has(uid)) continue;
+    if (uid === context.owner || blocked.has(uid)) continue;
     if (!validUid(uid)) throw new Error('Invalid voter');
     const units = mediaAllocation(input.ratings.get(uid) ?? new Map<string, number>(), flexibleMedia);
     if (replies.has(uid)) {
@@ -408,7 +409,10 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
 }
 
 // Persist counts, not a growing list of participant IDs in the summary.
-export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; previous?: Contributor }) {
+export function incrementalCredit(
+  seed?: { summary: CreditSummary; uid: string; previous?: Contributor },
+  context = { owner, now }
+) {
   const current = new Map<string, Contributor>();
   if (seed?.previous) current.set(seed.uid, seed.previous);
   const groups = new Map<string, Group>();
@@ -451,9 +455,9 @@ export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; 
   function replace(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
     if (seed && uid !== seed.uid) throw new Error('Wrong contributor');
     if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
-    const eligible = !blocked && uid !== owner && items.size <= 8;
+    const eligible = !blocked && uid !== context.owner && items.size <= 8;
     const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
-    const reply = eligible && collectParticipants(owner, events, now).participants.community.has(uid);
+    const reply = eligible && collectParticipants(context.owner, events, context.now).participants.community.has(uid);
     const shared = reply && units.photos + units.videos + units.movable > 0;
     const previous = current.get(uid);
     const next = {

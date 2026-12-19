@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
@@ -166,15 +167,14 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
   }
 
-  async function observe(creditedSources = new Set()) {
-    const snapshots = await db.runTransaction(tx => tx.getAll(
-      group, ...members, ...users, ...blocks, posts.doc(postId), feed.doc(postId),
-      posts.doc(answerId), feed.doc(answerId), parentRef, comments.doc(citationId), nestedRef
-    ), { readOnly: true });
+  const directRefs = [
+    group, ...members, ...users, ...blocks, posts.doc(postId), feed.doc(postId),
+    posts.doc(answerId), feed.doc(answerId), parentRef,
+  ];
+  function communityEvidence(snapshots, now) {
     const [community, first, second, user, other, actorBlock, targetBlock,
       post, projection, answer, answerProjection, parent, citation, nested] =
       snapshots.map(snapshot => snapshot.data());
-    const now = Date.now();
     assert.equal(community.source.id, communityId);
     const accountsEligible = eligible(user, owner) && eligible(other, peer);
     const blocked = isBilateralBlockActive({ actorBlock, targetBlock });
@@ -200,12 +200,128 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const toRoot = evidence('comment', parent, owner);
     const flat = evidence('citation', citation, peer);
     const child = evidence('nested', nested, peer);
+    return { toPost, toRoot, flat, child };
+  }
+
+  async function observe(creditedSources = new Set()) {
+    const snapshots = await db.runTransaction(tx => tx.getAll(
+      ...directRefs, comments.doc(citationId), nestedRef
+    ), { readOnly: true });
+    const now = Date.now();
+    const { toPost, toRoot, flat, child } = communityEvidence(snapshots, now);
     const score = (uid, events) => summarizeAuthorship(uid, events, now, creditedSources).community;
     return {
       post: score(owner, toPost), comment: score(owner, toRoot),
       citation: score(peer, flat), nested: score(peer, child),
       creator: score(owner, [...toPost, ...toRoot]), participant: score(peer, [...flat, ...child]),
     };
+  }
+
+  // R1.6.12. Explicit event references from this fixture, never totals
+  // from a public card. All decisions use one transaction and one clock.
+  const profile = db.doc('public_profiles/' + owner);
+  const photoId = randomUUID();
+  const videoId = randomUUID();
+  const photo = profile.collection('public_photos').doc(photoId);
+  const video = profile.collection('public_videos').doc(videoId);
+  const photoPub = users[0].collection('photo_publications').doc(photoId);
+  const videoPub = users[0].collection('video_publications').doc(videoId);
+  const videoVote = video.collection('ratings').doc(peer);
+  const summary = db.collection('scoring_emulator_tests').doc(randomUUID());
+  const contributor = summary.collection('fixed').doc(peer);
+  const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible } =
+    await import('../../functions/lib/media/application/author-rating-observation.service.js');
+  const { bestCurrentCredit, incrementalCredit } =
+    await import('../../functions/lib/scoring/profile/author-evidence.test.js');
+  const refs = new Map([...directRefs, profile, summary, contributor].map(ref => [ref.path, ref]));
+  const plan = buildAuthorRatingPlan(db, owner, peer, new Set(['photo/' + photoId, 'video/' + videoId]), refs);
+  assert.equal(refs.size, 21);
+  const cost = { attempts: 0, reads: 0, writes: 0 };
+
+  async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
+    const writes = await db.runTransaction(async tx => {
+      const docs = await tx.getAll(...refs.values());
+      cost.attempts++;
+      cost.reads += docs.length;
+      const snapshots = new Map(docs.map(doc => [doc.ref.path, doc]));
+      const data = new Map(docs.map(doc => [doc.ref.path, doc.data()]));
+      const now = Date.now();
+      const context = { owner, now };
+      const { toPost, toRoot } = communityEvidence(directRefs.map(ref => snapshots.get(ref.path)), now);
+      const events = [...toPost, ...toRoot];
+      const items = authorRatingOwnerEligible(data.get(users[0].path), data.get(profile.path), now)
+        ? resolveAuthorRatingItems(owner, peer, plan, data, now).items
+        : new Map();
+      assert.equal(items.get('photo/' + photoId) ?? null, photoRating, 'eligible photo vote');
+      assert.equal(items.get('video/' + videoId) ?? null, videoRating, 'eligible video vote');
+      assert.equal(events.length, replies, 'eligible direct community responses');
+      const aggregate = data.get(summary.path);
+      const previous = data.get(contributor.path);
+      const state = incrementalCredit(aggregate ? { summary: aggregate, previous, uid: peer } : undefined, context);
+      const actual = state.refresh(peer, items, events);
+      const ratings = new Map([[peer, items]]);
+      assert.equal(actual, bestCurrentCredit({ ratings, events }, new Set(), true, context));
+      assert.equal(actual, expected, 'unified credit');
+      const next = state.snapshot(peer);
+      let changes = 0;
+      if (!isDeepStrictEqual(aggregate, next.summary)) {
+        tx.set(summary, next.summary);
+        changes++;
+      }
+      if (!isDeepStrictEqual(previous, next.fixed)) {
+        if (next.fixed) tx.set(contributor, next.fixed);
+        else tx.delete(contributor);
+        changes++;
+      }
+      if (replay) assert.equal(changes, 0, 'no duplicate credit');
+      return changes;
+    });
+    cost.writes += writes;
+  }
+
+  const assetVersion = Date.now();
+  const ratePhoto = httpsCallable(participant.functions, 'ratePhoto');
+  const rateVideo = httpsCallable(participant.functions, 'rateVideo');
+  const photoRequest = { ownerUid: owner, photoId, assetVersion, action: 'set', rating: 5 };
+  async function certifyMediaInputs() {
+    await seedPublicMediaCompliance(db, [owner, peer]);
+    await profile.set({ uid: owner }, { merge: true });
+    const common = { ownerUid: owner, visibility: 'PUBLIC', moderationStatus: 'APPROVED', assetVersion };
+    const batch = db.batch();
+    batch.set(photoPub, { ...common, photoId, isPublished: true, reactionsEnabled: true });
+    batch.set(videoPub, { ...common, videoId, isPublished: true, ratingsEnabled: true });
+    batch.set(photo, {
+      ...common, id: photoId, mediaType: 'PHOTO', publishedAt: assetVersion, reactionsEnabled: true,
+      commentsEnabled: false, reactionsCount: 0, likesCount: 0, commentsCount: 0,
+    });
+    batch.set(video, { ...common, id: videoId, publishedAt: assetVersion, ratingsEnabled: true });
+    await batch.commit();
+    await checkCredit(null, null, 2, 0.14);
+    await ratePhoto(photoRequest);
+    await checkCredit(5, null, 2, 0.152);
+    await rateVideo({ ownerUid: owner, videoId, rating: 5 });
+    await checkCredit(5, 5, 2, 0.156);
+    await checkCredit(5, 5, 2, 0.156, true);
+
+    await members[1].update({ profileVisibility: 'hidden' });
+    await checkCredit(5, 5, 0, 0.153);
+    await members[1].update({ profileVisibility: 'visible' });
+    await checkCredit(5, 5, 2, 0.156);
+    for (const block of blocks) {
+      await block.set({ isBlocked: true });
+      await checkCredit(null, null, 0, 0);
+      await block.delete();
+      await checkCredit(5, 5, 2, 0.156);
+    }
+    await ratePhoto({ ...photoRequest, rating: 1 });
+    await checkCredit(1, 5, 2, 0.14);
+    await ratePhoto(photoRequest);
+    await checkCredit(5, 5, 2, 0.156);
+    // Simulate a vote from a superseded asset without changing its public counters.
+    await videoVote.update({ assetVersion: assetVersion - 1 });
+    await checkCredit(5, null, 2, 0.152);
+    await videoVote.update({ assetVersion });
+    await checkCredit(5, 5, 2, 0.156);
   }
 
   const active = { post: 0.2, comment: 0.2, citation: 0.2, nested: 0.2, creator: 0.2, participant: 0.2 };
@@ -268,12 +384,21 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       await member.update({ profileVisibilityPolicyVersion: 2 });
     }
     assert.deepEqual(await observe(), active, 'renewed consent');
+    await certifyMediaInputs();
     await call(creator, 'moderateCommunityFeedComment', {
       requestId: removeId, postId, commentId, action: 'remove', reason: 'Viola as regras da Comunidade.',
     });
     assert.deepEqual(await observe(), { ...none, post: 0.2, creator: 0.2 }, 'only post reply survives');
+    await checkCredit(5, 5, 1, 0.156, true);
     await call(creator, 'moderateCommunityFeedPost', { requestId: deleteId, postId, action: 'delete_own' });
     assert.deepEqual(await observe(), none, 'deleted root');
+    await checkCredit(5, 5, 0, 0.153);
+    await ratePhoto({ ownerUid: owner, photoId, assetVersion, action: 'remove' });
+    await checkCredit(null, 5, 0, 0.14);
+    await videoVote.update({ assetVersion: assetVersion - 1 });
+    await checkCredit(null, null, 0, 0);
+    assert.equal(cost.reads, 21 * cost.attempts);
+    console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
     const requests = [
@@ -285,6 +410,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const batch = db.batch();
     for (const ref of [
       ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
+      photo.collection('ratings').doc(peer), videoVote, photoPub, videoPub, photo, video, contributor, summary,
+      ...[owner, peer].map(uid => db.doc('age_eligibility_records/' + uid)),
       ...notices.docs.filter(doc => [postId, answerId].includes(doc.get('postId'))).map(doc => doc.ref),
       ...[postId, answerId].flatMap(id => [
         posts.doc(id), feed.doc(id), db.doc(`community_explore_content_index/${communityId}:${id}`),

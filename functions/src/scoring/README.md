@@ -1860,3 +1860,42 @@ e os percentis das atualizações não a incluem.
 O pior caso da programação dinâmica segue dependente da diversidade
 dos estados. Aprovação desses públicos sintéticos não garante tempo
 máximo para qualquer distribuição ou autorização para uso em produção.
+
+### R1.6.12 — Origens operacionais no emulador (OBSERVE_ONLY)
+
+Executar npm run test:community:e2e e procurar [SCORING-R1.6.12].
+Duas contas de teste criam publicações e comentários pelas callables.
+O cenário prepara projeções e publicações de uma foto e um vídeo por
+Admin SDK. A mesma pessoa responde ao autor por dois caminhos e grava
+as duas notas com ratePhoto e rateVideo. As chaves das origens são
+conhecidas pelo cenário. Não há descoberta automática de todo o histórico.
+
+A reconciliação de mídia e o ensaio compartilham buildAuthorRatingPlan,
+resolveAuthorRatingItems e authorRatingOwnerEligible. Essas funções
+internas não são endpoints. O ensaio usa o UID do autor e o instante
+da leitura em vez do autor e relógio fixos dos testes sintéticos.
+Uma transação reúne as origens, calcula o crédito incremental, confere
+o resultado com a referência exaustiva e grava somente diferenças em
+scoring_emulator_tests. Não usar essa projeção temporária no ranking.
+
+Por tentativa são 21 leituras lógicas, inclusive documentos ausentes.
+
+| Origem | Leituras |
+| --- | ---: |
+| Comunidade, dois vínculos, duas contas e bloqueios nos dois sentidos | 7 |
+| Post original, resposta, respectivas projeções e comentário | 5 |
+| Perfil público do autor | 1 |
+| Duas mídias, respectivas publicações e votos individuais | 6 |
+| Resumo experimental e contribuição anterior | 2 |
+
+Não contar o mesmo participante duas vezes por responder e comentar.
+Revogar consentimento comunitário preserva as notas elegíveis. Bloquear
+em qualquer direção retira os três sinais. Uma versão divergente do voto
+de vídeo elimina somente esse voto. Remover o comentário conserva o
+crédito da outra resposta. Excluir o post remove o sinal comunitário.
+Remover a nota da foto e invalidar a versão do voto restante zera o saldo.
+
+Consentimento, bloqueios e divergência de versão são alterações diretas
+de teste no emulador. Os contadores medem a transação de observação,
+sem preparação, callables de origem, limpeza ou estimativa de cobrança.
+Sem ativação de consumidor automático, migração ou deploy.

@@ -71,12 +71,7 @@ async function readSnapshot(
   const profile = db.collection('public_profiles').doc(ownerUid);
   const [owner, parent] = await tx.getAll(user, profile);
   const now = Date.now();
-  const exposure = evaluatePublicMediaOwnerExposure({
-    publicProfile: parent.data(),
-    canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
-    viewerBlocked: false, nowMs: now,
-  });
-  if (!exposure.allowed) return { status: 'ineligible' };
+  if (!authorRatingOwnerEligible(owner.data(), parent.data(), now)) return { status: 'ineligible' };
   let scanned = 0;
   let unversioned = 0;
   for (const kind of ['photo', 'video'] as const) {
@@ -136,6 +131,68 @@ const MAX_ACTOR_ITEMS = 8;
 export const RATING_REPLAY_BATCH = 8;
 export type RatingReplay = RatingChange | { actorUid: string };
 
+// Shared by reconciliation and the emulator's unified transaction.
+// Build references without reading outside the caller's transaction.
+export function buildAuthorRatingPlan(
+  db: Firestore, ownerUid: string, uid: string, keys: ReadonlySet<string>, refs: Map<string, DocumentReference>
+) {
+  const user = db.collection('users').doc(ownerUid);
+  const profile = db.collection('public_profiles').doc(ownerUid);
+  function register(ref: DocumentReference) {
+    refs.set(ref.path, ref);
+    return ref.path;
+  }
+  const entries = [...keys].map(key => {
+    const [kind, id] = key.split('/');
+    if ((kind !== 'photo' && kind !== 'video') || !id || !validId(id)) throw new Error('Invalid item');
+    const media = profile.collection('public_' + kind + 's').doc(id);
+    return {
+      key, kind: kind as Kind, id,
+      media: register(media),
+      publication: register(user.collection(kind + '_publications').doc(id)),
+      vote: register(media.collection('ratings').doc(uid)),
+    };
+  });
+  const [outgoing, incoming] = buildBilateralBlockPaths(uid, ownerUid);
+  return {
+    entries, account: register(db.collection('users').doc(uid)),
+    outgoing: register(db.doc(outgoing)), incoming: register(db.doc(incoming)),
+  };
+}
+
+export function resolveAuthorRatingItems(
+  ownerUid: string, uid: string, plan: ReturnType<typeof buildAuthorRatingPlan>,
+  data: ReadonlyMap<string, Data | undefined>, now: number
+) {
+  const account = data.get(plan.account);
+  const allowed = canContribute(account, data.get(plan.outgoing), data.get(plan.incoming));
+  const retained: string[] = [];
+  const items = new Map<string, number>();
+  plan.entries.forEach(entry => {
+    const { kind, id, key } = entry;
+    const item = data.get(entry.media);
+    const publication = data.get(entry.publication);
+    const vote = data.get(entry.vote);
+    const revision = item?.assetVersion ?? item?.publishedAt;
+    if (!Number.isSafeInteger(revision) || revision <= 0) return;
+    const rating = currentVote(vote, uid, revision, now);
+    if (rating === null) return;
+    retained.push(key);
+    if (allowed && currentVersion(ownerUid, kind, id, item, publication, now) === revision) {
+      items.set(key, rating);
+    }
+  });
+  return { retained, items };
+}
+
+export function authorRatingOwnerEligible(user: Data | undefined, profile: Data | undefined, now: number) {
+  return evaluatePublicMediaOwnerExposure({
+    publicProfile: profile,
+    canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(user ?? null, now).allowed,
+    viewerBlocked: false, nowMs: now,
+  }).allowed;
+}
+
 export async function reconcileAuthorRatings(
   db: Firestore, ownerUid: string, change?: RatingChange | RatingReplay[]
 ) {
@@ -165,12 +222,9 @@ export async function reconcileAuthorRatings(
   return db.runTransaction(async tx => {
     const [owner, parent, totals] = await tx.getAll(user, profile, rollup);
     const now = Date.now();
-    const exposure = evaluatePublicMediaOwnerExposure({
-      publicProfile: parent.data(),
-      canonicalOwnerLifecycleAllowed: evaluateCanonicalOwnerLifecycle(owner.data() ?? null, now).allowed,
-      viewerBlocked: false, nowMs: now,
-    });
-    if (!exposure.allowed) return { status: 'ineligible', reads: 3, writes: 0 };
+    if (!authorRatingOwnerEligible(owner.data(), parent.data(), now)) {
+      return { status: 'ineligible', reads: 3, writes: 0 };
+    }
     if (totals.get('draining')) return { status: 'draining', reads: 3, writes: 0 };
     const oldest = await tx.get(actors.orderBy('checkedAt').limit(1));
     const pending = new Map<string, Data>();
@@ -188,14 +242,7 @@ export async function reconcileAuthorRatings(
     const checkedAt = Math.max(now, (totals.get('checkedAt') ?? 0) + 1);
     const updates = new Map<string, Data | null>();
     const refs = new Map<string, DocumentReference>();
-    const plans = new Map<string, {
-      account: string; outgoing: string; incoming: string;
-      entries: { kind: Kind; id: string; key: string; media: string; publication: string; vote: string }[];
-    }>();
-    function register(ref: DocumentReference) {
-      refs.set(ref.path, ref);
-      return ref.path;
-    }
+    const plans = new Map<string, ReturnType<typeof buildAuthorRatingPlan>>();
     for (const [uid, previous] of pending) {
       if (!validId(uid) || uid === ownerUid) throw new Error('Invalid observer key');
       photos -= previous.photos ?? 0;
@@ -221,22 +268,7 @@ export async function reconcileAuthorRatings(
         continue;
       }
       if (keys.size > MAX_ACTOR_ITEMS + events.length) throw new Error('Invalid observer size');
-      const entries = [...keys].map(key => {
-        const [kind, id] = key.split('/');
-        if ((kind !== 'photo' && kind !== 'video') || !id || !validId(id)) throw new Error('Invalid item');
-        const media = profile.collection('public_' + kind + 's').doc(id);
-        return {
-          key, kind: kind as Kind, id,
-          media: register(media),
-          publication: register(user.collection(kind + '_publications').doc(id)),
-          vote: register(media.collection('ratings').doc(uid)),
-        };
-      });
-      const [outgoing, incoming] = buildBilateralBlockPaths(uid, ownerUid);
-      plans.set(uid, {
-        entries, account: register(db.collection('users').doc(uid)),
-        outgoing: register(db.doc(outgoing)), incoming: register(db.doc(incoming)),
-      });
+      plans.set(uid, buildAuthorRatingPlan(db, ownerUid, uid, keys, refs));
     }
     // Shared publication and media documents are read once per transaction.
     const data = new Map<string, Data | undefined>();
@@ -250,23 +282,7 @@ export async function reconcileAuthorRatings(
         updates.set(uid, null);
         continue;
       }
-      const allowed = canContribute(account, data.get(plan.outgoing), data.get(plan.incoming));
-      const retained: string[] = [];
-      const items = new Map<string, number>();
-      plan.entries.forEach(entry => {
-        const { kind, id, key } = entry;
-        const item = data.get(entry.media);
-        const publication = data.get(entry.publication);
-        const vote = data.get(entry.vote);
-        const revision = item?.assetVersion ?? item?.publishedAt;
-        if (!Number.isSafeInteger(revision) || revision <= 0) return;
-        const rating = currentVote(vote, uid, revision, now);
-        if (rating === null) return;
-        retained.push(key);
-        if (allowed && currentVersion(ownerUid, kind, id, item, publication, now) === revision) {
-          items.set(key, rating);
-        }
-      });
+      const { retained, items } = resolveAuthorRatingItems(ownerUid, uid, plan, data, now);
       if (retained.length > MAX_ACTOR_ITEMS) {
         // Never treat an arbitrary prefix as this actor's full opinion.
         overflow = true;
