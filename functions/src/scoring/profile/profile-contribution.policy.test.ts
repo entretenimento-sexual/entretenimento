@@ -486,6 +486,13 @@ function bestCurrentCredit(
       movable += units.movable;
     }
   }
+  return scoreAllocations(photo, video, community, movable, overlaps);
+}
+
+function scoreAllocations(
+  photo: number, video: number, community: number, movable: number,
+  overlaps: readonly ReturnType<typeof mediaAllocation>[]
+) {
   if (overlaps.length > 8) throw new Error('Too many overlaps for exhaustive test');
 
   // Compare integer thousandths, retaining the existing precision of each curve.
@@ -644,4 +651,167 @@ test('R1.6.6 domain bounds retain opposing and neutral opinions without creating
   assert.equal(flexibleCredit(input), 0);
   votes.set('photo/another', 6);
   assert.throws(() => flexibleCredit(input), /Invalid rating/);
+});
+
+// R1.6.7 OBSERVE_ONLY. With at most eight items, the two domain means
+// and support conversion have denominators dividing 4 * lcm(1..8).
+const UNIT_SCALE = 3360;
+const ticks = (value: number) => Math.round(value * UNIT_SCALE);
+
+function incrementalCredit() {
+  const current = new Map<string, { photo: number; video: number; movable: number; community: number }>();
+  const overlaps = new Map<string, ReturnType<typeof mediaAllocation>>();
+  let photo = 0;
+  let video = 0;
+  let movable = 0;
+  let community = 0;
+
+  function score() {
+    const choices = [...overlaps].sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0).map(([, units]) => units);
+    return scoreAllocations(photo / UNIT_SCALE, video / UNIT_SCALE, community, movable / UNIT_SCALE, choices);
+  }
+
+  // Notifications identify a voter. Replace only that voter's current
+  // authorized snapshot, regardless of delivery order or previous values.
+  function refresh(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
+    if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
+    const eligible = !blocked && uid !== owner && items.size <= 8;
+    const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
+    const reply = eligible && collectParticipants(owner, events, now).participants.community.has(uid);
+    const shared = reply && units.photos + units.videos + units.movable > 0;
+    if (shared && !overlaps.has(uid) && overlaps.size >= 8) throw new Error('Too many overlaps for exhaustive test');
+
+    // Validate before touching the old contribution. A shared voter is
+    // counted exclusively by the bounded search, never in the fixed sums.
+    const previous = current.get(uid);
+    const next = {
+      photo: shared ? 0 : ticks(units.photos),
+      video: shared ? 0 : ticks(units.videos),
+      movable: shared ? 0 : ticks(units.movable),
+      community: Number(reply && !shared),
+    };
+    photo += next.photo - (previous?.photo ?? 0);
+    video += next.video - (previous?.video ?? 0);
+    movable += next.movable - (previous?.movable ?? 0);
+    community += next.community - (previous?.community ?? 0);
+    if (shared) overlaps.set(uid, units);
+    else overlaps.delete(uid);
+    if (next.photo || next.video || next.movable || next.community) current.set(uid, next);
+    else current.delete(uid);
+    return score();
+  }
+
+  return { refresh, score, size: () => current.size + overlaps.size };
+}
+
+test('R1.6.7 replacing an affected voter matches full credit after every eligibility transition', () => {
+  const state = incrementalCredit();
+  const input = audienceInputs([], [], []);
+  const blocked = new Set<string>();
+  const sync = (uid: string) => {
+    const items = input.ratings.get(uid) ?? new Map<string, number>();
+    const replies = input.events.filter(event => event.actorUid === uid);
+    const expected = flexibleCredit(input, blocked);
+    assert.equal(state.refresh(uid, items, replies, blocked.has(uid)), expected);
+    assert.equal(state.refresh(uid, items, replies, blocked.has(uid)), expected);
+  };
+  for (const uid of ['a', 'b', 'c', 'd', 'e']) {
+    input.ratings.set(uid, new Map([['photo/a', 5]]));
+    sync(uid);
+  }
+  const votes = new Map([['video/a', 5]]);
+  input.ratings.set('voter', votes);
+  sync('voter');
+  votes.set('photo/a', 5);
+  sync('voter');
+  assert.equal(state.score(), 0.56);
+  const [reply] = responseEvidence(thread('post', 'voter'), owner, now);
+  input.events.push(reply);
+  sync('voter');
+  votes.set('video/a', 1);
+  sync('voter');
+  blocked.add('voter');
+  sync('voter');
+  assert.equal(state.score(), 0.42);
+  votes.delete('video/a');
+  sync('voter');
+  blocked.clear();
+  sync('voter');
+  input.events = [{ ...reply, publicAndEligible: false }];
+  sync('voter');
+  input.events = [{ ...reply, occurredAtMs: now - PRIVATE_VISIT_HISTORY_MAX_AGE_MS }];
+  sync('voter');
+  input.ratings.delete('voter');
+  sync('voter');
+  input.events = [reply];
+  sync('voter');
+  input.events = [];
+  sync('voter');
+  for (const uid of [...input.ratings.keys()].reverse()) {
+    input.ratings.delete(uid);
+    sync(uid);
+  }
+  assert.equal(state.score(), 0);
+  assert.equal(state.size(), 0);
+});
+
+test('R1.6.7 fractional edits reconcile in different orders without carrying old scores', () => {
+  const input = audienceInputs([], [], ['peer0', 'peer1', 'peer2']);
+  const state = incrementalCredit();
+  const peers = Array.from({ length: 17 }, (_, i) => 'peer' + i);
+  const sync = (uid: string) => state.refresh(uid, input.ratings.get(uid) ?? new Map<string, number>(),
+    input.events.filter(event => event.actorUid === uid));
+  for (let step = 0; step < 1024; step++) {
+    const uid = peers[(step * 7) % peers.length];
+    const count = step % 9;
+    const items = new Map<string, number>();
+    for (let i = 0; i < count; i++) {
+      const domain = i < step % (count + 1) ? 'photo/' : 'video/';
+      items.set(domain + i, (step + 3 * i) % 7 === 0 ? 1 : 4 + (step + i) % 2);
+    }
+    input.ratings.set(uid, items);
+    assert.equal(sync(uid), flexibleCredit(input), 'update ' + step);
+  }
+  const expected = flexibleCredit(input);
+  // Delayed notifications read current items, not the old event payload.
+  for (const uid of peers.reverse()) assert.equal(sync(uid), expected);
+  input.events = [];
+  input.ratings.clear();
+  for (const uid of peers) sync(uid);
+  assert.equal(state.score(), 0);
+  assert.equal(state.size(), 0);
+});
+
+test('R1.6.7 malformed updates fail atomically and excess items exclude the voter', () => {
+  const state = incrementalCredit();
+  const items = new Map([['photo/a', 5]]);
+  const initial = state.refresh('peer', items, []);
+  const other = responseEvidence(thread('post', 'other'), owner, now);
+  assert.throws(() => state.refresh('peer', items, other), /Invalid snapshot/);
+  assert.throws(() => state.refresh('peer', new Map([['video/a', 6]]), []), /Invalid rating/);
+  const excessive = new Map(Array.from({ length: 9 }, (_, i) => ['photo/' + i, 5] as const));
+  assert.equal(state.score(), initial);
+  assert.equal(state.size(), 1);
+  assert.equal(state.refresh('peer', excessive, responseEvidence(thread('post', 'peer'), owner, now)), 0);
+  assert.equal(state.size(), 0);
+});
+
+test('R1.6.7 one replacement in a large audience only supplies the affected voter', () => {
+  const state = incrementalCredit();
+  const input = audienceInputs([], [], []);
+  for (let index = 0; index < 2048; index++) {
+    const uid = 'peer' + index;
+    const items = new Map([['photo/a', 5]]);
+    input.ratings.set(uid, items);
+    state.refresh(uid, items, []);
+  }
+  assert.equal(state.size(), 2048);
+  const before = flexibleCredit(input);
+  assert.equal(state.score(), before);
+  const changed = new Map([['video/a', 5]]);
+  input.ratings.set('peer7', changed);
+  const after = state.refresh('peer7', changed, []);
+  assert.equal(after, flexibleCredit(input));
+  assert.ok(after > before);
+  assert.equal(state.size(), 2048);
 });

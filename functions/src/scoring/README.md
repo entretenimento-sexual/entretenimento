@@ -1665,3 +1665,41 @@ O cálculo incremental existente conserva a divisão proporcional. Antes
 de adotar a alternativa, comparar a recomposição completa com a atualização
 das somas de reservas e parcela flexível em inclusões, trocas, exclusões
 e bloqueios. Não reaproveitar somas proporcionais como se fossem reservas.
+
+### R1.6.7 — Atualização incremental da distribuição flexível (OBSERVE_ONLY)
+
+Ensaio em memória em profile/profile-contribution.policy.test.ts. O
+controle completo da R1.6.6 e a alternativa reutilizam mediaAllocation
+e a avaliação final das curvas. O controle percorre o público atual.
+A alternativa recebe só o retrato autorizado do participante afetado,
+remove sua parcela anterior e inclui a nova. Uma notificação atrasada
+deve consultar novamente a origem. Não aplicar a nota antiga do evento.
+
+Guardar as reservas de foto e vídeo, a parcela móvel e a quantidade de
+interlocutores exclusivos. A unidade inteira vale 3.360 frações, quatro
+vezes o mínimo múltiplo comum de 1 a 8. Assim cabem os denominadores das
+médias, da divisão entre domínios e da conversão de nota em apoio.
+Substituir frações inteiras antes de aplicar a curva evita acumular erros
+de arredondamento. Não acumular pontos já arredondados. A soma anterior
+da modalidade proporcional não é compatível com esse estado.
+
+Participantes com apoio de mídia e resposta elegível ficam exclusivamente
+no conjunto de sobreposição. Reavaliar as escolhas desse conjunto em
+ordem estável preserva a regra da R1.6.5. O custo por atualização depende
+dos itens e respostas fornecidos para a pessoa e das três escolhas por
+sobreposição, sem percorrer os demais avaliadores. O ensaio mantém o
+limite de oito sobreposições positivas. Acima dele a busca recusa a
+atualização. A nona mídia do mesmo avaliador exclui sua participação
+inteira no ensaio. Não há simulação do prazo de reentrada da R1.5.10.
+
+Comparar o crédito em milésimos após cada transição, incluindo 1.024
+substituições com notas fracionadas nas médias, repetições e notificações
+em ordem inversa. Verificar bloqueio e retorno, remoção de votos,
+revogação e expiração de respostas, entrada e saída da sobreposição,
+rejeição de entradas inválidas e esvaziamento. Em uma base de 2.048
+avaliadores, trocar uma avaliação de foto por vídeo fornecendo só o
+participante alterado e conferir contra a recomposição completa.
+
+Sem escrita em Firestore ou mudança no cálculo incremental em operação.
+A equivalência cobre os cenários simulados. Concorrência, persistência,
+custo de consultas e recuperação após interrupção exigem testes próprios.
