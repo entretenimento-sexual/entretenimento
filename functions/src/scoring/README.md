@@ -1413,5 +1413,18 @@ O ensaio usa fixtures para elegibilidade das contas, bloqueios bilaterais
 e crédito anterior. Recalcular sobre estado atual, sem identificar pessoas
 no resultado. A repetição por UID não detecta conluio de contas distintas
 e uma resposta não comprova avaliação favorável. Nenhuma promoção.
-Próxima etapa: validar a atribuição e sua revogação nos documentos reais
-do emulador, incluindo remoção, saída, bloqueio, visibilidade e consentimento.
+
+### R1.6.1 — Revogação no emulador (OBSERVE_ONLY)
+
+O cenário de criação de comunidade usa duas contas de teste e as callables
+de publicação, comentário, citação, resposta aninhada e moderação.
+Cada observação relê os documentos operacionais, as projeções, as contas,
+os vínculos e os bloqueios na mesma transação de leitura. O cálculo é
+compartilhado com o ensaio unitário. O cenário altera diretamente no emulador
+os estados de privacidade, vínculo, perfil e bloqueio. A mudança da política
+exige renovar os dois consentimentos. Remover o comentário invalida seus
+descendentes, preservando a resposta independente à publicação. Excluir a
+publicação retira o crédito restante.
+
+O crédito prévio continua simulado como ausente. Não há escrita de score,
+alteração de pesos, exposição de identidades nem promoção ao ranking.

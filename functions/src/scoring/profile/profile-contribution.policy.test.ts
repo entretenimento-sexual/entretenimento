@@ -1,11 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
-import { sanitizeCommunityFeedProjection } from '../../community/community-feed.model';
-import {
-  sanitizeCommunityFeedComment, sanitizeCommunityFeedCommentReply,
-} from '../../community/community-feed-comment.model';
-import { resolveCommunityMembershipVisibility } from '../../community/community-membership-visibility.policy';
+import { now, owner, responseEvidence, summarizeAuthorship, thread, validUid } from './author-evidence.test';
+import type { AuthorEvidence } from './author-evidence.test';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
 import { calculatePublicProfileEngagementScore } from './profile-engagement-score';
 import {
@@ -16,66 +13,6 @@ import {
   summarizeProfileVisitReciprocity,
 } from '../../discovery/profile-visit-event.policy';
 import { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } from '../../discovery/private-visit-history.policy';
-
-// Server-side experiment only. Supply a current, authorized snapshot, never client payloads.
-interface AuthorEvidence {
-  readonly eventId: string;
-  readonly authorUid: string;
-  readonly actorUid: string;
-  readonly kind: 'photo-rating' | 'video-completion' | 'community-reply';
-  readonly occurredAtMs: number;
-  readonly publicAndEligible: boolean;
-  readonly alreadyCredited: boolean;
-}
-
-const DOMAINS = {
-  'photo-rating': 'photo',
-  'video-completion': 'video',
-  'community-reply': 'community',
-} as const;
-
-// R1.4.21 sensitivity parameter, not a production threshold.
-const PARTICIPANTS_PER_DOMAIN = 5;
-
-function validUid(value: unknown): value is string {
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
-}
-
-function summarizeAuthorship(ownerUid: string, events: readonly AuthorEvidence[], nowMs: number) {
-  const participants = {
-    photo: new Set<string>(),
-    video: new Set<string>(),
-    community: new Set<string>(),
-  };
-  const seen = new Map<string, AuthorEvidence>();
-  for (const event of events) {
-    if (!event || typeof event.eventId !== 'string' || !event.eventId.trim() ||
-        event.authorUid !== ownerUid || !validUid(event.actorUid) ||
-        typeof event.kind !== 'string' || !Object.hasOwn(DOMAINS, event.kind) ||
-        !Number.isSafeInteger(event.occurredAtMs) || event.occurredAtMs <= 0) {
-      throw new Error('Invalid author evidence.');
-    }
-    const previous = seen.get(event.eventId);
-    if (previous) {
-      if (previous.actorUid !== event.actorUid || previous.kind !== event.kind ||
-          previous.occurredAtMs !== event.occurredAtMs || previous.publicAndEligible !== event.publicAndEligible ||
-          previous.alreadyCredited !== event.alreadyCredited) {
-        throw new Error('Conflicting author evidence.');
-      }
-      continue;
-    }
-    seen.set(event.eventId, event);
-    if (event.publicAndEligible !== true || event.alreadyCredited !== false || event.actorUid === ownerUid ||
-        event.occurredAtMs > nowMs || nowMs - event.occurredAtMs >= PRIVATE_VISIT_HISTORY_MAX_AGE_MS) continue;
-    participants[DOMAINS[event.kind]].add(event.actorUid);
-  }
-
-  const normalized = (actors: Set<string>) => Math.min(1, actors.size / PARTICIPANTS_PER_DOMAIN);
-  const photo = normalized(participants.photo);
-  const video = normalized(participants.video);
-  const community = normalized(participants.community);
-  return { photo, video, community, contribution: (photo + video + community) / 3 };
-}
 
 function summarizeIncomingVisits(ownerUid: string, buckets: readonly unknown[], nowMs: number) {
   const byVisitor = new Map<string, unknown[]>();
@@ -121,8 +58,6 @@ function summarizeProfileContribution(
   };
 }
 
-const now = 20_000 * PROFILE_VISIT_DAY_MS + 12 * 3_600_000;
-const owner = 'owner';
 const sample: AuthorEvidence = {
   authorUid: owner, actorUid: 'other', eventId: 'rating', kind: 'photo-rating',
   occurredAtMs: now, publicAndEligible: true, alreadyCredited: false,
@@ -213,98 +148,8 @@ test('photo totals and legacy rating aggregates cannot identify an independent p
   assert.deepEqual(summarize([{ ...sample, alreadyCredited: true }]), summarize());
 });
 
-// R1.6 OBSERVE_ONLY. Synthetic snapshots of operational documents and their
-// current projections. Account, block and prior-credit decisions are inputs
-// from trusted fixtures, never inferred from a public label or a counter.
-type ResponseKind = 'post' | 'comment' | 'citation' | 'nested';
-
-function thread(kind: ResponseKind, actorUid = 'peer', communityId = 'group') {
-  const community = {
-    source: { type: 'community' }, visibility: 'public_preview', status: 'active',
-    moderation: { state: 'active' }, ownerUid: 'founder',
-    membershipDisclosure: { profileMembership: 'opt_in', policyVersion: 1 },
-    metrics: { memberCount: 2, postCount: 1, mediaCount: 0 },
-  };
-  const membership = { status: 'active', profileVisibility: 'visible', profileVisibilityPolicyVersion: 1 };
-  const base = {
-    communityId, status: 'active', moderationState: 'active', author: { label: 'Pessoa' }, text: 'Mensagem',
-  };
-  const post = {
-    ...base, postId: 'original', actorUid: owner, kind: 'text', audience: 'public_preview',
-    publishedAt: now - 100, replyToPostId: null as string | null,
-  };
-  const parent = { ...base, postId: post.postId, commentId: 'parent', actorUid: owner, createdAt: now - 50 };
-  const reply = {
-    ...base, actorUid, postId: post.postId, createdAt: now,
-    commentId: kind === 'nested' ? parent.commentId : 'answer', replyId: 'answer',
-    replyToCommentId: kind === 'citation' ? parent.commentId : null,
-  };
-  const answer = {
-    ...post, postId: 'answer', actorUid, publishedAt: now, replyToPostId: post.postId,
-  };
-  return {
-    kind, communityId, community, post, projection: { ...post }, parent, reply, answer,
-    answerProjection: { ...answer }, authorMember: { ...membership }, actorMember: { ...membership },
-    accountsEligible: true, blocked: false, alreadyCredited: false,
-  };
-}
-
-function responseEvidence(row: ReturnType<typeof thread>): AuthorEvidence[] {
-  const { community, communityId, post, parent, reply, answer, kind } = row;
-  if (community.source.type !== 'community' || !validUid(communityId) ||
-      !resolveCommunityMembershipVisibility(community, row.authorMember).visible ||
-      !resolveCommunityMembershipVisibility(community, row.actorMember).visible ||
-      row.accountsEligible !== true || row.blocked !== false) return [];
-
-  function publicPost(doc: typeof post, projection: typeof post) {
-    const raw = sanitizeCommunityFeedProjection(doc.postId, doc, now);
-    const visible = sanitizeCommunityFeedProjection(doc.postId, projection, now);
-    return doc.communityId === communityId && raw?.audience === 'public_preview' &&
-      visible?.audience === 'public_preview' && raw.item.postId === doc.postId &&
-      visible.item.kind === raw.item.kind && raw.replyToPostId === visible.replyToPostId &&
-      raw.item.publishedAt === visible.item.publishedAt ? raw : null;
-  }
-
-  const root = publicPost(post, row.projection);
-  if (!root || !validUid(post.actorUid)) return [];
-  const path = 'community_feed_posts/' + communityId + '/items/';
-  function direct(recipient: string, actorUid: string, eventId: string, occurredAtMs: number, since: number) {
-    if (recipient !== owner || !validUid(actorUid) || occurredAtMs < since) return [];
-    return [{
-      kind: 'community-reply' as const, authorUid: recipient, actorUid, occurredAtMs, eventId,
-      publicAndEligible: true, alreadyCredited: row.alreadyCredited,
-    }];
-  }
-
-  if (kind === 'post') {
-    const response = publicPost(answer, row.answerProjection);
-    if (!response || response.replyToPostId !== post.postId) return [];
-    return direct(post.actorUid, answer.actorUid, path + answer.postId,
-      response.item.publishedAt, root.item.publishedAt);
-  }
-  if (reply.communityId !== communityId || reply.postId !== post.postId) return [];
-  const comments = path + post.postId + '/comments/';
-  const target = sanitizeCommunityFeedComment(parent.commentId, parent, now);
-  if (kind === 'nested' || reply.replyToCommentId !== null) {
-    if (!target || parent.communityId !== communityId || parent.postId !== post.postId ||
-        target.item.createdAt < root.item.publishedAt) return [];
-    if (kind === 'nested') {
-      const response = sanitizeCommunityFeedCommentReply(reply.replyId, reply, parent.commentId, now);
-      return response ? direct(target.actorUid, response.actorUid,
-        comments + parent.commentId + '/replies/' + reply.replyId, response.item.createdAt,
-        target.item.createdAt) : [];
-    }
-    if (reply.replyToCommentId !== parent.commentId || reply.commentId === parent.commentId) return [];
-  }
-  const response = sanitizeCommunityFeedComment(reply.commentId, reply, now);
-  if (!response) return [];
-  return direct(reply.replyToCommentId ? parent.actorUid : post.actorUid, response.actorUid,
-    comments + reply.commentId, response.item.createdAt,
-    reply.replyToCommentId ? parent.createdAt : root.item.publishedAt);
-}
-
 function communitySignal(...rows: ReturnType<typeof thread>[]) {
-  return summarize(rows.flatMap(responseEvidence)).authorship.community;
+  return summarize(rows.flatMap(row => responseEvidence(row, owner, now))).authorship.community;
 }
 
 test('community recognition follows the direct recipient across four reply paths', () => {

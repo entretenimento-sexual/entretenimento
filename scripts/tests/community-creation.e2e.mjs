@@ -130,6 +130,169 @@ async function waitForCommunityActivity(reference, predicate, description) {
   assert.fail('Atividade comunitária não convergiu: ' + description);
 }
 
+// R1.6.1 OBSERVE_ONLY. Only the fixture mutates emulator state. Each
+// observation uses one consistent snapshot and produces no persistent score.
+async function certifyCommunityRecognition(db, communityId, owner, peer, creator, participant) {
+  const { responseEvidence, summarizeAuthorship } =
+    await import('../../functions/lib/scoring/profile/author-evidence.test.js');
+  const { assertCommunityMembershipActorEligible } =
+    await import('../../functions/lib/community/community-membership-eligibility.service.js');
+  const { buildBilateralBlockPaths, isBilateralBlockActive } =
+    await import('../../functions/lib/friendship/application/bilateral-block-access.policy.js');
+  const group = db.doc(`communities/${communityId}`);
+  const members = [owner, peer].map(uid => group.collection('members').doc(uid));
+  const users = [owner, peer].map(uid => db.doc(`users/${uid}`));
+  const blocks = buildBilateralBlockPaths(owner, peer).map(path => db.doc(path));
+  const [postId, answerId, commentId, citationId, nestedId, removeId, deleteId] =
+    Array.from({ length: 7 }, () => randomUUID());
+  const posts = db.collection(`community_feed_posts/${communityId}/items`);
+  const feed = db.collection(`community_public_feed/${communityId}/items`);
+  const comments = posts.doc(postId).collection('comments');
+  const parentRef = comments.doc(commentId);
+  const nestedRef = parentRef.collection('replies').doc(nestedId);
+  const call = (client, name, payload) =>
+    httpsCallable(client.functions, name)({ communityId, ...payload });
+
+  function eligible(user, uid) {
+    try {
+      assertCommunityMembershipActorEligible(user, uid);
+      return true;
+    } catch (error) {
+      if (['failed-precondition', 'permission-denied', 'not-found'].includes(error.code)) return false;
+      throw error;
+    }
+  }
+
+  async function observe() {
+    const snapshots = await db.runTransaction(tx => tx.getAll(
+      group, ...members, ...users, ...blocks, posts.doc(postId), feed.doc(postId),
+      posts.doc(answerId), feed.doc(answerId), parentRef, comments.doc(citationId), nestedRef
+    ), { readOnly: true });
+    const [community, first, second, user, other, actorBlock, targetBlock,
+      post, projection, answer, answerProjection, parent, citation, nested] =
+      snapshots.map(snapshot => snapshot.data());
+    const now = Date.now();
+    assert.equal(community.source.id, communityId);
+    const accountsEligible = eligible(user, owner) && eligible(other, peer);
+    const blocked = isBilateralBlockActive({ actorBlock, targetBlock });
+    function evidence(kind, reply, recipient) {
+      if (!projection || post?.postId !== postId || post.actorUid !== owner ||
+          first?.uid !== owner || second?.uid !== peer) return [];
+      if (kind === 'post') {
+        if (!answerProjection || answer?.postId !== answerId || answer.actorUid !== peer) return [];
+      } else {
+        if (parent?.commentId !== commentId || parent.actorUid !== peer) return [];
+        if (kind === 'nested' && reply?.replyId !== nestedId) return [];
+        if (kind === 'citation' && reply?.commentId !== citationId) return [];
+        if (kind !== 'comment' && reply.actorUid !== owner) return [];
+      }
+      return responseEvidence({
+        community, communityId, post, projection, answer, answerProjection, parent, reply, kind,
+        authorMember: recipient === owner ? first : second,
+        actorMember: recipient === owner ? second : first,
+        accountsEligible, blocked, alreadyCredited: false,
+      }, recipient, now);
+    }
+    const toPost = evidence('post', null, owner);
+    const toRoot = evidence('comment', parent, owner);
+    const flat = evidence('citation', citation, peer);
+    const child = evidence('nested', nested, peer);
+    const score = (uid, events) => summarizeAuthorship(uid, events, now).community;
+    return {
+      post: score(owner, toPost), comment: score(owner, toRoot),
+      citation: score(peer, flat), nested: score(peer, child),
+      creator: score(owner, [...toPost, ...toRoot]), participant: score(peer, [...flat, ...child]),
+    };
+  }
+
+  const active = { post: 0.2, comment: 0.2, citation: 0.2, nested: 0.2, creator: 0.2, participant: 0.2 };
+  const none = { post: 0, comment: 0, citation: 0, nested: 0, creator: 0, participant: 0 };
+  async function revoke(label, change, restore) {
+    await change();
+    assert.deepEqual(await observe(), none, label);
+    await restore();
+    assert.deepEqual(await observe(), active, 'restored ' + label);
+  }
+
+  try {
+    const consent = { profileVisibility: 'visible', profileVisibilityPolicyVersion: 1 };
+    const membership = {
+      uid: peer, status: 'active', role: 'member', joinedAt: Date.now(), updatedAt: Date.now(), ...consent,
+    };
+    await members[1].set(membership);
+    await call(creator, 'createCommunityFeedPost', {
+      requestId: postId, text: 'Tema para o debate.', audience: 'public_preview',
+    });
+    await call(participant, 'createCommunityFeedPost', {
+      requestId: answerId, text: 'Minha resposta ao tema.', audience: 'public_preview', replyToPostId: postId,
+    });
+    await call(participant, 'createCommunityFeedComment', {
+      requestId: commentId, postId, text: 'Uma pergunta sobre o tema.',
+    });
+    await call(creator, 'createCommunityFeedComment', {
+      requestId: citationId, postId, text: 'Resposta com referência.', replyToCommentId: commentId,
+    });
+    await call(creator, 'createCommunityFeedCommentReply', {
+      requestId: nestedId, postId, commentId, text: 'Complemento da resposta.',
+    });
+    assert.deepEqual(await observe(), none, 'no disclosure');
+    await group.update({ membershipDisclosure: { profileMembership: 'opt_in', policyVersion: 1 } });
+    await members[0].update(consent);
+    assert.deepEqual(await observe(), active, 'direct recipients and distinct participants');
+    for (const block of blocks) {
+      await revoke('bilateral block', () => block.set({ isBlocked: true }), () => block.delete());
+    }
+    for (const member of members) {
+      await revoke('hidden membership', () => member.update({ profileVisibility: 'hidden' }),
+        () => member.update(consent));
+    }
+    await revoke('exit', () => members[1].delete(), () => members[1].set(membership));
+    await revoke('incomplete account', () => users[1].update({ profileCompleted: false }),
+      () => users[1].update({ profileCompleted: true }));
+    await revoke('restricted projection', () => feed.doc(postId).update({ audience: 'members_only' }),
+      () => feed.doc(postId).update({ audience: 'public_preview' }));
+    await group.update({ 'membershipDisclosure.policyVersion': 2 });
+    for (const member of members) {
+      assert.deepEqual(await observe(), none, 'stale consent');
+      await member.update({ profileVisibilityPolicyVersion: 2 });
+    }
+    assert.deepEqual(await observe(), active, 'renewed consent');
+    await call(creator, 'moderateCommunityFeedComment', {
+      requestId: removeId, postId, commentId, action: 'remove', reason: 'Viola as regras da Comunidade.',
+    });
+    assert.deepEqual(await observe(), { ...none, post: 0.2, creator: 0.2 }, 'only post reply survives');
+    await call(creator, 'moderateCommunityFeedPost', { requestId: deleteId, postId, action: 'delete_own' });
+    assert.deepEqual(await observe(), none, 'deleted root');
+    console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
+  } finally {
+    const requests = [
+      ['post', postId], ['post', answerId], ['comment', commentId], ['comment', citationId],
+      ['comment-reply', nestedId], ['comment-action', removeId], ['action', deleteId],
+    ];
+    const notices = await db.collection('notifications').where('communityId', '==', communityId).get();
+    const key = `${communityId}:${postId}`;
+    const batch = db.batch();
+    for (const ref of [
+      ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
+      ...notices.docs.filter(doc => [postId, answerId].includes(doc.get('postId'))).map(doc => doc.ref),
+      ...[postId, answerId].flatMap(id => [
+        posts.doc(id), feed.doc(id), db.doc(`community_explore_content_index/${communityId}:${id}`),
+      ]),
+      ...requests.flatMap(([type, id]) => [
+        db.doc(`community_feed_requests/${id}`), db.doc(`community_feed_audit/${type}-${id}`),
+      ]),
+      db.doc(`community_feed_user_posts/${owner}/items/${key}`),
+      db.doc(`community_feed_user_posts/${peer}/items/${communityId}:${answerId}`),
+      db.doc(`community_feed_user_comments/${peer}/items/${key}:${commentId}`),
+      db.doc(`community_feed_user_comments/${owner}/items/${key}:${citationId}`),
+      db.doc(`community_feed_user_replies/${owner}/items/${key}:${commentId}:${nestedId}`),
+      db.doc(`community_feed_user_actions/${owner}/items/${key}`),
+      db.doc(`community_feed_user_state/${peer}`),
+    ]) batch.delete(ref);
+    await batch.commit();
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
@@ -1188,6 +1351,10 @@ async function run() {
         'community-invite-'
       ))
       .map((document) => document.id);
+
+    await certifyCommunityRecognition(
+      db, communityId, creatorUid, incompleteUid, creatorClient, incompleteClient
+    );
 
     console.log(
       '[community-creation:e2e] Criação direta de Comunidade validada com sucesso.'
