@@ -174,7 +174,114 @@ async function certifyRatingMaintenance(source, ownerUid, visitorUid, photoId, r
     assert.equal((await run()).purged, 4);
     assert.equal((await run()).purged, 1);
     assert.ok((await store.getAll(...orphans)).every(doc => !doc.exists));
+    await certifyRatingScale(source, ownerUid, visitorUid, runId, maintenance);
     console.log('✔ manutenção autoral recuperou evento perdido, divergência, expiração, exclusão e órfãos');
+  } finally {
+    await deleteAdminApp(app);
+  }
+}
+
+
+// Run actual maintenance pages against an isolated emulator namespace.
+// The independent full calculation uses all generated votes, never a page prefix.
+async function certifyRatingScale(source, ownerUid, visitorUid, runId, maintenance) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  const { calculateAuthorRatingCredit, authorRatingPoints } = await import(
+    '../../functions/lib/scoring/profile/author-rating-credit.policy.js'
+  );
+  const app = initializeAdminApp({
+    credential: applicationDefault(), projectId: 'demo-scale-' + runId.slice(0, 8),
+  }, 'rating-scale-' + runId);
+  const store = getFirestore(app);
+  try {
+    const owner = store.doc('users/' + ownerUid);
+    const profile = store.doc('public_profiles/' + ownerUid);
+    const root = owner.collection('author_rating_observations').doc('v1');
+    const contributors = root.collection('contributors');
+    const account = (await source.doc('users/' + visitorUid).get()).data();
+    const fixtures = [];
+    const expected = new Map();
+    const version = Date.now() - 60000;
+    for (const ref of [owner, profile]) fixtures.push([ref, (await source.doc(ref.path).get()).data()]);
+    for (let i = 0; i < 400; i++) {
+      const uid = 'actor' + i;
+      expected.set(uid, new Map());
+      fixtures.push([store.doc('users/' + uid), {
+        accountStatus: 'active', profileCompleted: true, acceptedTerms: account.acceptedTerms,
+      }]);
+    }
+    for (let i = 0; i < 200; i++) {
+      const kind = i < 100 ? 'photo' : 'video';
+      const id = 'item' + String(i).padStart(3, '0');
+      const item = profile.collection('public_' + kind + 's').doc(id);
+      const common = {
+        ownerUid, moderationStatus: 'APPROVED', visibility: 'PUBLIC', assetVersion: version,
+        reactionsEnabled: true, ratingsEnabled: true,
+      };
+      fixtures.push([item, { ...common, id }], [
+        owner.collection(kind + '_publications').doc(id), { ...common, [kind + 'Id']: id, isPublished: true },
+      ]);
+      for (let j = 0; j < 10; j++) {
+        const uid = 'actor' + ((i * 10 + j) % 400);
+        const rating = 5 - (j % 3);
+        expected.get(uid).set(kind + '/' + id, rating);
+        fixtures.push([item.collection('ratings').doc(uid), {
+          uid, rating, assetVersion: version, createdAt: version + 1,
+        }]);
+      }
+    }
+    for (let i = 0; i < fixtures.length; i += 300) {
+      const batch = store.batch();
+      for (const [ref, data] of fixtures.slice(i, i + 300)) batch.set(ref, data);
+      await batch.commit();
+    }
+    let processed = 0;
+    let reads = 0;
+    let writes = 0;
+    let peakReads = 0;
+    let maxMs = 0;
+    const start = Date.now();
+    for (let round = 0; round < 32; round++) {
+      const tick = Date.now();
+      const counts = await maintenance.runAuthorRatingMaintenance(store);
+      maxMs = Math.max(maxMs, Date.now() - tick);
+      assert.equal(counts.failed, undefined);
+      assert.equal(counts.deferredOwners, 0);
+      assert.equal(counts.item_limit, 1);
+      assert.ok(counts.ratingsProcessed <= 64 && counts.scanned <= 84);
+      assert.ok(counts.batches <= 10);
+      // This fixture always hits the first 6-photo sentinel. Add 3 header
+      // reads, two cursor reads and the document names returned by the pages.
+      const logical = counts.replayReads + counts.scanned + 6 + 3 + 2;
+      peakReads = Math.max(peakReads, logical);
+      reads += logical;
+      writes += counts.replayWrites;
+      processed += counts.ratingsProcessed;
+    }
+    const elapsedMs = Date.now() - start;
+    assert.equal(processed, 2000);
+    const result = (await root.get()).data();
+    const actual = authorRatingPoints(result.photos, result.videos);
+    assert.equal(actual, calculateAuthorRatingCredit(expected));
+    const stored = await contributors.get();
+    assert.equal(stored.size, 400);
+    for (const doc of stored.docs) {
+      assert.deepEqual(doc.get('keys').sort(), [...expected.get(doc.id).keys()].sort());
+    }
+    assert.ok(peakReads <= 2900);
+    console.log('✔ escala autoral', JSON.stringify({
+      media: 200, processed, actors: stored.size, rounds: 32, reads, writes, peakReads, elapsedMs, maxMs, actual,
+    }));
+    // A second pass must recover a missed withdrawal and a disabled account.
+    const nextActor = (await contributors.orderBy('checkedAt').limit(1).get()).docs[0];
+    const [kind, id] = nextActor.get('keys')[0].split('/');
+    await profile.collection('public_' + kind + 's').doc(id).collection('ratings').doc(nextActor.id).delete();
+    await store.doc('users/actor1').update({ accountLocked: true });
+    const replay = await maintenance.runAuthorRatingMaintenance(store);
+    assert.equal(replay.failed, undefined);
+    assert.equal((await nextActor.ref.get()).get('keys').length, 4);
+    assert.equal((await contributors.doc('actor1').get()).get('photos'), 0);
+    assert.ok(replay.replayWrites < replay.replayReads);
   } finally {
     await deleteAdminApp(app);
   }
@@ -397,7 +504,7 @@ async function run() {
       const peerChange = { ...photoChange, actorUid: peerUid };
       const twoActors = await update(peerChange);
       assert.equal(twoActors.sampleCredit, 0.24);
-      assert.equal(twoActors.reads, 17);
+      assert.equal(twoActors.reads, 15);
       assert.equal((await observe()).credit, twoActors.sampleCredit);
       await peer.update({ accountLocked: true });
       await rotate();

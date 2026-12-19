@@ -1304,3 +1304,47 @@ e seu custo dependem da cardinalidade dos grupos, inclusive notas antigas.
 O orçamento de manutenção é separado do caminho de interação. Validar
 vazão, retenção, custo e cobertura antes de ativar. Sem influência sobre
 ranking, elegibilidade, moderação ou perfil público.
+
+### R1.5.12 — Capacidade de recuperação autoral (18/12/2026)
+
+O modo permanece OBSERVE_ONLY e exige os dois controles explícitos.
+Não houve deploy, ativação ou mudança nos pesos. A manutenção substitui
+a página uniforme de quatro documentos por até quatro resumos, 16
+participantes e 64 avaliações a cada dez minutos. Até quatro autores
+por grupo, no máximo 12 por rodada. Após 180 segundos não iniciar outro
+autor. O prazo da Function continua em 300 segundos. Avançar só pelo
+prefixo processado em cada cursor. Falha isolada volta no próximo ciclo.
+
+Em galerias acima do limite da auditoria completa, agrupar por autor e
+avaliador, transacionar até oito entradas por lote e reutilizar leituras
+de mídia e publicação comuns. A rotação do participante mais antigo
+continua ativa. Os participantes da página do cursor são revalidados
+mesmo sem atividade para recuperar exclusões e retiradas. Evitar regravar
+participantes inalterados fora da rotação. Nenhuma mudança de esquema.
+O caminho unitário lê 15 documentos em vez de 17 com dois avaliadores
+da mesma mídia. Continua limitado a 62 leituras lógicas por tentativa.
+
+Orçamento conservador de uma rodada sem repetição transacional:
+até 84 nomes e duas leituras de cursor, 12 verificações completas de até
+127 documentos e até 80 entradas de replay. Um lote de n entradas lê
+até 31 × (n + 1) documentos incluindo o participante de rotação. Até
+20 lotes por rodada, inclusive autores sem voto. Limite de 4.710 leituras
+lógicas e 613 escritas (12 × 41 no reparo, até 120 no replay e um cursor).
+Consultas vazias, índices e novas tentativas podem ter custos adicionais.
+Os contadores replayReads e replayWrites medem só o processamento incremental.
+
+Cenário reproduzível em scripts/tests/photo-social.e2e.mjs no emulador
+isolado: 100 fotos, 100 vídeos, 400 pessoas, cinco votos por pessoa e
+2.000 votos no total. O teste executa as páginas sem esperar o agendador,
+compara os conjuntos individuais e o crédito com a fórmula canônica
+sobre todos os votos, e testa retirada e bloqueio após a primeira volta.
+O log registra leituras lógicas, escritas de replay, pico e tempos.
+
+Para um único autor e conjunto estável, 32 rodadas de até 64 votos
+correspondem a até 5h20 de espera pelos disparos, mais a duração da
+última execução. Antes seriam 500 disparos horários. Não é um SLA.
+O cursor é global. Muitos autores, páginas cheias, limite de tempo e
+novos registros alteram a latência. A amostra não cobre integralmente
+mais de oito itens por pessoa e autor. A conferência em produção segue
+limitada a cinco mídias de cada tipo e vinte votos por perfil. A prova
+de carga não autoriza promover o resultado ao ranking.

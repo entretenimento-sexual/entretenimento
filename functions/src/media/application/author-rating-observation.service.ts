@@ -1,4 +1,4 @@
-import type { DocumentData, Firestore, Transaction } from 'firebase-admin/firestore';
+import type { DocumentData, DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import * as logger from 'firebase-functions/logger';
 import { HttpsError } from 'firebase-functions/v2/https';
 import { evaluateCanonicalOwnerLifecycle } from '../../account_lifecycle/public-owner-exposure.policy';
@@ -133,12 +133,24 @@ async function readSnapshot(
 // Recheck the least recently checked actor too, so quiet actors rotate out.
 const MAX_ACTOR_ITEMS = 8;
 
+export const RATING_REPLAY_BATCH = 8;
+export type RatingReplay = RatingChange | { actorUid: string };
+
 export async function reconcileAuthorRatings(
-  db: Firestore, ownerUid: string, change?: RatingChange, replay = false
+  db: Firestore, ownerUid: string, change?: RatingChange | RatingReplay[]
 ) {
-  if (!validId(ownerUid) || (change && (!validId(change.actorUid) || change.actorUid === ownerUid ||
-      !validId(change.itemId) || !['photo', 'video'].includes(change.kind)))) {
-    return { status: 'ineligible' };
+  const replay = Array.isArray(change);
+  const events = Array.isArray(change) ? change : change ? [change] : [];
+  if (!validId(ownerUid) || events.length > RATING_REPLAY_BATCH) return { status: 'ineligible' };
+  const requested = new Map<string, Set<string>>();
+  for (const event of events) {
+    if (!validId(event.actorUid) || event.actorUid === ownerUid) return { status: 'ineligible' };
+    const keys = requested.get(event.actorUid) ?? new Set<string>();
+    if ('itemId' in event) {
+      if (!validId(event.itemId) || !['photo', 'video'].includes(event.kind)) return { status: 'ineligible' };
+      keys.add(event.kind + '/' + event.itemId);
+    }
+    requested.set(event.actorUid, keys);
   }
   const user = db.collection('users').doc(ownerUid);
   const profile = db.collection('public_profiles').doc(ownerUid);
@@ -158,10 +170,10 @@ export async function reconcileAuthorRatings(
     const pending = new Map<string, Data>();
     for (const doc of oldest.docs) pending.set(doc.id, doc.data());
     let reads = 3 + oldest.size;
-    if (change && !pending.has(change.actorUid)) {
-      const snapshot = await tx.get(actors.doc(change.actorUid));
-      reads++;
-      pending.set(change.actorUid, snapshot.data() ?? {});
+    const missing = [...requested.keys()].filter(uid => !pending.has(uid)).map(uid => actors.doc(uid));
+    if (missing.length) {
+      for (const doc of await tx.getAll(...missing)) pending.set(doc.id, doc.data() ?? {});
+      reads += missing.length;
     }
     let photos = totals.get('photos') ?? 0;
     let videos = totals.get('videos') ?? 0;
@@ -169,11 +181,20 @@ export async function reconcileAuthorRatings(
     // A strictly increasing cursor prevents starvation on equal millisecond timestamps.
     const checkedAt = Math.max(now, (totals.get('checkedAt') ?? 0) + 1);
     const updates = new Map<string, Data | null>();
+    const refs = new Map<string, DocumentReference>();
+    const plans = new Map<string, {
+      account: string; outgoing: string; incoming: string;
+      entries: { kind: Kind; id: string; key: string; media: string; publication: string; vote: string }[];
+    }>();
+    function register(ref: DocumentReference) {
+      refs.set(ref.path, ref);
+      return ref.path;
+    }
     for (const [uid, previous] of pending) {
       if (!validId(uid) || uid === ownerUid) throw new Error('Invalid observer key');
       photos -= previous.photos ?? 0;
       videos -= previous.videos ?? 0;
-      const touched = change?.actorUid === uid;
+      const touched = requested.has(uid);
       if (previous.excludedUntil > now) {
         const excluded = await tx.get(db.collection('users').doc(uid));
         reads++;
@@ -188,40 +209,49 @@ export async function reconcileAuthorRatings(
         continue;
       }
       const keys = new Set<string>(previous.keys ?? []);
-      if (change && touched) keys.add(change.kind + '/' + change.itemId);
+      for (const key of requested.get(uid) ?? []) keys.add(key);
       if (!keys.size) {
         updates.set(uid, null);
         continue;
       }
-      if (keys.size > MAX_ACTOR_ITEMS + 1) throw new Error('Invalid observer size');
+      if (keys.size > MAX_ACTOR_ITEMS + events.length) throw new Error('Invalid observer size');
       const entries = [...keys].map(key => {
         const [kind, id] = key.split('/');
         if ((kind !== 'photo' && kind !== 'video') || !id || !validId(id)) throw new Error('Invalid item');
         const media = profile.collection('public_' + kind + 's').doc(id);
         return {
           key, kind: kind as Kind, id,
-          refs: [media, user.collection(kind + '_publications').doc(id), media.collection('ratings').doc(uid)],
+          media: register(media),
+          publication: register(user.collection(kind + '_publications').doc(id)),
+          vote: register(media.collection('ratings').doc(uid)),
         };
       });
-      const refs = [
-        db.collection('users').doc(uid),
-        ...buildBilateralBlockPaths(uid, ownerUid).map(path => db.doc(path)),
-        ...entries.flatMap(entry => entry.refs),
-      ];
-      const docs = await tx.getAll(...refs);
-      reads += refs.length;
-      if (!docs[0].exists) {
+      const [outgoing, incoming] = buildBilateralBlockPaths(uid, ownerUid);
+      plans.set(uid, {
+        entries, account: register(db.collection('users').doc(uid)),
+        outgoing: register(db.doc(outgoing)), incoming: register(db.doc(incoming)),
+      });
+    }
+    // Shared publication and media documents are read once per transaction.
+    const data = new Map<string, Data | undefined>();
+    if (refs.size) {
+      for (const doc of await tx.getAll(...refs.values())) data.set(doc.ref.path, doc.data());
+      reads += refs.size;
+    }
+    for (const [uid, plan] of plans) {
+      const account = data.get(plan.account);
+      if (!account) {
         updates.set(uid, null);
         continue;
       }
-      const allowed = canContribute(docs[0].data(), docs[1].data(), docs[2].data());
+      const allowed = canContribute(account, data.get(plan.outgoing), data.get(plan.incoming));
       const retained: string[] = [];
       const items = new Map<string, number>();
-      entries.forEach(({ kind, id, key }, i) => {
-        const offset = 3 + 3 * i;
-        const item = docs[offset].data();
-        const publication = docs[offset + 1].data();
-        const vote = docs[offset + 2].data();
+      plan.entries.forEach(entry => {
+        const { kind, id, key } = entry;
+        const item = data.get(entry.media);
+        const publication = data.get(entry.publication);
+        const vote = data.get(entry.vote);
         const revision = item?.assetVersion ?? item?.publishedAt;
         if (!Number.isSafeInteger(revision) || revision <= 0) return;
         const rating = currentVote(vote, uid, revision, now);
@@ -240,6 +270,10 @@ export async function reconcileAuthorRatings(
       const units = authorRatingUnits(items);
       photos += units.photos;
       videos += units.videos;
+      const previous = pending.get(uid);
+      if (replay && retained.length && uid !== oldest.docs[0]?.id &&
+          previous?.photos === units.photos && previous?.videos === units.videos &&
+          JSON.stringify(previous?.keys) === JSON.stringify(retained)) continue;
       updates.set(uid, retained.length ? { keys: retained, checkedAt, ...units } : null);
     }
     for (const [uid, state] of updates) {
@@ -250,7 +284,8 @@ export async function reconcileAuthorRatings(
     videos = Math.max(0, videos);
     if (updates.size) tx.set(rollup, { photos, videos, checkedAt });
     return {
-      status: 'incremental_sample', reads, rechecked: updates.size,
+      status: 'incremental_sample', reads, rechecked: pending.size,
+      writes: updates.size ? updates.size + 1 : 0,
       overflow, sampleCredit: authorRatingPoints(photos, videos),
     };
   });
