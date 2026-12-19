@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { observeAuthorCredit } from './author-credit-observer.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -237,6 +238,14 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const plan = buildAuthorRatingPlan(db, owner, peer, new Set(['photo/' + photoId, 'video/' + videoId]), refs);
   assert.equal(refs.size, 21);
   const cost = { attempts: 0, reads: 0, writes: 0 };
+  const since = Date.now();
+  let incoming;
+  let reverse;
+  async function expectCommunity(active) {
+    const count = active ? 2 : 0;
+    const score = active ? 0.14 : 0;
+    await Promise.all([incoming, reverse].map(observer => observer.expect(new Map(), count, score)));
+  }
 
   async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
     const writes = await db.runTransaction(async tx => {
@@ -277,6 +286,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return changes;
     });
     cost.writes += writes;
+    const votes = new Map();
+    if (photoRating != null) votes.set('photo/' + photoId, photoRating);
+    if (videoRating != null) votes.set('video/' + videoId, videoRating);
+    await incoming.expect(votes, replies, expected);
   }
 
   const assetVersion = Date.now();
@@ -302,6 +315,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await rateVideo({ ownerUid: owner, videoId, rating: 5 });
     await checkCredit(5, 5, 2, 0.156);
     await checkCredit(5, 5, 2, 0.156, true);
+    await photoPub.update({ reactionsEnabled: false });
+    await checkCredit(null, 5, 2, 0.152);
+    await photoPub.update({ reactionsEnabled: true });
+    await checkCredit(5, 5, 2, 0.156);
 
     await members[1].update({ profileVisibility: 'hidden' });
     await checkCredit(5, 5, 0, 0.153);
@@ -329,11 +346,17 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   async function revoke(label, change, restore) {
     await change();
     assert.deepEqual(await observe(), none, label);
+    await expectCommunity(false);
     await restore();
     assert.deepEqual(await observe(), active, 'restored ' + label);
+    await expectCommunity(true);
   }
 
   try {
+    // Subscribe before any of the new item, comment or rating IDs are known to the observers.
+    incoming = await observeAuthorCredit(db, owner, peer, since);
+    reverse = await observeAuthorCredit(db, peer, owner, since);
+    await expectCommunity(false);
     const consent = { profileVisibility: 'visible', profileVisibilityPolicyVersion: 1 };
     const membership = {
       uid: peer, status: 'active', role: 'member', joinedAt: Date.now(), updatedAt: Date.now(), ...consent,
@@ -358,6 +381,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await group.update({ membershipDisclosure: { profileMembership: 'opt_in', policyVersion: 1 } });
     await members[0].update(consent);
     assert.deepEqual(await observe(), active, 'direct recipients and distinct participants');
+    await expectCommunity(true);
     // Use document references independently of the event IDs built by the adapter.
     const prior = new Set([posts.doc(answerId).path, comments.doc(citationId).path]);
     assert.deepEqual(await observe(prior), { ...none, comment: 0.2, nested: 0.2 },
@@ -381,15 +405,18 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await group.update({ 'membershipDisclosure.policyVersion': 2 });
     for (const member of members) {
       assert.deepEqual(await observe(), none, 'stale consent');
+      await expectCommunity(false);
       await member.update({ profileVisibilityPolicyVersion: 2 });
     }
     assert.deepEqual(await observe(), active, 'renewed consent');
+    await expectCommunity(true);
     await certifyMediaInputs();
     await call(creator, 'moderateCommunityFeedComment', {
       requestId: removeId, postId, commentId, action: 'remove', reason: 'Viola as regras da Comunidade.',
     });
     assert.deepEqual(await observe(), { ...none, post: 0.2, creator: 0.2 }, 'only post reply survives');
     await checkCredit(5, 5, 1, 0.156, true);
+    await reverse.expect(new Map(), 0, 0);
     await call(creator, 'moderateCommunityFeedPost', { requestId: deleteId, postId, action: 'delete_own' });
     assert.deepEqual(await observe(), none, 'deleted root');
     await checkCredit(5, 5, 0, 0.153);
@@ -401,6 +428,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
+    const observers = await Promise.allSettled([incoming, reverse].filter(Boolean).map(observer => observer.close()));
     const requests = [
       ['post', postId], ['post', answerId], ['comment', commentId], ['comment', citationId],
       ['comment-reply', nestedId], ['comment-action', removeId], ['action', deleteId],
@@ -428,7 +456,11 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       db.doc(`community_feed_user_state/${peer}`),
     ]) batch.delete(ref);
     await batch.commit();
+    const rejected = observers.find(result => result.status === 'rejected');
+    if (rejected) throw rejected.reason;
+    console.log('[SCORING-R1.6.13] observer costs', JSON.stringify(observers.map(result => result.value)));
   }
+  console.log('[SCORING-R1.6.13] PASS automatic bidirectional discovery and revocation');
 }
 
 // R1.6.8. Private synthetic snapshots, isolated from all application paths.

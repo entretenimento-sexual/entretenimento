@@ -1899,3 +1899,40 @@ Consentimento, bloqueios e divergência de versão são alterações diretas
 de teste no emulador. Os contadores medem a transação de observação,
 sem preparação, callables de origem, limpeza ou estimativa de cobrança.
 Sem ativação de consumidor automático, migração ou deploy.
+
+### R1.6.13 — Observação automática de eventos no emulador (OBSERVE_ONLY)
+
+Executar npm run test:community:e2e. O adaptador experimental
+scripts/tests/author-credit-observer.mjs acompanha um par autor e
+participante desde o início da sessão. Rodar nos dois sentidos para
+distinguir o destinatário do post do destinatário de uma citação.
+O cenário não entrega IDs de mídia, grupo, postagem ou comentário
+ao observador. O controle da R1.6.12 continua com referências explícitas.
+A verificação aguarda a convergência sem disparar atualização.
+
+A descoberta usa ratings por UID e os índices community_feed_user_posts,
+community_feed_user_comments e community_feed_user_replies do participante.
+Restringir createdAt ao início da sessão. Mudanças dos índices localizam
+as origens operacionais. Assinaturas específicas acompanham as dependências
+atuais, inclusive publicações, projeções, vínculos, consentimentos, contas
+e bloqueios nos dois sentidos. Remover assinaturas sem origem ativa.
+Não assinar o resumo produzido pelo próprio observador.
+
+Notificações simultâneas são agrupadas. Se houver mudança durante uma
+transação, reler o estado atual na próxima passagem. Validar os documentos
+e a autoria na transação antes de substituir a parcela do participante.
+Persistir apenas diferenças em scoring_emulator_tests. Fechar assinaturas,
+aguardar a última transação e limpar o estado do ensaio ao sair.
+
+O controle verifica identificação nos quatro caminhos comunitários,
+notas autenticadas, alteração e retirada de nota, versão divergente,
+permissão de reação revogada, moderação, saída, renovação de consentimento,
+bloqueio e retorno. O log dos observadores mede leituras transacionais
+e escritas confirmadas. Exclui o tráfego das assinaturas e a preparação.
+Não usar esses números como estimativa de cobrança.
+
+Escopo limitado ao emulador, janela da sessão e pares inscritos. Não há
+busca retroativa, varredura periódica ou ativação de gatilho em produção.
+A validade temporal é reavaliada a cada evento. O consumidor durável
+ainda precisa recuperar eventos perdidos e processar expiração sem nova
+atividade antes de substituir o adaptador de teste.
