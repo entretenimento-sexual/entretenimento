@@ -16,7 +16,7 @@ import { normalizeVideoRating } from './video-rating-aggregate';
 
 const MAX_ITEMS_PER_KIND = 5;
 const MAX_VOTES = 20;
-const WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
+export const AUTHOR_RATING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
 const validId = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 type Data = DocumentData;
@@ -41,7 +41,7 @@ function currentVersion(ownerUid: string, kind: Kind, id: string, item: Data | u
 
 function currentVote(data: Data | undefined, uid: string, version: number, now: number) {
   if (!data || data.uid !== uid || data.assetVersion !== version || !Number.isSafeInteger(data.createdAt) ||
-      data.createdAt < version || data.createdAt > now || now - data.createdAt >= WINDOW_MS) return null;
+      data.createdAt < version || data.createdAt > now || now - data.createdAt >= AUTHOR_RATING_WINDOW_MS) return null;
   return normalizeVideoRating(data.rating);
 }
 
@@ -257,7 +257,7 @@ export async function reconcileAuthorRatings(
         }
         overflow = true;
         updates.set(uid, {
-          checkedAt, excludedUntil: touched && !replay ? now + WINDOW_MS : previous.excludedUntil,
+          checkedAt, excludedUntil: touched && !replay ? now + AUTHOR_RATING_WINDOW_MS : previous.excludedUntil,
         });
         continue;
       }
@@ -286,7 +286,7 @@ export async function reconcileAuthorRatings(
       if (retained.length > MAX_ACTOR_ITEMS) {
         // Never treat an arbitrary prefix as this actor's full opinion.
         overflow = true;
-        updates.set(uid, { checkedAt, excludedUntil: now + WINDOW_MS });
+        updates.set(uid, { checkedAt, excludedUntil: now + AUTHOR_RATING_WINDOW_MS });
         continue;
       }
       const units = authorRatingUnits(items);

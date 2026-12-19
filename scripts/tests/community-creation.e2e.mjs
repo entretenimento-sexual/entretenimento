@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
-import { observeAuthorCredit } from './author-credit-observer.mjs';
+import { maintainAuthorCredits, observeAuthorCredit, resumeAuthorCredit } from './author-credit-observer.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -341,6 +341,51 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await checkCredit(5, 5, 2, 0.156);
   }
 
+  // R1.6.14. Restart from persisted identifiers only. The previous
+  // observer cannot see any of these writes after pause() resolves.
+  async function certifyDurableCredit() {
+    const { run, id } = incoming;
+    const original = await incoming.pause();
+    const restored = new Map([['photo/' + photoId, 5], ['video/' + videoId, 5]]);
+    await ratePhoto(photoRequest);
+    await videoVote.update({ assetVersion });
+    incoming = await resumeAuthorCredit(db, run, id);
+    await incoming.expect(restored, 0, 0.153);
+    const recovered = await incoming.pause();
+    assert.equal(recovered.writes, 2);
+
+    incoming = await resumeAuthorCredit(db, run, id);
+    await incoming.expect(restored, 0, 0.153);
+    const replay = await incoming.pause();
+    assert.equal(replay.writes, 0);
+    assert.equal(replay.transactions, 1, 'initial dependency snapshots must not trigger redundant reads');
+
+    await ratePhoto({ ownerUid: owner, photoId, assetVersion, action: 'remove' });
+    await blocks[0].set({ isBlocked: true });
+    incoming = await resumeAuthorCredit(db, run, id);
+    await incoming.expect(new Map(), 0, 0);
+    const blocked = await incoming.pause();
+    assert.equal(blocked.writes, 2);
+    await blocks[0].delete();
+
+    // No active listener, new interaction or short test-only credit window.
+    const { AUTHOR_RATING_WINDOW_MS } =
+      await import('../../functions/lib/media/application/author-rating-observation.service.js');
+    const expires = (await videoVote.get()).get('createdAt') + AUTHOR_RATING_WINDOW_MS;
+    assert.deepEqual(await maintainAuthorCredits(db, run), []);
+    const [active] = await maintainAuthorCredits(db, run, expires - 1);
+    assert.equal(active.score, 0.14, 'only the surviving video is eligible');
+    assert.equal(active.dueAt, expires);
+    assert.deepEqual(await maintainAuthorCredits(db, run, expires - 1), []);
+    const [expired] = await maintainAuthorCredits(db, run, expires);
+    assert.equal(expired.score, 0);
+    assert.equal(expired.writes, 2);
+    assert.deepEqual(await maintainAuthorCredits(db, run, expires), []);
+    console.log('[SCORING-R1.6.14] PASS restart, missed writes and idle expiry', JSON.stringify({
+      original, recovered, replay, blocked, activeReads: active.reads, expiryReads: expired.reads,
+    }));
+  }
+
   const active = { post: 0.2, comment: 0.2, citation: 0.2, nested: 0.2, creator: 0.2, participant: 0.2 };
   const none = { post: 0, comment: 0, citation: 0, nested: 0, creator: 0, participant: 0 };
   async function revoke(label, change, restore) {
@@ -426,6 +471,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await checkCredit(null, null, 0, 0);
     assert.equal(cost.reads, 21 * cost.attempts);
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
+    await certifyDurableCredit();
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
     const observers = await Promise.allSettled([incoming, reverse].filter(Boolean).map(observer => observer.close()));

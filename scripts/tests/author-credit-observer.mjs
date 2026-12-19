@@ -4,14 +4,45 @@ import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 
-export async function observeAuthorCredit(db, owner, actor, since) {
+// R1.6.14. The run isolates concurrent emulator suites. Session IDs survive
+// listener shutdown and contain no account identifiers.
+function sessions(db, run) {
   if (db.projectId !== 'demo-entretenimento-media-e2e' ||
       process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' || !process.env.FIREBASE_EMULATOR_HUB) {
     throw new Error('Credit observation requires the local emulator');
   }
+  if (!/^[a-z0-9-]{1,64}$/i.test(run)) throw new Error('Invalid observation run');
+  return db.collection('scoring_emulator_tests').doc(run).collection('sessions');
+}
+
+export async function resumeAuthorCredit(db, run, id) {
+  if (!/^[a-z0-9-]{1,64}$/i.test(id)) throw new Error('Invalid session');
+  const ref = sessions(db, run).doc(id);
+  const saved = (await ref.get()).data();
+  if (!saved) throw new Error('Missing credit session');
+  return observeAuthorCredit(db, saved.owner, saved.actor, saved.since, run, { id });
+}
+
+// One bounded scheduler tick. The next invocation picks up unprocessed rows.
+// Rebuild from current sources rather than trusting missed event payloads.
+export async function maintainAuthorCredits(db, run, now = Date.now()) {
+  if (!Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid maintenance time');
+  const due = await sessions(db, run).where('dueAt', '<=', now).orderBy('dueAt').limit(16).get();
+  const results = [];
+  for (const doc of due.docs) {
+    const { owner, actor, since } = doc.data();
+    results.push(await observeAuthorCredit(db, owner, actor, since, run, { id: doc.id, now }));
+  }
+  return results;
+}
+
+export async function observeAuthorCredit(db, owner, actor, since, run = randomUUID(), recovery = {}) {
+  const collection = sessions(db, run);
+  const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
+    await import('../../functions/lib/discovery/private-visit-history.policy.js');
   const { validUid, responseEvidence, incrementalCredit } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
-  const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible } =
+  const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible, AUTHOR_RATING_WINDOW_MS } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
   const { assertCommunityMembershipActorEligible } =
     await import('../../functions/lib/community/community-membership-eligibility.service.js');
@@ -21,7 +52,10 @@ export async function observeAuthorCredit(db, owner, actor, since) {
     throw new Error('Invalid observation scope');
   }
 
-  const summary = db.collection('scoring_emulator_tests').doc(randomUUID());
+  if (recovery.id !== undefined && !validUid(recovery.id)) throw new Error('Invalid credit session');
+  const summary = recovery.id ? collection.doc(recovery.id) : collection.doc();
+  const once = recovery.now !== undefined;
+  const clock = () => recovery.now ?? Date.now();
   const contributor = summary.collection('fixed').doc(actor);
   const sources = new Map();
   const dependencies = new Map();
@@ -32,6 +66,7 @@ export async function observeAuthorCredit(db, owner, actor, since) {
   let stopped = false;
   let failure;
   let latest;
+  let wake;
 
   function eligible(user, uid) {
     try {
@@ -84,7 +119,7 @@ export async function observeAuthorCredit(db, owner, actor, since) {
     };
   }
 
-  async function recompute() {
+  function buildPlan() {
     const refs = new Map();
     const register = path => refs.set(path, db.doc(path));
     const keys = new Set();
@@ -106,41 +141,87 @@ export async function observeAuthorCredit(db, owner, actor, since) {
     register(user);
     register(profile);
     const plan = buildAuthorRatingPlan(db, owner, actor, keys, refs);
-    // Revoke on changed dependencies even without a new vote or response.
-    // Do not subscribe to our own writes. First snapshots close the setup race.
+    return { refs, user, profile, plan, candidates };
+  }
+
+  async function watch(refs) {
     for (const [path, stop] of dependencies) {
       if (!refs.has(path)) {
         stop();
         dependencies.delete(path);
       }
     }
+    // Wait for the initial snapshots before reading the transaction. They
+    // establish the watches but do not require a second transaction.
+    const pending = [];
     for (const [path, ref] of refs) {
-      if (!dependencies.has(path) && !sources.has(path)) {
-        dependencies.set(path, ref.onSnapshot(invalidate, fail));
-      }
+      if (dependencies.has(path) || sources.has(path)) continue;
+      pending.push(new Promise((resolve, reject) => {
+        let first = true;
+        dependencies.set(path, ref.onSnapshot(() => {
+          if (!first) invalidate();
+          first = false;
+          resolve();
+        }, error => {
+          reject(error);
+          fail(error);
+        }));
+      }));
     }
+    await Promise.all(pending);
+  }
 
+  async function recompute() {
+    const live = once ? null : buildPlan();
+    if (live) await watch(live.refs);
     const result = await db.runTransaction(async tx => {
-      const docs = await tx.getAll(...refs.values(), summary, contributor);
+      if (once) {
+        sources.clear();
+        for (const [type, query] of queries) {
+          const snapshot = await tx.get(query);
+          cost.reads += snapshot.size;
+          for (const doc of snapshot.docs) sources.set(doc.ref.path, { type, doc });
+        }
+      }
+      const { refs, user, profile, plan, candidates } = live ?? buildPlan();
+      // One-shot recovery already read the candidate documents in this transaction.
+      const required = [...refs.values()].filter(ref => !once || !sources.has(ref.path));
+      const docs = await tx.getAll(...required, summary, contributor);
       cost.transactions++;
       cost.reads += docs.length;
       const data = new Map(docs.map(doc => [doc.ref.path, doc.data()]));
-      const now = Date.now();
+      if (once) {
+        for (const [path, { doc }] of sources) data.set(path, doc.data());
+      }
+      const now = clock();
+      const aggregate = data.get(summary.path);
+      if (recovery.id && !aggregate) throw new Error('Missing credit session');
+      if (aggregate && (aggregate.owner !== owner || aggregate.actor !== actor || aggregate.since !== since)) {
+        throw new Error('Invalid credit session');
+      }
+      if (once && aggregate.dueAt > now) return { writes: 0, skipped: true };
       const allowed = eligible(data.get(user), owner) && eligible(data.get(plan.account), actor);
       const blocked = isBilateralBlockActive({
         actorBlock: data.get(plan.outgoing), targetBlock: data.get(plan.incoming),
       });
-      const events = candidates.flatMap(read => read(data, now, allowed, blocked));
+      const events = candidates.flatMap(read => read(data, now, allowed, blocked))
+        .filter(event => event.occurredAtMs <= now && now - event.occurredAtMs < PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
       const items = authorRatingOwnerEligible(data.get(user), data.get(profile), now)
         ? resolveAuthorRatingItems(owner, actor, plan, data, now).items : new Map();
       const previous = data.get(contributor.path);
-      const aggregate = data.get(summary.path);
       const state = incrementalCredit(aggregate ? { uid: actor, summary: aggregate, previous } : undefined, { owner, now });
       const score = state.refresh(actor, items, events, blocked);
       const next = state.snapshot(actor);
+      const scanAt = aggregate?.scanAt > now ? aggregate.scanAt : now + 15 * 60_000;
+      let dueAt = scanAt;
+      for (const event of events) dueAt = Math.min(dueAt, event.occurredAtMs + PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
+      for (const entry of plan.entries) {
+        if (items.has(entry.key)) dueAt = Math.min(dueAt, data.get(entry.vote).createdAt + AUTHOR_RATING_WINDOW_MS);
+      }
+      const checkpoint = { ...next.summary, owner, actor, since, scanAt, dueAt };
       let writes = 0;
-      if (!isDeepStrictEqual(aggregate, next.summary)) {
-        tx.set(summary, next.summary);
+      if (!isDeepStrictEqual(aggregate, checkpoint)) {
+        tx.set(summary, checkpoint);
         writes++;
       }
       if (!isDeepStrictEqual(previous, next.fixed)) {
@@ -148,10 +229,15 @@ export async function observeAuthorCredit(db, owner, actor, since) {
         else tx.delete(contributor);
         writes++;
       }
-      return { writes, score, items, events };
+      return { writes, score, items, events, dueAt };
     });
     cost.writes += result.writes;
     latest = result;
+    if (!once && !stopped) {
+      clearTimeout(wake);
+      wake = setTimeout(invalidate, Math.max(1, result.dueAt - clock()));
+      wake.unref();
+    }
   }
 
   function fail(error) {
@@ -166,6 +252,8 @@ export async function observeAuthorCredit(db, owner, actor, since) {
     if (running) return;
     running = (async () => {
       while (dirty && !stopped && !failure) {
+        await delay(25);
+        if (stopped || failure) break;
         dirty = false;
         await recompute();
       }
@@ -181,9 +269,18 @@ export async function observeAuthorCredit(db, owner, actor, since) {
       type, db.collection('community_feed_user_' + type).doc(actor).collection('items'),
     ]),
   ]);
+  for (const [type, query] of queries) {
+    const windowMs = type === 'ratings' ? AUTHOR_RATING_WINDOW_MS : PRIVATE_VISIT_HISTORY_MAX_AGE_MS;
+    queries.set(type, query.where('createdAt', '>=', Math.max(since, clock() - windowMs)));
+  }
+  if (once) {
+    await recompute();
+    return { score: latest.score, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };
+  }
+
   const ready = new Set();
   for (const [type, query] of queries) {
-    stops.push(query.where('createdAt', '>=', since).onSnapshot(snapshot => {
+    stops.push(query.onSnapshot(snapshot => {
       for (const change of snapshot.docChanges()) {
         const path = change.doc.ref.path;
         if (change.type === 'removed') sources.delete(path);
@@ -194,7 +291,22 @@ export async function observeAuthorCredit(db, owner, actor, since) {
     }, fail));
   }
 
+  async function pause() {
+    stopped = true;
+    clearTimeout(wake);
+    for (const stop of stops.splice(0)) stop();
+    // Allow pending initial document snapshots to resolve before detaching.
+    await running;
+    for (const stop of dependencies.values()) stop();
+    dependencies.clear();
+    if (failure) throw failure;
+    return { ...cost };
+  }
+
   return {
+    id: summary.id,
+    run,
+    pause,
     // Passive assertion only. Never refresh as a side effect of a test read.
     async expect(ratings, replies, score) {
       const until = Date.now() + 20000;
@@ -210,12 +322,11 @@ export async function observeAuthorCredit(db, owner, actor, since) {
       }));
     },
     async close() {
-      stopped = true;
-      for (const stop of [...stops, ...dependencies.values()]) stop();
-      await running;
-      await db.batch().delete(contributor).delete(summary).commit();
-      if (failure) throw failure;
-      return cost;
+      try {
+        return await pause();
+      } finally {
+        await db.batch().delete(contributor).delete(summary).commit();
+      }
     },
   };
 }

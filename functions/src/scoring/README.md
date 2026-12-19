@@ -1936,3 +1936,43 @@ busca retroativa, varredura periódica ou ativação de gatilho em produção.
 A validade temporal é reavaliada a cada evento. O consumidor durável
 ainda precisa recuperar eventos perdidos e processar expiração sem nova
 atividade antes de substituir o adaptador de teste.
+
+### R1.6.14 — Retomada e expiração no emulador (OBSERVE_ONLY)
+
+Executar npm run test:community:e2e. O marcador [SCORING-R1.6.14]
+registra o custo da sessão inicial, retomada, repetição e bloqueio.
+O observador da R1.6.13 grava no mesmo commit do saldo o par observado,
+o início da janela e a próxima verificação. O caminho é exclusivo da
+execução de teste, sob scoring_emulator_tests/{run}/sessions/{id}.
+pause encerra as assinaturas preservando o estado. close também exclui
+o resumo e a parcela individual no encerramento definitivo do cenário.
+
+resumeAuthorCredit recebe somente os identificadores da execução e da
+sessão. Reconsultar os quatro índices desde o maior valor entre o início
+da sessão e o início da janela válida. A recuperação recompõe o saldo
+vigente, inclusive quando uma nota foi excluída durante a interrupção.
+Não há diário de eventos intermediários nem busca sobre todo o histórico.
+
+A próxima verificação é o menor prazo entre os vencimentos válidos e
+uma revisão periódica experimental de 15 minutos. O prazo de mídia vem
+de AUTHOR_RATING_WINDOW_MS, o de comunidade da política de histórico
+privado já usada no ensaio. Um temporizador acorda a sessão ativa.
+Sem assinaturas, maintainAuthorCredits processa até 16 sessões vencidas
+por chamada em ordem de prazo. O teste invoca a rotina com relógio
+controlado, sem instalar agendamento em produção. A transação relê as
+origens atuais e reutiliza documentos já lidos nas consultas. Se outra
+execução avançou o prazo, a repetição não grava.
+
+As notificações próximas são agrupadas por 25 ms. A primeira leitura
+de cada assinatura de dependência antecede a transação e não dispara
+uma segunda passagem por si só. Os números excluem tráfego das
+assinaturas, leitura inicial do identificador, listagem de vencimentos,
+preparação e limpeza. Contam documentos retornados e leituras pontuais
+na transação, sem estimar cobrança.
+
+O teste recupera notas após a pausa, reinicia novamente sem escrita,
+remove uma nota e bloqueia o participante sem observador. Desbloqueia
+durante a pausa e confere a única nota restante um milissegundo antes
+do vencimento, no instante limite e após nova chamada. A simulação
+preserva o Firestore local entre instâncias e não testa uma queda
+física do banco. Não altera o score público.
