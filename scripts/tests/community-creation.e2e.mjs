@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { createHash, randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 
@@ -458,6 +460,55 @@ async function certifyCreditTransactions(db) {
     assert.equal(await verify(), 0);
     assert.equal(cost.committed - baseline, 52);
     console.log('[SCORING-R1.6.9] PASS 12 overlaps, 3 groups, replay and removal', JSON.stringify(cost));
+
+    // R1.6.10. Use isolated heaps and fixed workloads. Only completed
+    // snapshots can seed the emulator. No partial result is persisted.
+    const script = fileURLToPath(new URL('./author-credit-stress.mjs', import.meta.url));
+    let large;
+    let fallbackMeasured = false;
+    for (const [scenario, count] of [
+      ['balanced', 4096], ['balanced', 16384], ['two-groups', 2048],
+      ['skewed', 4096], ['skewed', 16384],
+    ]) {
+      const { metrics, seed } = JSON.parse(execFileSync(process.execPath,
+        ['--expose-gc', script, scenario, String(count)],
+        { encoding: 'utf8', timeout: 90000 }));
+      console.log('[SCORING-R1.6.10] sample', JSON.stringify(metrics));
+      if (metrics.status === 'complete' && metrics.transitions > 0) fallbackMeasured = true;
+      if (metrics.status !== 'complete') {
+        assert.equal(scenario, 'skewed');
+        assert.equal(seed, undefined);
+      }
+      if (seed) large = seed;
+    }
+    assert.ok(large && fallbackMeasured);
+    // Bootstrap the aggregate only. The new voter has no prior row.
+    uids.push('extra');
+    await root.set(large.summary);
+    const startCost = { ...cost };
+    const elapsed = [];
+    for (let i = 0; i < 20; i++) {
+      const active = i % 2 === 0;
+      await source('extra').set({ photo: 5, blocked: !active });
+      const started = performance.now();
+      assert.equal(await refresh('extra'), 2);
+      elapsed.push(performance.now() - started);
+      assert.equal(await refresh('extra'), 0);
+      const [aggregate, voter] = await db.getAll(root, fixed('extra'));
+      const state = incrementalCredit({ summary: aggregate.data(), uid: 'extra', previous: voter.data() });
+      if (active) assert.equal(state.score(), large.changed);
+      else assert.deepEqual(aggregate.data(), large.summary);
+    }
+    elapsed.sort((a, b) => a - b);
+    const attempts = cost.attempts - startCost.attempts;
+    const reads = cost.reads - startCost.reads;
+    const writes = cost.committed - startCost.committed;
+    assert.equal(reads, 3 * attempts);
+    assert.equal(writes, 40);
+    console.log('[SCORING-R1.6.10] emulator', JSON.stringify({
+      attempts, reads, writes, changed: 20, replays: 20,
+      p50Ms: +elapsed[9].toFixed(3), p95Ms: +elapsed[18].toFixed(3),
+    }));
   } finally {
     const cleanup = db.batch();
     for (const ref of [root, ...uids.map(source), ...uids.map(fixed)]) cleanup.delete(ref);

@@ -296,7 +296,8 @@ const support = (row: MediaTicks) => row.photo + row.video + row.movable;
 
 // R1.6.9. A group of n identical voters offers every integer from 0 to
 // 2n half-shares of media. The remaining halves go to community.
-function groupedCredit(base: CreditSummary) {
+type SearchProbe = (transitions: number, states: number) => void;
+function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
   const groups = base.shared;
   const halves = groups.reduce((sum, group) => sum + 2 * group.count, 0);
   const scale = 2 * UNIT_SCALE;
@@ -348,6 +349,7 @@ function groupedCredit(base: CreditSummary) {
   const byCount = [...groups].sort((a, b) => a.count - b.count);
   let states = [start];
   let remaining = halves;
+  let transitions = 0;
   for (const group of byCount) {
     const limit = 2 * group.count;
     remaining -= limit;
@@ -356,6 +358,7 @@ function groupedCredit(base: CreditSummary) {
       const min = Math.max(0, first - remaining - row.used);
       const max = Math.min(limit, last - row.used);
       for (let i = min; i <= max; i++) {
+        if (probe && ++transitions % 4096 === 0) probe(transitions, states.length + next.size);
         const k = row.used + i;
         const p = row.photo + i * group.photo;
         const v = row.video + i * group.video;
@@ -369,6 +372,7 @@ function groupedCredit(base: CreditSummary) {
         if (!prev || prev.movable < m) next.set(key, { used: k, photo: p, video: v, movable: m });
       }
     }
+    probe?.(transitions, states.length + next.size);
     states = [...next.values()];
   }
   return best / 1000;
@@ -394,8 +398,8 @@ export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; 
     return { summary: summary(), fixed: current.get(uid) };
   }
 
-  function score() {
-    return groupedCredit(summary());
+  function score(probe?: SearchProbe) {
+    return groupedCredit(summary(), probe);
   }
 
   function apply(row: Contributor, delta: 1 | -1) {
@@ -415,7 +419,7 @@ export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; 
 
   // Notifications identify a voter. Replace only that voter's current
   // authorized snapshot, regardless of delivery order or previous values.
-  function refresh(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
+  function replace(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
     if (seed && uid !== seed.uid) throw new Error('Wrong contributor');
     if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
     const eligible = !blocked && uid !== owner && items.size <= 8;
@@ -432,8 +436,12 @@ export function incrementalCredit(seed?: { summary: CreditSummary; uid: string; 
       apply(next, 1);
       current.set(uid, next);
     } else current.delete(uid);
+  }
+
+  function refresh(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
+    replace(uid, items, events, blocked);
     return score();
   }
 
-  return { refresh, score, snapshot, size: () => current.size };
+  return { refresh, replace, score, snapshot, size: () => current.size };
 }

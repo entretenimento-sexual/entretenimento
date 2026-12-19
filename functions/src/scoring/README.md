@@ -1783,3 +1783,42 @@ tempo e memória dependem dos estados distintos da programação dinâmica.
 Não há garantia de latência para públicos heterogêneos. Medir essa
 distribuição antes de considerar uso em produção. Nenhuma mudança na
 projeção pública, na configuração do servidor ou nas regras de acesso.
+
+### R1.6.10 — Estresse com públicos heterogêneos (OBSERVE_ONLY)
+
+Executar npm run test:community:e2e e procurar [SCORING-R1.6.10].
+O cenário executa scripts/tests/author-credit-stress.mjs em um processo
+Node isolado por público, com coleta de lixo explícita antes e depois
+da montagem. A população sintética usa uma a oito notas por pessoa.
+A montagem substitui parcelas individuais e calcula o score ao fim.
+Não confundir esse tempo com o de milhares de transações sequenciais.
+
+- balanced: 4.096 e 16.384 pessoas com notas de 1 a 5 e distribuição
+  espelhada entre fotos e vídeos. Um par a cada 13 não responde.
+- two-groups: 2.048 pessoas com resposta, sete fotos avaliadas com 5
+  para cada vídeo avaliado com 4. Exercita a programação dinâmica.
+- skewed: mesmos tamanhos e notas de balanced, com aproximadamente
+  uma avaliação de vídeo em 23. Mede o efeito da concentração em fotos.
+
+O log informa montagem e primeiro cálculo em ms. Os percentis usam
+21 atualizações de uma pessoa sobre cópias do mesmo resumo após três
+aquecimentos, sem instrumentar a busca durante as amostras cronometradas.
+As medidas de memória incluem variação de heap retido após a montagem,
+crescimento amostrado do heap durante a busca e pico de RSS do processo
+inteiro em KiB. summaryBytes mede JSON, não o tamanho faturável.
+A quantidade de estados mede as entradas das duas tabelas simultâneas.
+As transições contam tentativas de combinação na programação dinâmica.
+
+Para proteger o executor, o ensaio verifica até 50 mil estados vivos
+e quatro milhões de transições a cada 4.096 passos e ao fim de cada
+grupo. Pode haver pequena ultrapassagem entre amostragens. Somente o
+cenário skewed admite budget-exceeded como diagnóstico. Isso significa
+cálculo inconclusivo, sem crédito parcial. Não é uma aprovação de
+capacidade. Os limites pertencem ao teste e não alteram a política.
+
+No emulador, carregar o resumo equilibrado de 16.384 pessoas e medir
+20 transações de inclusão ou bloqueio de um participante adicional e
+20 reentregas. Cronometrar somente as transações com mudança. Excluir
+do custo preparação, escritas de origem, verificação e limpeza. A base
+sintética inicial não grava 16.384 documentos. Não extrapolar esses
+tempos para produção nem inferir preço a partir das operações lógicas.
