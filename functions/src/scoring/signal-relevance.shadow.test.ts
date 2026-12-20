@@ -3,9 +3,12 @@ import { it } from 'node:test';
 import { SIGNAL_DAY_MS } from './signal-relevance.shadow';
 import {
   type ActorBaseline, type MediaCheckpoint, advanceMediaWindow, buildMediaFragment,
+  type ActorCursor, type ChronologicalCursor, type RebuildEvent, prepareMediaPage, foldMediaPage,
   type ActivityEvidence, mediaSignalSnapshot, projectMediaSignals, rebuildMediaSnapshot,
 } from './media/media-signal-relevance.shadow';
-import { MEDIA_PARTITIONS, mediaPartition, type MediaWindow } from './media/media-signal-window.shadow';
+import {
+  MEDIA_PARTITIONS, MEDIA_REBUILD_PAGE_SIZE, mediaPartition, type MediaWindow, type MediaPulse,
+} from './media/media-signal-window.shadow';
 import { profileActivityShadow } from './profile/profile-engagement-score';
 import { buildMediaEngagementScore } from './media/media-engagement-score';
 import { communityActivityShadow } from './community/community-ranking-candidate-v3.policy';
@@ -212,4 +215,65 @@ it('R1.6.28 recalculates saturation after a revoked wave without rejuvenating th
   assert.equal(projectMediaSignals(before, quality, day(30)).engagementScore, 50);
   assert.equal(projectMediaSignals(after, quality, day(30)).engagementScore, 14);
   assert.equal(after.comments.at, at);
+});
+
+it('R1.6.29 preserves simultaneous cohorts and actor history across every page boundary', () => {
+  const window = { ...first, through: day(90) };
+  const row = wave('view', 1)[0];
+  const rows: RebuildEvent[] = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].flatMap((actor): RebuildEvent[] => {
+    const base = { ...row, actor, id: actor };
+    return [
+      { ...base, kind: 'comment' }, { ...base, kind: 'like' }, { ...base, kind: 'rating', value: 4 },
+      { ...base, kind: 'reaction' }, { ...base, kind: 'retention', value: 3000 }, base,
+      { ...base, id: actor + 'repeat', createdAt: at + 1, kind: 'comment' },
+      { ...base, id: actor + 'next', createdAt: day(1), kind: 'comment' },
+      { ...base, id: actor + 'later', createdAt: day(1), kind: 'retention', value: actor === 'b' ? 2000 : 9000 },
+      { ...base, id: actor + 'again', createdAt: day(1) },
+      { ...base, id: actor + 'revoked', createdAt: day(2), kind: 'retention', value: 10000, eligible: false },
+    ];
+  });
+  const full = mediaSignalSnapshot(window, rows.filter((e): e is ActivityEvidence => e.kind !== 'comment'),
+    rows.filter(e => e.kind === 'comment'), day(90));
+  for (const size of [1, 2, 3, 7, 11, 32, 128]) {
+    const staged: MediaPulse[] = [];
+    let actor: ActorCursor | null = null;
+    for (let i = 0; i < rows.length; i += size) {
+      const page = prepareMediaPage(window, rows.slice(i, i + size), actor, i + size >= rows.length);
+      actor = structuredClone(page.cursor);
+      staged.push(...page.pulses);
+    }
+    staged.sort((a, b) => a.at - b.at);
+    let progress: ChronologicalCursor | null = null;
+    for (let i = 0; i < staged.length; i += size) {
+      progress = foldMediaPage(window, staged.slice(i, i + size), progress, i + size >= staged.length);
+    }
+    assert.deepEqual(progress?.state, full);
+    assert.equal(progress?.pending, null);
+  }
+  assert.throws(() => prepareMediaPage(window, [rows[1], rows[0]], null, true), /order/);
+  assert.throws(() => prepareMediaPage(window, Array(MEDIA_REBUILD_PAGE_SIZE + 1).fill(row), null, true));
+});
+
+it('R1.6.29 rebuilds a million simultaneous reactions in bounded pages', () => {
+  const total = 1000000;
+  const size = MEDIA_REBUILD_PAGE_SIZE;
+  let actor: ActorCursor | null = null;
+  let progress: ChronologicalCursor | null = null;
+  let peak = 0;
+  for (let offset = 0; offset < total; offset += size) {
+    const last = offset + size >= total;
+    const rows = Array.from({ length: Math.min(size, total - offset) }, (_, i) => ({
+      kind: 'like' as const, target, id: 'like', actor: String(i + offset).padStart(8, '0'),
+      createdAt: at, eligible: true,
+    }));
+    const page = prepareMediaPage(first, rows, actor, last);
+    actor = page.cursor;
+    // All cohorts have the same timestamp, so no external sort is needed in this fixture.
+    progress = foldMediaPage(first, page.pulses, progress, last);
+    peak = Math.max(peak, Buffer.byteLength(JSON.stringify({ actor, progress })));
+  }
+  assert.ok(progress && peak < 2048);
+  assert.equal(projectMediaSignals(progress.state, quality, at).engagementScore, 100);
+  assert.equal(projectMediaSignals(progress.state, quality, day(14)).engagementScore, 50);
+  console.log('[SCORING-R1.6.29]', { total, size, pages: Math.ceil(total / size), peak });
 });

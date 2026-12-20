@@ -1,9 +1,11 @@
 // OBSERVE_ONLY. Supply a complete, authorized snapshot for this asset version.
 // A removal or correction rebuilds its projection. A time-only read is O(1).
 import type { Firestore } from 'firebase-admin/firestore';
+import { pagedMediaStore, type RebuildSource } from './media-rebuild-pages.store';
 import { mediaWindowStore } from './media-signal-window.store';
 import {
-  mediaPartition, mediaStreamId, mediaWindowId, mergeMediaFragments, validateFragment,
+  addMediaPulse, MEDIA_REBUILD_PAGE_SIZE, mediaPartition, mediaStreamId, mediaWindowId,
+  mergeMediaFragments, validateFragment,
   type MediaFragment, type MediaPulse, type MediaWindow,
 } from './media-signal-window.shadow';
 import { SIGNAL_DAY_MS, HALF_LIFE_DAYS as days, projectSignal, remainingSignal, signalSnapshot,
@@ -105,6 +107,13 @@ function mediaPulses(
 ) {
   const { target, owner } = scope;
   const rows = collectMediaActivity(owner, new Set([target]), events, now, baseline);
+  return pulsesFromRows(scope, rows, comments, now);
+}
+
+function pulsesFromRows(
+  { target, owner }: Scope, rows: ReturnType<typeof collectMediaActivity>,
+  comments: readonly CommentEvidence[], now: number
+) {
   const pulses = new Map<number, MediaPulse>();
   function row(at: number) {
     let value = pulses.get(at);
@@ -266,6 +275,13 @@ export interface MediaCorrection {
   readonly comments: readonly CommentEvidence[];
 }
 
+function validateCorrectionEvidence(window: MediaWindow, event: CommentEvidence) {
+  if (!event.id || event.target !== window.target || !event.actor || typeof event.eligible !== 'boolean' ||
+      !Number.isSafeInteger(event.createdAt) || event.createdAt <= 0 || event.createdAt > window.through) {
+    throw new Error('Invalid correction evidence');
+  }
+}
+
 export function rebuildMediaSnapshot(window: MediaWindow, snapshot: MediaCorrection) {
   mediaWindowId(window);
   if (snapshot.target !== window.target || snapshot.assetVersion !== window.assetVersion ||
@@ -273,18 +289,106 @@ export function rebuildMediaSnapshot(window: MediaWindow, snapshot: MediaCorrect
     throw new Error('Invalid media correction scope');
   }
   if (!snapshot.eligible) return null;
-  function validate(event: CommentEvidence) {
-    if (!event.id || event.target !== window.target || !event.actor || typeof event.eligible !== 'boolean' ||
-        !Number.isSafeInteger(event.createdAt) || event.createdAt <= 0 || event.createdAt > window.through) {
-      throw new Error('Invalid correction evidence');
-    }
-  }
   for (const event of snapshot.events) {
-    validate(event);
+    validateCorrectionEvidence(window, event);
     validateActivityKind(event);
   }
-  for (const comment of snapshot.comments) validate(comment);
+  for (const comment of snapshot.comments) validateCorrectionEvidence(window, comment);
   return mediaSignalSnapshot(window, snapshot.events, snapshot.comments, window.through);
+}
+
+export type RebuildEvent = ActivityEvidence | (CommentEvidence & { kind: 'comment' });
+
+export interface ActorCursor {
+  actor: string;
+  at: number;
+  tie: string;
+  viewed: boolean;
+  reactionAt: number;
+  voteAt: number;
+  rating: number;
+  commentDay: number;
+  best: ActivityEvidence | null;
+}
+
+// The input is an immutable set of canonical documents ordered by opaque
+// participant key, original time and kind/id. Only one actor crosses a page.
+export function prepareMediaPage(
+  window: MediaWindow, page: readonly RebuildEvent[], prior: ActorCursor | null, last: boolean
+) {
+  if (page.length > MEDIA_REBUILD_PAGE_SIZE || (!last && !page.length)) throw new Error('Invalid media page');
+  const events: ActivityEvidence[] = prior?.best ? [prior.best] : [];
+  const comments: CommentEvidence[] = [];
+  let cursor = prior ? { ...prior } : null;
+  for (const event of page) {
+    validateCorrectionEvidence(window, event);
+    const { actor, createdAt, kind, id } = event;
+    const tie = kind + '/' + id;
+    if (cursor && (actor < cursor.actor || (actor === cursor.actor &&
+        (createdAt < cursor.at || (createdAt === cursor.at && tie <= cursor.tie))))) {
+      throw new Error('Out-of-order media evidence');
+    }
+    if (!cursor || cursor.actor !== actor) {
+      cursor = { actor, at: createdAt, tie, viewed: false,
+        reactionAt: 0, voteAt: 0, rating: 0, commentDay: -1, best: null };
+    }
+    cursor.at = createdAt;
+    cursor.tie = tie;
+    if (!event.eligible || actor === window.owner) continue;
+    if (kind === 'comment') {
+      const day = Math.floor(createdAt / SIGNAL_DAY_MS);
+      if (cursor.commentDay !== day) comments.push(event);
+      cursor.commentDay = day;
+      continue;
+    }
+    validateActivityKind(event);
+    if (kind === 'view') cursor.viewed = true;
+    if (kind === 'like' || kind === 'reaction') {
+      if (cursor.reactionAt === createdAt) continue;
+      if (cursor.reactionAt) throw new Error('Duplicate active reaction');
+      cursor.reactionAt = createdAt;
+    }
+    if (kind === 'rating') {
+      if (cursor.voteAt === createdAt && cursor.rating === event.value) continue;
+      if (cursor.voteAt) throw new Error('Duplicate active vote');
+      cursor.voteAt = createdAt;
+      cursor.rating = Number(event.value);
+    }
+    events.push(event);
+  }
+  const rows = collectMediaActivity(window.owner, new Set([window.target]), events, window.through,
+    actor => ({ viewed: prior?.actor === actor && prior.viewed }));
+  if (cursor && !last) {
+    cursor.best = rows.best.get(cursor.actor) ?? null;
+    rows.best.delete(cursor.actor);
+  }
+  return { cursor: last ? null : cursor, pulses: pulsesFromRows(window, rows, comments, window.through) };
+}
+
+export interface ChronologicalCursor {
+  pending: MediaPulse | null;
+  state: ReturnType<typeof mediaSignalSnapshot>;
+}
+
+// A cohort may span arbitrarily many pages. Apply the cap only after the
+// final row of that timestamp, including for retention confidence.
+export function foldMediaPage(
+  window: MediaWindow, page: readonly MediaPulse[], previous: ChronologicalCursor | null, last: boolean
+): ChronologicalCursor {
+  if (page.length > MEDIA_REBUILD_PAGE_SIZE || (!last && !page.length)) throw new Error('Invalid pulse page');
+  const closed: MediaPulse[] = [];
+  let pending = previous?.pending ? { ...previous.pending } : null;
+  for (const row of page) {
+    if (row.at > window.through || (pending && row.at < pending.at)) throw new Error('Unordered pulse page');
+    if (pending && pending.at === row.at) addMediaPulse(pending, row);
+    else {
+      if (pending) closed.push(pending);
+      pending = { ...row };
+    }
+  }
+  if (last && pending) closed.push(pending);
+  const state = foldMediaPulses(window, closed, window.through, previous?.state);
+  return { pending: last ? null : pending, state };
 }
 
 export function openMediaWindowShadow(db: Firestore, input: MediaWindow) {
@@ -293,6 +397,10 @@ export function openMediaWindowShadow(db: Firestore, input: MediaWindow) {
   return {
     persist: store.persist,
     close: store.close,
+    pages: (expected: string, source: RebuildSource) => pagedMediaStore(
+      store.rebuildJob(expected, source.snapshotId), window, source, prepareMediaPage, foldMediaPage,
+      (state: MediaCheckpoint['state']) => store.replace(expected, state)
+    ),
     rebuild: async (expectedDigest: string, snapshot: MediaCorrection) =>
       store.replace(expectedDigest, rebuildMediaSnapshot(window, snapshot)),
   };

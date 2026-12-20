@@ -139,5 +139,10 @@ export function mediaWindowStore<T extends StoredState>(
     }
   }
 
-  return { persist, close, replace };
+  function rebuildJob(expected: string, snapshotId: string) {
+    const label = JSON.stringify(['rebuild', windowId, expected, snapshotId]);
+    return records.doc(key(label, through));
+  }
+
+  return { persist, close, replace, rebuildJob };
 }

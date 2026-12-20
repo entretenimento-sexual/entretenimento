@@ -8,7 +8,11 @@ import {
 } from './author-evidence.test';
 import type { AuthorEvidence } from './author-evidence.test';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
-import { calculatePublicProfileEngagementScore } from './profile-engagement-score';
+import { communityActivityShadow } from '../community/community-ranking-candidate-v3.policy';
+import {
+  type ActivityEvidence, prepareMediaPage, foldMediaPage, mediaSignalSnapshot, projectMediaSignals,
+} from '../media/media-signal-relevance.shadow';
+import { calculatePublicProfileEngagementScore, profileActivityShadow } from './profile-engagement-score';
 import {
   buildProfileVisitEvent,
   PROFILE_VISIT_DAY_MS,
@@ -823,4 +827,58 @@ test('R1.6.11 asymmetric caps preserve the exhaustive optimum with fixed and sha
       assert.equal(state.score(), flexibleCredit(input), scarce + ' ' + run);
     }
   }
+});
+
+test('R1.6.29 media corrections keep community and author credit separate across overlapping audiences', () => {
+  const photo = 'photo/a';
+  const video = 'video/b';
+  const media = new Map<string, 'photo' | 'video'>([[photo, 'photo'], [video, 'video']]);
+  const state = incrementalCredit();
+  const peers = ['shared', 'videoOnly', 'communityOnly'];
+  function observe(includePhoto: boolean, includeReplies: boolean) {
+    const replies = includeReplies ? ['shared', 'communityOnly'] : [];
+    const input = audienceInputs(includePhoto ? ['shared'] : [], ['shared', 'videoOnly'], replies);
+    const activity: ActivityEvidence[] = [];
+    const engagement = [];
+    for (const [target, kind] of media) {
+      const scope = { target, kind, owner, assetVersion: 1, after: 0, through: now };
+      const votes: ActivityEvidence[] = [];
+      for (const actor of peers) {
+        const value = input.ratings.get(actor)?.get(target);
+        if (value === undefined) continue;
+        const row = { id: actor, actor, target, createdAt: now, eligible: true };
+        votes.push({ ...row, kind: 'rating', value });
+        activity.push({ ...row, kind: 'view' }, { ...row, kind: 'like' });
+      }
+      const page = prepareMediaPage(scope, votes, null, true);
+      const rebuilt = foldMediaPage(scope, page.pulses, null, true).state;
+      assert.deepEqual(rebuilt, mediaSignalSnapshot(scope, votes, [], now));
+      engagement.push(projectMediaSignals(rebuilt, { qualityScore: 70, safetyScore: 100 }, now).engagementScore);
+    }
+    for (const uid of peers) {
+      state.replace(uid, input.ratings.get(uid) ?? new Map(), input.events.filter(e => e.actorUid === uid));
+    }
+    assert.equal(state.score(), flexibleCredit(input));
+    const profile = profileActivityShadow(owner, media, activity, now);
+    assert.equal(profile, calculatePublicProfileEngagementScore({
+      photosCount: 1, videosCount: 1, mediaCount: 2, viewsCount: activity.length / 2,
+      uniqueViewersCount: 2, reactionsCount: activity.length / 2,
+    }));
+    const collective = communityActivityShadow('group', owner, replies.map(actor => ({
+      actor, id: actor, kind: 'interaction' as const, eligible: true, target: 'group', createdAt: now,
+    })), now);
+    return { engagement, profile, collective, credit: state.score() };
+  }
+  const start = observe(true, true);
+  const corrected = observe(false, true);
+  assert.equal(corrected.engagement[0], 0);
+  assert.equal(corrected.engagement[1], start.engagement[1]);
+  assert.ok(corrected.profile < start.profile);
+  assert.equal(corrected.collective, start.collective);
+  const withdrawn = observe(false, false);
+  assert.ok(withdrawn.credit < corrected.credit && withdrawn.collective < corrected.collective);
+  assert.deepEqual(withdrawn.engagement, corrected.engagement);
+  assert.equal(withdrawn.profile, corrected.profile);
+  assert.deepEqual(observe(true, true), start);
+  console.log('[SCORING-R1.6.29] integrated', JSON.stringify({ start, corrected, withdrawn }));
 });

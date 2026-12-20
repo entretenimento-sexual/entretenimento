@@ -2371,3 +2371,44 @@ fotos e vídeos. Permanecem pendentes a integração com os produtores de
 revogação, a obtenção consistente das evidências sob concorrência e a
 reconstrução limitada por páginas para mídias muito grandes. Sem gatilho
 de produção, alteração de pesos, escrita pública ou mudança de moderação.
+
+## SCORING-R1.6.29 — Reconstrução paginada e efeito nos demais domínios
+
+O ensaio pages no emulador mantém o mesmo replace transacional da R1.6.28.
+O recálculo completo continua como referência de equivalência e caminho
+de bloqueio imediato. O caminho paginado só aceita mídia elegível.
+Nenhum consumidor público, peso ou autoridade de moderação foi alterado.
+
+O produtor fornece uma fonte congelada e autorizada por alvo, versão,
+instante final, identificação de snapshot e quantidade exata. Deve usar
+chaves opacas estáveis de participantes e documentos, sem nomes ou contatos.
+Cada evento canônico aparece uma vez, com a data original, em ordem crescente
+de participante, data e desempate por tipo/id (comparação de strings JS).
+Não misturar revisões. Uma lacuna ou repetição de posição exige consultar
+progress e retomar pelo offset confirmado. A garantia de integridade do
+conjunto de origem ainda depende do produtor.
+
+1. append processa até 128 eventos. A cada página, grava em transação o
+   cursor do participante em andamento e os totais intermediários por data.
+   A melhor retenção só entra quando o participante termina.
+2. reduce lê os totais em ordem cronológica pelo índice de key, com limite
+   de 128 registros e cursor persistente. Registros do mesmo instante são
+   somados antes da saturação e da média, mesmo ao cruzar páginas.
+3. finish exige as duas etapas concluídas. A revisão esperada e a janela
+   ainda precisam ser atuais. Nenhum estado parcial substitui o score.
+   Uma confirmação perdida permite repetir finish.
+
+A memória de trabalho do redutor depende do tamanho da página. O armazenamento
+temporário e o trabalho total crescem com a entrada. A simulação de um milhão
+de curtidas simultâneas mede os cursores serializados em memória. O emulador
+exercita separadamente a retomada das duas etapas para foto e vídeo. Os
+dados temporários ficam restritos ao ensaio e são limpos com a coleção de
+teste. Antes de ativar, validar produtor com leitura consistente e paginação
+na origem, descarte de tarefas abandonadas, custo de indexação e concorrência.
+
+O ensaio integrado em profile/profile-contribution.policy.test.ts exercita
+participantes compartilhados por foto, vídeo e comunidade. Compara o crédito
+autoral incremental com a referência exaustiva após retirada e restauração.
+O alcance do perfil deduplica pessoas entre mídias. Respostas comunitárias
+afetam a autoria individual e a atividade coletiva conforme suas próprias
+políticas. Não converter a nota coletiva em bônus automático do autor.

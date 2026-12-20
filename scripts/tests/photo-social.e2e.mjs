@@ -114,7 +114,25 @@ async function certifyMediaRecovery(db, media, window, events) {
     const staleParts = split(third, [future]);
     await Promise.all(staleParts.map(staged.persist));
     await assert.rejects(second.rebuild(expected, { ...correction, complete: false }), /scope/);
-    const updated = await second.rebuild(expected, correction);
+    const ordered = [...correction.events].sort((a, b) => a.actor < b.actor ? -1 : 1);
+    const source = { target: next.target, assetVersion: next.assetVersion, through: next.through,
+      eligible: true, snapshotId: 'frozen-correction', count: ordered.length };
+    const pages = second.pages(expected, source);
+    await assert.rejects(pages.finish(), /Incomplete/);
+    await pages.append(0, ordered.slice(0, 1));
+    const restartPages = openMediaWindowShadow(db, next).pages(expected, source);
+    assert.equal((await restartPages.progress()).offset, 1);
+    await assert.rejects(restartPages.append(0, ordered), /offset/);
+    await assert.rejects(restartPages.reduce(), /Incomplete/);
+    await restartPages.append(1, ordered.slice(1));
+    assert.equal(await restartPages.reduce(1), false);
+    await assert.rejects(pages.finish(), /Incomplete/);
+    assert.equal((await pages.progress()).consumed, 1);
+    assert.equal(await pages.reduce(1), true);
+    assert.deepEqual((await second.close()).checkpoint, receipt.checkpoint);
+    const updated = await restartPages.finish();
+    assert.equal((await pages.finish()).status, 'replayed');
+    console.log('[SCORING-R1.6.29]', window.kind, 'resumed input and chronological pass, atomic publication');
     assert.equal(updated.status, 'corrected');
     const reopened = openMediaWindowShadow(db, next);
     assert.equal((await reopened.rebuild(expected, correction)).status, 'replayed');
@@ -126,6 +144,7 @@ async function certifyMediaRecovery(db, media, window, events) {
     await assert.rejects(staged.close(), /Stale media baseline/);
     const blocked = await reopened.rebuild(updated.digest, { ...correction, eligible: false });
     assert.equal(blocked.checkpoint, null);
+    await assert.rejects(pages.finish(), /Stale media correction/);
     await assert.rejects(second.close(), /Media unavailable/);
     await assert.rejects(staged.close(), /Media unavailable/);
     const restored = await second.rebuild(blocked.digest, correction);

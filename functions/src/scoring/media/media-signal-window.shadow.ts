@@ -86,6 +86,16 @@ export function validateFragment(window: MediaWindow, fragment: MediaFragment) {
   }
 }
 
+export const MEDIA_REBUILD_PAGE_SIZE = 128;
+
+export function addMediaPulse(row: MediaPulse, pulse: MediaPulse) {
+  if (row.at !== pulse.at) throw new Error('Different media timestamps');
+  for (const field of fields) {
+    row[field] += pulse[field];
+    if (!Number.isSafeInteger(row[field])) throw new Error('Media pulse overflow');
+  }
+}
+
 export function mergeMediaFragments(window: MediaWindow, fragments: readonly MediaFragment[]) {
   const seen = new Map<number, string>();
   const rows = new Map<number, MediaPulse>();
@@ -103,12 +113,7 @@ export function mergeMediaFragments(window: MediaWindow, fragments: readonly Med
     for (const pulse of pulses) {
       const row = rows.get(pulse.at);
       if (!row) rows.set(pulse.at, { ...pulse });
-      else {
-        for (const field of fields) {
-          row[field] += pulse[field];
-          if (!Number.isSafeInteger(row[field])) throw new Error('Media pulse overflow');
-        }
-      }
+      else addMediaPulse(row, pulse);
     }
   }
   if (seen.size !== MEDIA_PARTITIONS) throw new Error('Incomplete media window');
