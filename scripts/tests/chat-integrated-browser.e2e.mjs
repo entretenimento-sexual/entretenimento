@@ -15,7 +15,7 @@ import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'fireba
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { getStorage, connectStorageEmulator, ref, uploadBytes } from 'firebase/storage';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -999,7 +999,17 @@ async function certifyProfileBlockFromUi() {
     assert.equal(await page.getByRole('button',{name:'Conversar com '+peerName,exact:true}).count(),0);
     assert.equal(await recipient.getByRole('button',{name:'Conversar com '+ownerName,exact:true}).count(),0);
     await assertAccess(false,false,true);
-    const restoredAccounting=summarizePendingAttempts(pendingAttempts.filter(row=>row.context===context||row.context===recipientContext));
+    // SCORING-R1.4.15.2.33: a late read may start during the final access
+    // assertion, after both mounted-document checks passed (Edge run
+    // 50678841709: unsettled=1, final artifact 18/18 HTTP 200). Reconcile
+    // both contexts together before the aggregate assertions, without
+    // discarding any attempts or relaxing the error/rate-limit gates.
+    const restoredContexts=row=>row.context===context||row.context===recipientContext;
+    const restoredAccounting=await settlePendingAttemptAccounting({
+      readAttempts:()=>pendingAttempts.filter(restoredContexts),
+      reconcile:()=>reconcilePendingTransportEvidence(restoredContexts,1000),
+      until,label:'bilateral profile transport accounting',timeoutMs:85_000,
+    });
     assert.equal(restoredAccounting.rateLimited,0);
     assert.equal(restoredAccounting.httpFailures,0);
     assert.equal(restoredAccounting.unsettled,0);

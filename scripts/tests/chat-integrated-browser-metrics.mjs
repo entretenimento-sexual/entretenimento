@@ -35,6 +35,16 @@ export function summarizePendingAttempts(rows) {
   return counts;
 }
 
+// Observe the same aggregate at the decision boundary, not two independent
+// document snapshots. A new read can begin after either document has settled.
+// The caller still asserts rate limits and HTTP failures on the final snapshot.
+export async function settlePendingAttemptAccounting({readAttempts,reconcile,until,label,timeoutMs}) {
+  return until(label,async()=>{
+    await reconcile();
+    return summarizePendingAttempts(readAttempts());
+  },accounting=>accounting.unsettled===0,timeoutMs);
+}
+
 // Read only terminal evidence associated with the original request handle.
 // A missing event, closure or deadline does not imply a transport abort.
 export async function recoverPendingAttempt(request,row,{onResponse,onFailure,timeoutMs=1500}) {

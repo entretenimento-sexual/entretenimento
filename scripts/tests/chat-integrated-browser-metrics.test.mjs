@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizePendingAttempts, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
+import { summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
   const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:'net::ERR_ABORTED'}];
@@ -270,3 +270,55 @@ for(const [name,mutate] of [
     assert.equal(summarizeNativeXhrEvidence(f.errors,f.events,f.requests)[0].xhrErrorCorroborated,false);
   });
 }
+
+test('bilateral aggregate waits for a late read after both documents settled',async()=>{
+  const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:null}];
+  let passes=0;
+  assert.equal(summarizePendingAttempts(rows).unsettled,1);
+  const result=await settlePendingAttemptAccounting({
+    readAttempts:()=>rows,
+    reconcile:async()=>{ if(++passes===2) rows[2].httpStatus=200; },
+    until:async(label,read,accepts,timeoutMs)=>{
+      assert.equal(label,'bilateral');
+      assert.equal(timeoutMs,85000);
+      const first=await read();
+      assert.equal(first.unsettled,1);
+      assert.equal(accepts(first),false);
+      const next=await read();
+      assert.ok(accepts(next));
+      return next;
+    },label:'bilateral',timeoutMs:85000,
+  });
+  assert.equal(passes,2);
+  assert.equal(result.started,3);
+  assert.equal(result.httpResponses,3);
+  assert.equal(result.unsettled,0);
+});
+
+test('bilateral aggregate retains HTTP failures and quota rejection',async()=>{
+  const rows=[{httpStatus:200},{httpStatus:429},{httpStatus:500}];
+  const result=await settlePendingAttemptAccounting({
+    readAttempts:()=>rows,reconcile:async()=>{},
+    until:async(_label,read,accepts)=>{
+      const snapshot=await read();
+      assert.ok(accepts(snapshot),'terminal failures must reach strict caller assertions');
+      return snapshot;
+    },label:'bilateral',timeoutMs:85000,
+  });
+  assert.equal(result.started,3);
+  assert.equal(result.unsettled,0);
+  assert.equal(result.rateLimited,1);
+  assert.equal(result.httpFailures,2);
+});
+
+test('bilateral aggregate cannot treat missing terminal evidence as settled',async()=>{
+  const rows=[{httpStatus:null,transportFailure:null}];
+  await assert.rejects(settlePendingAttemptAccounting({
+    readAttempts:()=>rows,reconcile:async()=>{},
+    until:async(_label,read,accepts)=>{
+      assert.equal(accepts(await read()),false);
+      assert.equal(accepts(await read()),false);
+      throw new Error('Timeout: bilateral');
+    },label:'bilateral',timeoutMs:85000,
+  }),/Timeout: bilateral/);
+});
