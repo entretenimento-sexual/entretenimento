@@ -1,0 +1,156 @@
+// R1.6.19. Real Firestore emulator transactions, synthetic adult accounts.
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { setTimeout as delay } from 'node:timers/promises';
+import { startCreditLifecycle } from './author-credit-lifecycle.mjs';
+import { readCreditSource, sessions } from './author-credit-observer.mjs';
+import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
+import { bestCurrentCredit } from '../../functions/lib/scoring/profile/author-evidence.test.js';
+
+export async function certifyCreditScale(db, eligibleUserDocument) {
+  const scope = randomUUID();
+  const probes = sessions(db, scope).parent.collection('page_probes');
+  const authors = Array.from({ length: 13 }, () => randomUUID());
+  const actors = [randomUUID(), randomUUID()];
+  const all = [...authors, ...actors];
+  const fixture = new Map();
+  const workers = [];
+  const pairs = [];
+  const track = path => {
+    const ref = db.doc(path);
+    fixture.set(path, ref);
+    return ref;
+  };
+  const since = Date.now() - 1000;
+  const media = ['photo', 'video', 'photo', 'video', 'photo'];
+  const ratings = new Map(media.map((kind, i) => [kind + '/item' + i, 5]));
+  const blocks = actors.map((uid, i) => track('users/' + uid + '/blocks/' + authors.at(-i - 1)));
+
+  async function expectScores(blocked) {
+    const deadline = Date.now() + 60000;
+    while (Date.now() < deadline) {
+      const actual = await db.getAll(...pairs.map(pair => pair.route));
+      const mismatches = [];
+      actual.forEach((doc, i) => {
+        const { expected, actor, owner, paths } = pairs[i];
+        const score = blocked && blocks[actors.indexOf(actor)].id === owner ? 0 : expected;
+        const row = doc.data();
+        if (row?.score !== score || !paths.every(path => row.paths.includes(path))) {
+          mismatches.push({ pair: i, score, actual: row?.score, dependencies: row?.paths.length });
+        }
+      });
+      if (!mismatches.length) return;
+      if (Date.now() + 200 >= deadline) assert.fail('Scale mismatch ' + JSON.stringify(mismatches.slice(0, 4)));
+      await delay(200);
+    }
+    assert.fail('Timed out waiting for equivalent credits');
+  }
+
+  try {
+    // Isolate cursor tie handling and the hard stop from media triggers.
+    const boundary = db.batch();
+    for (let i = 0; i < 257; i++) boundary.create(probes.doc(), { createdAt: Math.floor(i / 64) });
+    await boundary.commit();
+    try {
+      const read = page => page.get();
+      const full = await readCreditSource(probes.where('createdAt', '<', 4), read);
+      assert.equal(new Set(full.map(doc => doc.id)).size, 256);
+      await assert.rejects(readCreditSource(probes, read), /Credit source budget exceeded/);
+    } finally {
+      const cleanup = db.batch();
+      for (const doc of (await probes.get()).docs) cleanup.delete(doc.ref);
+      await cleanup.commit();
+    }
+    const seed = db.batch();
+    for (const uid of all) {
+      seed.create(track('users/' + uid), eligibleUserDocument(uid, uid + '@example.test', 'user' + uid.slice(0, 10)));
+      seed.create(track('public_profiles/' + uid), { uid });
+      track('age_eligibility_records/' + uid);
+    }
+    await seed.commit();
+    await seedPublicMediaCompliance(db, all);
+    const assets = db.batch();
+    const votes = actors.map(() => db.batch());
+    authors.forEach((owner, index) => {
+      media.forEach((kind, i) => {
+        const id = 'item' + i;
+        const photo = kind === 'photo';
+        const common = {
+          ownerUid: owner, assetVersion: since, visibility: 'PUBLIC', moderationStatus: 'APPROVED',
+          ...(photo ? { reactionsEnabled: true } : { ratingsEnabled: true }),
+        };
+        const path = 'public_profiles/' + owner + '/public_' + kind + 's/' + id;
+        assets.create(track('users/' + owner + '/' + kind + '_publications/' + id),
+          { ...common, [kind + 'Id']: id, isPublished: true });
+        assets.create(track(path), { ...common, id, mediaType: photo ? 'PHOTO' : 'VIDEO', publishedAt: since });
+        actors.forEach((uid, voter) => {
+          // Reverse recipient order. Five votes tie on each timestamp, including
+          // votes 64 and 65 at the page boundary.
+          const createdAt = since + (voter ? authors.length - index : index);
+          votes[voter].create(track(path + '/ratings/' + uid), { uid, rating: 5, assetVersion: since, createdAt });
+        });
+      });
+    });
+    await assets.commit();
+    await Promise.all(votes.map(batch => batch.commit()));
+
+    const start = performance.now();
+    const cpu = process.cpuUsage();
+    const rss = process.memoryUsage.rss();
+    const launches = await Promise.allSettled(actors.map(async actor => {
+      const worker = await startCreditLifecycle(db, actor, since, scope, { intervalMs: 250 });
+      workers.push(worker);
+      for (const owner of authors) {
+        const expected = bestCurrentCredit({ ratings: new Map([[actor, ratings]]), events: [] },
+          new Set(), true, { owner, now: Date.now() });
+        const paths = media.map((kind, i) =>
+          'public_profiles/' + owner + '/public_' + kind + 's/item' + i + '/ratings/' + actor);
+        pairs.push({ actor, owner, expected, paths, route: worker.routeFor(owner) });
+      }
+    }));
+    for (const result of launches) if (result.status === 'rejected') throw result.reason;
+    assert.equal(pairs.length, 26);
+    assert.equal(new Set(pairs.map(pair => pair.expected)).size, 1);
+    assert.ok(pairs[0].expected > 0);
+    await expectScores(false);
+    const stats = await Promise.all(workers.map(worker => worker.stop()));
+    const elapsedMs = Math.round(performance.now() - start);
+    const used = process.cpuUsage(cpu);
+    const rssDelta = process.memoryUsage.rss() - rss;
+    for (const stat of stats) {
+      assert.equal(stat.opened, authors.length);
+      assert.equal(stat.discoveryReads, 65);
+      assert.ok(stat.ticks >= 2);
+      assert.equal(stat.writes, authors.length * 3);
+    }
+    // Independent event workers must revoke only the two affected pairs.
+    await Promise.all(blocks.map(ref => ref.set({ isBlocked: true })));
+    await expectScores(true);
+    await Promise.all(blocks.map(ref => ref.delete()));
+    await expectScores(false);
+    console.log('[SCORING-R1.6.19] PASS scale', JSON.stringify({
+      authors: authors.length, actors: actors.length, votes: 130, pairs: pairs.length, score: pairs[0].expected,
+      elapsedMs, cpuMs: Math.round((used.user + used.system) / 1000), rssDelta, stats,
+    }));
+  } finally {
+    await Promise.allSettled(workers.map(worker => worker.stop()));
+    // Remove routes first to fence off late deliveries before deleting sources.
+    for (const owner of authors) {
+      for (const worker of workers) {
+        const route = worker.routeFor(owner);
+        const id = (await route.get()).get('id');
+        if (!id) continue;
+        await route.delete();
+        const saved = sessions(db, route.id).doc(id);
+        const cleanup = db.batch().delete(saved).delete(saved.parent.parent.collection('pending').doc(id));
+        for (const name of ['fixed', 'receipts']) {
+          for (const doc of (await saved.collection(name).get()).docs) cleanup.delete(doc.ref);
+        }
+        await cleanup.commit();
+      }
+    }
+    const cleanup = db.batch();
+    for (const ref of fixture.values()) cleanup.delete(ref);
+    await cleanup.commit();
+  }
+}

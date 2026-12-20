@@ -3,6 +3,7 @@ import { isDeepStrictEqual } from 'node:util';
 import {
   CREDIT_SCAN_MS, drainCreditQueue, maintainAuthorCredits, observeAuthorCredit, publishCreditEvent, resumeAuthorCredit,
 } from './author-credit-observer.mjs';
+import { certifyCreditScale } from './author-credit-scale.mjs';
 import { startCreditLifecycle } from './author-credit-lifecycle.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
@@ -2008,6 +2009,7 @@ async function run() {
     );
 
     await certifyCreditTransactions(db);
+    await certifyCreditScale(db, eligibleUserDocument);
 
     console.log(
       '[community-creation:e2e] Criação direta de Comunidade validada com sucesso.'

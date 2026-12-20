@@ -86,6 +86,23 @@ async function processCreditJob(db, run, job, now, beforeCommit) {
 
 export const CREDIT_SCAN_MS = 15 * 60_000;
 
+// R1.6.19. A page boundary is not a credit boundary. The document cursor
+// includes the full path so equal timestamps cannot hide the next vote.
+export async function readCreditSource(query, read) {
+  const ordered = query.orderBy('createdAt');
+  const docs = [];
+  let page = ordered;
+  for (let i = 0; i < 4; i++) {
+    const size = i === 3 ? 65 : 64;
+    const snapshot = await read(page.limit(size));
+    if (snapshot.size === 65) throw new Error('Credit source budget exceeded');
+    docs.push(...snapshot.docs);
+    if (snapshot.size < size) break;
+    page = ordered.startAfter(snapshot.docs.at(-1));
+  }
+  return docs;
+}
+
 export function creditQueries(db, actor, since, now, AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS) {
   const queries = new Map([
     ['ratings', db.collectionGroup('ratings').where('uid', '==', actor)],
@@ -264,10 +281,9 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       if (once) {
         sources.clear();
         for (const [type, query] of queries) {
-          const snapshot = await tx.get(bounded ? query.limit(65) : query);
-          if (bounded && snapshot.size > 64) throw new Error('Credit source budget exceeded');
-          cost.reads += snapshot.size;
-          for (const doc of snapshot.docs) sources.set(doc.ref.path, { type, doc });
+          const rows = bounded ? await readCreditSource(query, page => tx.get(page)) : (await tx.get(query)).docs;
+          cost.reads += rows.length;
+          for (const doc of rows) sources.set(doc.ref.path, { type, doc });
         }
       }
       const { refs, user, profile, plan, candidates } = live ?? buildPlan();

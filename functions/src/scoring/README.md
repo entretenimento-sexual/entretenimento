@@ -2073,3 +2073,27 @@ recuperação de um bloqueio, a retomada com o mesmo identificador, o limite
 exato da nota de vídeo e a limpeza sem outra interação. O agendador é local
 ao processo do ensaio e precisa ser iniciado por participante. Não existe
 varredura global, agendamento em produção ou alteração do ranking.
+
+### R1.6.19 — Escala e custo operacional no emulador (OBSERVE_ONLY)
+
+A descoberta e o recálculo limitado agora usam o mesmo leitor paginado.
+O cursor inclui o documento, preservando empates de data. Cada origem
+admite quatro páginas de 64 registros. O 257º interrompe a leitura antes
+de aplicar um resultado parcial. O limite de 256 referências adicionais
+do cálculo permanece independente. Em sobrecarga a atualização ainda pode
+ficar pendente. A paginação não garante capacidade ilimitada.
+
+O ensaio grava dois lotes concorrentes de 65 votos em fotos e vídeos
+de 13 autores. Inverte a ordem temporal por participante, empata as datas
+dos votos 64 e 65 e confere os caminhos e o resultado dos 26 pares com o
+cálculo exaustivo. Verifica também bloqueio e desbloqueio simultâneos em
+dois pares, sem alteração nos demais, e testa isoladamente a fronteira
+de 256 e 257 documentos.
+
+As métricas de abertura cobrem descoberta, consultas de rotas, transações
+de cálculo e escritas confirmadas pelo agendador. Contam documentos
+retornados e leituras pontuais, sem estimar cobrança. Excluem preparação,
+limpeza, consultas de verificação e trabalho dos gatilhos de eventos.
+Tempo, CPU e variação de memória residente são medidos no processo Node
+do ensaio durante a abertura, incluindo esperas e verificações. Não medem
+pico de memória nem custo dos demais processos do emulador.

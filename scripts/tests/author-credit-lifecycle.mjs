@@ -1,6 +1,6 @@
 // R1.6.18. Emulator only. One scheduler owns a participant's observation window.
 import { createHash } from 'node:crypto';
-import { CREDIT_SCAN_MS, creditQueries, observeAuthorCredit, sessions } from './author-credit-observer.mjs';
+import { CREDIT_SCAN_MS, creditQueries, observeAuthorCredit, readCreditSource, sessions } from './author-credit-observer.mjs';
 
 export async function startCreditLifecycle(db, actor, since, scope, options = {}) {
   sessions(db, scope); // Enforce the same local project and emulator guard before any read.
@@ -18,6 +18,12 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
   const routeFor = owner => routes.doc(createHash('sha256').update(partition + '/' + owner).digest('hex'));
   const candidates = new Set();
   const stats = { opened: 0, reconciled: 0, closed: 0, discoveryReads: 0, ticks: 0 };
+  const work = { transactions: 0, reads: 0, writes: 0, routeReads: 0 };
+  function account(result) {
+    work.transactions += result.transactions;
+    work.reads += result.reads;
+    work.writes += result.writes;
+  }
   let discoverAt = 0;
   let timer;
   let running;
@@ -31,10 +37,9 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
     const owners = new Set();
     const queries = creditQueries(db, actor, since, now, AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
     for (const [kind, query] of queries) {
-      const snapshot = await query.limit(65).get();
-      stats.discoveryReads += snapshot.size;
-      if (snapshot.size > 64) throw new Error('Credit discovery budget exceeded');
-      for (const doc of snapshot.docs) {
+      const rows = await readCreditSource(query, page => page.get());
+      stats.discoveryReads += rows.length;
+      for (const doc of rows) {
         if (kind === 'ratings') {
           const [root, uid, media, id, ratings, voter, extra] = doc.ref.path.split('/');
           if (!extra && root === 'public_profiles' && ['public_photos', 'public_videos'].includes(media) &&
@@ -64,23 +69,28 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
     if (!Number.isSafeInteger(now) || now < since) throw new Error('Invalid lifecycle time');
     stats.ticks++;
     const due = await routes.where('scope', '==', partition).where('dueAt', '<=', now).orderBy('dueAt').limit(8).get();
+    work.routeReads += due.size;
     for (const route of due.docs) {
+      work.routeReads++;
       const id = route.get('id');
       const saved = (await sessions(db, route.id).doc(id).get()).data();
       if (!saved || saved.actor !== actor || saved.since !== since || routeFor(saved.owner).id !== route.id) continue;
       const result = await observeAuthorCredit(db, saved.owner, actor, since, route.id, {
         id, now, automatic: true, maintenance: true,
       });
+      account(result);
       if (result.closed) stats.closed++;
       else if (!result.skipped) stats.reconciled++;
     }
     if (now >= discoverAt && !candidates.size) await discover(now);
     for (const owner of [...candidates].slice(0, 8)) {
       const route = routeFor(owner);
+      work.routeReads++;
       if (!(await route.get()).exists) {
         const result = await observeAuthorCredit(db, owner, actor, since, route.id, {
           now, automatic: true, scope: partition, failFirst,
         });
+        account(result);
         if (!result.skipped) stats.opened++;
       }
       candidates.delete(owner);
@@ -103,7 +113,7 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
       clearTimeout(timer);
       await running;
       if (failure) throw failure;
-      return { ...stats };
+      return { ...stats, ...work };
     },
   };
 }
