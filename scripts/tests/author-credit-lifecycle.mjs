@@ -18,10 +18,11 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
   const routeFor = owner => routes.doc(createHash('sha256').update(partition + '/' + owner).digest('hex'));
   const candidates = new Set();
   const stats = { opened: 0, reconciled: 0, closed: 0, discoveryReads: 0, ticks: 0 };
-  const work = { transactions: 0, reads: 0, writes: 0, routeReads: 0 };
+  const work = { transactions: 0, reads: 0, ratingReads: 0, writes: 0, routeReads: 0 };
   function account(result) {
     work.transactions += result.transactions;
     work.reads += result.reads;
+    work.ratingReads += result.ratingReads;
     work.writes += result.writes;
   }
   let discoverAt = 0;

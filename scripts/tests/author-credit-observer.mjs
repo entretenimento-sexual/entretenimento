@@ -141,7 +141,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   const sources = new Map();
   const dependencies = new Map();
   const stops = [];
-  const cost = { transactions: 0, reads: 0, writes: 0 };
+  const cost = { transactions: 0, reads: 0, ratingReads: 0, writes: 0 };
   let dirty = false;
   let running;
   let stopped = false;
@@ -283,6 +283,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         for (const [type, query] of queries) {
           const rows = bounded ? await readCreditSource(query, page => tx.get(page)) : (await tx.get(query)).docs;
           cost.reads += rows.length;
+          if (type === 'ratings') cost.ratingReads += rows.length;
           for (const doc of rows) sources.set(doc.ref.path, { type, doc });
         }
       }
@@ -413,6 +414,13 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   }
 
   const queries = creditQueries(db, actor, since, clock(), AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
+  // R1.6.20. Discovery scans the participant once. Pair calculations read
+  // canonical ratings only under this profile. Firestore compares path
+  // segments, and '!' sorts before every permitted UID suffix, including '-'.
+  const prefix = 'public_profiles/' + owner;
+  queries.set('ratings', queries.get('ratings')
+    .where('__name__', '>=', db.doc(prefix))
+    .where('__name__', '<', db.doc(prefix + '!')));
   if (once) {
     await recompute();
     return { ...(!recovery.id ? { id: summary.id } : {}), score: latest.score, closed: !!latest.closed, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };

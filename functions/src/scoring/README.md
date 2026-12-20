@@ -2097,3 +2097,22 @@ limpeza, consultas de verificação e trabalho dos gatilhos de eventos.
 Tempo, CPU e variação de memória residente são medidos no processo Node
 do ensaio durante a abertura, incluindo esperas e verificações. Não medem
 pico de memória nem custo dos demais processos do emulador.
+
+### R1.6.20 — Leituras de avaliações por autor e participante
+
+A descoberta continua consultando a janela de cada participante. Depois
+de identificar o autor, o cálculo restringe a consulta de ratings pelo
+caminho do perfil, mantendo o filtro de participante, a janela temporal
+e a validação dos documentos originais de foto e vídeo. A comparação
+por segmentos de caminho separa inclusive identificadores em que um é
+prefixo do outro. O limite superior usa a ordenação anterior a qualquer
+sufixo permitido pela validação de UID. Revisar esse limite se o alfabeto
+dos identificadores mudar.
+
+O cenário da R1.6.19 mantém 13 autores, dois participantes, 130 notas e
+26 pares. Dois autores compartilham um prefixo de UID. O ensaio exige
+cinco votos lidos por tentativa de cálculo, 0,153 por par, 78 escritas
+na abertura e redução frente às 2.314 leituras de e7f2a6a0. A contagem
+de votos já integra as leituras da transação. A comparação mede documentos
+no emulador, sem medir entradas de índice, faturamento ou requisitos de
+índices em produção. Os limites de descoberta e de referências permanecem.

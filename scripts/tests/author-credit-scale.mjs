@@ -11,6 +11,8 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
   const scope = randomUUID();
   const probes = sessions(db, scope).parent.collection('page_probes');
   const authors = Array.from({ length: 13 }, () => randomUUID());
+  // A prefix match must never pull a neighbouring author's votes.
+  authors[1] = authors[0] + '-peer';
   const actors = [randomUUID(), randomUUID()];
   const all = [...authors, ...actors];
   const fixture = new Map();
@@ -120,14 +122,24 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     for (const stat of stats) {
       assert.equal(stat.opened, authors.length);
       assert.equal(stat.discoveryReads, 65);
+      assert.equal(stat.ratingReads, stat.transactions * media.length, 'only five votes per pair and attempt');
       assert.ok(stat.ticks >= 2);
       assert.equal(stat.writes, authors.length * 3);
     }
+    const baselineReads = 2314; // R1.6.19, commit e7f2a6a0, same fixture and counters.
+    const reads = stats.reduce((sum, stat) => sum + stat.discoveryReads + stat.routeReads + stat.reads, 0);
+    const writes = stats.reduce((sum, stat) => sum + stat.writes, 0);
+    assert.ok(reads < baselineReads, 'opening cost regressed');
+    assert.equal(writes, 78);
+    assert.equal(pairs[0].expected, 0.153);
     // Independent event workers must revoke only the two affected pairs.
     await Promise.all(blocks.map(ref => ref.set({ isBlocked: true })));
     await expectScores(true);
     await Promise.all(blocks.map(ref => ref.delete()));
     await expectScores(false);
+    console.log('[SCORING-R1.6.20] PASS pair reads', JSON.stringify({
+      baselineReads, reads, writes, saved: baselineReads - reads, readsPerPair: reads / pairs.length,
+    }));
     console.log('[SCORING-R1.6.19] PASS scale', JSON.stringify({
       authors: authors.length, actors: actors.length, votes: 130, pairs: pairs.length, score: pairs[0].expected,
       elapsedMs, cpuMs: Math.round((used.user + used.system) / 1000), rssDelta, stats,
