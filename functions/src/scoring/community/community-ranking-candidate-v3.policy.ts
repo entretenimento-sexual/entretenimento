@@ -9,7 +9,8 @@
 // amostras mínimas recebam o mesmo peso de atividade sustentada.
 // -----------------------------------------------------------------------------
 
-import { accumulateComments, commentPulses, projectCommentUnits } from '../comment-relevance.shadow';
+import { HALF_LIFE_DAYS, signalSnapshot, projectSignal } from '../signal-relevance.shadow';
+import { commentPulses } from '../comment-relevance.shadow';
 import type { CommentEvidence } from '../comment-relevance.shadow';
 import { buildCommunityDiscoveryRanking } from './community-ranking.policy';
 
@@ -68,8 +69,8 @@ export interface CommunityDiscoveryRankingCandidateV3Input {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const SHORT_HALF_LIFE_DAYS = 7;
-const MEDIUM_HALF_LIFE_DAYS = 30;
+const SHORT_HALF_LIFE_DAYS = HALF_LIFE_DAYS.communityShort;
+const MEDIUM_HALF_LIFE_DAYS = HALF_LIFE_DAYS.communityMedium;
 const SHORT_SATURATION = 80;
 const MEDIUM_SATURATION = 300;
 const MAX_MOMENTUM = 10_000;
@@ -237,10 +238,7 @@ function resolveActivityState(
   // reversível: saída e reentrada do mesmo membro não provam aquisição nova.
   // Enquanto não houver sinal monotônico/canônico de primeira ativação, crescimento
   // de membros não compra momento positivo; saúde estrutural continua no baseline.
-  const engagementUnits =
-    postGrowth * 4
-    + mediaGrowth * 2
-    + interactionGrowth;
+  const engagementUnits = communityUnits(postGrowth, mediaGrowth, interactionGrowth);
   const churnUnits = memberLoss * 3;
 
   return {
@@ -366,11 +364,47 @@ export function communityCommentShadow(
   target: string, owner: string, events: readonly CommentEvidence[], now: number
 ) {
   const pulses = commentPulses(target, owner, events, now);
-  const short = accumulateComments(pulses, SHORT_HALF_LIFE_DAYS, SHORT_SATURATION);
-  const medium = accumulateComments(pulses, MEDIUM_HALF_LIFE_DAYS, MEDIUM_SATURATION);
+  const rows = new Map<number, number>();
+  for (const { at, count } of pulses) rows.set(at, (rows.get(at) ?? 0) + count);
+  return timedActivityScore(rows, now);
+}
+
+function communityUnits(postGrowth: number, mediaGrowth: number, interactionGrowth: number) {
+  return postGrowth * 4 + mediaGrowth * 2 + interactionGrowth;
+}
+
+interface CommunityEvent extends CommentEvidence {
+  readonly kind: 'post' | 'media' | 'interaction';
+}
+
+// Authorized individual events only. Never add the comment diagnostic again.
+export function communityActivityShadow(
+  target: string, owner: string, events: readonly CommunityEvent[], now: number
+) {
+  if (!target || !owner || !Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid community scope');
+  const seen = new Map<string, CommunityEvent>();
+  const rows = new Map<number, number>();
+  for (const event of events) {
+    const { id, actor, createdAt, kind } = event;
+    if (target !== event.target || !id || !actor || actor === owner || event.eligible !== true ||
+        !Number.isSafeInteger(createdAt) || createdAt <= 0 || createdAt > now) continue;
+    const key = JSON.stringify([kind, id]);
+    const prior = seen.get(key);
+    if (prior && (prior.createdAt !== createdAt || prior.actor !== actor)) throw new Error('Conflicting activity');
+    if (prior) continue;
+    seen.set(key, event);
+    const units = communityUnits(Number(kind === 'post'), Number(kind === 'media'), Number(kind === 'interaction'));
+    rows.set(createdAt, (rows.get(createdAt) ?? 0) + units);
+  }
+  return timedActivityScore(rows, now);
+}
+
+function timedActivityScore(rows: Map<number, number>, now: number) {
+  const short = signalSnapshot(rows, SHORT_HALF_LIFE_DAYS, SHORT_SATURATION);
+  const medium = signalSnapshot(rows, MEDIUM_HALF_LIFE_DAYS, MEDIUM_SATURATION);
   const momentum = {
-    shortTerm: projectCommentUnits(short, now, SHORT_HALF_LIFE_DAYS),
-    mediumTerm: projectCommentUnits(medium, now, MEDIUM_HALF_LIFE_DAYS),
+    shortTerm: projectSignal(short, now, SHORT_HALF_LIFE_DAYS),
+    mediumTerm: projectSignal(medium, now, MEDIUM_HALF_LIFE_DAYS),
     churnShortTerm: 0, churnMediumTerm: 0,
   };
   const baseline = { memberCount: 0, postCount: 0, mediaCount: 0, interactionCount: 0, measuredAt: now };

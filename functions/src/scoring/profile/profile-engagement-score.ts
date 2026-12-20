@@ -1,5 +1,8 @@
 import { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } from '../../discovery/private-visit-history.policy';
 
+export const PROFILE_VIEW_LOG_SCALE = 4;
+export const PROFILE_REACTION_LOG_SCALE = 3;
+
 // Pure historical profile engagement formula (R1.4.5; no recalibration).
 export function calculatePublicProfileEngagementScore(input: {
   mediaCount: number;
@@ -20,11 +23,11 @@ export function calculatePublicProfileEngagementScore(input: {
 
   const mediaScore = Math.min(1, input.mediaCount / 10) * 20;
   const videoScore = Math.min(1, input.videosCount / 4) * 8;
-  const viewScore = Math.min(1, Math.log10(input.viewsCount + 1) / 4) * 32;
+  const viewScore = Math.min(1, Math.log10(input.viewsCount + 1) / PROFILE_VIEW_LOG_SCALE) * 32;
   const uniqueScore =
-    Math.min(1, Math.log10(input.uniqueViewersCount + 1) / 4) * 24;
+    Math.min(1, Math.log10(input.uniqueViewersCount + 1) / PROFILE_VIEW_LOG_SCALE) * 24;
   const reactionScore =
-    Math.min(1, Math.log10(input.reactionsCount + 1) / 3) * 16;
+    Math.min(1, Math.log10(input.reactionsCount + 1) / PROFILE_REACTION_LOG_SCALE) * 16;
 
   return Math.round(
     mediaScore + videoScore + viewScore + uniqueScore + reactionScore

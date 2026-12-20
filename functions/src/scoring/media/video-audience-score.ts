@@ -6,6 +6,9 @@ import {
   type MediaViewScoreInput,
 } from './media-audience-score';
 
+const AUDIENCE_SCALE = 12;
+export const VIDEO_AUDIENCE_CAP = Math.expm1(100 / AUDIENCE_SCALE);
+
 export type VideoViewScoreInput = MediaViewScoreInput;
 
 /**
@@ -32,7 +35,7 @@ export function normalizeVideoAudienceScore(viewScore: unknown): number {
   }
 
   return normalizeMediaScore(
-    Math.round(Math.log1p(safeViewScore) * 12)
+    Math.round(Math.log1p(safeViewScore) * AUDIENCE_SCALE)
   );
 }
 

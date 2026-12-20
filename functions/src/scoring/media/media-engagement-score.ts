@@ -9,6 +9,16 @@ function engagementWeight(reactionsCount: number, commentsCount: number, ratingW
 
 const COMMENT_WEIGHT = engagementWeight(0, 1, 0);
 const ENGAGEMENT_SCALE = 18;
+const ENGAGEMENT_CAP = Math.expm1(100 / ENGAGEMENT_SCALE);
+export const MEDIA_SIGNAL_LIMITS = Object.freeze({
+  reaction: ENGAGEMENT_CAP / engagementWeight(1, 0, 0),
+  reactionWeight: engagementWeight(1, 0, 0),
+  ratingWeight: ENGAGEMENT_CAP,
+});
+
+export function mediaRatingWeight(ratingsCount: number, ratingAverage: number) {
+  return ratingsCount * (ratingAverage / 5) * 3;
+}
 
 export interface MediaScoreBreakdown {
   rankingScore: number;
@@ -76,7 +86,12 @@ function composeEngagement(input: MediaEngagementInput, commentsCount: number): 
   const reactionsCount = normalizeMediaCount(input.reactionsCount);
   const ratingsCount = normalizeMediaCount(input.ratingsCount);
   const ratingAverage = normalizeMediaRatingAverage(input.ratingAverage);
-  const ratingWeight = ratingsCount * (ratingAverage / 5) * 3;
+  return composeMediaSignals(input, reactionsCount, commentsCount, mediaRatingWeight(ratingsCount, ratingAverage));
+}
+
+function composeMediaSignals(
+  input: MediaEngagementInput, reactionsCount: number, commentsCount: number, ratingWeight: number
+): MediaEngagementResult {
   const weightedEngagement = engagementWeight(reactionsCount, commentsCount, ratingWeight);
   const engagementScore = normalizeMediaScore(
     Math.round(Math.log1p(weightedEngagement) * ENGAGEMENT_SCALE)
@@ -142,7 +157,7 @@ export function mediaCommentMomentum(
 // Rebuild from the canonical snapshot for corrections or reordered deliveries.
 export function advanceMediaComments(pulses: readonly CommentPulse[], initial?: CommentMomentum) {
   if (initial && pulses.length && pulses[0].at <= initial.at) throw new Error('Rebuild comment momentum');
-  const cap = Math.expm1(100 / ENGAGEMENT_SCALE) / COMMENT_WEIGHT;
+  const cap = ENGAGEMENT_CAP / COMMENT_WEIGHT;
   return accumulateComments(pulses, MEDIA_COMMENT_HALF_LIFE_DAYS, cap, COMMENT_WEIGHT, initial);
 }
 
@@ -151,4 +166,13 @@ export function buildMediaCommentShadow(input: MediaEngagementInput, state: Comm
   const units = projectCommentUnits(state, now, MEDIA_COMMENT_HALF_LIFE_DAYS, COMMENT_WEIGHT);
   const effective = Math.min(normalizeMediaCount(input.commentsCount), units);
   return composeEngagement(input, effective);
+}
+
+export function composeMediaSignalShadow(
+  breakdown: Partial<MediaScoreBreakdown>, reactions: number, ratingWeight: number,
+  comments: CommentMomentum, now: number
+) {
+  const units = projectCommentUnits(comments, now, MEDIA_COMMENT_HALF_LIFE_DAYS, COMMENT_WEIGHT);
+  return composeMediaSignals({ currentBreakdown: breakdown, reactionsCount: 0, commentsCount: 0 },
+    reactions, units, ratingWeight);
 }

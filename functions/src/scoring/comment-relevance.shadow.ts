@@ -1,8 +1,10 @@
 // R1.6.24 OBSERVE_ONLY. Only canonical, currently eligible snapshots enter
 // this reducer. Rebuild the affected target on revocation or late evidence.
+import { HALF_LIFE_DAYS, projectSignal, SIGNAL_DAY_MS } from './signal-relevance.shadow';
+
 export const COMMENT_RELEVANCE_VERSION = 1;
-export const COMMENT_DAY_MS = 86_400_000;
-export const MEDIA_COMMENT_HALF_LIFE_DAYS = 30;
+export const COMMENT_DAY_MS = SIGNAL_DAY_MS;
+export const MEDIA_COMMENT_HALF_LIFE_DAYS = HALF_LIFE_DAYS.comment;
 
 export interface CommentEvidence {
   readonly target: string;
@@ -53,13 +55,7 @@ export interface CommentMomentum {
 export function projectCommentUnits(
   state: CommentMomentum, now: number, days: number, weight = 1
 ): number {
-  if (!Number.isSafeInteger(now) || now < state.at || !Number.isFinite(state.units) || state.units < 0 ||
-      !Number.isFinite(days) || days <= 0 || !Number.isFinite(weight) || weight <= 0) {
-    throw new Error('Invalid comment projection');
-  }
-  if (now === state.at) return state.units;
-  const remaining = 2 ** (-(now - state.at) / (COMMENT_DAY_MS * days));
-  return Math.expm1(Math.log1p(weight * state.units) * remaining) / weight;
+  return projectSignal(state, now, days, weight);
 }
 
 export function accumulateComments(

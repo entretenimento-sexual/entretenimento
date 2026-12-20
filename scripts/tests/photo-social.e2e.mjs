@@ -539,7 +539,26 @@ async function run() {
     const firstLike = await togglePhotoReaction({ ownerUid, photoId });
     assert.equal(firstLike.data.liked, true);
     assert.equal(firstLike.data.reactionsCount, 1);
-    assert.ok(await readDocumentData(likeRef));
+    {
+      const like = await readDocumentData(likeRef);
+      assert.ok(like);
+      const vote = await readDocumentData(voteRef);
+      const { mediaSignalSnapshot, projectMediaSignals } =
+        await import('../../functions/lib/scoring/media/media-signal-relevance.shadow.js');
+      const { SIGNAL_DAY_MS } = await import('../../functions/lib/scoring/signal-relevance.shadow.js');
+      const target = publicPhotoRef.path;
+      const now = Math.max(like.createdAt, vote.createdAt);
+      const state = mediaSignalSnapshot({ target, owner: ownerUid, kind: 'photo' }, [
+        { target, id: likeRef.id, actor: like.uid, eligible: true, kind: 'like', createdAt: like.createdAt },
+        { target, id: voteRef.id, actor: voteRef.id, eligible: true, kind: 'rating',
+          createdAt: vote.createdAt, value: vote.rating },
+      ], [], now);
+      const photo = await readDocumentData(publicPhotoRef);
+      const scoreAt = time => projectMediaSignals(state, photo.scoreBreakdown, time).engagementScore;
+      assert.equal(scoreAt(now), photo.engagementScore);
+      assert.ok(scoreAt(now + 90 * SIGNAL_DAY_MS) < scoreAt(now));
+      assert.equal((await readDocumentData(publicPhotoRef)).reactionsCount, 1);
+    }
 
     const removedLike = await togglePhotoReaction({ ownerUid, photoId });
     assert.equal(removedLike.data.liked, false);

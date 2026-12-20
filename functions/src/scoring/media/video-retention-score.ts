@@ -2,7 +2,12 @@ import { normalizeMediaScore } from './media-engagement-score';
 
 export const VIDEO_RETENTION_COMPLETION_BASIS_POINTS = 9_000;
 export const VIDEO_RETENTION_MAX_BASIS_POINTS = 10_000;
-const RETENTION_FULL_CONFIDENCE_VIEWERS = 5;
+export const RETENTION_FULL_CONFIDENCE_VIEWERS = 5;
+
+export function retentionWithConfidence(averagePercent: number, contributorsCount: number): number {
+  const confidence = Math.min(1, contributorsCount / RETENTION_FULL_CONFIDENCE_VIEWERS);
+  return normalizeMediaScore(Math.round(averagePercent * confidence));
+}
 
 export interface VideoRetentionAggregateInput {
   readonly currentContributorsCount: unknown;
@@ -93,13 +98,7 @@ export function buildVideoRetentionAggregate(
       Math.round(basisPointsTotal / contributorsCount / 100)
     )
     : 0;
-  const confidence = Math.min(
-    1,
-    contributorsCount / RETENTION_FULL_CONFIDENCE_VIEWERS
-  );
-  const retentionScore = normalizeMediaScore(
-    Math.round(averagePercent * confidence)
-  );
+  const retentionScore = retentionWithConfidence(averagePercent, contributorsCount);
   const completionRate = contributorsCount > 0
     ? normalizeMediaScore(
       Math.round((completionViewersCount / contributorsCount) * 100)

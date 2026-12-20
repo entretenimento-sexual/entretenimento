@@ -2235,3 +2235,35 @@ experimental. Não há alteração de ranking público, migração de contadores
 consumidor de produção ou penalidade por tempo no topo. Atividade renovada
 pode sustentar a relevância. A calibração e a integração com os fluxos
 de gravação e ordenação públicos continuam pendentes.
+
+## SCORING-R1.6.25 — Esfriamento independente em observação
+
+A tabela HALF_LIFE_DAYS concentra as meias-vidas experimentais. Cada
+intervalo reduz pela metade a força isolada do sinal sem atividade nova,
+antes do arredondamento e da composição. O score final combina vários
+sinais e pode continuar no teto durante parte desse período.
+
+| Sinal | Dias | Aplicação |
+| --- | ---: | --- |
+| Visualização qualificada | 7 | Audiência de vídeo e alcance do perfil |
+| Reação, incluindo curtida | 14 | Foto, vídeo e perfil |
+| Comentário | 30 | Foto e vídeo, política R1.6.24 |
+| Retenção | 60 | Confiança na melhor reprodução por espectador |
+| Avaliação | 90 | Voto vigente por participante e mídia |
+| Atividade comunitária | 7 e 30 | Publicações, mídias e interações nas duas escalas do V3 |
+
+A entrada é uma fotografia completa dos eventos autorizados, datados pelo
+servidor, por caminho e versão da mídia. Preservar a data original nas
+edições. Recalcular o alvo após remoção, moderação ou correção. Não inferir
+datas de totais históricos. Curtir já é reagir. Uma reprodução igual não
+renova o melhor resultado do espectador. A média de retenção é ponderada
+pela confiança restante, limitada a cinco espectadores equivalentes.
+O perfil conserva o acervo e deduplica o alcance por pessoa entre mídias.
+A simulação comunitária isola a atividade, sem estoque de membros ou churn.
+Não somá-la ao V3 nem repetir comentários entre as interações.
+
+O ensaio ordena eventos em memória, com custo O(n log n) e espaço O(n).
+A projeção temporal de uma mídia já agregada custa O(1). Não reconstruir
+históricos por acesso em produção. Antes de ativar, validar agregação
+incremental, idempotência e custo sob carga concorrente. Sem gravação
+pública, varredura agendada, mudança de pesos ou alteração dos contadores.
