@@ -2,8 +2,9 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { SIGNAL_DAY_MS } from './signal-relevance.shadow';
 import {
-  type ActivityEvidence, mediaSignalSnapshot, profileActivityShadow, projectMediaSignals,
+  type ActivityEvidence, mediaSignalSnapshot, projectMediaSignals,
 } from './media/media-signal-relevance.shadow';
+import { profileActivityShadow } from './profile/profile-engagement-score';
 import { buildMediaEngagementScore } from './media/media-engagement-score';
 import { communityActivityShadow } from './community/community-ranking-candidate-v3.policy';
 

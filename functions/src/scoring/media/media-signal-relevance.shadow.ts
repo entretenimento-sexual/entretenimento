@@ -8,9 +8,6 @@ import { calculateMediaViewScore } from './media-audience-score';
 import { normalizeVideoAudienceScore, VIDEO_AUDIENCE_CAP } from './video-audience-score';
 import { RETENTION_FULL_CONFIDENCE_VIEWERS, retentionWithConfidence,
   VIDEO_RETENTION_MAX_BASIS_POINTS } from './video-retention-score';
-import {
-  calculatePublicProfileEngagementScore, PROFILE_VIEW_LOG_SCALE, PROFILE_REACTION_LOG_SCALE,
-} from '../profile/profile-engagement-score';
 
 export interface ActivityEvidence extends CommentEvidence {
   readonly kind: 'like' | 'reaction' | 'rating' | 'view' | 'retention';
@@ -27,7 +24,7 @@ function add(rows: Map<number, number>, at: number, value = 1) {
   rows.set(at, (rows.get(at) ?? 0) + value);
 }
 
-function collect(owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number) {
+export function collectMediaActivity(owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number) {
   if (!owner || !Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid activity scope');
   const seen = new Map<string, ActivityEvidence>();
   const best = new Map<string, ActivityEvidence>();
@@ -101,7 +98,7 @@ export function mediaSignalSnapshot(
 ) {
   const { target, owner, kind } = scope;
   if (!target) throw new Error('Missing media target');
-  const rows = collect(owner, new Set([target]), events, now);
+  const rows = collectMediaActivity(owner, new Set([target]), events, now);
   const audience = new Map<number, number>();
   for (const [at, viewsCount] of rows.views) {
     audience.set(at, calculateMediaViewScore({ viewsCount, uniqueViewersCount: rows.unique.get(at) ?? 0 }));
@@ -135,21 +132,4 @@ export function projectMediaSignals(
     ...(state.kind === 'video' ? { audienceScore, retentionScore } : {}),
   };
   return composeMediaSignalShadow(breakdown, reactions, ratings, state.comments, now);
-}
-
-// Profile exposure is derived from eligible media. Inventory stays structural,
-// and the same person viewing several assets is unique only once per profile.
-export function profileActivityShadow(
-  owner: string, media: ReadonlyMap<string, 'photo' | 'video'>, events: readonly ActivityEvidence[], now: number
-) {
-  const rows = collect(owner, new Set(media.keys()), events, now);
-  const counts = (values: Map<number, number>, lifetime: number, cap: number) =>
-    projectSignal(signalSnapshot(values, lifetime, cap), now, lifetime);
-  const videosCount = [...media.values()].filter(kind => kind === 'video').length;
-  return calculatePublicProfileEngagementScore({
-    mediaCount: media.size, videosCount, photosCount: media.size - videosCount,
-    viewsCount: counts(rows.views, days.view, 10 ** PROFILE_VIEW_LOG_SCALE - 1),
-    uniqueViewersCount: counts(rows.unique, days.view, 10 ** PROFILE_VIEW_LOG_SCALE - 1),
-    reactionsCount: counts(rows.reactions, days.reaction, 10 ** PROFILE_REACTION_LOG_SCALE - 1),
-  });
 }

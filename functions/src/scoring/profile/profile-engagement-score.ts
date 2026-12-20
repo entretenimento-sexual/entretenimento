@@ -1,3 +1,5 @@
+import { HALF_LIFE_DAYS as days, projectSignal, signalSnapshot } from '../signal-relevance.shadow';
+import { collectMediaActivity, type ActivityEvidence } from '../media/media-signal-relevance.shadow';
 import { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } from '../../discovery/private-visit-history.policy';
 
 export const PROFILE_VIEW_LOG_SCALE = 4;
@@ -47,4 +49,21 @@ export function profileReplyCreditShadow(
   const age = Math.min(1, (now - lastReplyAt) / PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
   const remaining = (1 - age) ** 2 * (1 + 2 * age);
   return mediaOnly + Math.max(0, combined - mediaOnly) * remaining;
+}
+
+// Profile exposure is derived from eligible media. Inventory stays structural,
+// and the same person viewing several assets is unique only once per profile.
+export function profileActivityShadow(
+  owner: string, media: ReadonlyMap<string, 'photo' | 'video'>, events: readonly ActivityEvidence[], now: number
+) {
+  const rows = collectMediaActivity(owner, new Set(media.keys()), events, now);
+  const counts = (values: Map<number, number>, lifetime: number, cap: number) =>
+    projectSignal(signalSnapshot(values, lifetime, cap), now, lifetime);
+  const videosCount = [...media.values()].filter(kind => kind === 'video').length;
+  return calculatePublicProfileEngagementScore({
+    mediaCount: media.size, videosCount, photosCount: media.size - videosCount,
+    viewsCount: counts(rows.views, days.view, 10 ** PROFILE_VIEW_LOG_SCALE - 1),
+    uniqueViewersCount: counts(rows.unique, days.view, 10 ** PROFILE_VIEW_LOG_SCALE - 1),
+    reactionsCount: counts(rows.reactions, days.reaction, 10 ** PROFILE_REACTION_LOG_SCALE - 1),
+  });
 }
