@@ -8,7 +8,9 @@ import {
 } from './author-evidence.test';
 import type { AuthorEvidence } from './author-evidence.test';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
-import { communityActivityShadow } from '../community/community-ranking-candidate-v3.policy';
+import {
+  buildCommunityDiscoveryRankingCandidateV3, communityActivityShadow,
+} from '../community/community-ranking-candidate-v3.policy';
 import {
   type ActivityEvidence, prepareMediaPage, foldMediaPage, mediaSignalSnapshot, projectMediaSignals,
 } from '../media/media-signal-relevance.shadow';
@@ -881,4 +883,96 @@ test('R1.6.29 media corrections keep community and author credit separate across
   assert.equal(withdrawn.profile, corrected.profile);
   assert.deepEqual(observe(true, true), start);
   console.log('[SCORING-R1.6.29] integrated', JSON.stringify({ start, corrected, withdrawn }));
+});
+
+test('R1.6.30 follows a stalled burst, a challenger and a revival across the four domains', () => {
+  const photo = { owner, target: 'photo/a', kind: 'photo' } as const;
+  const video = { owner, target: 'video/b', kind: 'video' } as const;
+  const quality = { qualityScore: 80, safetyScore: 100 };
+  const day = (days: number) => now + days * PROFILE_VISIT_DAY_MS;
+  const comments = (count: number, createdAt: number) => Array.from({ length: count }, (_, i) => ({
+    target: photo.target, actor: 'actor' + i, id: createdAt + '-' + i, createdAt, eligible: true,
+  }));
+  const old = mediaSignalSnapshot(photo, [], comments(100000, now), now);
+  const unaged = buildMediaEngagementScore({
+    currentBreakdown: quality, reactionsCount: 0, commentsCount: 100000,
+  });
+  const fresh = mediaSignalSnapshot(photo, [], comments(20, day(90)), day(90));
+  const revived = mediaSignalSnapshot(photo, [], [...comments(100000, now), ...comments(40, day(90))], day(90));
+  const plays: ActivityEvidence[] = comments(500, now).flatMap(row => [
+    { ...row, target: video.target, kind: 'view' as const },
+    { ...row, target: video.target, kind: 'retention' as const, value: 9000 },
+    { ...row, target: video.target, kind: 'like' as const },
+  ]);
+  const movie = mediaSignalSnapshot(video, plays, [], now);
+  const inventory = new Map([[photo.target, photo.kind], [video.target, video.kind]] as const);
+  const community = {
+    ...thread('comment').community, updatedAt: now, createdAt: day(-60),
+    lifecycle: { lastMeaningfulActivityAt: now },
+    metrics: { memberCount: 250, postCount: 500, mediaCount: 100 },
+  };
+  const seed = buildCommunityDiscoveryRankingCandidateV3({
+    rawCommunity: { ...community, metrics: { memberCount: 250, postCount: 0, mediaCount: 0 } }, now: day(-1),
+  });
+  const peak = buildCommunityDiscoveryRankingCandidateV3({
+    rawCommunity: community, rawDiscovery: { rankingCandidate: seed }, now,
+  });
+  const rows = [0, 30, 90, 180].map(days => {
+    const time = day(days);
+    const group = { rawCommunity: community, rawDiscovery: { rankingCandidate: peak }, now: time };
+    return {
+      days, photo: projectMediaSignals(old, quality, time).score,
+      video: projectMediaSignals(movie, quality, time).score,
+      profileEngagement: profileActivityShadow(owner, inventory, plays, time),
+      v2: buildCommunityDiscoveryRanking(group).discoveryScore,
+      v3: buildCommunityDiscoveryRankingCandidateV3(group).discoveryScore,
+    };
+  });
+  const challenger = projectMediaSignals(fresh, quality, day(90)).score;
+  const comeback = projectMediaSignals(revived, quality, day(90)).score;
+  assert.equal(rows[0].photo, unaged.score);
+  assert.ok(unaged.score > challenger && challenger > rows[2].photo && comeback > challenger);
+  assert.ok(rows[0].video > rows[2].video && rows[0].profileEngagement > rows[2].profileEngagement);
+  assert.ok(rows[0].v2 > rows[2].v2 && rows[0].v3 > rows[2].v3);
+  assert.equal(rows[3].profileEngagement, 6);
+  const blocked = { rawCommunity: { ...community, moderation: { state: 'removed' } }, now };
+  assert.equal(buildCommunityDiscoveryRanking(blocked).discoveryScore, 0);
+  assert.equal(buildCommunityDiscoveryRankingCandidateV3(blocked).discoveryScore, 0);
+  for (const state of [old, movie]) {
+    assert.equal(projectMediaSignals(state, { ...quality, safetyScore: null }, now).score, 0);
+  }
+  console.log('[R1.6.30] ranking', JSON.stringify({ rows, unaged: unaged.score, challenger, comeback }));
+});
+
+test('R1.6.30 separates repeated activity, visit reciprocity, blocked evidence and independent credit', () => {
+  const peer = 'peer';
+  const scope = { target: 'photo/a', owner, kind: 'photo' } as const;
+  const quality = { qualityScore: 80, safetyScore: 100 };
+  const repeated = Array.from({ length: 1000 }, (_, i) => ({
+    id: String(i), target: scope.target, actor: peer, eligible: true, createdAt: now,
+  }));
+  const projected = (events: typeof repeated) =>
+    projectMediaSignals(mediaSignalSnapshot(scope, [], events, now), quality, now).engagementScore;
+  const single = projected(repeated.slice(0, 1));
+  const many = projected(repeated.map(e => ({ ...e, actor: 'visitor' + e.id })));
+  assert.equal(projected(repeated), single);
+  assert.ok(many > single);
+  assert.equal(projected(repeated.map(e => ({ ...e, actor: owner }))), 0);
+  assert.equal(projected(repeated.map(e => ({ ...e, eligible: false }))), 0);
+  const days = [now - PROFILE_VISIT_DAY_MS, now];
+  const visits = days.map(at => visit(peer, at));
+  const reciprocal = summarizeProfileVisitReciprocity(owner, peer, [
+    ...visits, ...days.map(at => buildProfileVisitEvent(owner, peer, at).event),
+  ], now);
+  assert.ok(reciprocal.reciprocal && reciprocal.recurringBothDirections);
+  assert.equal(qualifyProfileVisitEvent(visit(peer, now - 1), visit(peer)), null);
+  const shared = audienceInputs([peer], [peer], [peer]);
+  const distinct = audienceInputs([peer], ['videoPeer'], ['groupPeer']);
+  const sharedCredit = flexibleCredit(shared);
+  const distinctCredit = flexibleCredit(distinct);
+  assert.ok(sharedCredit < distinctCredit);
+  assert.equal(flexibleCredit(shared, new Set([peer])), 0);
+  assert.deepEqual(summarize(shared.events, visits).authorship, summarize(shared.events).authorship);
+  assert.equal(summarize(shared.events, visits).visits.returningVisitors, 1);
+  console.log('[R1.6.30] evidence', JSON.stringify({ single, many, sharedCredit, distinctCredit }));
 });

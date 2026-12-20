@@ -408,10 +408,64 @@ async function certifyRatingScale(source, ownerUid, visitorUid, runId, maintenan
   }
 }
 
+// R1.6.30. Characterize the real media projection without prescribing
+// whether lifetime reach should be kept as an active ranking signal.
+async function auditViewerScope(runId) {
+  const { db } = await import('../../functions/lib/firebaseApp.js');
+  const { refreshPublicProfileMediaMetrics } =
+    await import('../../functions/lib/media/application/public-profile-media-metrics.js');
+  const { calculatePublicProfileEngagementScore } =
+    await import('../../functions/lib/scoring/profile/profile-engagement-score.js');
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  assert.equal(db.projectId, PROJECT_ID);
+  const owner = 'scope-' + runId;
+  const profile = db.doc('public_profiles/' + owner);
+  const photo = profile.collection('public_photos').doc('scope-photo');
+  const viewer = 'visitor-' + runId;
+  const read = async () => {
+    await refreshPublicProfileMediaMetrics(owner);
+    const data = (await profile.get()).data();
+    const { mediaCount, viewsCount, uniqueViewersCount, engagementScore } = data;
+    const activeOnly = calculatePublicProfileEngagementScore({
+      photosCount: mediaCount, videosCount: 0, mediaCount, viewsCount,
+      uniqueViewersCount: mediaCount ? 1 : 0, reactionsCount: 0,
+    });
+    return { mediaCount, viewsCount, uniqueViewersCount, engagementScore, activeOnly };
+  };
+  try {
+    const seed = db.batch();
+    seed.create(profile, { uid: owner });
+    seed.create(photo, {
+      id: photo.id, ownerUid: owner, visibility: 'PUBLIC', moderationStatus: 'APPROVED',
+      viewsCount: 1, uniqueViewersCount: 1, reactionsCount: 0, assetVersion: Date.now(),
+    });
+    seed.create(photo.collection('views').doc(viewer), {
+      viewerUid: viewer, viewsCount: 1, firstViewedAt: Date.now(), lastViewedAt: Date.now(),
+    });
+    await seed.commit();
+    const active = await read();
+    assert.equal(active.mediaCount, 1);
+    assert.equal(active.uniqueViewersCount, 1);
+    assert.equal(active.engagementScore, active.activeOnly);
+    await photo.update({ moderationStatus: 'PENDING' });
+    const pending = await read();
+    assert.equal(pending.mediaCount, 0);
+    assert.equal(pending.viewsCount, 0);
+    assert.equal(pending.activeOnly, 0);
+    await photo.update({ moderationStatus: 'APPROVED' });
+    const restored = await read();
+    assert.deepEqual(restored, active);
+    console.log('[R1.6.30] profile projection', JSON.stringify({ active, pending, restored }));
+  } finally {
+    await db.recursiveDelete(profile);
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
   const runId = randomUUID();
+  await auditViewerScope(runId);
   const photoId = `social-photo-${runId}`;
   const ownerClient = createClientApp(`photo-social-owner-${runId}`);
   const visitorClient = createClientApp(`photo-social-visitor-${runId}`);

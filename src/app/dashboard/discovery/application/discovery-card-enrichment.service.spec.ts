@@ -43,6 +43,34 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     }
   });
 
+  it('R1.6.30 mantém filtros e pontuação quando uma visita altera a ordem da recomendação', () => {
+    const viewer = user('viewer');
+    const ranked = (uid: string, engagementScore: number, allowed = true) => ({
+      ...candidate(uid, { viewerCompatibilityAllowed: allowed, viewerCompatibilityScore: 0.83 }),
+      engagementScore,
+    });
+    const input = {
+      currentUser: viewer, mode: 'all' as const,
+      profiles: [ranked('cold', 6), ranked('hot', 58), ranked('denied', 100, false)],
+      suggestedOrders: [['denied', 'cold', 'hot']],
+    };
+    const result = service.buildCardsResult(input);
+    expect(result.profiles.map(card => card.uid)).toEqual(['hot', 'cold']);
+    const contribution = (uid: string) => result.scores.find(row => row.uid === uid)?.score.engagement;
+    expect(contribution('hot')).toBeCloseTo(3.48, 8);
+    expect(contribution('cold')).toBeCloseTo(0.36, 8);
+    const at = Date.now();
+    const recent = service.buildCardsResult({
+      ...input, recentVisitTimestamps: new Map([['cold', at], ['denied', at]]),
+    });
+    expect(recent.profiles.map(card => card.uid)).toEqual(['cold', 'hot']);
+    expect(recent.scores).toEqual(result.scores);
+    const expired = service.buildCardsResult({
+      ...input, recentVisitTimestamps: new Map([['cold', at - 24 * 3600_000]]),
+    });
+    expect(expired.profiles.map(card => card.uid)).toEqual(['hot', 'cold']);
+  });
+
   it('transporta os pontos do perfil até a classificação sem inferir outra escala', () => {
     const result = service.buildCardsResult({
       profiles: [

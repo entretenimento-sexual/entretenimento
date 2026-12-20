@@ -185,3 +185,18 @@ describe('R1.6.3 / sensibilidade do perfil em all', () => {
     expect(gallery).toBeLessThan(avatar);
   });
 });
+
+describe('R1.6.30 / influência da projeção do perfil por modo', () => {
+  it('mantém a queda do engajamento separada da afinidade e dos sinais estruturais', () => {
+    const card = { uid: 'same', mediaCount: 2, photosCount: 1, videosCount: 1, compatibilityScore: 0.8 };
+    for (const [mode, delta] of [['all', 3.12], ['trending', 15.6], ['compatible', 2.08]] as const) {
+      const context = { mode, nowMs: 1_700_000_000_000 };
+      const hot = scoreDiscoveryProfile({ ...card, engagementScore: 58 }, context);
+      const cold = scoreDiscoveryProfile({ ...card, engagementScore: 6 }, context);
+      expect(hot.total - cold.total).toBeCloseTo(delta, 8);
+      expect(hot.media).toBe(cold.media);
+      expect(hot.quality).toBe(cold.quality);
+      expect(hot.compatibility).toBe(cold.compatibility);
+    }
+  });
+});

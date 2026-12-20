@@ -2412,3 +2412,84 @@ autoral incremental com a referência exaustiva após retirada e restauração.
 O alcance do perfil deduplica pessoas entre mídias. Respostas comunitárias
 afetam a autoria individual e a atividade coletiva conforme suas próprias
 políticas. Não converter a nota coletiva em bônus automático do autor.
+
+## SCORING-R1.6.30 — Auditoria integrada de pontuação e descoberta
+
+Base 7d92e1a6, somente observação. Foram rastreados produtores, fórmulas,
+projeções, filtros e ordenação. Não foi consultada configuração de produção.
+Os testes exercitam as políticas existentes, sem instalar outra fórmula.
+
+### Como os sinais chegam à tela
+
+| Domínio | Cálculo | Consumo e limite |
+| --- | --- | --- |
+| Foto | media-engagement-score combina qualidade, engajamento e segurança em 25/45/30. Curtida integra reação. | get-public-media-discovery ordena TOP por score, publicação e ID. LATEST usa publicação e ID. A galeria PROFILE começa por orderIndex. |
+| Vídeo | Com audiência ou retenção presentes, a composição é 20/30/10/10/30. A publicação inicializa os dois sinais em zero com segurança não avaliada. | TOP desempata score com espectadores únicos, visualizações, data e ID. Audiência pode persistir no desempate mesmo após eventual mudança da fórmula. |
+| Comunidade | community-ranking.policy V2 usa qualidade, atividade e frescor em 25/45/30. V3 experimental usa 15/55/30 com crescimento, confiança e perdas. | get-community-discovery-page usa o modo efetivo do servidor. rankScore é fallback, discoveryScore é V2 e rankingCandidate.discoveryScore exige prontidão V3. A afinidade local não substitui o cursor. |
+| Perfil | public-profile-media-metrics agrega acervo, visualizações, alcance único e reações. O crédito experimental de autoria combina votos e respostas diretas à pessoa. | get-public-profiles-page seleciona por atualização, busca nominal ou geografia. discovery-card-enrichment.service classifica candidatos elegíveis recebidos. O resultado local não estabelece uma posição global entre páginas. |
+
+Todas as rotas de mídia inspecionadas exigem projeção pública aprovada e
+verificam exposição e publicação. A segurança ausente zera o ranking.
+A comunidade exige status e moderação ativos. Visitas, autoria e score
+alto não autorizam exposição. A reação, o comentário e o voto pesam
+respectivamente 2, 4 e 3 vezes a fração da nota máxima na base logarítmica.
+A proteção de um comentário por participante/dia UTC é do ensaio temporal.
+Não presumir que o contador histórico faça a mesma deduplicação.
+
+### Simulações reproduzíveis
+
+Fixtures em profile/profile-contribution.policy.test.ts, com qualidade 80
+e segurança 100 nas mídias, 100 mil comentaristas na foto e 500 pessoas
+com reprodução, retenção de 90% e curtida no vídeo. Perfil com os dois
+itens. A comunidade parte de 250 membros e cresce até 500 publicações e
+100 mídias. Sem nova atividade após o pico, cada linha usa o mesmo relógio.
+
+| Dias | Foto experimental | Vídeo experimental | Engajamento do perfil experimental | Comunidade V2 | Candidata V3 |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 95 | 95 | 58 | 71 | 84 |
+| 30 | 73 | 60 | 11 | 63 | 75 |
+| 90 | 56 | 50 | 6 | 56 | 35 |
+| 180 | 51 | 47 | 6 | 48 | 18 |
+
+São escalas distintas. Não somar as colunas. Os 6 pontos do perfil vêm
+do acervo. Os pisos de mídia refletem qualidade e segurança preservadas.
+Aos 90 dias, 20 comentários atuais rendem 86 pontos para uma concorrente.
+A publicação antiga conserva 95 na fórmula acumulada, cai para 56 no ensaio
+e volta a 91 com 40 participações novas. O TOP ainda lê o valor persistido.
+A passagem do tempo sozinha não reordena documentos no Firestore.
+
+Mil comentários do mesmo participante no mesmo dia valem 29 pontos
+isolados de engajamento no ensaio. Mil participantes distintos chegam
+a 100. Autointeração e eventos inelegíveis ficam em zero. Isso limita
+repetição e não comprova independência entre contas coordenadas.
+Na hipótese de autoria, uma pessoa em foto, vídeo e comunidade gera
+0,156 de crédito, três pessoas distintas geram 0,420 e o bloqueio do
+único participante zera sua parcela. A nota do coletivo não é atribuída
+ao proprietário. Visitas recíprocas e recorrentes não geram crédito autoral.
+
+### Exposição, recomendações e riscos antes de calibrar
+
+- A queda simulada de 58 para 6 no perfil retiraria 3,12 pontos em all,
+  15,60 em trending e 2,08 em compatible mantendo o restante fixo.
+  São sensibilidades dos modos de discovery-profile-score.utils. A escala
+  total depende dos pesos do modo. O avatar entra em qualidade e mídia,
+  enquanto o volume do acervo entra em mídia e engajamento. Essa sobreposição
+  merece comparação controlada antes de ajustar pesos.
+- Sugestões atuam entre candidatos separados por até 2 pontos. Em all,
+  visitas recentes podem adiantar até três posições ordinárias por até
+  24 horas, sem mudar a nota. Amizades e interesses não acumulam esse
+  deslocamento. O histórico visitado é cronológico. Reciprocidade de
+  visita, compatibilidade e interesse pendente têm finalidades diferentes.
+- O índice histórico de espectadores do perfil lê views das duas coleções
+  no preenchimento inicial. Já o agregado corrente filtra PUBLIC e APPROVED.
+  refreshPublicProfileMediaMetrics conserva o máximo entre a contagem anterior
+  e a indexada. O cenário auditViewerScope em photo-social.e2e.mjs compara
+  uma mídia aprovada, pendente e restaurada com o alcance só dos itens ativos.
+  Definir a separação de histórico e alcance elegível antes da calibração.
+- O caminho V3 usa campo aninhado na consulta e cursorData[orderField] na
+  validação do cursor. Uma projeção aninhada comum não expõe uma chave
+  literal com ponto. Certificar a segunda página antes de habilitar V3.
+  Trata-se de risco identificado por leitura do código, sem ativação real.
+- O recálculo temporal e a autoria continuam isolados. A integração requer
+  fonte consistente, atualização de projeções, controle de custos e testes
+  de paginação. Nenhuma recalibração, reexportação ou remoção nesta etapa.
