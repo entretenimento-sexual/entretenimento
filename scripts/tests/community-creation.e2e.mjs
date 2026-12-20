@@ -310,26 +310,39 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const initial = await observeAuthorCredit(db, owner, peer, since, run, { now: Date.now() });
     assert.equal(initial.score, 0.14);
     session = root.collection('sessions').doc(initial.id);
-    const sources = [photoVote, videoVote, photoPub, videoPub, ...blocks, ...members,
+    const sources = [photoVote, videoVote, photoPub, videoPub, video, ...blocks, ...members,
       posts.doc(postId), posts.doc(answerId), parentRef, nestedRef, comments.doc(citationId)];
     await route.create({ id: initial.id, paths: sources.map(ref => ref.path) });
   }
 
-  async function expectDelivery(ref, expected) {
+  async function waitForDelivery(ref, revision) {
     const prior = deliveries.get(ref.path) ?? 0;
     const until = Date.now() + 45000;
     while (Date.now() < until) {
       const receipts = await session.collection('receipts').where('source', '==', ref.path).get();
-      if (receipts.size > prior) {
+      if (receipts.size > prior &&
+          (revision === undefined || receipts.docs.some(doc => doc.get('revision') === revision))) {
         deliveries.set(ref.path, receipts.size);
-        const results = await drainCreditQueue(db, run);
-        assert.equal(results.length, 1, ref.path);
-        assert.equal(results[0].score, expected, JSON.stringify(results));
         return;
       }
       await delay(150);
     }
     assert.fail('Missing automatic credit delivery for ' + ref.path + ' after ' + prior);
+  }
+
+  async function expectDelivery(ref, expected) {
+    await waitForDelivery(ref);
+    const results = await drainCreditQueue(db, run);
+    assert.equal(results.length, 1, ref.path);
+    assert.equal(results[0].score, expected, JSON.stringify(results));
+  }
+
+  async function setVideoRatings(enabled) {
+    await videoPub.update({ ratingsEnabled: enabled });
+    // syncPublishedVideoSettings projects the change asynchronously. Both
+    // documents must converge before the vote can become eligible again.
+    await waitForCommunityActivity(video, data => data.ratingsEnabled === enabled, 'video ratings projection');
+    await waitForDelivery(video, (await video.get()).updateTime.toMillis());
   }
 
   async function stopProducers() {
@@ -370,10 +383,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await photoPub.update({ reactionsEnabled: true });
     await checkCredit(5, 5, 2, 0.156);
     await expectDelivery(photoPub, 0.156);
-    await videoPub.update({ ratingsEnabled: false });
+    await setVideoRatings(false);
     await checkCredit(5, null, 2, 0.152);
     await expectDelivery(videoPub, 0.152);
-    await videoPub.update({ ratingsEnabled: true });
+    await setVideoRatings(true);
     await checkCredit(5, 5, 2, 0.156);
     await expectDelivery(videoPub, 0.156);
 
