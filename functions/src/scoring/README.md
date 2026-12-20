@@ -2048,3 +2048,28 @@ calculador de teste é restrito ao projeto demo local. O ensaio não cria
 sessões para toda a base, não agenda a manutenção periódica de vencimentos
 e não simula perda definitiva de eventos do emulador. Pesos e ranking
 público permanecem inalterados.
+
+### R1.6.18 — Ciclo de vida por participante no emulador (OBSERVE_ONLY)
+
+O agendador recebe o participante, o início da janela e um identificador
+de execução. Descobre autores pelas notas e pelos destinatários das respostas
+nos posts e comentários. Os índices fornecem candidatos. A transação canônica
+verifica elegibilidade antes de abrir uma sessão. A chave da rota é estável
+por execução, participante, janela e autor. Reiniciar com o mesmo escopo
+preserva a sessão e os prazos já gravados.
+
+Por padrão o agendador verifica vencimentos a cada minuto, sem sobrepor
+execuções. Redescobre candidatos a cada 15 minutos, com até 64 documentos
+por origem e detecção de excesso no 65º. A cada passagem trata até oito
+rotas vencidas e oito candidatos. O recálculo periódico independe de uma
+entrega de evento e restaura também as dependências. Prazos usam as janelas
+canônicas. Após 15 minutos sem evidências elegíveis, uma nova leitura
+transacional confirma a inatividade antes de apagar rota, sessão, contribuição
+e pendência. Recibos são removidos em lotes de até 64 por passagem.
+
+No E2E, o relógio do agendador avança sem reduzir a validade dos votos.
+A indisponibilidade das rotas simula eventos perdidos. O teste verifica a
+recuperação de um bloqueio, a retomada com o mesmo identificador, o limite
+exato da nota de vídeo e a limpeza sem outra interação. O agendador é local
+ao processo do ensaio e precisa ser iniciado por participante. Não existe
+varredura global, agendamento em produção ou alteração do ranking.

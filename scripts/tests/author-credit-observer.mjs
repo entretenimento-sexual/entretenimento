@@ -6,7 +6,7 @@ import { setTimeout as delay } from 'node:timers/promises';
 
 // R1.6.14. The run isolates concurrent emulator suites. Session IDs survive
 // listener shutdown and contain no account identifiers.
-function sessions(db, run) {
+export function sessions(db, run) {
   if (db.projectId !== 'demo-entretenimento-media-e2e' ||
       process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' ||
       (!process.env.FIREBASE_EMULATOR_HUB && process.env.FUNCTIONS_EMULATOR !== 'true')) {
@@ -82,6 +82,22 @@ async function processCreditJob(db, run, job, now, beforeCommit) {
     });
     return { status, error: error.message };
   }
+}
+
+export const CREDIT_SCAN_MS = 15 * 60_000;
+
+export function creditQueries(db, actor, since, now, AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS) {
+  const queries = new Map([
+    ['ratings', db.collectionGroup('ratings').where('uid', '==', actor)],
+    ...['posts', 'comments', 'replies'].map(type => [
+      type, db.collection('community_feed_user_' + type).doc(actor).collection('items'),
+    ]),
+  ]);
+  for (const [type, query] of queries) {
+    const windowMs = type === 'ratings' ? AUTHOR_RATING_WINDOW_MS : PRIVATE_VISIT_HISTORY_MAX_AGE_MS;
+    queries.set(type, query.where('createdAt', '>=', Math.max(since, now - windowMs)));
+  }
+  return queries;
 }
 
 export async function observeAuthorCredit(db, owner, actor, since, run = randomUUID(), recovery = {}) {
@@ -231,8 +247,19 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         cost.reads++;
         if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return { writes: 0, skipped: true };
       }
-      const prior = automatic && job ? (await tx.get(route)).data() : undefined;
-      if (automatic && job && prior?.id !== summary.id) return { writes: 0, skipped: true };
+      const prior = automatic ? (await tx.get(route)).data() : undefined;
+      const maintenance = recovery.maintenance;
+      if (automatic) {
+        cost.reads++;
+        if (job || maintenance) {
+          if (prior?.id !== summary.id || (maintenance && prior.dueAt > clock())) {
+            return { writes: 0, skipped: true };
+          }
+        } else if (prior) return { writes: 0, skipped: true };
+      }
+      const pending = maintenance ? await tx.get(collection.parent.collection('pending').doc(summary.id)) : null;
+      if (pending) cost.reads++;
+      if (pending?.exists && pending.get('availableAt') > clock()) return { writes: 0, skipped: true };
       const bounded = job || automatic;
       if (once) {
         sources.clear();
@@ -254,13 +281,13 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       if (once) {
         for (const [path, { doc }] of sources) data.set(path, doc.data());
       }
-      const now = clock();
+      const now = Math.max(clock(), prior?.checkedAt ?? 0);
       const aggregate = data.get(summary.path);
       if (recovery.id && !aggregate) throw new Error('Missing credit session');
       if (aggregate && (aggregate.owner !== owner || aggregate.actor !== actor || aggregate.since !== since)) {
         throw new Error('Invalid credit session');
       }
-      if (once && !job && aggregate?.dueAt > now) return { writes: 0, skipped: true };
+      if (once && !job && !maintenance && aggregate?.dueAt > now) return { writes: 0, skipped: true };
       const allowed = eligible(data.get(user), owner) && eligible(data.get(plan.account), actor);
       const blocked = isBilateralBlockActive({
         actorBlock: data.get(plan.outgoing), targetBlock: data.get(plan.incoming),
@@ -273,11 +300,28 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       const state = incrementalCredit(aggregate ? { uid: actor, summary: aggregate, previous } : undefined, { owner, now });
       const score = state.refresh(actor, items, events, blocked);
       const next = state.snapshot(actor);
-      const scanAt = aggregate?.scanAt > now ? aggregate.scanAt : now + 15 * 60_000;
+      const scanAt = aggregate?.scanAt > now ? aggregate.scanAt : now + CREDIT_SCAN_MS;
       let dueAt = scanAt;
       for (const event of events) dueAt = Math.min(dueAt, event.occurredAtMs + PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
       for (const entry of plan.entries) {
         if (items.has(entry.key)) dueAt = Math.min(dueAt, data.get(entry.vote).createdAt + AUTHOR_RATING_WINDOW_MS);
+      }
+      const empty = !items.size && !events.length;
+      if (recovery.scope && !prior && empty) return { writes: 0, skipped: true };
+      const idleSince = empty ? (prior?.idleSince ?? now) : null;
+      if (idleSince !== null && automatic) dueAt = Math.min(dueAt, idleSince + CREDIT_SCAN_MS);
+      if (maintenance && idleSince !== null && now >= idleSince + CREDIT_SCAN_MS) {
+        // Revalidate the sources before closing. Large receipt sets are
+        // retired in bounded chunks, with the route still due until empty.
+        const receipts = await tx.get(summary.collection('receipts').limit(65));
+        cost.reads += receipts.size;
+        for (const receipt of receipts.docs.slice(0, 64)) tx.delete(receipt.ref);
+        if (receipts.size > 64) return { writes: 64, skipped: true };
+        if (pending.exists) tx.delete(pending.ref);
+        tx.delete(contributor);
+        tx.delete(summary);
+        tx.delete(route);
+        return { writes: receipts.size + 3 + Number(pending.exists), score: 0, closed: true };
       }
       const checkpoint = { ...next.summary, owner, actor, since, scanAt, dueAt };
       let writes = 0;
@@ -295,10 +339,17 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         const paths = [...refs.keys(), 'votes/' + owner + '/' + actor, 'feed/' + actor];
         const attempts = job?.get('attempts') ?? 0;
         const progress = {
+          scope: prior?.scope ?? recovery.scope ?? run, dueAt, idleSince, checkedAt: now,
           id: summary.id, paths, score, completed: (prior?.completed ?? 0) + (job ? 1 : 0),
           retries: (prior?.retries ?? 0) + attempts,
         };
-        if (job) {
+        if (maintenance) {
+          tx.set(route, progress);
+          if (pending.exists) {
+            tx.delete(pending.ref);
+            writes++;
+          }
+        } else if (job) {
           tx.set(route, progress);
           if (prior.failFirst && !attempts) throw new Error('Injected automatic precommit failure');
         } else {
@@ -345,19 +396,10 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
     });
   }
 
-  const queries = new Map([
-    ['ratings', db.collectionGroup('ratings').where('uid', '==', actor)],
-    ...['posts', 'comments', 'replies'].map(type => [
-      type, db.collection('community_feed_user_' + type).doc(actor).collection('items'),
-    ]),
-  ]);
-  for (const [type, query] of queries) {
-    const windowMs = type === 'ratings' ? AUTHOR_RATING_WINDOW_MS : PRIVATE_VISIT_HISTORY_MAX_AGE_MS;
-    queries.set(type, query.where('createdAt', '>=', Math.max(since, clock() - windowMs)));
-  }
+  const queries = creditQueries(db, actor, since, clock(), AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
   if (once) {
     await recompute();
-    return { ...(!recovery.id ? { id: summary.id } : {}), score: latest.score, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };
+    return { ...(!recovery.id ? { id: summary.id } : {}), score: latest.score, closed: !!latest.closed, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };
   }
 
   const ready = new Set();

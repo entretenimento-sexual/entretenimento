@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import { isDeepStrictEqual } from 'node:util';
 import {
-  drainCreditQueue, maintainAuthorCredits, observeAuthorCredit, publishCreditEvent, resumeAuthorCredit,
+  CREDIT_SCAN_MS, drainCreditQueue, maintainAuthorCredits, observeAuthorCredit, publishCreditEvent, resumeAuthorCredit,
 } from './author-credit-observer.mjs';
+import { startCreditLifecycle } from './author-credit-lifecycle.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
@@ -298,22 +299,21 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const ratePhoto = httpsCallable(participant.functions, 'ratePhoto');
   const rateVideo = httpsCallable(participant.functions, 'rateVideo');
   const photoRequest = { ownerUid: owner, photoId, assetVersion, action: 'set', rating: 5 };
-  // R1.6.17. Only the pair and time window are supplied at bootstrap.
-  // Assertions never enqueue, refresh or acknowledge an automatic job.
-  const run = randomUUID();
-  const route = db.collection('scoring_emulator_routes').doc(run);
-  const root = db.collection('scoring_emulator_tests').doc(run);
+  // R1.6.18. The participant's feed must discover the author before any vote.
   const photoVote = photo.collection('ratings').doc(peer);
   const deliveries = new Map();
+  let lifecycle;
+  let route;
+  let root;
   let session;
   async function startProducers() {
-    const initial = await observeAuthorCredit(db, owner, peer, since, run, {
-      now: Date.now(), automatic: true, failFirst: true,
-    });
-    assert.equal(initial.score, 0.14);
+    lifecycle = await startCreditLifecycle(db, peer, since, randomUUID(), { failFirst: true });
+    route = lifecycle.routeFor(owner);
+    root = db.collection('scoring_emulator_tests').doc(route.id);
+    const initial = (await route.get()).data();
+    assert.equal(initial?.score, 0.14, 'community replies must discover their author');
     session = root.collection('sessions').doc(initial.id);
-    const paths = (await route.get()).get('paths');
-    assert.ok(!paths.includes(photoPub.path) && !paths.includes(videoPub.path));
+    assert.ok(!initial.paths.includes(photoPub.path) && !initial.paths.includes(videoPub.path));
   }
 
   async function waitForDelivery(ref, expected) {
@@ -347,6 +347,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   }
 
   async function stopProducers() {
+    await lifecycle?.stop();
+    lifecycle = undefined;
     if (!session) return;
     await route.delete();
     const receipts = await session.collection('receipts').get();
@@ -494,6 +496,63 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
   }
 
+  async function certifyLifecycle(expires) {
+    const scope = randomUUID();
+    let now = expires - 2 * CREDIT_SCAN_MS - 1;
+    const options = { clock: () => now, intervalMs: 150 };
+    let worker = await startCreditLifecycle(db, peer, since, scope, options);
+    const target = worker.routeFor(owner);
+    const state = db.collection('scoring_emulator_tests').doc(target.id);
+    const initial = (await target.get()).data();
+    assert.equal(initial?.score, 0.14, 'the surviving vote must independently discover its author');
+    const saved = state.collection('sessions').doc(initial.id);
+    const fixed = saved.collection('fixed').doc(peer);
+    const job = state.collection('pending').doc(initial.id);
+    async function expectCheckpoint(score) {
+      const result = await waitForCommunityActivity(target,
+        row => row.checkedAt === now && row.score === score, 'credit lifecycle ' + score);
+      assert.equal(result.id, initial.id);
+      return result;
+    }
+    try {
+      // Remove the delivery paths to simulate a missed block event. Only the
+      // independent scheduled scan can restore them and revoke the credit.
+      await target.update({ paths: [] });
+      await blocks[0].set({ isBlocked: true });
+      assert.equal((await target.get()).get('score'), 0.14);
+      now += CREDIT_SCAN_MS;
+      const revoked = await expectCheckpoint(0);
+      assert.ok(revoked.paths.includes(blocks[0].path));
+      assert.equal((await fixed.get()).exists, false);
+
+      await worker.stop();
+      await target.update({ paths: [] });
+      await blocks[0].delete();
+      now = expires - 1;
+      worker = await startCreditLifecycle(db, peer, since, scope, options);
+      const restored = await expectCheckpoint(0.14);
+      assert.equal(restored.dueAt, expires);
+      assert.equal((await fixed.get()).exists, true);
+      now = expires;
+      const expired = await expectCheckpoint(0);
+      assert.equal(expired.idleSince, expires);
+      assert.equal((await fixed.get()).exists, false);
+
+      now += CREDIT_SCAN_MS;
+      const until = Date.now() + 20000;
+      while ((await target.get()).exists && Date.now() < until) await delay(150);
+      const stats = await worker.stop();
+      assert.equal(stats.opened, 0, 'restart must reuse the stored session');
+      assert.equal(stats.closed, 1);
+      for (const doc of await db.getAll(saved, fixed, target, job)) assert.equal(doc.exists, false);
+      assert.equal((await saved.collection('receipts').limit(1).get()).empty, true);
+      console.log('[SCORING-R1.6.18] PASS discovery, missed block, restart, expiry and idle cleanup',
+        JSON.stringify(stats));
+    } finally {
+      await worker.stop();
+    }
+  }
+
   async function certifyDurableCredit() {
     const { run, id } = incoming;
     const original = await incoming.pause();
@@ -533,6 +592,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(expired.score, 0);
     assert.equal(expired.writes, 2);
     assert.deepEqual(await maintainAuthorCredits(db, run, expires), []);
+    await certifyLifecycle(expires);
     console.log('[SCORING-R1.6.14] PASS restart, missed writes and idle expiry', JSON.stringify({
       original, recovered, replay, blocked, activeReads: active.reads, expiryReads: expired.reads,
     }));
