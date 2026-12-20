@@ -1,5 +1,7 @@
 // OBSERVE_ONLY. Supply a complete, authorized snapshot for this asset version.
 // A removal or correction rebuilds its projection. A time-only read is O(1).
+import type { Firestore } from 'firebase-admin/firestore';
+import { mediaWindowStore } from './media-signal-window.store';
 import {
   mediaPartition, mediaStreamId, mediaWindowId, mergeMediaFragments, validateFragment,
   type MediaFragment, type MediaPulse, type MediaWindow,
@@ -247,4 +249,8 @@ export function advanceMediaWindow(
   if ((previous?.state.measuredAt ?? 0) !== window.after) throw new Error('Noncontiguous media window');
   const state = foldMediaPulses(window, pulses, window.through, previous?.state);
   return { stream, digest, state };
+}
+
+export function openMediaWindowShadow(db: Firestore, window: MediaWindow) {
+  return mediaWindowStore(db, window, advanceMediaWindow);
 }

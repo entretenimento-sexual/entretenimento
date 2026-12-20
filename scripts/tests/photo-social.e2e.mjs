@@ -46,6 +46,68 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
+// Exercise recovery with a fresh Firestore client and only the durable records.
+async function certifyMediaRecovery(db, media, window, events) {
+  const { advanceMediaWindow, buildMediaFragment, mediaSignalSnapshot, openMediaWindowShadow } =
+    await import('../../functions/lib/scoring/media/media-signal-relevance.shadow.js');
+  const { mediaPartition, MEDIA_PARTITIONS } =
+    await import('../../functions/lib/scoring/media/media-signal-window.shadow.js');
+  const split = (interval, rows) => Array.from({ length: MEDIA_PARTITIONS }, (_, i) =>
+    buildMediaFragment(interval, i, rows.filter(event => mediaPartition(event.actor) === i), [], () => ({})));
+  const fragments = split(window, events);
+  const state = mediaSignalSnapshot(window, events, [], window.through);
+  const records = media.collection('testSignalWindows');
+  const refs = fragments.map(part => records.doc(part.partition + '-' + part.windowId));
+  const recoveryApp = initializeAdminApp({ projectId: PROJECT_ID }, 'media-recovery-' + randomUUID());
+  try {
+    const writer = openMediaWindowShadow(db, window);
+    const index = mediaPartition(events[0].actor);
+    const partial = fragments.filter(part => part.partition !== index);
+    await Promise.all(partial.map(writer.persist));
+    const restart = getFirestore(recoveryApp);
+    const recovered = openMediaWindowShadow(restart, window);
+    assert.deepEqual(await recovered.close(), { status: 'pending', missing: [index] });
+    assert.equal((await records.get()).size, MEDIA_PARTITIONS - 1);
+    const saved = await Promise.all(fragments.map(recovered.persist));
+    assert.equal(saved.filter(status => status === 'created').length, 1);
+    assert.equal(saved.filter(status => status === 'replayed').length, MEDIA_PARTITIONS - 1);
+    await assert.rejects(refs[0].create(fragments[0]), error => error.code === 6);
+    await assert.rejects(recovered.persist({ ...fragments[index], pulses: [] }), /Conflicting media fragment/);
+    const stored = (await db.getAll(...refs)).map(doc => doc.data());
+    const checkpoint = advanceMediaWindow(window, stored.reverse());
+    assert.deepEqual(checkpoint.state, state);
+    assert.equal(advanceMediaWindow(window, stored, checkpoint), checkpoint);
+    const results = await Promise.all([writer.close(), recovered.close()]);
+    assert.deepEqual(results.map(row => row.status).sort(), ['closed', 'replayed']);
+    for (const row of results) assert.deepEqual(row.checkpoint, checkpoint);
+    assert.equal((await records.get()).size, MEDIA_PARTITIONS + 2);
+
+    const next = { ...window, after: window.through, through: window.through + 1000 };
+    const newLike = {
+      target: window.target, actor: 'synthetic-second', id: 'second', eligible: true,
+      kind: 'like', createdAt: next.through,
+    };
+    const second = openMediaWindowShadow(restart, next);
+    await Promise.all(split(next, [newLike]).map(second.persist));
+    await assert.rejects(openMediaWindowShadow(db, { ...next, after: next.after + 1 }).close(), /predecessor/);
+    await assert.rejects(openMediaWindowShadow(db, { ...window, assetVersion: window.assetVersion + 1 }).close(),
+      /Stale media version/);
+    await assert.rejects(openMediaWindowShadow(db, { ...window, through: next.through }).close(),
+      /Conflicting media successor/);
+    await second.close(); // Simulate loss of the acknowledgement after commit.
+    const receipt = await openMediaWindowShadow(db, next).close();
+    assert.equal(receipt.status, 'replayed');
+    assert.deepEqual(receipt.checkpoint.state, mediaSignalSnapshot(next, [...events, newLike], [], next.through));
+    assert.deepEqual((await writer.close()).checkpoint, checkpoint);
+    assert.equal((await records.get()).size, 2 * (MEDIA_PARTITIONS + 2));
+    console.log('[SCORING-R1.6.27]', window.kind, 'recovered 15/16, single close, replay, two linked windows');
+    return state;
+  } finally {
+    await deleteAdminApp(recoveryApp);
+    await db.recursiveDelete(records);
+  }
+}
+
 async function waitFor(label, readValue, predicate) {
   const deadline = Date.now() + WAIT_TIMEOUT_MS;
   let lastValue;
@@ -543,35 +605,18 @@ async function run() {
       const like = await readDocumentData(likeRef);
       assert.ok(like);
       const vote = await readDocumentData(voteRef);
-      const { mediaSignalSnapshot, projectMediaSignals, advanceMediaWindow, buildMediaFragment } =
+      const { projectMediaSignals } =
         await import('../../functions/lib/scoring/media/media-signal-relevance.shadow.js');
       const { SIGNAL_DAY_MS } = await import('../../functions/lib/scoring/signal-relevance.shadow.js');
       const target = publicPhotoRef.path;
       const now = Math.max(like.createdAt, vote.createdAt);
-      const { mediaPartition, MEDIA_PARTITIONS } =
-        await import('../../functions/lib/scoring/media/media-signal-window.shadow.js');
       const window = { target, owner: ownerUid, kind: 'photo', after: 0, through: now, assetVersion };
       const events = [
         { target, id: likeRef.id, actor: like.uid, eligible: true, kind: 'like', createdAt: like.createdAt },
         { target, id: voteRef.id, actor: voteRef.id, eligible: true, kind: 'rating',
           createdAt: vote.createdAt, value: vote.rating },
       ];
-      const state = mediaSignalSnapshot(window, events, [], now);
-      const fragments = Array.from({ length: MEDIA_PARTITIONS }, (_, i) =>
-        buildMediaFragment(window, i, events.filter(event => mediaPartition(event.actor) === i), [], () => ({})));
-      const refs = fragments.map(part => publicPhotoRef.collection('testSignalWindows')
-        .doc(part.partition + '-' + part.windowId));
-      try {
-        await Promise.all(refs.map((ref, i) => ref.create(fragments[i])));
-        await assert.rejects(refs[0].create(fragments[0]), error => error.code === 6);
-        const stored = (await db.getAll(...refs)).map(doc => doc.data());
-        const checkpoint = advanceMediaWindow(window, stored.reverse());
-        assert.deepEqual(checkpoint.state, state);
-        assert.equal(advanceMediaWindow(window, stored, checkpoint), checkpoint);
-        console.log('[SCORING-R1.6.26] concurrent immutable fragments', stored.length);
-      } finally {
-        await Promise.all(refs.map(ref => ref.delete()));
-      }
+      const state = await certifyMediaRecovery(db, publicPhotoRef, window, events);
       const photo = await readDocumentData(publicPhotoRef);
       const scoreAt = time => projectMediaSignals(state, photo.scoreBreakdown, time).engagementScore;
       assert.equal(scoreAt(now), photo.engagementScore);
@@ -651,6 +696,13 @@ async function run() {
     await videoRef.set({ ...common, id: videoId, publishedAt: assetVersion });
     const rateVideo = httpsCallable(visitorClient.functions, 'rateVideo');
     await rateVideo({ ownerUid, videoId, rating: 5 });
+    const videoVote = await readDocumentData(videoRef.collection('ratings').doc(visitorUid));
+    await certifyMediaRecovery(db, videoRef, {
+      target: videoRef.path, owner: ownerUid, kind: 'video', assetVersion, after: 0, through: videoVote.createdAt,
+    }, [{
+      target: videoRef.path, id: visitorUid, actor: visitorUid, eligible: true,
+      kind: 'rating', value: videoVote.rating, createdAt: videoVote.createdAt,
+    }]);
     const videoChange = { actorUid: visitorUid, kind: 'video', itemId: videoId };
     assert.equal((await update(videoChange)).sampleCredit, 0.14);
     assert.equal((await observe()).credit, 0.14);

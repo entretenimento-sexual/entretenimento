@@ -59,13 +59,15 @@ const fields = [
 
 export function validateFragment(window: MediaWindow, fragment: MediaFragment) {
   const { partition, pulses } = fragment;
-  if (fragment.windowId !== mediaWindowId(window) || !Number.isInteger(partition) ||
+  if (!Array.isArray(pulses) || Object.keys(fragment).length !== 3 ||
+      fragment.windowId !== mediaWindowId(window) || !Number.isInteger(partition) ||
       partition < 0 || partition >= MEDIA_PARTITIONS || pulses.length > MAX_TIMESTAMPS) {
     throw new Error('Invalid media fragment');
   }
   let last = window.after;
   for (const pulse of pulses) {
-    if (!Number.isSafeInteger(pulse.at) || pulse.at <= last || pulse.at > window.through ||
+    if (Object.keys(pulse).length !== fields.length + 1 ||
+        !Number.isSafeInteger(pulse.at) || pulse.at <= last || pulse.at > window.through ||
         fields.some(field => !Number.isSafeInteger(pulse[field]) || pulse[field] < 0) ||
         pulse.ratingTotal < pulse.ratingCount || pulse.ratingTotal > 5 * pulse.ratingCount ||
         pulse.unique > pulse.views || pulse.retentionSum < pulse.retentionCount ||

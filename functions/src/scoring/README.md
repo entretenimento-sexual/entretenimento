@@ -2300,3 +2300,35 @@ produtor persistente, a coordenação do fechamento, a recuperação após falha
 e medições de custo e concorrência reais. Não há agendador, escrita pública,
 mudança de pesos ou alteração no ranking. Perfil e comunidade permanecem com
 os ensaios anteriores.
+
+## SCORING-R1.6.27 — Persistência e retomada no emulador
+
+O adaptador openMediaWindowShadow usa a subcoleção de teste
+testSignalWindows já presente na certificação de mídia. Seu uso fica
+restrito ao emulador local de demonstração. Não há endpoint, trigger,
+alteração de Rules nem escrita no score público. A origem continua
+responsável por elegibilidade e revogação. O adaptador verifica caminho,
+proprietário e versão do ativo ao fechar a janela.
+
+O produtor envia fragmentos imutáveis pelo método persist. Uma repetição
+idêntica é reconhecida e um conteúdo divergente é rejeitado. O método
+close lê as partições em transação. Se faltar alguma, devolve os índices
+pendentes e não grava estado parcial. O produtor pode reenviar apenas as
+faltantes ou repetir o lote. As partições vazias também exigem confirmação.
+
+O fechamento reutiliza advanceMediaWindow e cria dois registros atômicos
+por intervalo. O vínculo indexado pelo início impede dois sucessores do
+mesmo estado. O resultado indexado pelo fim serve como comprovante e
+estado inicial do próximo lote. Cada chave inclui a identidade da mídia,
+a versão do ativo e do modelo. A primeira janela começa em zero. As outras
+exigem o resultado anterior. Uma confirmação perdida pode ser recuperada
+repetindo close, mesmo depois de outros fechamentos. Não há ponteiro
+mutável compartilhado por todas as interações nem consulta ao histórico.
+
+A certificação de foto e vídeo substitui a gravação manual dos fragmentos
+pelo adaptador. Cobre interrupção, retomada com outro cliente, concorrência,
+conflitos, identidade da versão, duas janelas e equivalência com o recálculo.
+Usa uma interação sintética adicional na segunda janela. Os registros de
+teste são removidos ao final. A integração do produtor real, a reconstrução
+por revogação, a retenção de comprovantes e os custos sob carga permanecem
+pendentes antes de qualquer ativação.
