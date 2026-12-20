@@ -49,6 +49,42 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     assert.fail('Timed out waiting for equivalent credits');
   }
 
+  async function waitForMedia(route, actor, owner, current) {
+    const expected = bestCurrentCredit({ ratings: new Map([[actor, current]]), events: [] },
+      new Set(), true, { owner, now: Date.now() });
+    const until = Date.now() + 45000;
+    let row;
+    do {
+      row = (await route.get()).data();
+      if (row?.score === expected && row.media?.length === current.size &&
+          row.media.every(item => current.get(item.key) === item.rating)) return row;
+      await delay(150);
+    } while (Date.now() < until);
+    assert.fail('Credit diverged from full recomputation: ' + JSON.stringify({ expected, actual: row?.score }));
+  }
+
+  async function certifyMediaChanges() {
+    const { actor, owner, route, paths } = pairs[0];
+    const current = new Map(ratings);
+    const photo = db.doc(paths[0]);
+    const video = db.doc(paths[1]);
+    const saved = (await photo.get()).data();
+    await photo.update({ rating: 4 });
+    current.set('photo/item0', 4);
+    const single = await waitForMedia(route, actor, owner, current);
+    assert.equal(single.mediaDelta, true);
+    assert.equal(single.voteReads, 1);
+
+    // Both changes must survive either trigger order or a single coalesced job.
+    await db.batch().delete(photo).update(video, { rating: 2 }).commit();
+    current.delete('photo/item0');
+    current.set('video/item1', 2);
+    await waitForMedia(route, actor, owner, current);
+    await db.batch().create(photo, saved).update(video, { rating: 5 }).commit();
+    await waitForMedia(route, actor, owner, ratings);
+    await expectScores(false);
+  }
+
   async function certifyContinuation() {
     // The first 256 votes reference removed assets. Only the last two votes
     // have live publications, one for each author, with the same timestamp.
@@ -93,6 +129,20 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     const tail = (await second.routeFor(lastOwner).get()).data();
     assert.equal(tail.score, expected(lastOwner));
     assert.equal(tail.score, before.score);
+    const route = second.routeFor(firstOwner);
+    const activeVote = db.doc('public_profiles/' + firstOwner + '/public_photos/item0/ratings/' + returning);
+    await route.update({ failFirst: true });
+    await activeVote.update({ rating: 4 });
+    const recovered = await waitForMedia(route, returning, firstOwner, new Map([['photo/item0', 4]]));
+    assert.ok(recovered.retries > after.retries);
+    assert.equal(recovered.mediaDelta, true);
+    assert.equal(recovered.voteReads, 1);
+    assert.equal(recovered.id, before.id);
+    assert.equal((await second.routeFor(lastOwner).get()).get('score'), tail.score);
+    console.log('[SCORING-R1.6.22] PASS incremental media recovery', JSON.stringify({
+      openingVotes: initial.ratingReads, updateVotesPerAttempt: recovered.voteReads,
+      retries: recovered.retries - after.retries, before: before.score, after: recovered.score,
+    }));
     console.log('[SCORING-R1.6.21] PASS continuation', JSON.stringify({
       before: initial.discoveryReads, after: resumed.discoveryReads, scores: [after.score, tail.score],
       firstPairVotes: initial.ratingReads, checkpointWrites: initial.checkpointWrites + resumed.checkpointWrites,
@@ -188,6 +238,7 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     assert.ok(reads < baselineReads, 'opening cost regressed');
     assert.equal(writes, 78);
     assert.equal(pairs[0].expected, 0.153);
+    await certifyMediaChanges();
     // Independent event workers must revoke only the two affected pairs.
     await Promise.all(blocks.map(ref => ref.set({ isBlocked: true })));
     await expectScores(true);

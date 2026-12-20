@@ -43,12 +43,20 @@ export async function enqueueCredit(
     const scope = (await tx.get(session)).data();
     if (!scope) throw new Error('Missing credit session');
     const { owner, actor, since } = scope;
+    const pending = root.collection('pending').doc(id);
+    // Coalescing must preserve all affected paths. A full invalidation
+    // supersedes individual paths until the consumer acknowledges the job.
+    const old = delivery ? (await tx.get(pending)).data() : undefined;
+    const paths = new Set<string>(old?.changedPaths ?? []);
+    if (delivery) paths.add(delivery.source);
+    const changedPaths = delivery && (!old || Array.isArray(old.changedPaths)) && paths.size <= 16
+      ? [...paths] : null;
     await stage?.(tx);
     tx.create(receipt, delivery
       ? { accepted: true, source: delivery.source, revision: delivery.revision }
       : { accepted: true });
-    tx.set(root.collection('pending').doc(id), {
-      owner, actor, since, eventId, attempts: 0, availableAt: 0, automatic: !!delivery,
+    tx.set(pending, {
+      owner, actor, since, eventId, changedPaths, attempts: 0, availableAt: 0, automatic: !!delivery,
     });
     return true;
   });

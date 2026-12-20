@@ -408,6 +408,8 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
   return best / 1000;
 }
 
+export const MAX_CREDIT_MEDIA_PER_PAIR = 8;
+
 // Persist counts, not a growing list of participant IDs in the summary.
 export function incrementalCredit(
   seed?: { summary: CreditSummary; uid: string; previous?: Contributor },
@@ -455,7 +457,7 @@ export function incrementalCredit(
   function replace(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
     if (seed && uid !== seed.uid) throw new Error('Wrong contributor');
     if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
-    const eligible = !blocked && uid !== context.owner && items.size <= 8;
+    const eligible = !blocked && uid !== context.owner && items.size <= MAX_CREDIT_MEDIA_PER_PAIR;
     const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
     const reply = eligible && collectParticipants(context.owner, events, context.now).participants.community.has(uid);
     const shared = reply && units.photos + units.videos + units.movable > 0;

@@ -2142,3 +2142,35 @@ dos dois autores com o cálculo completo. As 256 primeiras avaliações
 apontam para mídias ausentes. As métricas de leitura de rotas incluem a
 consulta inicial de retomada. Escritas de cursor são contadas separadamente.
 O cenário anterior de 130 avaliações continua verificando a economia por par.
+
+### R1.6.22 — Atualização incremental de mídia por par (OBSERVE_ONLY)
+
+A fila acumula os caminhos alterados enquanto o trabalho está pendente.
+Uma invalidação geral, um trabalho anterior sem caminhos ou mais de 16
+caminhos distintos exigem reconstrução integral. A rota mantém uma projeção
+descartável das notas elegíveis, limitada pela política existente de oito
+itens por avaliador e autor. Esse limite não restringe a população da
+plataforma. A regra atual desconsidera a contribuição do par ao excedê-lo,
+inclusive a resposta comunitária combinada. A etapa não altera essa regra.
+
+Para mudanças de mídia, a transação relê o voto, a publicação e o item
+afetados, além de contas, perfil, bloqueios e evidências comunitárias.
+Retira a versão anterior do conjunto, preserva as demais notas vigentes e
+recalcula a alocação canônica. A projeção não prolonga vencimentos e não
+é editável pelo cliente. Os caminhos anteriores continuam permitindo
+reativação de itens temporariamente inelegíveis. O consumidor confirma
+resultado, projeção e retirada da pendência na mesma transação. Uma falha
+antes da confirmação preserva o trabalho para a tentativa seguinte.
+
+A primeira leitura, a reconciliação periódica, uma projeção ausente ou
+vencida e alterações de conta, comunidade ou bloqueio usam a leitura
+completa. Uma notificação perdida pode deixar um valor antigo até a
+reconciliação. O ensaio compara alterações de foto e vídeo, remoção e
+recriação com o cálculo completo. Também mede votos lidos por tentativa
+após a recuperação de uma falha em um histórico de 257 votos. Esse número
+exclui as demais dependências, a fila e as consultas de verificação.
+
+A população pode crescer sem um limite global de usuários definido pelo
+score. A capacidade simultânea depende da carga e dos recursos disponíveis.
+O ensaio não certifica capacidade de produção. O roteamento por caminhos
+e a reconstrução integral de um par ainda crescem com seu histórico.

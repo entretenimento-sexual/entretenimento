@@ -132,10 +132,12 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   const collection = sessions(db, run);
   const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
     await import('../../functions/lib/discovery/private-visit-history.policy.js');
-  const { validUid, responseEvidence, incrementalCredit } =
+  const { validUid, responseEvidence, incrementalCredit, MAX_CREDIT_MEDIA_PER_PAIR } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
   const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible, AUTHOR_RATING_WINDOW_MS } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
+  const { assertPublicMediaConsumptionAccessData } =
+    await import('../../functions/lib/media/application/public-media-consumption-access.policy.js');
   const { assertCommunityMembershipActorEligible } =
     await import('../../functions/lib/community/community-membership-eligibility.service.js');
   const { isBilateralBlockActive } =
@@ -211,18 +213,40 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
     };
   }
 
-  function buildPlan() {
+  function mediaKey(path) {
+    const [root, uid, collection, id, ratings, voter, extra] = path.split('/');
+    if (uid !== owner || !validUid(id) || extra !== undefined) return;
+    if (root === 'users' && ratings === undefined) {
+      if (collection === 'photo_publications') return 'photo/' + id;
+      if (collection === 'video_publications') return 'video/' + id;
+    }
+    if (root !== 'public_profiles' ||
+        (ratings !== undefined && (ratings !== 'ratings' || voter !== actor))) return;
+    if (collection === 'public_photos') return 'photo/' + id;
+    if (collection === 'public_videos') return 'video/' + id;
+  }
+
+  function changedMedia(job, prior) {
+    const paths = job?.get('changedPaths');
+    if (!Array.isArray(paths) || !paths.length || !Array.isArray(prior?.media) || prior.dueAt <= clock()) return;
+    const keys = new Set();
+    for (const path of paths) {
+      const key = mediaKey(path);
+      if (!key) return; // Account, block or community change requires a complete snapshot.
+      keys.add(key);
+    }
+    return keys;
+  }
+
+  function buildPlan(changed) {
     const refs = new Map();
     const register = path => refs.set(path, db.doc(path));
-    const keys = new Set();
+    const keys = new Set(changed);
     const candidates = [];
     for (const { type, doc } of sources.values()) {
       if (type === 'ratings') {
-        const [root, uid, collection, id, ratings, voter, extra] = doc.ref.path.split('/');
-        if (extra || root !== 'public_profiles' || uid !== owner || ratings !== 'ratings' ||
-            voter !== actor || !validUid(id)) continue;
-        if (collection === 'public_photos') keys.add('photo/' + id);
-        if (collection === 'public_videos') keys.add('video/' + id);
+        const key = mediaKey(doc.ref.path);
+        if (key) keys.add(key);
       } else {
         const reader = planCommunity(type, doc, register);
         if (reader) candidates.push(reader);
@@ -288,17 +312,19 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       const pending = maintenance ? await tx.get(collection.parent.collection('pending').doc(summary.id)) : null;
       if (pending) cost.reads++;
       if (pending?.exists && pending.get('availableAt') > clock()) return { writes: 0, skipped: true };
+      const changed = changedMedia(job, prior);
       const bounded = job || automatic;
       if (once) {
         sources.clear();
         for (const [type, query] of queries) {
+          if (type === 'ratings' && changed) continue;
           const rows = bounded ? await readCreditSource(query, page => tx.get(page)) : (await tx.get(query)).docs;
           cost.reads += rows.length;
           if (type === 'ratings') cost.ratingReads += rows.length;
           for (const doc of rows) sources.set(doc.ref.path, { type, doc });
         }
       }
-      const { refs, user, profile, plan, candidates } = live ?? buildPlan();
+      const { refs, user, profile, plan, candidates } = live ?? buildPlan(changed);
       // One-shot recovery already read the candidate documents in this transaction.
       const required = [...refs.values()].filter(ref => !once || !sources.has(ref.path));
       const refsToRead = [...required, summary, contributor];
@@ -306,6 +332,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       for (let i = 0; i < refsToRead.length; i += 256) {
         docs.push(...await tx.getAll(...refsToRead.slice(i, i + 256)));
       }
+      if (changed) cost.ratingReads += plan.entries.length;
       cost.transactions++;
       cost.reads += docs.length;
       const data = new Map(docs.map(doc => [doc.ref.path, doc.data()]));
@@ -325,14 +352,32 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       });
       const events = candidates.flatMap(read => read(data, now, allowed, blocked))
         .filter(event => event.occurredAtMs <= now && now - event.occurredAtMs < PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
-      const items = authorRatingOwnerEligible(data.get(user), data.get(profile), now)
-        ? resolveAuthorRatingItems(owner, actor, plan, data, now).items : new Map();
+      let mediaAllowed = !blocked && authorRatingOwnerEligible(data.get(user), data.get(profile), now);
+      if (automatic && mediaAllowed) {
+        try {
+          assertPublicMediaConsumptionAccessData(data.get(plan.account));
+        } catch (error) {
+          if (!['failed-precondition', 'permission-denied'].includes(error.code)) throw error;
+          mediaAllowed = false;
+        }
+      }
+      const items = mediaAllowed ? resolveAuthorRatingItems(owner, actor, plan, data, now).items : new Map();
+      if (changed && mediaAllowed) {
+        // Point reads must honor the same session window as discovery.
+        for (const entry of plan.entries) {
+          if (data.get(entry.vote)?.createdAt < since) items.delete(entry.key);
+        }
+        for (const { key, rating } of prior.media) {
+          if (!changed.has(key)) items.set(key, rating);
+        }
+      }
       const previous = data.get(contributor.path);
       const state = incrementalCredit(aggregate ? { uid: actor, summary: aggregate, previous } : undefined, { owner, now });
       const score = state.refresh(actor, items, events, blocked);
       const next = state.snapshot(actor);
       const scanAt = aggregate?.scanAt > now ? aggregate.scanAt : now + CREDIT_SCAN_MS;
-      let dueAt = scanAt;
+      // Never extend the lifetime of a contribution reused from the last pass.
+      let dueAt = changed ? Math.min(prior.dueAt, scanAt) : scanAt;
       for (const event of events) dueAt = Math.min(dueAt, event.occurredAtMs + PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
       for (const entry of plan.entries) {
         if (items.has(entry.key)) dueAt = Math.min(dueAt, data.get(entry.vote).createdAt + AUTHOR_RATING_WINDOW_MS);
@@ -367,10 +412,21 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       }
       if (automatic) {
         // Discover new media and community dependencies on every committed pass.
-        const paths = [...refs.keys(), 'votes/' + owner + '/' + actor, 'feed/' + actor];
+        const dependencies = new Set(refs.keys());
+        if (changed) {
+          for (const path of prior.paths) {
+            const key = mediaKey(path);
+            if (key && !changed.has(key)) dependencies.add(path);
+          }
+        }
+        const paths = [...dependencies, 'votes/' + owner + '/' + actor, 'feed/' + actor];
+        // Keep the existing scoring policy. Larger snapshots always rebuild.
+        const media = mediaAllowed && items.size <= MAX_CREDIT_MEDIA_PER_PAIR
+          ? Array.from(items, ([key, rating]) => ({ key, rating })) : null;
         const attempts = job?.get('attempts') ?? 0;
         const progress = {
           scope: prior?.scope ?? recovery.scope ?? run, dueAt, idleSince, checkedAt: now,
+          media, mediaDelta: !!changed, voteReads: changed ? plan.entries.length : cost.ratingReads,
           id: summary.id, paths, score, completed: (prior?.completed ?? 0) + (job ? 1 : 0),
           retries: (prior?.retries ?? 0) + attempts,
         };
