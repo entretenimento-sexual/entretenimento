@@ -543,16 +543,35 @@ async function run() {
       const like = await readDocumentData(likeRef);
       assert.ok(like);
       const vote = await readDocumentData(voteRef);
-      const { mediaSignalSnapshot, projectMediaSignals } =
+      const { mediaSignalSnapshot, projectMediaSignals, advanceMediaWindow, buildMediaFragment } =
         await import('../../functions/lib/scoring/media/media-signal-relevance.shadow.js');
       const { SIGNAL_DAY_MS } = await import('../../functions/lib/scoring/signal-relevance.shadow.js');
       const target = publicPhotoRef.path;
       const now = Math.max(like.createdAt, vote.createdAt);
-      const state = mediaSignalSnapshot({ target, owner: ownerUid, kind: 'photo' }, [
+      const { mediaPartition, MEDIA_PARTITIONS } =
+        await import('../../functions/lib/scoring/media/media-signal-window.shadow.js');
+      const window = { target, owner: ownerUid, kind: 'photo', after: 0, through: now, assetVersion };
+      const events = [
         { target, id: likeRef.id, actor: like.uid, eligible: true, kind: 'like', createdAt: like.createdAt },
         { target, id: voteRef.id, actor: voteRef.id, eligible: true, kind: 'rating',
           createdAt: vote.createdAt, value: vote.rating },
-      ], [], now);
+      ];
+      const state = mediaSignalSnapshot(window, events, [], now);
+      const fragments = Array.from({ length: MEDIA_PARTITIONS }, (_, i) =>
+        buildMediaFragment(window, i, events.filter(event => mediaPartition(event.actor) === i), [], () => ()));
+      const refs = fragments.map(part => publicPhotoRef.collection('testSignalWindows')
+        .doc(part.partition + '-' + part.windowId));
+      try {
+        await Promise.all(refs.map((ref, i) => ref.create(fragments[i])));
+        await assert.rejects(refs[0].create(fragments[0]), error => error.code === 6);
+        const stored = (await db.getAll(...refs)).map(doc => doc.data());
+        const checkpoint = advanceMediaWindow(window, stored.reverse());
+        assert.deepEqual(checkpoint.state, state);
+        assert.equal(advanceMediaWindow(window, stored, checkpoint), checkpoint);
+        console.log('[SCORING-R1.6.26] concurrent immutable fragments', stored.length);
+      } finally {
+        await Promise.all(refs.map(ref => ref.delete()));
+      }
       const photo = await readDocumentData(publicPhotoRef);
       const scoreAt = time => projectMediaSignals(state, photo.scoreBreakdown, time).engagementScore;
       assert.equal(scoreAt(now), photo.engagementScore);

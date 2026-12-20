@@ -2268,3 +2268,35 @@ A projeção temporal de uma mídia já agregada custa O(1). Não reconstruir
 históricos por acesso em produção. Antes de ativar, validar agregação
 incremental, idempotência e custo sob carga concorrente. Sem gravação
 pública, varredura agendada, mudança de pesos ou alteração dos contadores.
+
+## SCORING-R1.6.26 — Agregação incremental de mídia em observação
+
+Fotos e vídeos reutilizam a mesma composição de sinais no recálculo e no
+avanço por janela. A entrada é um intervalo fechado à direita (após, até],
+de uma única versão da mídia, confirmado completo pelo produtor. O primeiro
+intervalo começa em zero. Períodos ociosos podem integrar o próximo intervalo
+ativo. Consultar a projeção em outra data não produz gravações.
+
+- Encaminhar cada ator à mesma partição determinística entre 16. O produtor
+  deve entregar eventos canônicos novos e o estado anterior dos participantes
+  envolvidos. Nunca presumir que um ator já existente seja novo. A origem
+  garante identidade imutável dos eventos, versão e deduplicação entre atores.
+- Gravar uma vez por janela ativa e partição, inclusive as vazias. No ensaio
+  cada fragmento contém até 1.000 instantes distintos. Para respeitar o limite
+  usar intervalos ativos de até um segundo ou fechar antes de excedê-lo.
+  Nenhum identificador de participante é necessário nos totais.
+- Reunir todas as partições antes do teto e do decaimento. Somar contagens,
+  notas e retenção do mesmo instante antes da média. Reenvios idênticos
+  são idempotentes. Lacunas, conflitos e versões divergentes impedem o avanço.
+  Guardar o estado por janela concluída, sem atualizar a mídia por interação.
+- Alteração de voto, remoção, moderação, chegada tardia ou melhora da melhor
+  retenção anterior exigem reconstrução controlada do alvo. O produtor precisa
+  identificar revogações mesmo quando não houver novas interações.
+
+A simulação processa dois milhões de curtidas em 200 lotes. A memória de
+trabalho depende do lote atual e o estado entre janelas tem tamanho limitado.
+O teste no emulador grava fragmentos imutáveis em paralelo. Ainda faltam o
+produtor persistente, a coordenação do fechamento, a recuperação após falha
+e medições de custo e concorrência reais. Não há agendador, escrita pública,
+mudança de pesos ou alteração no ranking. Perfil e comunidade permanecem com
+os ensaios anteriores.

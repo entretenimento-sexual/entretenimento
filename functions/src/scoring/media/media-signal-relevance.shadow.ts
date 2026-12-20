@@ -1,9 +1,14 @@
 // OBSERVE_ONLY. Supply a complete, authorized snapshot for this asset version.
 // A removal or correction rebuilds its projection. A time-only read is O(1).
-import { HALF_LIFE_DAYS as days, projectSignal, remainingSignal, signalSnapshot } from '../signal-relevance.shadow';
-import { mediaCommentMomentum, composeMediaSignalShadow, MEDIA_SIGNAL_LIMITS, mediaRatingWeight,
+import {
+  mediaPartition, mediaStreamId, mediaWindowId, mergeMediaFragments, validateFragment,
+  type MediaFragment, type MediaPulse, type MediaWindow,
+} from './media-signal-window.shadow';
+import { SIGNAL_DAY_MS, HALF_LIFE_DAYS as days, projectSignal, remainingSignal, signalSnapshot,
+  type SignalMomentum } from '../signal-relevance.shadow';
+import { advanceMediaComments, composeMediaSignalShadow, MEDIA_SIGNAL_LIMITS, mediaRatingWeight,
   type MediaScoreBreakdown } from './media-engagement-score';
-import type { CommentEvidence } from '../comment-relevance.shadow';
+import { commentPulses, type CommentEvidence } from '../comment-relevance.shadow';
 import { calculateMediaViewScore } from './media-audience-score';
 import { normalizeVideoAudienceScore, VIDEO_AUDIENCE_CAP } from './video-audience-score';
 import { RETENTION_FULL_CONFIDENCE_VIEWERS, retentionWithConfidence,
@@ -12,6 +17,14 @@ import { RETENTION_FULL_CONFIDENCE_VIEWERS, retentionWithConfidence,
 export interface ActivityEvidence extends CommentEvidence {
   readonly kind: 'like' | 'reaction' | 'rating' | 'view' | 'retention';
   readonly value?: number;
+}
+
+export interface ActorBaseline {
+  readonly viewed?: boolean;
+  readonly reacted?: boolean;
+  readonly rated?: boolean;
+  readonly bestBasisPoints?: number;
+  readonly lastCommentDay?: number;
 }
 
 interface Scope {
@@ -25,13 +38,15 @@ function add(rows: Map<number, number>, at: number, value = 1) {
 }
 
 export function collectMediaActivity(
-  owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number
+  owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number,
+  baseline?: (actor: string) => ActorBaseline
 ) {
   if (!owner || !Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid activity scope');
   const seen = new Map<string, ActivityEvidence>();
   const best = new Map<string, ActivityEvidence>();
   const firstView = new Map<string, number>();
   const reactions = new Map<number, number>();
+  const ratingCounts = new Map<number, number>();
   const ratings = new Map<number, number>();
   const views = new Map<number, number>();
   const unique = new Map<number, number>();
@@ -50,18 +65,27 @@ export function collectMediaActivity(
       continue;
     }
     seen.set(key, event);
+    const priorActor = baseline?.(actor);
+    if ((kind === 'reaction' && priorActor?.reacted) || (kind === 'rating' && priorActor?.rated)) {
+      throw new Error('Rebuild changed reaction or rating');
+    }
     if (kind === 'reaction') add(reactions, createdAt);
     if (kind === 'rating') {
       if (!value || !Number.isInteger(value) || value < 1 || value > 5) throw new Error('Invalid rating');
-      add(ratings, createdAt, mediaRatingWeight(1, value));
+      add(ratings, createdAt, value);
+      add(ratingCounts, createdAt);
     }
     if (kind === 'view') {
       add(views, createdAt);
-      firstView.set(actor, Math.min(createdAt, firstView.get(actor) ?? createdAt));
+      if (!priorActor?.viewed) firstView.set(actor, Math.min(createdAt, firstView.get(actor) ?? createdAt));
     }
     if (kind === 'retention') {
       if (!value || !Number.isInteger(value) || value < 1 || value > VIDEO_RETENTION_MAX_BASIS_POINTS) {
         throw new Error('Invalid retention');
+      }
+      if (priorActor?.bestBasisPoints) {
+        if (value > priorActor.bestBasisPoints) throw new Error('Rebuild improved retention');
+        continue;
       }
       const old = best.get(actor);
       if (!old || value > Number(old.value) || (value === old.value && createdAt < old.createdAt)) {
@@ -70,50 +94,90 @@ export function collectMediaActivity(
     }
   }
   for (const at of firstView.values()) add(unique, at);
-  return { reactions, ratings, views, unique, best };
+  return { reactions, ratings, ratingCounts, views, unique, best };
 }
 
-// Age the confidence mass. At equal timestamps use the full cohort mean
-// before capping its influence. A repeated playback cannot renew a best result.
-function retentionSnapshot(best: Map<string, ActivityEvidence>) {
-  const rows = new Map<number, { sum: number; count: number }>();
-  for (const event of best.values()) {
-    const row = rows.get(event.createdAt) ?? { sum: 0, count: 0 };
-    row.sum += Number(event.value);
-    row.count++;
-    rows.set(event.createdAt, row);
+function mediaPulses(
+  scope: Scope, events: readonly ActivityEvidence[], comments: readonly CommentEvidence[], now: number,
+  baseline?: (actor: string) => ActorBaseline
+) {
+  const { target, owner } = scope;
+  const rows = collectMediaActivity(owner, new Set([target]), events, now, baseline);
+  const pulses = new Map<number, MediaPulse>();
+  function row(at: number) {
+    let value = pulses.get(at);
+    if (!value) {
+      value = { at, reactions: 0, ratingTotal: 0, ratingCount: 0, comments: 0,
+        views: 0, unique: 0,
+        retentionSum: 0, retentionCount: 0 };
+      pulses.set(at, value);
+    }
+    return value;
   }
-  let at = 0;
-  let mass = 0;
-  let mean = 0;
-  for (const [time, row] of [...rows].sort(([a], [b]) => a - b)) {
-    mass *= remainingSignal(at, time, days.retention);
-    mean = (mean * mass + row.sum) / (mass + row.count);
-    mass = Math.min(RETENTION_FULL_CONFIDENCE_VIEWERS, mass + row.count);
-    at = time;
+  for (const [at, count] of rows.reactions) row(at).reactions = count;
+  for (const [at, count] of rows.ratingCounts) row(at).ratingCount = count;
+  for (const [at, sum] of rows.ratings) row(at).ratingTotal = sum;
+  for (const [at, count] of rows.views) row(at).views = count;
+  for (const [at, count] of rows.unique) row(at).unique = count;
+  for (const event of rows.best.values()) {
+    row(event.createdAt).retentionSum += Number(event.value);
+    row(event.createdAt).retentionCount++;
   }
-  return { at, mass, mean };
+  for (const { at, count } of commentPulses(target, owner, comments, now)) row(at).comments = count;
+  return [...pulses.values()].sort((a, b) => a.at - b.at);
+}
+
+interface RetentionState {
+  at: number;
+  mass: number;
+  mean: number;
+}
+
+// An equal-time cohort must be complete before applying confidence or saturation.
+function foldMediaPulses(
+  scope: Scope, pulses: readonly MediaPulse[], now: number,
+  previous?: {
+    reactions: SignalMomentum; ratings: SignalMomentum; comments: SignalMomentum;
+    audience: SignalMomentum; retention: RetentionState;
+  }
+) {
+  const reactions = new Map<number, number>();
+  const ratings = new Map<number, number>();
+  const audience = new Map<number, number>();
+  const comments = [];
+  let { at, mass, mean } = previous?.retention ?? { at: 0, mass: 0, mean: 0 };
+  for (const pulse of pulses) {
+    const time = pulse.at;
+    if (pulse.reactions) reactions.set(time, pulse.reactions);
+    if (pulse.ratingCount) {
+      ratings.set(time, mediaRatingWeight(pulse.ratingCount, pulse.ratingTotal / pulse.ratingCount));
+    }
+    if (pulse.comments) comments.push({ at: time, count: pulse.comments });
+    if (pulse.views) {
+      audience.set(time, calculateMediaViewScore({ viewsCount: pulse.views, uniqueViewersCount: pulse.unique }));
+    }
+    if (pulse.retentionCount) {
+      mass *= remainingSignal(at, time, days.retention);
+      mean = (mean * mass + pulse.retentionSum) / (mass + pulse.retentionCount);
+      mass = Math.min(RETENTION_FULL_CONFIDENCE_VIEWERS, mass + pulse.retentionCount);
+      at = time;
+    }
+  }
+  return {
+    target: scope.target, kind: scope.kind, measuredAt: now,
+    reactions: signalSnapshot(reactions, days.reaction, MEDIA_SIGNAL_LIMITS.reaction,
+      MEDIA_SIGNAL_LIMITS.reactionWeight, previous?.reactions),
+    ratings: signalSnapshot(ratings, days.rating, MEDIA_SIGNAL_LIMITS.ratingWeight, 1, previous?.ratings),
+    comments: advanceMediaComments(comments, previous?.comments),
+    audience: signalSnapshot(audience, days.view, VIDEO_AUDIENCE_CAP, 1, previous?.audience),
+    retention: { at, mass, mean },
+  };
 }
 
 export function mediaSignalSnapshot(
   scope: Scope, events: readonly ActivityEvidence[], comments: readonly CommentEvidence[], now: number
 ) {
-  const { target, owner, kind } = scope;
-  if (!target) throw new Error('Missing media target');
-  const rows = collectMediaActivity(owner, new Set([target]), events, now);
-  const audience = new Map<number, number>();
-  for (const [at, viewsCount] of rows.views) {
-    audience.set(at, calculateMediaViewScore({ viewsCount, uniqueViewersCount: rows.unique.get(at) ?? 0 }));
-  }
-  return {
-    target, kind, measuredAt: now,
-    reactions: signalSnapshot(rows.reactions, days.reaction, MEDIA_SIGNAL_LIMITS.reaction,
-      MEDIA_SIGNAL_LIMITS.reactionWeight),
-    ratings: signalSnapshot(rows.ratings, days.rating, MEDIA_SIGNAL_LIMITS.ratingWeight),
-    comments: mediaCommentMomentum(target, owner, comments, now),
-    audience: signalSnapshot(audience, days.view, VIDEO_AUDIENCE_CAP),
-    retention: retentionSnapshot(rows.best),
-  };
+  return foldMediaPulses(scope, mediaPulses(scope, events, comments, now), now);
 }
 
 export function projectMediaSignals(
@@ -134,4 +198,53 @@ export function projectMediaSignals(
     ...(state.kind === 'video' ? { audienceScore, retentionScore } : {}),
   };
   return composeMediaSignalShadow(breakdown, reactions, ratings, state.comments, now);
+}
+
+
+// Only new, qualified events from a sealed interval. The source provides
+// the participant state at the previous watermark, never lifetime totals.
+export function buildMediaFragment(
+  window: MediaWindow, partition: number, events: readonly ActivityEvidence[],
+  comments: readonly CommentEvidence[], baseline: (actor: string) => ActorBaseline
+): MediaFragment {
+  const windowId = mediaWindowId(window);
+  function check(event: CommentEvidence) {
+    if (event.target !== window.target || !event.id || !event.actor || event.eligible !== true ||
+        event.actor === window.owner || mediaPartition(event.actor) !== partition ||
+        !Number.isSafeInteger(event.createdAt) || event.createdAt <= window.after || event.createdAt > window.through) {
+      throw new Error('Rebuild invalid media delta');
+    }
+  }
+  for (const event of events) {
+    check(event);
+    if (!['like', 'reaction', 'rating', 'view', 'retention'].includes(event.kind)) {
+      throw new Error('Invalid activity kind');
+    }
+  }
+  const fresh = comments.filter(event => {
+    check(event);
+    return baseline(event.actor).lastCommentDay !== Math.floor(event.createdAt / SIGNAL_DAY_MS);
+  });
+  const pulses = mediaPulses(window, events, fresh, window.through, baseline);
+  const fragment = { windowId, partition, pulses };
+  validateFragment(window, fragment);
+  return fragment;
+}
+
+export interface MediaCheckpoint {
+  stream: string;
+  digest: string;
+  state: ReturnType<typeof mediaSignalSnapshot>;
+}
+
+export function advanceMediaWindow(
+  window: MediaWindow, fragments: readonly MediaFragment[], previous?: MediaCheckpoint
+): MediaCheckpoint {
+  const stream = mediaStreamId(window);
+  if (previous && previous.stream !== stream) throw new Error('Wrong media stream');
+  const { digest, pulses } = mergeMediaFragments(window, fragments);
+  if (previous?.digest === digest) return previous;
+  if ((previous?.state.measuredAt ?? 0) !== window.after) throw new Error('Noncontiguous media window');
+  const state = foldMediaPulses(window, pulses, window.through, previous?.state);
+  return { stream, digest, state };
 }

@@ -27,12 +27,13 @@ export function projectSignal(state: SignalMomentum, now: number, days: number, 
 }
 
 export function signalSnapshot(
-  values: ReadonlyMap<number, number>, days: number, cap: number, weight = 1
+  values: ReadonlyMap<number, number>, days: number, cap: number, weight = 1,
+  initial: SignalMomentum = { at: 0, units: 0 }
 ): SignalMomentum {
   if (!Number.isFinite(cap) || cap <= 0) throw new Error('Invalid signal cap');
-  let state = { at: 0, units: 0 };
+  let state = initial;
   for (const [at, amount] of [...values].sort(([a], [b]) => a - b)) {
-    if (!Number.isFinite(amount) || amount < 0 || at <= 0) throw new Error('Invalid signal amount');
+    if (!Number.isFinite(amount) || amount < 0 || at <= state.at) throw new Error('Invalid signal amount');
     state = { at, units: Math.min(cap, projectSignal(state, at, days, weight) + amount) };
   }
   return state;

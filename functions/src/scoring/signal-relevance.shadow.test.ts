@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { it } from 'node:test';
 import { SIGNAL_DAY_MS } from './signal-relevance.shadow';
 import {
+  type ActorBaseline, type MediaCheckpoint, advanceMediaWindow, buildMediaFragment,
   type ActivityEvidence, mediaSignalSnapshot, projectMediaSignals,
 } from './media/media-signal-relevance.shadow';
+import { MEDIA_PARTITIONS, mediaPartition, type MediaWindow } from './media/media-signal-window.shadow';
 import { profileActivityShadow } from './profile/profile-engagement-score';
 import { buildMediaEngagementScore } from './media/media-engagement-score';
 import { communityActivityShadow } from './community/community-ranking-candidate-v3.policy';
@@ -85,4 +87,83 @@ it('cools distinct community growth and accepts renewed participation once', () 
   const revived = communityActivityShadow(target, owner, [...posts, media, interaction], day(90));
   assert.ok(current > cold && revived > cold);
   assert.equal(communityActivityShadow(target, owner, [media, interaction, media, ...posts], day(90)), revived);
+});
+
+
+const first = { ...scope, assetVersion: 1, after: 0, through: at };
+const empty = () => ({});
+
+function partitioned(
+  window: MediaWindow, events: ActivityEvidence[], comments: ActivityEvidence[] = [],
+  baseline: (actor: string) => ActorBaseline = empty
+) {
+  const partitions = Array.from({ length: MEDIA_PARTITIONS }, () => ({
+    activity: [] as ActivityEvidence[], replies: [] as ActivityEvidence[],
+  }));
+  for (const event of events) partitions[mediaPartition(event.actor)].activity.push(event);
+  for (const reply of comments) partitions[mediaPartition(reply.actor)].replies.push(reply);
+  return partitions.map(({ activity, replies }, i) => buildMediaFragment(window, i, activity, replies, baseline));
+}
+
+it('matches complete media history across boundaries, repeated actors and concurrent retention cohorts', () => {
+  const events = [...wave('view', 3), ...wave('reaction', 4), ...wave('rating', 2),
+    ...wave('retention', 20).map((event, i) => ({ ...event, value: 1000 + i * 400 }))];
+  const comments = wave('view', 2);
+  const initial = advanceMediaWindow(first, partitioned(first, events, comments));
+  const next = { ...first, after: at, through: day(14) };
+  const more = [
+    ...wave('view', 3, at + 1).map(event => ({ ...event, id: 'replay-' + event.id })),
+    ...wave('rating', 2, day(7), 'new'), ...wave('like', 1, day(14), 'new'),
+    ...wave('retention', 4, day(12), 'new'),
+  ];
+  const replies = [
+    { ...comments[0], createdAt: at + 1, id: 'same-day' },
+    { ...comments[0], createdAt: day(1), id: 'next-day' },
+  ];
+  const parts = partitioned(next, more, replies, actor => actor.startsWith('old')
+    ? { viewed: true, lastCommentDay: Math.floor(at / SIGNAL_DAY_MS) } : {});
+  const result = advanceMediaWindow(next, [...parts.reverse(), ...parts], initial);
+  const full = mediaSignalSnapshot(scope, [...events, ...more], [...comments, ...replies], day(14));
+  assert.deepEqual(result.state, full);
+  assert.equal(advanceMediaWindow(next, parts, result), result);
+  assert.deepEqual(projectMediaSignals(result.state, quality, day(90)), projectMediaSignals(full, quality, day(90)));
+});
+
+it('rejects incomplete, conflicting, stale, cross-version and misrouted input', () => {
+  const events = wave('like', 1);
+  const parts = partitioned(first, events);
+  const index = mediaPartition(events[0].actor);
+  const prior = advanceMediaWindow(first, parts);
+  assert.throws(() => advanceMediaWindow(first, parts.slice(1)), /Incomplete/);
+  assert.throws(() => advanceMediaWindow(first, [...parts, { ...parts[index], pulses: [] }]), /Conflicting/);
+  assert.throws(() => advanceMediaWindow({ ...first, assetVersion: 2 }, parts, prior), /stream/);
+  assert.throws(() => advanceMediaWindow(first, partitioned(first, []), prior), /Noncontiguous/);
+  const gap = { ...first, after: at + 1, through: day(1) };
+  assert.throws(() => advanceMediaWindow(gap, partitioned(gap, []), prior), /Noncontiguous/);
+  assert.throws(() => partitioned(gap, events), /invalid media delta/);
+  assert.throws(() => buildMediaFragment(first, (index + 1) % MEDIA_PARTITIONS, events, [], empty));
+  assert.throws(() => partitioned(first, events, [], () => ({ reacted: true })), /Rebuild/);
+  assert.throws(() => partitioned(first, wave('retention', 1), [], () => ({ bestBasisPoints: 12 })), /Rebuild/);
+  assert.throws(() => partitioned(first, [{ ...events[0], eligible: false }]), /Rebuild/);
+});
+
+it('R1.6.26 folds two million interactions with a bounded checkpoint and no history reads', () => {
+  let checkpoint: MediaCheckpoint | undefined;
+  let maxBytes = 0;
+  const totals = Array<number>(MEDIA_PARTITIONS).fill(0);
+  for (let batch = 0; batch < 200; batch++) {
+    const through = at + batch;
+    const window: MediaWindow = { ...first, after: checkpoint?.state.measuredAt ?? 0, through };
+    const parts = partitioned(window, wave('like', 10000, through, 'participant-' + batch + '-'));
+    for (const part of parts) totals[part.partition] += part.pulses[0].reactions;
+    checkpoint = advanceMediaWindow(window, parts, checkpoint);
+    maxBytes = Math.max(maxBytes, Buffer.byteLength(JSON.stringify(checkpoint)));
+  }
+  assert.ok(checkpoint);
+  assert.equal(totals.reduce((a, b) => a + b), 2000000);
+  assert.ok(Math.min(...totals) > 100000 && Math.max(...totals) < 150000);
+  assert.ok(maxBytes < 1024);
+  assert.equal(projectMediaSignals(checkpoint.state, quality, at + 199).engagementScore, 100);
+  assert.equal(projectMediaSignals(checkpoint.state, quality, day(14) + 199).engagementScore, 50);
+  console.log('[SCORING-R1.6.26]', JSON.stringify({ totals, maxBytes }));
 });
