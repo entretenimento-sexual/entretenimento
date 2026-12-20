@@ -9,7 +9,7 @@
 // amostras mínimas recebam o mesmo peso de atividade sustentada.
 // -----------------------------------------------------------------------------
 
-import { HALF_LIFE_DAYS, signalSnapshot, projectSignal } from '../signal-relevance.shadow';
+import { signalSnapshot, projectSignal } from '../signal-relevance.shadow';
 import { commentPulses } from '../comment-relevance.shadow';
 import type { CommentEvidence } from '../comment-relevance.shadow';
 import { buildCommunityDiscoveryRanking } from './community-ranking.policy';
@@ -69,8 +69,8 @@ export interface CommunityDiscoveryRankingCandidateV3Input {
 }
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
-const SHORT_HALF_LIFE_DAYS = HALF_LIFE_DAYS.communityShort;
-const MEDIUM_HALF_LIFE_DAYS = HALF_LIFE_DAYS.communityMedium;
+const SHORT_HALF_LIFE_DAYS = 7;
+const MEDIUM_HALF_LIFE_DAYS = 30;
 const SHORT_SATURATION = 80;
 const MEDIUM_SATURATION = 300;
 const MAX_MOMENTUM = 10_000;

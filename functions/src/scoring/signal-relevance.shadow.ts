@@ -4,7 +4,6 @@ export const SIGNAL_RELEVANCE_VERSION = 1;
 export const SIGNAL_DAY_MS = 86_400_000;
 export const HALF_LIFE_DAYS = Object.freeze({
   view: 7, reaction: 14, comment: 30, retention: 60, rating: 90,
-  communityShort: 7, communityMedium: 30,
 });
 
 export interface SignalMomentum {

@@ -2238,7 +2238,8 @@ de gravação e ordenação públicos continuam pendentes.
 
 ## SCORING-R1.6.25 — Esfriamento independente em observação
 
-A tabela HALF_LIFE_DAYS concentra as meias-vidas experimentais. Cada
+A tabela HALF_LIFE_DAYS reúne os parâmetros de mídia e perfil. A comunidade
+mantém as constantes congeladas no próprio candidato V3. Cada
 intervalo reduz pela metade a força isolada do sinal sem atividade nova,
 antes do arredondamento e da composição. O score final combina vários
 sinais e pode continuar no teto durante parte desse período.
