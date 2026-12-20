@@ -202,6 +202,11 @@ export function projectMediaSignals(
   return composeMediaSignalShadow(breakdown, reactions, ratings, state.comments, now);
 }
 
+function validateActivityKind(event: ActivityEvidence) {
+  if (!['like', 'reaction', 'rating', 'view', 'retention'].includes(event.kind)) {
+    throw new Error('Invalid activity kind');
+  }
+}
 
 // Only new, qualified events from a sealed interval. The source provides
 // the participant state at the previous watermark, never lifetime totals.
@@ -219,9 +224,7 @@ export function buildMediaFragment(
   }
   for (const event of events) {
     check(event);
-    if (!['like', 'reaction', 'rating', 'view', 'retention'].includes(event.kind)) {
-      throw new Error('Invalid activity kind');
-    }
+    validateActivityKind(event);
   }
   const fresh = comments.filter(event => {
     check(event);
@@ -251,6 +254,46 @@ export function advanceMediaWindow(
   return { stream, digest, state };
 }
 
-export function openMediaWindowShadow(db: Firestore, window: MediaWindow) {
-  return mediaWindowStore(db, window, advanceMediaWindow);
+// The producer supplies the current authorized evidence for exactly one
+// asset and cutoff, retaining original timestamps for edits and restorations.
+export interface MediaCorrection {
+  readonly target: string;
+  readonly assetVersion: number;
+  readonly through: number;
+  readonly complete: true;
+  readonly eligible: boolean;
+  readonly events: readonly ActivityEvidence[];
+  readonly comments: readonly CommentEvidence[];
+}
+
+export function rebuildMediaSnapshot(window: MediaWindow, snapshot: MediaCorrection) {
+  mediaWindowId(window);
+  if (snapshot.target !== window.target || snapshot.assetVersion !== window.assetVersion ||
+      snapshot.through !== window.through || snapshot.complete !== true || typeof snapshot.eligible !== 'boolean') {
+    throw new Error('Invalid media correction scope');
+  }
+  if (!snapshot.eligible) return null;
+  function validate(event: CommentEvidence) {
+    if (!event.id || event.target !== window.target || !event.actor || typeof event.eligible !== 'boolean' ||
+        !Number.isSafeInteger(event.createdAt) || event.createdAt <= 0 || event.createdAt > window.through) {
+      throw new Error('Invalid correction evidence');
+    }
+  }
+  for (const event of snapshot.events) {
+    validate(event);
+    validateActivityKind(event);
+  }
+  for (const comment of snapshot.comments) validate(comment);
+  return mediaSignalSnapshot(window, snapshot.events, snapshot.comments, window.through);
+}
+
+export function openMediaWindowShadow(db: Firestore, input: MediaWindow) {
+  const window = { ...input };
+  const store = mediaWindowStore(db, window, advanceMediaWindow);
+  return {
+    persist: store.persist,
+    close: store.close,
+    rebuild: async (expectedDigest: string, snapshot: MediaCorrection) =>
+      store.replace(expectedDigest, rebuildMediaSnapshot(window, snapshot)),
+  };
 }

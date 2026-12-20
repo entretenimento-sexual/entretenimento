@@ -13,6 +13,7 @@ export interface MediaWindow {
   assetVersion: number;
   after: number;
   through: number;
+  revision?: string;
 }
 
 export interface MediaPulse {
@@ -49,7 +50,14 @@ export function mediaStreamId(window: MediaWindow) {
 }
 
 export function mediaWindowId(window: MediaWindow) {
-  const key = JSON.stringify([mediaStreamId(window), window.after, window.through]);
+  const parts = [mediaStreamId(window), window.after, window.through];
+  // Preserve every pre-correction fragment ID. A corrected baseline must
+  // never accept fragments prepared against superseded actor histories.
+  if (window.revision !== undefined) {
+    if (!/^[a-f0-9]{64}$/.test(window.revision)) throw new Error('Invalid media revision');
+    parts.push(window.revision);
+  }
+  const key = JSON.stringify(parts);
   return createHash('sha256').update(key).digest('hex');
 }
 

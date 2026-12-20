@@ -101,6 +101,46 @@ async function certifyMediaRecovery(db, media, window, events) {
     assert.deepEqual((await writer.close()).checkpoint, checkpoint);
     assert.equal((await records.get()).size, 2 * (MEDIA_PARTITIONS + 2));
     console.log('[SCORING-R1.6.27]', window.kind, 'recovered 15/16, single close, replay, two linked windows');
+    const vote = events.find(row => row.kind === 'rating');
+    const revised = { ...vote, value: 2 };
+    const correction = {
+      target: window.target, assetVersion: window.assetVersion, through: next.through,
+      complete: true, eligible: true, events: [revised, newLike], comments: [],
+    };
+    const expected = receipt.checkpoint.digest;
+    const third = { ...next, after: next.through, through: next.through + 1000 };
+    const staged = openMediaWindowShadow(db, third);
+    const future = { ...newLike, actor: 'third', id: 'third', createdAt: third.through };
+    const staleParts = split(third, [future]);
+    await Promise.all(staleParts.map(staged.persist));
+    await assert.rejects(second.rebuild(expected, { ...correction, complete: false }), /scope/);
+    const updated = await second.rebuild(expected, correction);
+    assert.equal(updated.status, 'corrected');
+    const reopened = openMediaWindowShadow(db, next);
+    assert.equal((await reopened.rebuild(expected, correction)).status, 'replayed');
+    assert.deepEqual((await reopened.close()).checkpoint, updated.checkpoint);
+    assert.deepEqual(updated.checkpoint.state, mediaSignalSnapshot(next, [revised, newLike], [], next.through));
+    assert.equal(updated.checkpoint.state.ratings.at, vote.createdAt);
+    await assert.rejects(reopened.rebuild(expected, { ...correction, events: [] }), /Stale media correction/);
+    await assert.rejects(writer.close(), /Superseded/);
+    await assert.rejects(staged.close(), /Stale media baseline/);
+    const blocked = await reopened.rebuild(updated.digest, { ...correction, eligible: false });
+    assert.equal(blocked.checkpoint, null);
+    await assert.rejects(second.close(), /Media unavailable/);
+    await assert.rejects(staged.close(), /Media unavailable/);
+    const restored = await second.rebuild(blocked.digest, correction);
+    assert.deepEqual(restored.checkpoint.state, updated.checkpoint.state);
+    const active = { ...third, revision: restored.digest };
+    const resumed = openMediaWindowShadow(db, active);
+    await assert.rejects(resumed.persist(staleParts[0]), /Invalid media fragment/);
+    await Promise.all(split(active, [future]).map(resumed.persist));
+    const advanced = await resumed.close();
+    assert.equal(advanced.status, 'closed');
+    assert.deepEqual(advanced.checkpoint.state,
+      mediaSignalSnapshot(active, [revised, newLike, future], [], active.through));
+    await assert.rejects(second.rebuild(restored.digest, correction), /latest media window/);
+    assert.deepEqual((await resumed.close()).checkpoint, advanced.checkpoint);
+    console.log('[SCORING-R1.6.28]', window.kind, 'corrected, blocked, restored, stale fragments fenced, resumed');
     return state;
   } finally {
     await deleteAdminApp(recoveryApp);

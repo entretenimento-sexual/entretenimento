@@ -2332,3 +2332,42 @@ Usa uma interação sintética adicional na segunda janela. Os registros de
 teste são removidos ao final. A integração do produtor real, a reconstrução
 por revogação, a retenção de comprovantes e os custos sob carga permanecem
 pendentes antes de qualquer ativação.
+
+## SCORING-R1.6.28 — Reconstrução seletiva de fotos e vídeos
+
+A unidade de reconstrução é uma mídia em uma versão específica. Fragmentos
+saturados e anônimos não permitem descontar um participante com exatidão.
+Por isso, rebuild recebe do produtor a fotografia completa e autorizada
+dessa mídia até o fim da última janela fechada. Uma retirada pode ser
+representada pela ausência do evento ou pela perda de elegibilidade.
+A mudança de nota conserva a data original. O produtor mantém identidade,
+datas, versão e elegibilidade canônicas, sem enviar simultaneamente versões
+antigas e novas do mesmo evento. O ensaio não consulta outras mídias.
+
+A recomposição reutiliza mediaSignalSnapshot para recalcular as primeiras
+visualizações, melhores retenções e primeiras respostas válidas por pessoa
+e dia UTC. Nenhuma contribuição é rejuvenescida por usar a data da correção.
+O custo depende do histórico da mídia afetada, O(n log n) em tempo e O(n)
+em memória. A projeção normal não reconstrói o histórico.
+
+O adaptador de emulador compara o digest esperado com o resultado vigente
+e verifica em transação a versão da mídia e a ausência de sucessor. Uma
+correção grava apenas uma substituição por fluxo em testSignalWindows.
+Os registros originais permanecem imutáveis. Uma repetição idêntica recebe
+o mesmo resultado. Divergência ou avanço simultâneo exige reler o estado
+e preparar uma nova fotografia. Recibos anteriores ao corte são recusados.
+A perda de elegibilidade da mídia impede a leitura do score e o avanço
+até uma restauração explícita com evidência autorizada.
+
+Após a correção o produtor deve usar o digest retornado em revision nas
+janelas seguintes até outra correção e refazer o histórico dos participantes
+afetados antes de gerar novos fragmentos. A revisão altera a identidade do
+lote sem mudar a identidade da mídia. O fechamento consome o estado corrigido
+e rejeita fragmentos preparados com a revisão antiga. Os fluxos sem correção
+preservam as chaves originais. Há uma leitura adicional por fechamento.
+
+A certificação exercita correções simuladas e retomada no emulador com
+fotos e vídeos. Permanecem pendentes a integração com os produtores de
+revogação, a obtenção consistente das evidências sob concorrência e a
+reconstrução limitada por páginas para mídias muito grandes. Sem gatilho
+de produção, alteração de pesos, escrita pública ou mudança de moderação.

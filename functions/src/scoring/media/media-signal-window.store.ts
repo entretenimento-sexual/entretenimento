@@ -38,6 +38,10 @@ export function mediaWindowStore<T extends StoredState>(
   const records = media.collection('testSignalWindows');
   const key = (label: string, time: number) =>
     createHash('sha256').update(JSON.stringify([stream, label, time])).digest('hex');
+  // One override per asset version, written only for a rebuild. All original
+  // links and receipts stay immutable and a normal close never updates it.
+  const correction = records.doc(key('correction', 0));
+  const following = records.doc(key('successor', through));
   const link = records.doc(key('successor', after));
   const end = records.doc(key('checkpoint', through));
   const start = records.doc(key('checkpoint', after));
@@ -65,11 +69,37 @@ export function mediaWindowStore<T extends StoredState>(
     }
   }
 
+  function validateSource(source: DocumentData | undefined) {
+    if (source?.assetVersion !== window.assetVersion || source?.ownerUid !== owner) {
+      throw new Error('Stale media version');
+    }
+  }
+
+  async function replace(expected: string, state: T['state'] | null) {
+    const digest = createHash('sha256').update(JSON.stringify([windowId, expected, state])).digest('hex');
+    const replacement = state === null ? null : { stream, digest, state };
+    return db.runTransaction(async tx => {
+      const [source, receipt, next, override] = await tx.getAll(media, end, following, correction);
+      validateSource(source.data());
+      if (receipt.get('windowId') !== windowId || next.exists) throw new Error('Rebuild requires latest media window');
+      const current = override.get('through') === through
+        ? override.get('digest') : checkpoint(receipt.data(), through).digest;
+      if (current === digest) return { status: 'replayed' as const, digest, checkpoint: replacement };
+      if (current !== expected) throw new Error('Stale media correction');
+      tx.set(correction, { through, digest, checkpoint: replacement });
+      return { status: 'corrected' as const, digest, checkpoint: replacement };
+    });
+  }
+
   async function commitWindow() {
     return db.runTransaction(async tx => {
-      const [source, successor, result] = await tx.getAll(media, link, end);
-      if (source.get('assetVersion') !== window.assetVersion || source.get('ownerUid') !== owner) {
-        throw new Error('Stale media version');
+      const [source, successor, result, override] = await tx.getAll(media, link, end, correction);
+      validateSource(source.data());
+      const cutoff = override.get('through');
+      if (override.exists && override.get('checkpoint') === null) throw new Error('Media unavailable');
+      if (through < cutoff) throw new Error('Superseded media window');
+      if (through !== cutoff && window.revision !== override.get('digest')) {
+        throw new Error('Stale media baseline');
       }
       if (successor.exists || result.exists) {
         if (successor.get('windowId') !== windowId || result.get('windowId') !== windowId) {
@@ -77,9 +107,11 @@ export function mediaWindowStore<T extends StoredState>(
         }
         const saved = checkpoint(result.data(), through);
         if (successor.get('digest') !== saved.digest) throw new Error('Inconsistent media checkpoint');
-        return { status: 'replayed' as const, checkpoint: saved };
+        const effective = through === cutoff ? checkpoint(override.data(), through) : saved;
+        return { status: 'replayed' as const, checkpoint: effective };
       }
-      const previous = after === 0 ? undefined : checkpoint((await tx.get(start)).data(), after);
+      const previous = after === 0 ? undefined :
+        checkpoint(after === cutoff ? override.data() : (await tx.get(start)).data(), after);
       const snapshots = await tx.getAll(...refs);
       const missing = snapshots.flatMap((doc, i) => doc.exists ? [] : [i]);
       if (missing.length) return { status: 'pending' as const, missing };
@@ -107,5 +139,5 @@ export function mediaWindowStore<T extends StoredState>(
     }
   }
 
-  return { persist, close };
+  return { persist, close, replace };
 }

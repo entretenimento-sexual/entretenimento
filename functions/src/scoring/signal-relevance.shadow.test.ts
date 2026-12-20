@@ -3,7 +3,7 @@ import { it } from 'node:test';
 import { SIGNAL_DAY_MS } from './signal-relevance.shadow';
 import {
   type ActorBaseline, type MediaCheckpoint, advanceMediaWindow, buildMediaFragment,
-  type ActivityEvidence, mediaSignalSnapshot, projectMediaSignals,
+  type ActivityEvidence, mediaSignalSnapshot, projectMediaSignals, rebuildMediaSnapshot,
 } from './media/media-signal-relevance.shadow';
 import { MEDIA_PARTITIONS, mediaPartition, type MediaWindow } from './media/media-signal-window.shadow';
 import { profileActivityShadow } from './profile/profile-engagement-score';
@@ -166,4 +166,50 @@ it('R1.6.26 folds two million interactions with a bounded checkpoint and no hist
   assert.equal(projectMediaSignals(checkpoint.state, quality, at + 199).engagementScore, 100);
   assert.equal(projectMediaSignals(checkpoint.state, quality, day(14) + 199).engagementScore, 50);
   console.log('[SCORING-R1.6.26]', JSON.stringify({ totals, maxBytes }));
+});
+
+it('R1.6.28 rebuilds the affected asset with original dates and only surviving participants', () => {
+  const window = { ...first, through: day(90) };
+  const [like, valid] = wave('like', 2);
+  const [vote] = wave('rating', 1);
+  const [comment, other] = wave('view', 2);
+  const reply = { ...comment, id: 'reply', createdAt: at + 1000 };
+  const [view] = wave('view', 1);
+  const later = { ...view, id: 'again', createdAt: day(1) };
+  const [best] = wave('retention', 1);
+  const earlier = { ...best, value: 4000, id: 'partial', createdAt: at - 1 };
+  const revised = { ...vote, value: 2 };
+  const source = {
+    target, assetVersion: 1, through: day(90), complete: true, eligible: true,
+    events: [valid, revised, later, earlier, { ...like, eligible: false },
+      { ...view, eligible: false }, { ...best, eligible: false }],
+    comments: [reply, other, { ...comment, eligible: false }],
+  } as const;
+  const corrected = rebuildMediaSnapshot(window, source);
+  assert.ok(corrected);
+  const survivors = [valid, revised, later, earlier];
+  const expected = mediaSignalSnapshot(scope, survivors, [other, reply], day(90));
+  assert.deepEqual(corrected, expected);
+  assert.equal(corrected.ratings.at, at);
+  assert.equal(corrected.comments.at, reply.createdAt);
+  assert.equal(corrected.audience.at, later.createdAt);
+  assert.equal(corrected.retention.mean, 4000);
+  assert.deepEqual(rebuildMediaSnapshot(window, { ...source, events: survivors, comments: [other, reply] }), expected);
+  assert.equal(rebuildMediaSnapshot(window, { ...source, eligible: false }), null);
+  assert.throws(() => rebuildMediaSnapshot(window, { ...source, assetVersion: 2 }), /scope/);
+  assert.throws(() => rebuildMediaSnapshot(window, { ...source, through: day(89) }), /scope/);
+  assert.throws(() => rebuildMediaSnapshot(window, { ...source, events: [{ ...vote, target: 'other' }] }), /evidence/);
+  assert.throws(() => rebuildMediaSnapshot(window, { ...source, comments: [{ ...reply, createdAt: day(91) }] }));
+});
+
+it('R1.6.28 recalculates saturation after a revoked wave without rejuvenating the survivor', () => {
+  const window = { ...first, through: day(30) };
+  const comments = wave('view', 1000);
+  const source = { target, assetVersion: 1, through: day(30), complete: true, eligible: true, events: [] } as const;
+  const before = rebuildMediaSnapshot(window, { ...source, comments });
+  const after = rebuildMediaSnapshot(window, { ...source, comments: comments.slice(0, 1) });
+  assert.ok(before && after);
+  assert.equal(projectMediaSignals(before, quality, day(30)).engagementScore, 50);
+  assert.equal(projectMediaSignals(after, quality, day(30)).engagementScore, 14);
+  assert.equal(after.comments.at, at);
 });
