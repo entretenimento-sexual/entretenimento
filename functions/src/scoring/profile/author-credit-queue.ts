@@ -1,9 +1,25 @@
 // OBSERVE_ONLY. No production queue or score writes.
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
+import { setTimeout as delay } from 'node:timers/promises';
 import { createHash } from 'node:crypto';
 import type { DocumentReference, Firestore, Transaction } from 'firebase-admin/firestore';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 
 const project = 'demo-entretenimento-media-e2e';
+
+// A new vote or feed index is not yet in the previous dependency plan.
+function routingKey(source: string): string {
+  const [root, uid, kind, , ratings, actor] = source.split('/');
+  if (root === 'public_profiles' && ratings === 'ratings' && actor) return 'votes/' + uid + '/' + actor;
+  if (root.startsWith('community_feed_user_') && kind === 'items') return 'feed/' + uid;
+  return source;
+}
+
+function localRuntime(db: Firestore): boolean {
+  return process.env.FUNCTIONS_EMULATOR === 'true' && 'projectId' in db && db.projectId === project &&
+    process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:18080';
+}
 
 export async function enqueueCredit(
   db: Firestore, run: string, id: string, eventId: string,
@@ -21,7 +37,7 @@ export async function enqueueCredit(
     if (delivery) {
       // Cleanup can race a delayed delivery. Never recreate a closed session.
       const route = (await tx.get(delivery.route)).data();
-      if (route?.id !== id || !route.paths.includes(delivery.source)) return false;
+      if (route?.id !== id || !route.paths.includes(routingKey(delivery.source))) return false;
     }
     if ((await tx.get(receipt)).exists) return false;
     const scope = (await tx.get(session)).data();
@@ -31,25 +47,46 @@ export async function enqueueCredit(
     tx.create(receipt, delivery
       ? { accepted: true, source: delivery.source, revision: delivery.revision }
       : { accepted: true });
-    tx.set(root.collection('pending').doc(id), { owner, actor, since, eventId, attempts: 0, availableAt: 0 });
+    tx.set(root.collection('pending').doc(id), {
+      owner, actor, since, eventId, attempts: 0, availableAt: 0, automatic: !!delivery,
+    });
     return true;
   });
 }
 
 export function creditEmulatorTriggers(db: Firestore) {
   const observe = (pattern: string) => onDocumentWritten(pattern, async event => {
-    if (process.env.FUNCTIONS_EMULATOR !== 'true' || !('projectId' in db) || db.projectId !== project ||
-        process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080') return;
+    if (!localRuntime(db)) return;
     const source = event.data?.after.ref.path ?? event.data?.before.ref.path;
     if (!source) return;
     const revision = event.data?.after.updateTime?.toMillis() ?? null;
-    const routes = await db.collection('scoring_emulator_routes').where('paths', 'array-contains', source).get();
+    const routes = await db.collection('scoring_emulator_routes')
+      .where('paths', 'array-contains', routingKey(source)).get();
     const key = createHash('sha256').update(JSON.stringify([source, event.id])).digest('hex');
     for (const route of routes.docs) {
       await enqueueCredit(db, route.id, route.get('id'), key, undefined, { route: route.ref, source, revision });
     }
   });
   return {
+    creditConsumePending: onDocumentWritten('scoring_emulator_tests/{run}/pending/{id}', async event => {
+      const job = event.data?.after.data();
+      if (!localRuntime(db) || !job?.automatic || job.failed) return;
+      // Only the emulator has the test calculator. Use the existing worker
+      // and its version check, including after a persisted retry delay.
+      const url = pathToFileURL(resolve(__dirname, '../../../../scripts/tests/author-credit-observer.mjs'));
+      const { consumeAutomaticCredit } = await import(url.href);
+      const wait = job.availableAt - Date.now();
+      if (wait > 0 && wait <= 2500) await delay(wait + 5);
+      await consumeAutomaticCredit(db, event.params.run, event.params.id, job.eventId, job.attempts);
+    }),
+    creditAccount: observe('users/{uid}'),
+    creditPublicProfile: observe('public_profiles/{uid}'),
+    creditPublicPhoto: observe('public_profiles/{uid}/public_photos/{photo}'),
+    creditFeedPosts: observe('community_feed_user_posts/{uid}/items/{item}'),
+    creditFeedComments: observe('community_feed_user_comments/{uid}/items/{item}'),
+    creditFeedReplies: observe('community_feed_user_replies/{uid}/items/{item}'),
+    creditProjection: observe('community_public_feed/{community}/items/{post}'),
+    creditCommunity: observe('communities/{community}'),
     creditPublicVideo: observe('public_profiles/{uid}/public_videos/{video}'),
     creditPhotoVote: observe('public_profiles/{uid}/public_photos/{photo}/ratings/{actor}'),
     creditVideoVote: observe('public_profiles/{uid}/public_videos/{video}/ratings/{actor}'),

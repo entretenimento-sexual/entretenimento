@@ -2023,3 +2023,28 @@ O recálculo lê o estado vigente, sem somar novamente os eventos.
 Os testes de concorrência e falha da R1.6.15 mantêm o produtor transacional.
 O cadastro de rotas e o acionamento do consumidor ainda pertencem ao ensaio.
 Não há implantação, mudança de pesos ou publicação no ranking.
+
+### R1.6.17 — Consumo automático no emulador (OBSERVE_ONLY)
+
+A sessão recebe autor, participante e início da janela. Na primeira
+leitura e a cada confirmação, a transação registra as referências do
+plano de cálculo. Chaves do par para votos e do participante para índices
+comunitários permitem descobrir itens ainda ausentes do plano. O gatilho
+relê a rota antes de enfileirar. O evento é uma invalidação, nunca uma
+fonte de pontos.
+
+Uma gravação automática em pending aciona o mesmo consumidor da R1.6.15.
+Ele valida evento, tentativa e versão da pendência. A confirmação atualiza
+o resultado observado e as dependências junto com a exclusão do trabalho.
+Uma nova tentativa persistida dispara outra execução após o intervalo
+previsto. A exclusão e o estado terminal não iniciam outra tentativa.
+O encerramento remove a rota antes da limpeza. Trabalhos dos testes
+manuais de concorrência não são consumidos por esse gatilho.
+
+O cenário verifica a descoberta de publicações após os primeiros votos,
+injeta falha antes da primeira confirmação e aguarda recibo da revisão,
+conclusão e score esperado sem chamar o consumidor. O carregamento do
+calculador de teste é restrito ao projeto demo local. O ensaio não cria
+sessões para toda a base, não agenda a manutenção periódica de vencimentos
+e não simula perda definitiva de eventos do emulador. Pesos e ranking
+público permanecem inalterados.

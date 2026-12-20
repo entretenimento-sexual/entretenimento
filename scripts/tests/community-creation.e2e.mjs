@@ -298,8 +298,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const ratePhoto = httpsCallable(participant.functions, 'ratePhoto');
   const rateVideo = httpsCallable(participant.functions, 'rateVideo');
   const photoRequest = { ownerUid: owner, photoId, assetVersion, action: 'set', rating: 5 };
-  // R1.6.16. Cold start once, without subscriptions. The route declares
-  // dependencies only. Firestore delivers the mutations, including deletes.
+  // R1.6.17. Only the pair and time window are supplied at bootstrap.
+  // Assertions never enqueue, refresh or acknowledge an automatic job.
   const run = randomUUID();
   const route = db.collection('scoring_emulator_routes').doc(run);
   const root = db.collection('scoring_emulator_tests').doc(run);
@@ -307,37 +307,35 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const deliveries = new Map();
   let session;
   async function startProducers() {
-    const initial = await observeAuthorCredit(db, owner, peer, since, run, { now: Date.now() });
+    const initial = await observeAuthorCredit(db, owner, peer, since, run, {
+      now: Date.now(), automatic: true, failFirst: true,
+    });
     assert.equal(initial.score, 0.14);
     session = root.collection('sessions').doc(initial.id);
-    const sources = [photoVote, videoVote, photoPub, videoPub, video, ...blocks, ...members,
-      posts.doc(postId), posts.doc(answerId), parentRef, nestedRef, comments.doc(citationId)];
-    await route.create({ id: initial.id, paths: sources.map(ref => ref.path) });
+    const paths = (await route.get()).get('paths');
+    assert.ok(!paths.includes(photoPub.path) && !paths.includes(videoPub.path));
   }
 
-  async function waitForDelivery(ref) {
+  async function waitForDelivery(ref, expected) {
     const revision = (await ref.get()).updateTime?.toMillis() ?? null;
     const prior = deliveries.get(ref.path) ?? 0;
     const until = Date.now() + 45000;
+    const job = root.collection('pending').doc(session.id);
     while (Date.now() < until) {
       const receipts = await session.collection('receipts').where('source', '==', ref.path).get();
-      // Delayed events from setup may have already been consumed for another
-      // source. Only accept the current revision and an outstanding job.
-      if (receipts.size > prior && receipts.docs.some(doc => doc.get('revision') === revision) &&
-          (await root.collection('pending').doc(session.id).get()).exists) {
-        deliveries.set(ref.path, receipts.size);
-        return;
+      const receipt = receipts.docs.find(doc => doc.get('revision') === revision);
+      if (receipts.size > prior && receipt) {
+        const [progress, pending] = await db.getAll(route, job);
+        assert.ok(!pending.get('failed'), 'automatic credit exhausted retries for ' + ref.path);
+        if (!pending.exists && progress.updateTime.valueOf() >= receipt.createTime.valueOf() &&
+            (expected === undefined || progress.get('score') === expected)) {
+          deliveries.set(ref.path, receipts.size);
+          return;
+        }
       }
       await delay(150);
     }
-    assert.fail('Missing automatic credit delivery for ' + ref.path + ' after ' + prior);
-  }
-
-  async function expectDelivery(ref, expected) {
-    await waitForDelivery(ref);
-    const results = await drainCreditQueue(db, run);
-    assert.equal(results.length, 1, ref.path);
-    assert.equal(results[0].score, expected, JSON.stringify(results));
+    assert.fail('Missing automatic credit completion for ' + ref.path + ' after ' + prior);
   }
 
   async function setVideoRatings(enabled) {
@@ -356,6 +354,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       .delete(session.collection('fixed').doc(peer)).delete(session);
     for (const receipt of receipts.docs) cleanup.delete(receipt.ref);
     await cleanup.commit();
+    session = undefined;
   }
 
   async function certifyMediaInputs() {
@@ -375,51 +374,53 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await startProducers();
     await ratePhoto(photoRequest);
     await checkCredit(5, null, 2, 0.152);
-    await expectDelivery(photoVote, 0.152);
+    await waitForDelivery(photoVote, 0.152);
     await rateVideo({ ownerUid: owner, videoId, rating: 5 });
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(videoVote, 0.156);
+    await waitForDelivery(videoVote, 0.156);
+    const learned = (await route.get()).get('paths');
+    assert.ok(learned.includes(photoPub.path) && learned.includes(videoPub.path));
     await checkCredit(5, 5, 2, 0.156, true);
     await photoPub.update({ reactionsEnabled: false });
     await checkCredit(null, 5, 2, 0.152);
-    await expectDelivery(photoPub, 0.152);
+    await waitForDelivery(photoPub, 0.152);
     await photoPub.update({ reactionsEnabled: true });
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(photoPub, 0.156);
+    await waitForDelivery(photoPub, 0.156);
     await setVideoRatings(false);
     await checkCredit(5, null, 2, 0.152);
-    await expectDelivery(videoPub, 0.152);
+    await waitForDelivery(videoPub, 0.152);
     await setVideoRatings(true);
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(videoPub, 0.156);
+    await waitForDelivery(videoPub, 0.156);
 
     await members[1].update({ profileVisibility: 'hidden' });
     await checkCredit(5, 5, 0, 0.153);
-    await expectDelivery(members[1], 0.153);
+    await waitForDelivery(members[1], 0.153);
     await members[1].update({ profileVisibility: 'visible' });
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(members[1], 0.156);
+    await waitForDelivery(members[1], 0.156);
     for (const block of blocks) {
       await block.set({ isBlocked: true });
       await checkCredit(null, null, 0, 0);
-      await expectDelivery(block, 0);
+      await waitForDelivery(block, 0);
       await block.delete();
       await checkCredit(5, 5, 2, 0.156);
-      await expectDelivery(block, 0.156);
+      await waitForDelivery(block, 0.156);
     }
     await ratePhoto({ ...photoRequest, rating: 1 });
     await checkCredit(1, 5, 2, 0.14);
-    await expectDelivery(photoVote, 0.14);
+    await waitForDelivery(photoVote, 0.14);
     await ratePhoto(photoRequest);
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(photoVote, 0.156);
+    await waitForDelivery(photoVote, 0.156);
     // Simulate a vote from a superseded asset without changing its public counters.
     await videoVote.update({ assetVersion: assetVersion - 1 });
     await checkCredit(5, null, 2, 0.152);
-    await expectDelivery(videoVote, 0.152);
+    await waitForDelivery(videoVote, 0.152);
     await videoVote.update({ assetVersion });
     await checkCredit(5, 5, 2, 0.156);
-    await expectDelivery(videoVote, 0.156);
+    await waitForDelivery(videoVote, 0.156);
   }
 
   // R1.6.14. Restart from persisted identifiers only. The previous
@@ -612,19 +613,25 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     });
     assert.deepEqual(await observe(), { ...none, post: 0.2, creator: 0.2 }, 'only post reply survives');
     await checkCredit(5, 5, 1, 0.156, true);
-    await expectDelivery(parentRef, 0.156);
+    await waitForDelivery(parentRef, 0.156);
     await reverse.expect(new Map(), 0, 0);
     await call(creator, 'moderateCommunityFeedPost', { requestId: deleteId, postId, action: 'delete_own' });
     assert.deepEqual(await observe(), none, 'deleted root');
     await checkCredit(5, 5, 0, 0.153);
-    await expectDelivery(posts.doc(postId), 0.153);
+    await waitForDelivery(posts.doc(postId), 0.153);
     await ratePhoto({ ownerUid: owner, photoId, assetVersion, action: 'remove' });
     await checkCredit(null, 5, 0, 0.14);
-    await expectDelivery(photoVote, 0.14);
+    await waitForDelivery(photoVote, 0.14);
     console.log('[SCORING-R1.6.16] PASS Firestore producers without live credit listeners',
       JSON.stringify({ sources: deliveries.size, deliveries: [...deliveries.values()].reduce((a, b) => a + b, 0) }));
     await videoVote.update({ assetVersion: assetVersion - 1 });
     await checkCredit(null, null, 0, 0);
+    await waitForDelivery(videoVote, 0);
+    const { completed, retries } = (await route.get()).data();
+    assert.ok(completed > 0 && retries > 0, 'the worker must recover the injected failure');
+    console.log('[SCORING-R1.6.17] PASS automatic discovery, processing and retry',
+      JSON.stringify({ completed, retries }));
+    await stopProducers();
     assert.equal(cost.reads, 21 * cost.attempts);
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     await certifyDurableCredit();

@@ -8,7 +8,8 @@ import { setTimeout as delay } from 'node:timers/promises';
 // listener shutdown and contain no account identifiers.
 function sessions(db, run) {
   if (db.projectId !== 'demo-entretenimento-media-e2e' ||
-      process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' || !process.env.FIREBASE_EMULATOR_HUB) {
+      process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' ||
+      (!process.env.FIREBASE_EMULATOR_HUB && process.env.FUNCTIONS_EMULATOR !== 'true')) {
     throw new Error('Credit observation requires the local emulator');
   }
   if (!/^[a-z0-9-]{1,64}$/i.test(run)) throw new Error('Invalid observation run');
@@ -49,28 +50,38 @@ export async function drainCreditQueue(db, run, now = Date.now(), beforeCommit) 
   const pending = sessions(db, run).parent.collection('pending');
   const batch = await pending.where('availableAt', '<=', now).orderBy('availableAt').limit(8).get();
   const results = [];
-  for (const job of batch.docs) {
-    const { owner, actor, since, attempts } = job.data();
-    try {
-      results.push(await observeAuthorCredit(db, owner, actor, since, run, {
-        id: job.id, now, job, beforeCommit,
-      }));
-    } catch (error) {
-      // A concurrent publication or acknowledgement supersedes this failure.
-      const status = await db.runTransaction(async tx => {
-        const current = await tx.get(job.ref);
-        if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return 'superseded';
-        if (attempts >= 2) {
-          tx.set(job.ref, { owner, actor, since, eventId: job.get('eventId'), attempts: attempts + 1, failed: true });
-          return 'failed';
-        }
-        tx.update(job.ref, { attempts: attempts + 1, availableAt: now + 1000 * 2 ** attempts });
-        return 'retry';
-      });
-      results.push({ status, error: error.message });
-    }
-  }
+  for (const job of batch.docs) results.push(await processCreditJob(db, run, job, now, beforeCommit));
   return results;
+}
+
+export async function consumeAutomaticCredit(db, run, id, eventId, attempts) {
+  const job = await sessions(db, run).parent.collection('pending').doc(id).get();
+  const current = job.data();
+  if (!current?.automatic || current.failed || current.eventId !== eventId || current.attempts !== attempts ||
+      current.availableAt > Date.now()) return;
+  return processCreditJob(db, run, job, Date.now());
+}
+
+async function processCreditJob(db, run, job, now, beforeCommit) {
+  const { owner, actor, since, attempts } = job.data();
+  try {
+    return await observeAuthorCredit(db, owner, actor, since, run, {
+      id: job.id, now, job, beforeCommit,
+    });
+  } catch (error) {
+    // A concurrent publication or acknowledgement supersedes this failure.
+    const status = await db.runTransaction(async tx => {
+      const current = await tx.get(job.ref);
+      if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return 'superseded';
+      if (attempts >= 2) {
+        tx.set(job.ref, { owner, actor, since, eventId: job.get('eventId'), attempts: attempts + 1, failed: true });
+        return 'failed';
+      }
+      tx.update(job.ref, { attempts: attempts + 1, availableAt: now + 1000 * 2 ** attempts });
+      return 'retry';
+    });
+    return { status, error: error.message };
+  }
 }
 
 export async function observeAuthorCredit(db, owner, actor, since, run = randomUUID(), recovery = {}) {
@@ -213,16 +224,21 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
     if (live) await watch(live.refs);
     const result = await db.runTransaction(async tx => {
       const { job } = recovery;
+      const automatic = recovery.automatic || job?.get('automatic');
+      const route = db.collection('scoring_emulator_routes').doc(run);
       if (job) {
         const current = await tx.get(job.ref);
         cost.reads++;
         if (!current.exists || !job.updateTime.isEqual(current.updateTime)) return { writes: 0, skipped: true };
       }
+      const prior = automatic && job ? (await tx.get(route)).data() : undefined;
+      if (automatic && job && prior?.id !== summary.id) return { writes: 0, skipped: true };
+      const bounded = job || automatic;
       if (once) {
         sources.clear();
         for (const [type, query] of queries) {
-          const snapshot = await tx.get(job ? query.limit(65) : query);
-          if (job && snapshot.size > 64) throw new Error('Credit source budget exceeded');
+          const snapshot = await tx.get(bounded ? query.limit(65) : query);
+          if (bounded && snapshot.size > 64) throw new Error('Credit source budget exceeded');
           cost.reads += snapshot.size;
           for (const doc of snapshot.docs) sources.set(doc.ref.path, { type, doc });
         }
@@ -230,7 +246,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       const { refs, user, profile, plan, candidates } = live ?? buildPlan();
       // One-shot recovery already read the candidate documents in this transaction.
       const required = [...refs.values()].filter(ref => !once || !sources.has(ref.path));
-      if (job && required.length > 256) throw new Error('Credit dependency budget exceeded');
+      if (bounded && required.length > 256) throw new Error('Credit dependency budget exceeded');
       const docs = await tx.getAll(...required, summary, contributor);
       cost.transactions++;
       cost.reads += docs.length;
@@ -272,6 +288,22 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       if (!isDeepStrictEqual(previous, next.fixed)) {
         if (next.fixed) tx.set(contributor, next.fixed);
         else tx.delete(contributor);
+        writes++;
+      }
+      if (automatic) {
+        // Discover new media and community dependencies on every committed pass.
+        const paths = [...refs.keys(), 'votes/' + owner + '/' + actor, 'feed/' + actor];
+        const attempts = job?.get('attempts') ?? 0;
+        const progress = {
+          id: summary.id, paths, score, completed: (prior?.completed ?? 0) + (job ? 1 : 0),
+          retries: (prior?.retries ?? 0) + attempts,
+        };
+        if (job) {
+          tx.set(route, progress);
+          if (prior.failFirst && !attempts) throw new Error('Injected automatic precommit failure');
+        } else {
+          tx.create(route, { ...progress, failFirst: !!recovery.failFirst });
+        }
         writes++;
       }
       if (job) {
