@@ -655,18 +655,49 @@ test('R1.6.7 fractional edits reconcile in different orders without carrying old
   assert.equal(state.size(), 0);
 });
 
-test('R1.6.7 malformed updates fail atomically and excess items exclude the voter', () => {
+test('R1.6.7 malformed updates fail atomically and leave the last valid contribution intact', () => {
   const state = incrementalCredit();
   const items = new Map([['photo/a', 5]]);
   const initial = state.refresh('peer', items, []);
   const other = responseEvidence(thread('post', 'other'), owner, now);
   assert.throws(() => state.refresh('peer', items, other), /Invalid snapshot/);
   assert.throws(() => state.refresh('peer', new Map([['video/a', 6]]), []), /Invalid rating/);
-  const excessive = new Map(Array.from({ length: 9 }, (_, i) => ['photo/' + i, 5] as const));
+  const invalid = new Map(Array.from({ length: 9 }, (_, i) => ['photo/' + i, i === 8 ? 6 : 5] as const));
+  assert.throws(() => state.refresh('peer', invalid, []), /Invalid rating/);
   assert.equal(state.score(), initial);
   assert.equal(state.size(), 1);
-  assert.equal(state.refresh('peer', excessive, responseEvidence(thread('post', 'peer'), owner, now)), 0);
+});
+
+test('R1.6.23 a ninth photo preserves a single contribution and its community overlap', () => {
+  const state = incrementalCredit();
+  const events = responseEvidence(thread('post', 'peer'), owner, now);
+  const items = new Map<string, number>();
+  for (let i = 0; i < 9; i++) {
+    items.set('photo/' + i, 5);
+    assert.equal(state.refresh('peer', items, events), 0.152);
+    assert.equal(state.size(), 1);
+  }
+  assert.equal(state.refresh('peer', items, events, true), 0);
   assert.equal(state.size(), 0);
+  assert.equal(state.refresh('peer', items, events), 0.152);
+  for (const key of items.keys()) items.set(key, 1);
+  assert.equal(state.refresh('peer', items, events), 0.14);
+  assert.equal(state.refresh('peer', items, []), 0);
+  assert.equal(state.size(), 0);
+});
+
+test('R1.6.23 mixed means beyond the cache agree with full calculation after restoration', () => {
+  const items = new Map<string, number>();
+  const events = responseEvidence(thread('comment', 'peer'), owner, now);
+  let state = incrementalCredit();
+  for (let i = 0; i < 257; i++) {
+    items.set((i % 3 ? 'photo/' : 'video/') + i, i % 7 === 0 ? 1 : i % 5 === 0 ? 4 : 5);
+    const expected = bestCurrentCredit({ ratings: new Map([['peer', items]]), events }, new Set(), true);
+    assert.equal(state.refresh('peer', items, events), expected, 'size ' + items.size);
+    const { summary, fixed } = state.snapshot('peer');
+    state = incrementalCredit({ uid: 'peer', summary, previous: fixed });
+    assert.equal(state.score(), expected);
+  }
 });
 
 test('R1.6.7 one replacement in a large audience only supplies the affected voter', () => {
