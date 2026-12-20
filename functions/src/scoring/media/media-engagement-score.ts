@@ -1,3 +1,11 @@
+import {
+  accumulateComments, commentPulses, MEDIA_COMMENT_HALF_LIFE_DAYS, projectCommentUnits,
+} from '../comment-relevance.shadow';
+import type { CommentEvidence, CommentMomentum, CommentPulse } from '../comment-relevance.shadow';
+
+const COMMENT_WEIGHT = 4;
+const ENGAGEMENT_SCALE = 18;
+
 export interface MediaScoreBreakdown {
   rankingScore: number;
   qualityScore: number;
@@ -57,15 +65,18 @@ export function normalizeMediaRatingAverage(value: unknown): number {
 export function buildMediaEngagementScore(
   input: MediaEngagementInput
 ): MediaEngagementResult {
+  return composeEngagement(input, normalizeMediaCount(input.commentsCount));
+}
+
+function composeEngagement(input: MediaEngagementInput, commentsCount: number): MediaEngagementResult {
   const reactionsCount = normalizeMediaCount(input.reactionsCount);
-  const commentsCount = normalizeMediaCount(input.commentsCount);
   const ratingsCount = normalizeMediaCount(input.ratingsCount);
   const ratingAverage = normalizeMediaRatingAverage(input.ratingAverage);
   const ratingWeight = ratingsCount * (ratingAverage / 5) * 3;
   const weightedEngagement =
-    reactionsCount * 2 + commentsCount * 4 + ratingWeight;
+    reactionsCount * 2 + commentsCount * COMMENT_WEIGHT + ratingWeight;
   const engagementScore = normalizeMediaScore(
-    Math.round(Math.log1p(weightedEngagement) * 18)
+    Math.round(Math.log1p(weightedEngagement) * ENGAGEMENT_SCALE)
   );
   const currentBreakdown = input.currentBreakdown ?? {};
   const hasAudienceScore =
@@ -116,4 +127,25 @@ export function buildMediaEngagementScore(
     engagementScore,
     scoreBreakdown,
   };
+}
+
+export function mediaCommentMomentum(
+  target: string, owner: string, events: readonly CommentEvidence[], now: number
+): CommentMomentum {
+  return advanceMediaComments(commentPulses(target, owner, events, now));
+}
+
+// Incremental input is an ordered, deduplicated stream of eligible pulses.
+// Rebuild from the canonical snapshot for corrections or reordered deliveries.
+export function advanceMediaComments(pulses: readonly CommentPulse[], initial?: CommentMomentum) {
+  if (initial && pulses.length && pulses[0].at <= initial.at) throw new Error('Rebuild comment momentum');
+  const cap = Math.expm1(100 / ENGAGEMENT_SCALE) / COMMENT_WEIGHT;
+  return accumulateComments(pulses, MEDIA_COMMENT_HALF_LIFE_DAYS, cap, COMMENT_WEIGHT, initial);
+}
+
+// No counter backfill: a lifetime total cannot tell us the age of comments.
+export function buildMediaCommentShadow(input: MediaEngagementInput, state: CommentMomentum, now: number) {
+  const units = projectCommentUnits(state, now, MEDIA_COMMENT_HALF_LIFE_DAYS, COMMENT_WEIGHT);
+  const effective = Math.min(normalizeMediaCount(input.commentsCount), units);
+  return composeEngagement(input, effective);
 }

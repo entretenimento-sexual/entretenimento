@@ -9,6 +9,8 @@
 // amostras mínimas recebam o mesmo peso de atividade sustentada.
 // -----------------------------------------------------------------------------
 
+import { accumulateComments, commentPulses, projectCommentUnits } from '../comment-relevance.shadow';
+import type { CommentEvidence } from '../comment-relevance.shadow';
 import { buildCommunityDiscoveryRanking } from './community-ranking.policy';
 
 export const COMMUNITY_DISCOVERY_CANDIDATE_SCORE_VERSION = 3;
@@ -68,6 +70,8 @@ export interface CommunityDiscoveryRankingCandidateV3Input {
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const SHORT_HALF_LIFE_DAYS = 7;
 const MEDIUM_HALF_LIFE_DAYS = 30;
+const SHORT_SATURATION = 80;
+const MEDIUM_SATURATION = 300;
 const MAX_MOMENTUM = 10_000;
 const ACTIVITY_CONFIDENCE_PRIOR_UNITS = 18;
 const MEDIUM_TERM_EVIDENCE_WEIGHT = 0.20;
@@ -292,8 +296,8 @@ function resolveActivityScore(
   momentum: Readonly<CommunityRankingActivityMomentumV3>,
   activityConfidence: Readonly<CommunityRankingActivityConfidenceV3>
 ): number {
-  const shortSignal = logarithmicSignal(momentum.shortTerm, 80) * 60;
-  const mediumSignal = logarithmicSignal(momentum.mediumTerm, 300) * 25;
+  const shortSignal = logarithmicSignal(momentum.shortTerm, SHORT_SATURATION) * 60;
+  const mediumSignal = logarithmicSignal(momentum.mediumTerm, MEDIUM_SATURATION) * 25;
   const positiveMomentumSignal =
     (shortSignal + mediumSignal) * activityConfidence.confidence;
   const memberHealthSignal = logarithmicSignal(baseline.memberCount, 250) * 15;
@@ -354,4 +358,21 @@ export function buildCommunityDiscoveryRankingCandidateV3(
     activityDelta: activityState.delta,
     activityConfidence,
   };
+}
+
+// Isolated diagnostic for the comment share of community activity. Do not
+// add to V3, where interactionGrowth can already include these responses.
+export function communityCommentShadow(
+  target: string, owner: string, events: readonly CommentEvidence[], now: number
+) {
+  const pulses = commentPulses(target, owner, events, now);
+  const short = accumulateComments(pulses, SHORT_HALF_LIFE_DAYS, SHORT_SATURATION);
+  const medium = accumulateComments(pulses, MEDIUM_HALF_LIFE_DAYS, MEDIUM_SATURATION);
+  const momentum = {
+    shortTerm: projectCommentUnits(short, now, SHORT_HALF_LIFE_DAYS),
+    mediumTerm: projectCommentUnits(medium, now, MEDIUM_HALF_LIFE_DAYS),
+    churnShortTerm: 0, churnMediumTerm: 0,
+  };
+  const baseline = { memberCount: 0, postCount: 0, mediaCount: 0, interactionCount: 0, measuredAt: now };
+  return resolveActivityScore(baseline, momentum, resolveActivityConfidence(momentum));
 }

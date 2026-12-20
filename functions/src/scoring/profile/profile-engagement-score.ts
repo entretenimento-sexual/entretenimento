@@ -1,3 +1,5 @@
+import { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } from '../../discovery/private-visit-history.policy';
+
 // Pure historical profile engagement formula (R1.4.5; no recalibration).
 export function calculatePublicProfileEngagementScore(input: {
   mediaCount: number;
@@ -27,4 +29,19 @@ export function calculatePublicProfileEngagementScore(input: {
   return Math.round(
     mediaScore + videoScore + viewScore + uniqueScore + reactionScore
   );
+}
+
+// OBSERVE_ONLY. A reply ages only its marginal contribution for that
+// participant. Smooth the existing eligibility window down to zero.
+export function profileReplyCreditShadow(
+  mediaOnly: number, combined: number, lastReplyAt: number | null, now: number
+): number {
+  if (!Number.isSafeInteger(now) || now <= 0 || !Number.isFinite(mediaOnly) || !Number.isFinite(combined) ||
+      mediaOnly < 0 || combined < 0) throw new Error('Invalid profile projection');
+  if (lastReplyAt === null || !Number.isSafeInteger(lastReplyAt) || lastReplyAt <= 0 || lastReplyAt > now) {
+    return mediaOnly;
+  }
+  const age = Math.min(1, (now - lastReplyAt) / PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
+  const remaining = (1 - age) ** 2 * (1 + 2 * age);
+  return mediaOnly + Math.max(0, combined - mediaOnly) * remaining;
 }

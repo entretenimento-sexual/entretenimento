@@ -577,6 +577,24 @@ async function run() {
         state.comment?.status === 'VISIBLE' &&
         state.photo?.commentsCount === 1
     );
+    const { mediaCommentMomentum, buildMediaCommentShadow } =
+      await import('../../functions/lib/scoring/media/media-engagement-score.js');
+    const { COMMENT_DAY_MS } = await import('../../functions/lib/scoring/comment-relevance.shadow.js');
+    const originalAt = rootState.comment.createdAt;
+    const shadowAt = originalAt + 30 * COMMENT_DAY_MS;
+    async function observeCommentAge() {
+      const comment = await readDocumentData(rootCommentRef);
+      const photo = await readDocumentData(publicPhotoRef);
+      const state = mediaCommentMomentum(publicPhotoRef.path, ownerUid, [{
+        target: publicPhotoRef.path, id: rootCommentId, actor: comment.authorUid, createdAt: comment.createdAt,
+        eligible: comment.status === 'VISIBLE' && !comment.isOwnerReply && !comment.parentCommentId,
+      }], shadowAt);
+      // Isolate comments from the changing rating and account fixtures.
+      const score = buildMediaCommentShadow({ reactionsCount: 0, commentsCount: photo.commentsCount }, state, shadowAt);
+      return score.engagementScore;
+    }
+    const agedComment = await observeCommentAge();
+    assert.equal(agedComment, 14);
     assert.equal(rootState.photo.ratingsCount, 1);
     assert.equal(rootState.photo.engagementScore, Math.round(18 * Math.log1p(4 + 3 * 4 / 5)));
     const remove = { ...read, assetVersion, action: 'remove' };
@@ -679,6 +697,7 @@ async function run() {
     });
     assert.equal(hidden.data.status, 'HIDDEN');
     assert.equal(hidden.data.commentsCount, 0);
+    assert.equal(await observeCommentAge(), 0);
 
     const restored = await moderatePhotoComment({
       ownerUid,
@@ -688,6 +707,7 @@ async function run() {
     });
     assert.equal(restored.data.status, 'VISIBLE');
     assert.equal(restored.data.commentsCount, 1);
+    assert.equal(await observeCommentAge(), agedComment, 'restoring a comment must not renew its age');
 
     await expectCallableFailure(ratePhoto, read);
     await publicationRef.update({ isPublished: false });

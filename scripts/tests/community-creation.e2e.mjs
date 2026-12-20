@@ -313,6 +313,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     root = db.collection('scoring_emulator_tests').doc(route.id);
     const initial = (await route.get()).data();
     assert.equal(initial?.score, 0.14, 'community replies must discover their author');
+    assert.ok(initial.replyShadow > 0 && initial.replyShadow <= initial.score);
     session = root.collection('sessions').doc(initial.id);
     assert.ok(!initial.paths.includes(photoPub.path) && !initial.paths.includes(videoPub.path));
   }

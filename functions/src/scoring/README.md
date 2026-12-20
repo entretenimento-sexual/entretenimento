@@ -2200,3 +2200,38 @@ autoavaliação, inversão da ordem, notas baixas e sobreposição comunitária.
 O emulador verifica a passagem de oito para nove, edição, recuperação de
 exclusão antiga e remoção. O custo da releitura integral cresce com o
 histórico do par. Esses cenários não medem usuários simultâneos.
+
+### R1.6.24 — Relevância temporal dos comentários V1 (OBSERVE_ONLY)
+
+O total histórico permanece disponível e não informa a idade da conversa.
+A simulação aceita apenas evidências de um alvo específico, com data de
+criação e elegibilidade já validadas pelo servidor. Exclui autointeração,
+datas futuras e duplicatas. Como hipótese de calibração, usa a primeira
+participação elegível por pessoa, alvo e dia UTC. Recontar após moderação
+ou entrega atrasada usa a data original. Nunca atribuir a data de hoje
+ao estoque de comentários. Sem datas confiáveis, manter o sinal indisponível.
+
+Para fotos e vídeos o componente isolado de comentários tem meia-vida
+experimental de 30 dias. A curva atual 18 × ln(1 + 4 × quantidade) é
+limitada a 100 antes do envelhecimento. Decorrido o tempo, convertemos
+a força restante em quantidade equivalente pela curva inversa e somamos
+apenas as novas participações. Assim o excedente de uma onda antiga não
+sustenta o teto. A composição usa a função de mídia existente, mantendo
+reações, notas, qualidade, audiência, retenção e segurança. Um engajamento
+já saturado por outros fatores pode continuar no teto. A projeção temporal
+lê um estado de tamanho fixo sem novas gravações. A entrada incremental
+pressupõe lotes ordenados e deduplicados. Reconstruções percorrem as fontes.
+
+Na comunidade a medição isolada usa os parâmetros de 7 e 30 dias, as
+saturações e a confiança do candidato V3. Não somar o resultado ao V3,
+pois o crescimento de interações já pode incluir comentários. No perfil
+o ensaio mede por par apenas o incremento das respostas diretas sobre
+o crédito de mídia, reduzindo-o suavemente até zero na janela canônica.
+Uma resposta de uma pessoa não renova a contribuição das demais.
+
+A validação inclui 100 mil participações simultâneas simuladas, retomada,
+moderação de foto no emulador e a projeção de resposta do perfil na fila
+experimental. Não há alteração de ranking público, migração de contadores,
+consumidor de produção ou penalidade por tempo no topo. Atividade renovada
+pode sustentar a relevância. A calibração e a integração com os fluxos
+de gravação e ordenação públicos continuam pendentes.

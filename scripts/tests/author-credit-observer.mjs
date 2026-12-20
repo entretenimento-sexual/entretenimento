@@ -132,6 +132,8 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   const collection = sessions(db, run);
   const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
     await import('../../functions/lib/discovery/private-visit-history.policy.js');
+  const { profileReplyCreditShadow } =
+    await import('../../functions/lib/scoring/profile/profile-engagement-score.js');
   const { validUid, responseEvidence, incrementalCredit } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
   const {
@@ -427,7 +429,12 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         const media = mediaAllowed && items.size <= RATING_CACHE_ITEMS
           ? Array.from(items, ([key, rating]) => ({ key, rating })) : null;
         const attempts = job?.get('attempts') ?? 0;
+        const lastReplyAt = events.reduce((at, event) => Math.max(at, event.occurredAtMs), 0) || null;
+        const mediaOnly = events.length
+          ? incrementalCredit(undefined, { owner, now }).refresh(actor, items, [], blocked)
+          : score;
         const progress = {
+          replyShadow: profileReplyCreditShadow(mediaOnly, score, lastReplyAt, now),
           scope: prior?.scope ?? recovery.scope ?? run, dueAt, idleSince, checkedAt: now,
           media, mediaDelta: !!changed, voteReads: changed ? plan.entries.length : cost.ratingReads,
           mode: !job ? 'scan' : changed ? 'incremental' : !Array.isArray(prior?.media) ? 'no-snapshot'
