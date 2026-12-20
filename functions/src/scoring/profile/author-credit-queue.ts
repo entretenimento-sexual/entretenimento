@@ -72,6 +72,9 @@ export function creditEmulatorTriggers(db: Firestore) {
       .where('paths', 'array-contains', routingKey(source)).get();
     const key = createHash('sha256').update(JSON.stringify([source, event.id])).digest('hex');
     for (const route of routes.docs) {
+      // A route is created atomically with a complete snapshot. Older
+      // revisions are already covered, even when their triggers arrive late.
+      if (revision !== null && revision < route.createTime.toMillis()) continue;
       await enqueueCredit(db, route.id, route.get('id'), key, undefined, { route: route.ref, source, revision });
     }
   });

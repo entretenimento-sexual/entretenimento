@@ -49,14 +49,26 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     assert.fail('Timed out waiting for equivalent credits');
   }
 
-  async function waitForMedia(route, actor, owner, current) {
+  async function waitForMedia(route, actor, owner, current, changed = []) {
+    const id = (await route.get()).get('id');
+    const session = sessions(db, route.id).doc(id);
+    const job = session.parent.parent.collection('pending').doc(id);
+    const revisions = await Promise.all(changed.map(async ref => ({
+      source: ref.path, revision: (await ref.get()).updateTime?.toMillis() ?? null,
+    })));
     const expected = bestCurrentCredit({ ratings: new Map([[actor, current]]), events: [] },
       new Set(), true, { owner, now: Date.now() });
     const until = Date.now() + 45000;
     let row;
     do {
-      row = (await route.get()).data();
-      if (row?.score === expected && row.media?.length === current.size &&
+      const receipts = await session.collection('receipts').get();
+      const [progress, pending] = await db.getAll(route, job);
+      row = progress.data();
+      const delivered = revisions.every(({ source, revision }) => receipts.docs.some(receipt =>
+        receipt.get('source') === source && receipt.get('revision') === revision &&
+        progress.updateTime.valueOf() >= receipt.createTime.valueOf()));
+      assert.ok(!pending.get('failed'), 'media job exhausted retries');
+      if (delivered && !pending.exists && row?.score === expected && row.media?.length === current.size &&
           row.media.every(item => current.get(item.key) === item.rating)) return row;
       await delay(150);
     } while (Date.now() < until);
@@ -71,7 +83,7 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     const saved = (await photo.get()).data();
     await photo.update({ rating: 4 });
     current.set('photo/item0', 4);
-    const single = await waitForMedia(route, actor, owner, current);
+    const single = await waitForMedia(route, actor, owner, current, [photo]);
     assert.equal(single.mediaDelta, true);
     assert.equal(single.voteReads, 1);
 
@@ -79,9 +91,9 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     await db.batch().delete(photo).update(video, { rating: 2 }).commit();
     current.delete('photo/item0');
     current.set('video/item1', 2);
-    await waitForMedia(route, actor, owner, current);
+    await waitForMedia(route, actor, owner, current, [photo, video]);
     await db.batch().create(photo, saved).update(video, { rating: 5 }).commit();
-    await waitForMedia(route, actor, owner, ratings);
+    await waitForMedia(route, actor, owner, ratings, [photo, video]);
     await expectScores(false);
   }
 
@@ -133,7 +145,7 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     const activeVote = db.doc('public_profiles/' + firstOwner + '/public_photos/item0/ratings/' + returning);
     await route.update({ failFirst: true });
     await activeVote.update({ rating: 4 });
-    const recovered = await waitForMedia(route, returning, firstOwner, new Map([['photo/item0', 4]]));
+    const recovered = await waitForMedia(route, returning, firstOwner, new Map([['photo/item0', 4]]), [activeVote]);
     assert.ok(recovered.retries > after.retries);
     assert.equal(recovered.mediaDelta, true);
     assert.equal(recovered.voteReads, 1);
