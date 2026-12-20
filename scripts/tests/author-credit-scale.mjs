@@ -76,7 +76,10 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
   }
 
   async function certifyMediaChanges() {
-    const { actor, owner, route, paths } = pairs[0];
+    // A completed block/unblock cycle provides a fresh, full reconciliation
+    // after asynchronous media settings have propagated from the seed.
+    const { actor, owner, route, paths } = pairs.find(pair =>
+      pair.actor === actors[0] && pair.owner === blocks[0].id);
     const current = new Map(ratings);
     const photo = db.doc(paths[0]);
     const video = db.doc(paths[1]);
@@ -84,7 +87,9 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     await photo.update({ rating: 4 });
     current.set('photo/item0', 4);
     const single = await waitForMedia(route, actor, owner, current, [photo]);
-    assert.equal(single.mediaDelta, true);
+    assert.equal(single.mediaDelta, true, JSON.stringify({
+      reads: single.voteReads, completed: single.completed, retries: single.retries, reason: single.mode,
+    }));
     assert.equal(single.voteReads, 1);
 
     // Both changes must survive either trigger order or a single coalesced job.
@@ -250,12 +255,12 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     assert.ok(reads < baselineReads, 'opening cost regressed');
     assert.equal(writes, 78);
     assert.equal(pairs[0].expected, 0.153);
-    await certifyMediaChanges();
     // Independent event workers must revoke only the two affected pairs.
     await Promise.all(blocks.map(ref => ref.set({ isBlocked: true })));
     await expectScores(true);
     await Promise.all(blocks.map(ref => ref.delete()));
     await expectScores(false);
+    await certifyMediaChanges();
     console.log('[SCORING-R1.6.20] PASS pair reads', JSON.stringify({
       baselineReads, reads, writes, saved: baselineReads - reads, readsPerPair: reads / pairs.length,
     }));

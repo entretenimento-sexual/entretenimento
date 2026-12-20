@@ -427,6 +427,8 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         const progress = {
           scope: prior?.scope ?? recovery.scope ?? run, dueAt, idleSince, checkedAt: now,
           media, mediaDelta: !!changed, voteReads: changed ? plan.entries.length : cost.ratingReads,
+          mode: !job ? 'scan' : changed ? 'incremental' : !Array.isArray(prior?.media) ? 'no-snapshot'
+            : prior.dueAt <= clock() ? 'expired' : !job.get('changedPaths') ? 'untracked' : 'broad',
           id: summary.id, paths, score, completed: (prior?.completed ?? 0) + (job ? 1 : 0),
           retries: (prior?.retries ?? 0) + attempts,
         };
