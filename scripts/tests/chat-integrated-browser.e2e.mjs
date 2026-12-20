@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
+import { createServer } from 'node:http';
 import { createWriteStream, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { observeVendorGlyphs, classifyGlyphEvidence, verifyBootstrapObserverControl, summarizeBootstrapRuntime } from './chat-integrated-browser-css-observation.mjs';
 import { certifyGlobalNavigation } from './chat-integrated-browser-navigation.mjs';
@@ -363,6 +364,186 @@ async function certifyNativeXhrObserver(browser) {
     result.syntheticPageErrors=pageErrors.length;
     result.transportKinds=Object.fromEntries([...network.values()].map(row=>[row.path,row.kind]));
     await context?.close();
+  }
+  return result;
+}
+
+// SCORING-R1.4.15.2.34: A/B experiment with real cross-origin loopback HTTP.
+// Unlike route.fulfill, both arms exercise actual sockets. Synthetic documents
+// never load Angular/Firebase or affect the application counters or strict gates.
+// Keep this temporary probe until WebKit navigation provenance is established.
+async function certifyWebKitNavigationTransport(browser) {
+  const result={diagnosticOnly:true,strictGateUnchanged:true,status:'INCOMPLETE',trials:[]};
+  const held=new Map();
+  let docServer, dataServer, stage='server';
+  const listen=server=>new Promise((resolve,reject)=>{
+    server.once('error',reject);
+    server.listen(0,'127.0.0.1',()=>{
+      server.removeListener('error',reject);
+      resolve('http://127.0.0.1:'+server.address().port);
+    });
+  });
+  const close=server=>new Promise(resolve=>{
+    if(!server?.listening){resolve();return;}
+    server.close(()=>resolve());
+    server.closeAllConnections();
+  });
+  try{
+    let docOrigin;
+    dataServer=createServer((req,res)=>{
+      // No credentials, real user IDs, Firebase state or external destinations.
+      if(req.method!=='GET'||req.headers.origin!==docOrigin){
+        res.writeHead(403);res.end();return;
+      }
+      const headers={'Access-Control-Allow-Origin':docOrigin,'Cache-Control':'no-store',
+        'Content-Type':'text/plain'};
+      if(req.url==='/stable'){
+        res.writeHead(200,headers);res.end('ok');return;
+      }
+      const hold=held.get(req.url);
+      if(!hold||hold.ingress){res.writeHead(404,headers);res.end();return;}
+      hold.ingress=true;
+      hold.res=res;
+      res.once('close',()=>{if(!res.writableFinished)hold.cancelled=true;});
+      if(hold.pending==='body'){
+        res.writeHead(200,headers);
+        res.flushHeaders();
+        res.write('partial');
+      }
+    });
+    const dataOrigin=await listen(dataServer);
+    docServer=createServer((req,res)=>{
+      if(!['/before','/after'].includes(req.url)){res.writeHead(404);res.end();return;}
+      res.writeHead(200,{'Content-Type':'text/html','Cache-Control':'no-store',
+        'Content-Security-Policy':"default-src 'none'; connect-src "+dataOrigin});
+      res.end('<!doctype html><title>Navigation transport control</title>');
+    });
+    docOrigin=await listen(docServer);
+    stage='trials';
+    // Alternate the execution order to reduce systematic warm-up bias.
+    for(const [scenario,pending,transport] of [
+      [1,'headers','fetch'],[2,'headers','xhr'],[3,'body','fetch'],[4,'body','xhr']
+    ]){
+      const modes=scenario%2?['native','intercepted']:['intercepted','native'];
+      for(const mode of modes){
+        const trial={scenario,pending,transport,mode,status:'INCOMPLETE',stableStatus:null,
+          ingress:false,headersObserved:false,cancelledByServer:false,routeHits:0,
+          navigationCompleted:false,pageErrors:[],nativeErrors:[],network:[]};
+        result.trials.push(trial);
+        const path='/hold-'+scenario+'-'+mode;
+        const hold={pending,ingress:false,cancelled:false,res:null};
+        held.set(path,hold);
+        const target=dataOrigin+path;
+        let context,phase='context';
+        const requests=new Map();
+        try{
+          context=await browser.newContext({serviceWorkers:'block'});
+          if(mode==='intercepted'){
+            // Match the production E2E harness: continue local requests only.
+            await context.route('**/*',route=>{
+              const url=new URL(route.request().url());
+              if(!['127.0.0.1','localhost'].includes(url.hostname))return route.abort();
+              if(url.href===target)trial.routeHits++;
+              return route.continue();
+            });
+          }
+          const page=await context.newPage();
+          page.on('pageerror',error=>{
+            const message=String(error.message);
+            // Preserve every event; only classify synthetic URL/suffix, not raw text.
+            trial.pageErrors.push({phase,target:message.includes(target)||message.includes(target.slice('http:/'.length)),
+              accessControl:/ due to access control checks\.?$/.test(message)});
+          });
+          await page.exposeBinding('__chatNavigationProbeNativeError',(source,kind)=>{
+            if(source.frame===page.mainFrame()&&['error','unhandledrejection'].includes(kind))
+              trial.nativeErrors.push({phase,kind});
+          });
+          await page.addInitScript(()=>{
+            const report=kind=>{void window.__chatNavigationProbeNativeError(kind).catch(()=>{});};
+            window.addEventListener('error',event=>{if(event instanceof ErrorEvent)report('error');},true);
+            window.addEventListener('unhandledrejection',()=>report('unhandledrejection'));
+          });
+          page.on('request',request=>{
+            if(request.url()!==target)return;
+            const row={kind:browserResourceKind(request),status:null,terminal:null,failureCategory:null};
+            requests.set(request,row);trial.network.push(row);
+          });
+          page.on('response',response=>{
+            const row=requests.get(response.request());if(row)row.status=response.status();
+          });
+          page.on('requestfinished',request=>{
+            const row=requests.get(request);if(row)row.terminal='finished';
+          });
+          page.on('requestfailed',request=>{
+            const row=requests.get(request);if(row){
+              row.terminal='failed';
+              row.failureCategory=browserTransportFailureCategory(request.failure()?.errorText);
+            }
+          });
+          phase='stable';
+          await page.goto(docOrigin+'/before',{waitUntil:'domcontentloaded',timeout:10000});
+          trial.stableStatus=await page.evaluate(({url,transport})=>{
+            if(transport==='fetch'){
+              const abort=new AbortController();
+              const timer=setTimeout(()=>abort.abort(),5000);
+              return fetch(url,{signal:abort.signal}).then(async response=>{
+                await response.text();return response.status;
+              }).finally(()=>clearTimeout(timer));
+            }
+            return new Promise(resolve=>{
+              const xhr=new XMLHttpRequest();xhr.open('GET',url);
+              xhr.timeout=5000;xhr.onloadend=()=>resolve(xhr.status);xhr.send();
+            });
+          },{url:dataOrigin+'/stable',transport});
+          assert.equal(trial.stableStatus,200,'Synthetic cross-origin control must succeed');
+          assert.equal(trial.pageErrors.length,0);
+          assert.equal(trial.nativeErrors.length,0);
+          phase='pending';
+          await page.evaluate(({url,transport})=>{
+            if(transport==='fetch'){
+              // Handle the synthetic request rejection (as an SDK would).
+              void fetch(url).then(response=>response.text()).catch(()=>{});
+            }else{
+              const xhr=new XMLHttpRequest();xhr.open('GET',url);xhr.send();
+            }
+          },{url:target,transport});
+          await until('Synthetic HTTP ingress',()=>hold.ingress,Boolean,5000);
+          trial.ingress=true;
+          if(pending==='body'){
+            await until('Synthetic response headers',()=>trial.network.some(row=>row.status===200),Boolean,5000);
+            trial.headersObserved=true;
+          }
+          phase='navigation';
+          await page.goto(docOrigin+'/after',{waitUntil:'domcontentloaded',timeout:10000});
+          assert.equal(page.url(),docOrigin+'/after');
+          trial.navigationCompleted=true;
+          // Observe cancellation before releasing the fixture. Do not wait
+          // for networkidle or force completion before document replacement.
+          await sleep(750);
+          trial.cancelledByServer=hold.cancelled;
+          trial.terminalBeforeRelease=trial.network.map(row=>({...row}));
+          assert.equal(trial.routeHits,mode==='intercepted'?1:0);
+          trial.status='OBSERVED';
+        }catch{
+          trial.failedStage=phase;
+        }finally{
+          phase='cleanup';
+          if(hold.res&&!hold.res.destroyed&&!hold.res.writableEnded){
+            if(!hold.res.headersSent)hold.res.writeHead(200,{'Access-Control-Allow-Origin':docOrigin,
+              'Content-Type':'text/plain'});
+            hold.res.end('released');
+          }
+          await context?.close().catch(()=>{trial.cleanupFailed=true;trial.status='INCOMPLETE';});
+          held.delete(path);
+        }
+      }
+    }
+    if(result.trials.length===8&&result.trials.every(trial=>trial.status==='OBSERVED'))
+      result.status='OBSERVED';
+  }catch{
+    result.failedStage=stage;
+  }finally{
+    await Promise.all([close(docServer),close(dataServer)]);
   }
   return result;
 }
@@ -2428,6 +2609,9 @@ try {
     cdpMetrics:browserEngine==='chromium'
   },null,2));
   if(browserEngine==='webkit'){
+    const transportProbe=await certifyWebKitNavigationTransport(browser);
+    writeFileSync(resolve(out,'browser-navigation-transport-ab.json'),JSON.stringify(transportProbe,null,2));
+    console.log('WebKit navigation transport A/B '+JSON.stringify(transportProbe));
     nativeXhrObserverControl=await certifyNativeXhrObserver(browser);
     writeFileSync(resolve(out,'browser-native-xhr-observer-control.json'),JSON.stringify(nativeXhrObserverControl,null,2));
     console.log('Browser native XHR observer control '+JSON.stringify(nativeXhrObserverControl));
