@@ -558,7 +558,7 @@ async function run() {
       ];
       const state = mediaSignalSnapshot(window, events, [], now);
       const fragments = Array.from({ length: MEDIA_PARTITIONS }, (_, i) =>
-        buildMediaFragment(window, i, events.filter(event => mediaPartition(event.actor) === i), [], () => ()));
+        buildMediaFragment(window, i, events.filter(event => mediaPartition(event.actor) === i), [], () => ({})));
       const refs = fragments.map(part => publicPhotoRef.collection('testSignalWindows')
         .doc(part.partition + '-' + part.windowId));
       try {
