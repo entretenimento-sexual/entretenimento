@@ -2174,3 +2174,29 @@ A população pode crescer sem um limite global de usuários definido pelo
 score. A capacidade simultânea depende da carga e dos recursos disponíveis.
 O ensaio não certifica capacidade de produção. O roteamento por caminhos
 e a reconstrução integral de um par ainda crescem com seu histórico.
+
+### R1.6.23 — Continuidade após a oitava avaliação (OBSERVE_ONLY)
+
+Esta regra substitui a exclusão por volume descrita nas etapas anteriores.
+Oito itens é o tamanho da projeção rápida do par. Não há corte de crédito
+na nona mídia. O cálculo mantém as médias por domínio, a curva e a alocação
+por participante. Uma pessoa continua com a mesma capacidade de contribuição
+independentemente do número de avaliações. A nota adicional pode mudar a
+média. A resposta comunitária continua elegível pelas regras próprias.
+A escala de 3.360 é mantida e aceita frações para médias não representáveis
+em unidades inteiras. O arredondamento final continua na curva canônica.
+
+Ao superar a capacidade da projeção, o observador de mídia guarda a indicação
+de releitura e as unidades derivadas. A partir daí consulta os votos atuais
+do par em páginas de 64, revalida mídias e publicações e volta ao caminho
+rápido quando couber. A indicação overflow descreve a capacidade do cache.
+Registros antigos com excludedUntil são revalidados na próxima reconciliação
+sem estender a exclusão. O ensaio integrado usa a mesma consulta por par.
+As cotas de leitura do diagnóstico amostral e o tamanho do lote de replay
+permanecem independentes da elegibilidade.
+
+Os testes exercitam 8, 9, 10, 257 e 10.000 itens sintéticos, bloqueio,
+autoavaliação, inversão da ordem, notas baixas e sobreposição comunitária.
+O emulador verifica a passagem de oito para nove, edição, recuperação de
+exclusão antiga e remoção. O custo da releitura integral cresce com o
+histórico do par. Esses cenários não medem usuários simultâneos.

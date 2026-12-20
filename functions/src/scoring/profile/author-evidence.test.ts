@@ -282,10 +282,14 @@ function scoreAllocations(
   return best(0, photo, video, community, movable) / 1000;
 }
 
-// R1.6.7 OBSERVE_ONLY. With at most eight items, the two domain means
-// and support conversion have denominators dividing 4 * lcm(1..8).
+// Keep the persisted scale. Larger sets can have non-integral ticks.
+// Snap only floating-point noise, leaving rounding to the canonical curve.
 const UNIT_SCALE = 3360;
-const ticks = (value: number) => Math.round(value * UNIT_SCALE);
+function ticks(value: number) {
+  const scaled = value * UNIT_SCALE;
+  const nearest = Math.round(scaled);
+  return Math.abs(scaled - nearest) < 1e-9 ? nearest : scaled;
+}
 
 type MediaTicks = { photo: number; video: number; movable: number };
 type Contributor = MediaTicks & { community: number; shared: boolean };
@@ -408,8 +412,6 @@ function groupedCredit(base: CreditSummary, probe?: SearchProbe) {
   return best / 1000;
 }
 
-export const MAX_CREDIT_MEDIA_PER_PAIR = 8;
-
 // Persist counts, not a growing list of participant IDs in the summary.
 export function incrementalCredit(
   seed?: { summary: CreditSummary; uid: string; previous?: Contributor },
@@ -457,7 +459,7 @@ export function incrementalCredit(
   function replace(uid: string, items: ReadonlyMap<string, number>, events: AuthorEvidence[], blocked = false) {
     if (seed && uid !== seed.uid) throw new Error('Wrong contributor');
     if (!validUid(uid) || events.some(event => event.actorUid !== uid)) throw new Error('Invalid snapshot');
-    const eligible = !blocked && uid !== context.owner && items.size <= MAX_CREDIT_MEDIA_PER_PAIR;
+    const eligible = !blocked && uid !== context.owner;
     const units = mediaAllocation(eligible ? items : new Map<string, number>(), true);
     const reply = eligible && collectParticipants(context.owner, events, context.now).participants.community.has(uid);
     const shared = reply && units.photos + units.videos + units.movable > 0;

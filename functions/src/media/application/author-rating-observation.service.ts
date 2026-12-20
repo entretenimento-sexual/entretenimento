@@ -126,7 +126,19 @@ async function readSnapshot(
 // An observation cohort starts empty. Store only bounded item references and
 // derived units in a server-private projection. Never trust event values.
 // Recheck the least recently checked actor too, so quiet actors rotate out.
-const MAX_ACTOR_ITEMS = 8;
+export const RATING_CACHE_ITEMS = 8;
+
+// The cache size controls storage only. Larger pairs and legacy exclusions
+// are rebuilt from the same scoped canonical votes used by the simulator.
+export function authorRatingPairQuery(db: Firestore, owner: string, actor: string, from: number) {
+  const prefix = 'public_profiles/' + owner;
+  return db.collectionGroup('ratings').where('uid', '==', actor).where('createdAt', '>=', from)
+    .where('__name__', '>=', db.doc(prefix)).where('__name__', '<', db.doc(prefix + '!'));
+}
+
+function cacheKeys(keys: string[]) {
+  return keys.length > RATING_CACHE_ITEMS ? { rescan: true } : { keys };
+}
 
 export const RATING_REPLAY_BATCH = 8;
 export type RatingReplay = RatingChange | { actorUid: string };
@@ -247,33 +259,41 @@ export async function reconcileAuthorRatings(
       if (!validId(uid) || uid === ownerUid) throw new Error('Invalid observer key');
       photos -= previous.photos ?? 0;
       videos -= previous.videos ?? 0;
-      const touched = requested.has(uid);
-      if (previous.excludedUntil > now) {
-        const excluded = await tx.get(db.collection('users').doc(uid));
-        reads++;
-        if (!excluded.exists) {
-          updates.set(uid, null);
-          continue;
-        }
-        overflow = true;
-        updates.set(uid, {
-          checkedAt, excludedUntil: touched && !replay ? now + AUTHOR_RATING_WINDOW_MS : previous.excludedUntil,
-        });
-        continue;
-      }
       const keys = new Set<string>(previous.keys ?? []);
       for (const key of requested.get(uid) ?? []) keys.add(key);
+      if (previous.rescan || previous.excludedUntil || keys.size > RATING_CACHE_ITEMS) {
+        keys.clear();
+        const query = authorRatingPairQuery(db, ownerUid, uid, now - AUTHOR_RATING_WINDOW_MS)
+          .orderBy('createdAt').orderBy('__name__');
+        let page = query;
+        for (;;) {
+          const votes = await tx.get(page.limit(64));
+          reads += votes.size;
+          for (const vote of votes.docs) {
+            const [root, owner, collection, id, child, voter, extra] = vote.ref.path.split('/');
+            if (extra || root !== 'public_profiles' || owner !== ownerUid || child !== 'ratings' ||
+                voter !== uid || !validId(id)) continue;
+            if (collection === 'public_photos') keys.add('photo/' + id);
+            if (collection === 'public_videos') keys.add('video/' + id);
+          }
+          if (votes.size < 64) break;
+          page = query.startAfter(votes.docs[votes.size - 1]);
+        }
+      }
       if (!keys.size) {
         updates.set(uid, null);
         continue;
       }
-      if (keys.size > MAX_ACTOR_ITEMS + events.length) throw new Error('Invalid observer size');
       plans.set(uid, buildAuthorRatingPlan(db, ownerUid, uid, keys, refs));
     }
     // Shared publication and media documents are read once per transaction.
     const data = new Map<string, Data | undefined>();
     if (refs.size) {
-      for (const doc of await tx.getAll(...refs.values())) data.set(doc.ref.path, doc.data());
+      const documents = [...refs.values()];
+      for (let i = 0; i < documents.length; i += 256) {
+        const batch = await tx.getAll(...documents.slice(i, i + 256));
+        for (const doc of batch) data.set(doc.ref.path, doc.data());
+      }
       reads += refs.size;
     }
     for (const [uid, plan] of plans) {
@@ -283,12 +303,7 @@ export async function reconcileAuthorRatings(
         continue;
       }
       const { retained, items } = resolveAuthorRatingItems(ownerUid, uid, plan, data, now);
-      if (retained.length > MAX_ACTOR_ITEMS) {
-        // Never treat an arbitrary prefix as this actor's full opinion.
-        overflow = true;
-        updates.set(uid, { checkedAt, excludedUntil: now + AUTHOR_RATING_WINDOW_MS });
-        continue;
-      }
+      if (retained.length > RATING_CACHE_ITEMS) overflow = true;
       const units = authorRatingUnits(items);
       photos += units.photos;
       videos += units.videos;
@@ -296,7 +311,7 @@ export async function reconcileAuthorRatings(
       if (replay && retained.length && uid !== oldest.docs[0]?.id &&
           previous?.photos === units.photos && previous?.videos === units.videos &&
           JSON.stringify(previous?.keys) === JSON.stringify(retained)) continue;
-      updates.set(uid, retained.length ? { keys: retained, checkedAt, ...units } : null);
+      updates.set(uid, retained.length ? { ...cacheKeys(retained), checkedAt, ...units } : null);
     }
     for (const [uid, state] of updates) {
       if (state) tx.set(actors.doc(uid), state);
@@ -361,7 +376,6 @@ export async function repairAuthorRatings(db: Firestore, ownerUid: string) {
       return summary.exists || previous.size ? 'purged' : 'empty';
     }
     if (previous.size > MAX_VOTES) return 'actor_limit';
-    if ([...rows.values()].some(items => items.size > MAX_ACTOR_ITEMS)) return 'actor_item_limit';
     const existing = new Map(previous.docs.map(doc => [doc.id, doc]));
     let photos = 0;
     let videos = 0;
@@ -376,8 +390,9 @@ export async function repairAuthorRatings(db: Firestore, ownerUid: string) {
       const keys = [...items.keys()].sort();
       if (before && !before.excludedUntil && Number.isSafeInteger(before.checkedAt) &&
           before.photos === units.photos && before.videos === units.videos &&
-          Array.isArray(before.keys) && JSON.stringify([...before.keys].sort()) === JSON.stringify(keys)) continue;
-      tx.set(actors.doc(uid), { keys, checkedAt, ...units });
+          (keys.length > RATING_CACHE_ITEMS ? before.rescan === true :
+            Array.isArray(before.keys) && JSON.stringify([...before.keys].sort()) === JSON.stringify(keys))) continue;
+      tx.set(actors.doc(uid), { ...cacheKeys(keys), checkedAt, ...units });
       changed = true;
     }
     for (const doc of existing.values()) tx.delete(doc.ref);

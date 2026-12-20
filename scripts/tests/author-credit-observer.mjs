@@ -132,9 +132,12 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   const collection = sessions(db, run);
   const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
     await import('../../functions/lib/discovery/private-visit-history.policy.js');
-  const { validUid, responseEvidence, incrementalCredit, MAX_CREDIT_MEDIA_PER_PAIR } =
+  const { validUid, responseEvidence, incrementalCredit } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
-  const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible, AUTHOR_RATING_WINDOW_MS } =
+  const {
+    buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible, AUTHOR_RATING_WINDOW_MS,
+    RATING_CACHE_ITEMS, authorRatingPairQuery,
+  } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
   const { assertPublicMediaConsumptionAccessData } =
     await import('../../functions/lib/media/application/public-media-consumption-access.policy.js');
@@ -421,7 +424,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
         }
         const paths = [...dependencies, 'votes/' + owner + '/' + actor, 'feed/' + actor];
         // Keep the existing scoring policy. Larger snapshots always rebuild.
-        const media = mediaAllowed && items.size <= MAX_CREDIT_MEDIA_PER_PAIR
+        const media = mediaAllowed && items.size <= RATING_CACHE_ITEMS
           ? Array.from(items, ([key, rating]) => ({ key, rating })) : null;
         const attempts = job?.get('attempts') ?? 0;
         const progress = {
@@ -486,13 +489,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   }
 
   const queries = creditQueries(db, actor, since, clock(), AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
-  // R1.6.20. Discovery scans the participant once. Pair calculations read
-  // canonical ratings only under this profile. Firestore compares path
-  // segments, and '!' sorts before every permitted UID suffix, including '-'.
-  const prefix = 'public_profiles/' + owner;
-  queries.set('ratings', queries.get('ratings')
-    .where('__name__', '>=', db.doc(prefix))
-    .where('__name__', '<', db.doc(prefix + '!')));
+  queries.set('ratings', authorRatingPairQuery(db, owner, actor, Math.max(since, clock() - AUTHOR_RATING_WINDOW_MS)));
   if (once) {
     await recompute();
     return { ...(!recovery.id ? { id: summary.id } : {}), score: latest.score, closed: !!latest.closed, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };

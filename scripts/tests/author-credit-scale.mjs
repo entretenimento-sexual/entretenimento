@@ -5,7 +5,35 @@ import { setTimeout as delay } from 'node:timers/promises';
 import { startCreditLifecycle } from './author-credit-lifecycle.mjs';
 import { readCreditBatch, readCreditSource, sessions } from './author-credit-observer.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { bestCurrentCredit } from '../../functions/lib/scoring/profile/author-evidence.test.js';
+import { calculateAuthorRatingCredit } from '../../functions/lib/scoring/profile/author-rating-credit.policy.js';
+import { reconcileAuthorRatings, RATING_CACHE_ITEMS } from '../../functions/lib/media/application/author-rating-observation.service.js';
+import { bestCurrentCredit, incrementalCredit, now, owner as testOwner, responseEvidence, thread } from '../../functions/lib/scoring/profile/author-evidence.test.js';
+
+function certifyParticipantWeight() {
+  const actor = 'peer';
+  const replies = responseEvidence(thread('comment', actor), testOwner, now);
+  assert.equal(replies.length, 1);
+  const state = incrementalCredit();
+  const scores = [];
+  for (const size of [8, 9, 10, 257, 10000]) {
+    const items = new Map(Array.from({ length: size }, (_, i) => [(i % 2 ? 'photo/' : 'video/') + i, 5]));
+    const score = state.refresh(actor, items, replies);
+    scores.push(score);
+    assert.equal(score, bestCurrentCredit({ ratings: new Map([[actor, items]]), events: replies }, new Set(), true));
+    assert.equal(score, 0.156);
+    assert.equal(state.refresh(actor, items, [], true), 0);
+    assert.equal(state.refresh(actor, items, []), 0.153);
+    const negative = new Map([...items.keys()].map(key => [key, 1]));
+    assert.equal(state.refresh(actor, negative, replies), 0.14);
+    assert.equal(state.refresh(actor, negative, []), 0);
+    items.set('video/0', 1);
+    const expected = bestCurrentCredit({ ratings: new Map([[actor, items]]), events: replies }, new Set(), true);
+    assert.equal(state.refresh(actor, items, replies), expected);
+    assert.equal(state.refresh(actor, new Map([...items].reverse()), replies), expected);
+  }
+  assert.equal(incrementalCredit().refresh(testOwner, new Map([['photo/self', 5]]), []), 0);
+  return scores;
+}
 
 export async function certifyCreditScale(db, eligibleUserDocument) {
   const scope = randomUUID();
@@ -68,8 +96,13 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
         receipt.get('source') === source && receipt.get('revision') === revision &&
         progress.updateTime.valueOf() >= receipt.createTime.valueOf()));
       assert.ok(!pending.get('failed'), 'media job exhausted retries');
-      if (delivered && !pending.exists && row?.score === expected && row.media?.length === current.size &&
-          row.media.every(item => current.get(item.key) === item.rating)) return row;
+      const matches = current.size > RATING_CACHE_ITEMS
+        ? row?.media === null && [...current.keys()].every(key => {
+          const [kind, item] = key.split('/');
+          return row.paths.includes('public_profiles/' + owner + '/public_' + kind + 's/' + item + '/ratings/' + actor);
+        })
+        : row?.media?.length === current.size && row.media.every(item => current.get(item.key) === item.rating);
+      if (delivered && !pending.exists && row?.score === expected && matches) return row;
       await delay(150);
     } while (Date.now() < until);
     assert.fail('Credit diverged from full recomputation: ' + JSON.stringify({ expected, actual: row?.score }));
@@ -100,6 +133,67 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     await db.batch().create(photo, saved).update(video, { rating: 5 }).commit();
     await waitForMedia(route, actor, owner, ratings, [photo, video]);
     await expectScores(false);
+  }
+
+  async function certifyNinthVote() {
+    const { actor, owner, route } = pairs.find(pair => pair.actor === actors[0] && pair.owner === authors[2]);
+    const rollup = track('users/' + owner + '/author_rating_observations/v1');
+    const contribution = track(rollup.path + '/contributors/' + actor);
+    const current = new Map(ratings);
+    const events = media.map((kind, i) => ({ kind, actorUid: actor, itemId: 'item' + i }));
+    const batch = db.batch();
+    let ninth;
+    for (let i = 5; i <= 8; i++) {
+      const kind = i % 2 ? 'photo' : 'video';
+      const id = 'item' + i;
+      const common = {
+        ownerUid: owner, assetVersion: since, visibility: 'PUBLIC', moderationStatus: 'APPROVED',
+        ...(kind === 'photo' ? { reactionsEnabled: true } : { ratingsEnabled: true }),
+      };
+      const path = 'public_profiles/' + owner + '/public_' + kind + 's/' + id;
+      batch.create(track('users/' + owner + '/' + kind + '_publications/' + id),
+        { ...common, [kind + 'Id']: id, isPublished: true });
+      batch.create(track(path), { ...common, id, mediaType: kind.toUpperCase(), publishedAt: since });
+      const vote = track(path + '/ratings/' + actor);
+      if (i === 8) {
+        ninth = vote;
+        continue;
+      }
+      batch.create(vote, { uid: actor, rating: 5, assetVersion: since, createdAt: since });
+      current.set(kind + '/' + id, 5);
+      events.push({ kind, actorUid: actor, itemId: id });
+    }
+    await batch.commit();
+    await waitForMedia(route, actor, owner, current);
+    const eight = await reconcileAuthorRatings(db, owner, events);
+    assert.equal(eight.sampleCredit, 0.153);
+    const change = { actorUid: actor, kind: 'video', itemId: 'item8' };
+    await ninth.create({ uid: actor, rating: 5, assetVersion: since, createdAt: since });
+    current.set('video/item8', 5);
+    const nine = await reconcileAuthorRatings(db, owner, change);
+    assert.equal(nine.sampleCredit, eight.sampleCredit);
+    assert.equal((await contribution.get()).get('rescan'), true);
+    await waitForMedia(route, actor, owner, current, [ninth]);
+    await ninth.update({ rating: 1 });
+    current.set('video/item8', 1);
+    const revised = await reconcileAuthorRatings(db, owner, change);
+    assert.equal(revised.sampleCredit, calculateAuthorRatingCredit(new Map([[actor, current]])));
+    assert.ok(revised.sampleCredit > 0 && revised.sampleCredit < nine.sampleCredit);
+    await waitForMedia(route, actor, owner, current, [ninth]);
+
+    // An older exclusion did not retain keys. Recover the real votes on rotation.
+    await db.batch().set(rollup, { photos: 0, videos: 0, checkedAt: since })
+      .set(contribution, { excludedUntil: Date.now() + 60000, checkedAt: since }).commit();
+    assert.equal((await reconcileAuthorRatings(db, owner)).sampleCredit, revised.sampleCredit);
+    await ninth.delete();
+    current.delete('video/item8');
+    assert.equal((await reconcileAuthorRatings(db, owner, change)).sampleCredit, eight.sampleCredit);
+    assert.equal((await contribution.get()).get('keys').length, 8);
+    await waitForMedia(route, actor, owner, current, [ninth]);
+    console.log('[SCORING-R1.6.23] PASS ninth vote and community continuity', JSON.stringify({
+      eight: eight.sampleCredit, nine: nine.sampleCredit, revised: revised.sampleCredit,
+      community: certifyParticipantWeight(),
+    }));
   }
 
   async function certifyContinuation() {
@@ -268,6 +362,7 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
       authors: authors.length, actors: actors.length, votes: 130, pairs: pairs.length, score: pairs[0].expected,
       elapsedMs, cpuMs: Math.round((used.user + used.system) / 1000), rssDelta, stats,
     }));
+    await certifyNinthVote();
     await certifyContinuation();
   } finally {
     await Promise.allSettled(workers.map(worker => worker.stop()));
