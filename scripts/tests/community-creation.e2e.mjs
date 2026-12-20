@@ -315,13 +315,16 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await route.create({ id: initial.id, paths: sources.map(ref => ref.path) });
   }
 
-  async function waitForDelivery(ref, revision) {
+  async function waitForDelivery(ref) {
+    const revision = (await ref.get()).updateTime?.toMillis() ?? null;
     const prior = deliveries.get(ref.path) ?? 0;
     const until = Date.now() + 45000;
     while (Date.now() < until) {
       const receipts = await session.collection('receipts').where('source', '==', ref.path).get();
-      if (receipts.size > prior &&
-          (revision === undefined || receipts.docs.some(doc => doc.get('revision') === revision))) {
+      // Delayed events from setup may have already been consumed for another
+      // source. Only accept the current revision and an outstanding job.
+      if (receipts.size > prior && receipts.docs.some(doc => doc.get('revision') === revision) &&
+          (await root.collection('pending').doc(session.id).get()).exists) {
         deliveries.set(ref.path, receipts.size);
         return;
       }
@@ -342,7 +345,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     // syncPublishedVideoSettings projects the change asynchronously. Both
     // documents must converge before the vote can become eligible again.
     await waitForCommunityActivity(video, data => data.ratingsEnabled === enabled, 'video ratings projection');
-    await waitForDelivery(video, (await video.get()).updateTime.toMillis());
+    await waitForDelivery(video);
   }
 
   async function stopProducers() {
