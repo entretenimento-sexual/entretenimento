@@ -24,7 +24,9 @@ function add(rows: Map<number, number>, at: number, value = 1) {
   rows.set(at, (rows.get(at) ?? 0) + value);
 }
 
-export function collectMediaActivity(owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number) {
+export function collectMediaActivity(
+  owner: string, targets: ReadonlySet<string>, events: readonly ActivityEvidence[], now: number
+) {
   if (!owner || !Number.isSafeInteger(now) || now <= 0) throw new Error('Invalid activity scope');
   const seen = new Map<string, ActivityEvidence>();
   const best = new Map<string, ActivityEvidence>();
