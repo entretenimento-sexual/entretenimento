@@ -2003,3 +2003,23 @@ recuperação e bloqueio bilateral. A sessão vem da etapa anterior. O
 consumidor é invocado pelo teste. A manutenção por vencimento da R1.6.14
 continua independente. Não há gatilhos implantados, migração dos produtores
 reais, alteração de pesos ou efeito no ranking público.
+
+### R1.6.16 — Produtores Firestore no emulador (OBSERVE_ONLY)
+
+No projeto demo de mídia, gatilhos de escrita recebem mudanças de notas
+e publicações de fotos e vídeos, membros, posts, comentários, respostas
+aninhadas e bloqueios. A sessão de teste registra caminhos de interesse
+antes das mutações. Cada entrega consulta as rotas pelo caminho exato e
+revalida a rota na transação para não recriar uma sessão encerrada.
+O recibo identifica caminho e evento, sem armazenar a nota ou o conteúdo.
+A gravação de origem precede o gatilho. Apenas o recibo e a pendência
+são atômicos entre si nessa modalidade. A manutenção da R1.6.14 permanece
+necessária para reconciliar entregas perdidas.
+
+Uma sessão independente começa por leitura única e não abre assinaturas.
+O teste usa os callables de avaliação e moderação e escritas locais de
+controle. Ele aguarda recibos por origem e aciona o consumidor da fila.
+O recálculo lê o estado vigente, sem somar novamente os eventos.
+Os testes de concorrência e falha da R1.6.15 mantêm o produtor transacional.
+O cadastro de rotas e o acionamento do consumidor ainda pertencem ao ensaio.
+Não há implantação, mudança de pesos ou publicação no ranking.

@@ -39,22 +39,9 @@ export async function maintainAuthorCredits(db, run, now = Date.now()) {
 // R1.6.15. A producer stages its source mutation and invalidation together.
 // Event IDs are stable across retries. Only the latest invalidation needs work.
 export async function publishCreditEvent(db, run, id, eventId, stage) {
-  if (![id, eventId].every(key => typeof key === 'string' && /^[a-z0-9-]{1,64}$/i.test(key))) {
-    throw new Error('Invalid credit event');
-  }
-  const session = sessions(db, run).doc(id);
-  const receipt = session.collection('receipts').doc(eventId);
-  const job = session.parent.parent.collection('pending').doc(id);
-  return db.runTransaction(async tx => {
-    if ((await tx.get(receipt)).exists) return false;
-    const scope = (await tx.get(session)).data();
-    if (!scope) throw new Error('Missing credit session');
-    const { owner, actor, since } = scope;
-    await stage(tx);
-    tx.create(receipt, { accepted: true });
-    tx.set(job, { owner, actor, since, eventId, attempts: 0, availableAt: 0 });
-    return true;
-  });
+  sessions(db, run);
+  const { enqueueCredit } = await import('../../functions/lib/scoring/profile/author-credit-queue.js');
+  return enqueueCredit(db, run, id, eventId, stage);
 }
 
 export async function drainCreditQueue(db, run, now = Date.now(), beforeCommit) {
@@ -257,7 +244,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       if (aggregate && (aggregate.owner !== owner || aggregate.actor !== actor || aggregate.since !== since)) {
         throw new Error('Invalid credit session');
       }
-      if (once && !job && aggregate.dueAt > now) return { writes: 0, skipped: true };
+      if (once && !job && aggregate?.dueAt > now) return { writes: 0, skipped: true };
       const allowed = eligible(data.get(user), owner) && eligible(data.get(plan.account), actor);
       const blocked = isBilateralBlockActive({
         actorBlock: data.get(plan.outgoing), targetBlock: data.get(plan.incoming),
@@ -338,7 +325,7 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
   }
   if (once) {
     await recompute();
-    return { score: latest.score, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };
+    return { ...(!recovery.id ? { id: summary.id } : {}), score: latest.score, dueAt: latest.dueAt, skipped: !!latest.skipped, ...cost };
   }
 
   const ready = new Set();

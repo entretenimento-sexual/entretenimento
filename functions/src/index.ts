@@ -1,4 +1,6 @@
 // functions/src/index.ts
+import { db } from './firebaseApp';
+import { creditEmulatorTriggers } from './scoring/profile/author-credit-queue';
 import { onUserCreate } from './auth/onUserCreate';
 import { recoverRegistrationSeed } from './auth/recoverRegistrationSeed';
 import {
@@ -73,3 +75,8 @@ export {
 export { getAdminUsersPage } from './admin-users/get-admin-users-page.handler';
 export { getAdminUserOverview } from './admin-users/get-admin-user-overview.handler';
 export { getAdminUserDetail } from './admin-users/get-admin-user-detail.handler';
+
+// R1.6.16. Register only when discovering the local media demo project.
+if (process.env.GCLOUD_PROJECT === 'demo-entretenimento-media-e2e') {
+  Object.assign(exports, creditEmulatorTriggers(db));
+}
