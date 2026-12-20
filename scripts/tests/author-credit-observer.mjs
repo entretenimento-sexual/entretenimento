@@ -86,20 +86,31 @@ async function processCreditJob(db, run, job, now, beforeCommit) {
 
 export const CREDIT_SCAN_MS = 15 * 60_000;
 
-// R1.6.19. A page boundary is not a credit boundary. The document cursor
-// includes the full path so equal timestamps cannot hide the next vote.
-export async function readCreditSource(query, read) {
-  const ordered = query.orderBy('createdAt');
-  const docs = [];
-  let page = ordered;
+// R1.6.21. A cursor is a tuple, never an offset or a lookup of the last
+// document: that document may disappear while a scheduler is offline.
+export async function readCreditBatch(query, read, cursor = null) {
+  const ordered = query.orderBy('createdAt').orderBy('__name__');
+  let page = cursor ? ordered.startAfter(cursor.createdAt, query.firestore.doc(cursor.path)) : ordered;
+  const rows = [];
   for (let i = 0; i < 4; i++) {
-    const size = i === 3 ? 65 : 64;
-    const snapshot = await read(page.limit(size));
-    if (snapshot.size === 65) throw new Error('Credit source budget exceeded');
-    docs.push(...snapshot.docs);
-    if (snapshot.size < size) break;
+    const snapshot = await read(page.limit(64));
+    rows.push(...snapshot.docs);
+    if (snapshot.size < 64) return { rows, next: null };
     page = ordered.startAfter(snapshot.docs.at(-1));
   }
+  const last = rows.at(-1);
+  return { rows, next: { createdAt: last.get('createdAt'), path: last.ref.path } };
+}
+
+// One consistent transaction for a pair. Never publish the score of a prefix.
+export async function readCreditSource(query, read) {
+  const docs = [];
+  let cursor = null;
+  do {
+    const { rows, next } = await readCreditBatch(query, read, cursor);
+    docs.push(...rows);
+    cursor = next;
+  } while (cursor);
   return docs;
 }
 
@@ -290,8 +301,11 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
       const { refs, user, profile, plan, candidates } = live ?? buildPlan();
       // One-shot recovery already read the candidate documents in this transaction.
       const required = [...refs.values()].filter(ref => !once || !sources.has(ref.path));
-      if (bounded && required.length > 256) throw new Error('Credit dependency budget exceeded');
-      const docs = await tx.getAll(...required, summary, contributor);
+      const refsToRead = [...required, summary, contributor];
+      const docs = [];
+      for (let i = 0; i < refsToRead.length; i += 256) {
+        docs.push(...await tx.getAll(...refsToRead.slice(i, i + 256)));
+      }
       cost.transactions++;
       cost.reads += docs.length;
       const data = new Map(docs.map(doc => [doc.ref.path, doc.data()]));

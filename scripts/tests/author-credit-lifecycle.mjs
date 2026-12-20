@@ -1,6 +1,6 @@
 // R1.6.18. Emulator only. One scheduler owns a participant's observation window.
 import { createHash } from 'node:crypto';
-import { CREDIT_SCAN_MS, creditQueries, observeAuthorCredit, readCreditSource, sessions } from './author-credit-observer.mjs';
+import { CREDIT_SCAN_MS, creditQueries, observeAuthorCredit, readCreditBatch, sessions } from './author-credit-observer.mjs';
 
 export async function startCreditLifecycle(db, actor, since, scope, options = {}) {
   sessions(db, scope); // Enforce the same local project and emulator guard before any read.
@@ -25,7 +25,13 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
     work.ratingReads += result.ratingReads;
     work.writes += result.writes;
   }
+  const checkpoint = db.collection('scoring_emulator_scans').doc(partition);
+  let savedScan = await checkpoint.get();
+  work.routeReads++;
+  let stagedScan;
   let discoverAt = 0;
+  stats.resumed = savedScan.exists;
+  stats.checkpointWrites = 0;
   let timer;
   let running;
   let failure;
@@ -36,9 +42,14 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
   async function discover(now) {
     const targets = new Set();
     const owners = new Set();
-    const queries = creditQueries(db, actor, since, now, AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
+    const previous = savedScan.data();
+    const startedAt = previous?.startedAt ?? now;
+    const remaining = {};
+    const queries = creditQueries(db, actor, since, startedAt, AUTHOR_RATING_WINDOW_MS, PRIVATE_VISIT_HISTORY_MAX_AGE_MS);
     for (const [kind, query] of queries) {
-      const rows = await readCreditSource(query, page => page.get());
+      if (previous && !previous.remaining[kind]) continue;
+      const { rows, next } = await readCreditBatch(query, page => page.get(), previous?.remaining[kind]);
+      if (next) remaining[kind] = next;
       stats.discoveryReads += rows.length;
       for (const doc of rows) {
         if (kind === 'ratings') {
@@ -57,12 +68,37 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
       }
     }
     if (targets.size) {
-      const docs = await db.getAll(...Array.from(targets, path => db.doc(path)));
-      stats.discoveryReads += docs.length;
-      for (const doc of docs) if (doc.exists) owners.add(doc.get('actorUid'));
+      const refs = Array.from(targets, path => db.doc(path));
+      for (let i = 0; i < refs.length; i += 256) {
+        const docs = await db.getAll(...refs.slice(i, i + 256));
+        stats.discoveryReads += docs.length;
+        for (const doc of docs) if (doc.exists) owners.add(doc.get('actorUid'));
+      }
     }
     for (const owner of owners) if (validUid(owner) && owner !== actor) candidates.add(owner);
-    discoverAt = now + CREDIT_SCAN_MS;
+    stagedScan = { startedAt, remaining };
+  }
+
+  // Advance only after all recipients in the slice were processed. A crash
+  // before this commit replays a slice against idempotent, stable route IDs.
+  async function finishSlice(now) {
+    const more = Object.keys(stagedScan.remaining).length > 0;
+    if (more || savedScan.exists) {
+      const changed = await db.runTransaction(async tx => {
+        const current = await tx.get(checkpoint);
+        work.routeReads++;
+        if (current.exists !== savedScan.exists ||
+            (current.exists && !current.updateTime.isEqual(savedScan.updateTime))) return false;
+        if (more) tx.set(checkpoint, stagedScan);
+        else tx.delete(checkpoint);
+        return true;
+      });
+      if (changed) stats.checkpointWrites++;
+      savedScan = await checkpoint.get();
+      work.routeReads++;
+    }
+    discoverAt = savedScan.exists ? 0 : now + CREDIT_SCAN_MS;
+    stagedScan = undefined;
   }
 
   async function tick() {
@@ -96,6 +132,7 @@ export async function startCreditLifecycle(db, actor, since, scope, options = {}
       }
       candidates.delete(owner);
     }
+    if (stagedScan && !candidates.size) await finishSlice(now);
   }
 
   function schedule() {

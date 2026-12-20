@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startCreditLifecycle } from './author-credit-lifecycle.mjs';
-import { readCreditSource, sessions } from './author-credit-observer.mjs';
+import { readCreditBatch, readCreditSource, sessions } from './author-credit-observer.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { bestCurrentCredit } from '../../functions/lib/scoring/profile/author-evidence.test.js';
 
@@ -14,7 +14,8 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
   // A prefix match must never pull a neighbouring author's votes.
   authors[1] = authors[0] + '-peer';
   const actors = [randomUUID(), randomUUID()];
-  const all = [...authors, ...actors];
+  const returning = randomUUID();
+  const all = [...authors, ...actors, returning];
   const fixture = new Map();
   const workers = [];
   const pairs = [];
@@ -48,16 +49,71 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
     assert.fail('Timed out waiting for equivalent credits');
   }
 
+  async function certifyContinuation() {
+    // The first 256 votes reference removed assets. Only the last two votes
+    // have live publications, one for each author, with the same timestamp.
+    const [firstOwner, lastOwner] = authors;
+    const votes = db.batch();
+    const vote = (owner, id) => {
+      const ref = track('public_profiles/' + owner + '/public_photos/' + id + '/ratings/' + returning);
+      votes.create(ref, { uid: returning, rating: 5, assetVersion: since, createdAt: since });
+    };
+    for (let i = 0; i < 256; i++) vote(firstOwner, 'gone' + String(i).padStart(3, '0'));
+    vote(firstOwner, 'item0');
+    vote(lastOwner, 'item0');
+    await votes.commit();
+
+    const launch = async () => {
+      const worker = await startCreditLifecycle(db, returning, since, scope);
+      workers.push(worker);
+      return worker;
+    };
+    const expected = owner => bestCurrentCredit({
+      ratings: new Map([[returning, new Map([['photo/item0', 5]])]]), events: [],
+    }, new Set(), true, { owner, now: Date.now() });
+    const first = await launch();
+    const initial = await first.stop();
+    assert.equal(initial.discoveryReads, 256);
+    assert.equal(initial.checkpointWrites, 1);
+    assert.equal(initial.opened, 1);
+    const before = (await first.routeFor(firstOwner).get()).data();
+    assert.ok(before.score > 0);
+    assert.equal(before.score, expected(firstOwner), 'vote 257 must count on the first complete pair calculation');
+    assert.equal((await first.routeFor(lastOwner).get()).exists, false);
+
+    const second = await launch();
+    const resumed = await second.stop();
+    assert.equal(resumed.resumed, true);
+    assert.equal(resumed.discoveryReads, 2, 'do not reread the first discovery slice');
+    assert.equal(resumed.opened, 1);
+    assert.equal(resumed.checkpointWrites, 1);
+    const after = (await second.routeFor(firstOwner).get()).data();
+    assert.equal(after.id, before.id);
+    assert.equal(after.score, before.score);
+    const tail = (await second.routeFor(lastOwner).get()).data();
+    assert.equal(tail.score, expected(lastOwner));
+    assert.equal(tail.score, before.score);
+    console.log('[SCORING-R1.6.21] PASS continuation', JSON.stringify({
+      before: initial.discoveryReads, after: resumed.discoveryReads, scores: [after.score, tail.score],
+      firstPairVotes: initial.ratingReads, checkpointWrites: initial.checkpointWrites + resumed.checkpointWrites,
+    }));
+  }
+
   try {
-    // Isolate cursor tie handling and the hard stop from media triggers.
+    // All records tie, including the two on opposite sides of a slice.
     const boundary = db.batch();
-    for (let i = 0; i < 257; i++) boundary.create(probes.doc(), { createdAt: Math.floor(i / 64) });
+    for (let i = 0; i < 257; i++) boundary.create(probes.doc(), { createdAt: since });
     await boundary.commit();
     try {
       const read = page => page.get();
-      const full = await readCreditSource(probes.where('createdAt', '<', 4), read);
-      assert.equal(new Set(full.map(doc => doc.id)).size, 256);
-      await assert.rejects(readCreditSource(probes, read), /Credit source budget exceeded/);
+      const full = await readCreditSource(probes, read);
+      assert.equal(new Set(full.map(doc => doc.id)).size, 257);
+      const first = await readCreditBatch(probes, read);
+      assert.equal(first.rows.length, 256);
+      await first.rows.at(-1).ref.delete();
+      const last = await readCreditBatch(probes, read, first.next);
+      assert.equal(last.next, null);
+      assert.deepEqual(last.rows.map(doc => doc.id), [full.at(-1).id]);
     } finally {
       const cleanup = db.batch();
       for (const doc of (await probes.get()).docs) cleanup.delete(doc.ref);
@@ -144,6 +200,7 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
       authors: authors.length, actors: actors.length, votes: 130, pairs: pairs.length, score: pairs[0].expected,
       elapsedMs, cpuMs: Math.round((used.user + used.system) / 1000), rssDelta, stats,
     }));
+    await certifyContinuation();
   } finally {
     await Promise.allSettled(workers.map(worker => worker.stop()));
     // Remove routes first to fence off late deliveries before deleting sources.
@@ -161,8 +218,11 @@ export async function certifyCreditScale(db, eligibleUserDocument) {
         await cleanup.commit();
       }
     }
-    const cleanup = db.batch();
-    for (const ref of fixture.values()) cleanup.delete(ref);
-    await cleanup.commit();
+    const refs = [...fixture.values()];
+    for (let i = 0; i < refs.length; i += 400) {
+      const cleanup = db.batch();
+      for (const ref of refs.slice(i, i + 400)) cleanup.delete(ref);
+      await cleanup.commit();
+    }
   }
 }

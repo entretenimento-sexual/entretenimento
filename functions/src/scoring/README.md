@@ -2116,3 +2116,29 @@ na abertura e redução frente às 2.314 leituras de e7f2a6a0. A contagem
 de votos já integra as leituras da transação. A comparação mede documentos
 no emulador, sem medir entradas de índice, faturamento ou requisitos de
 índices em produção. Os limites de descoberta e de referências permanecem.
+
+### R1.6.21 — Continuidade da descoberta no emulador
+
+A descoberta lê até quatro páginas de 64 registros por origem em cada
+passagem. O cursor persistido contém a data e o caminho completo do último
+documento, a janela inicial e as origens restantes. O identificador da
+partição separa execução, participante e início da janela. O agendador
+só avança depois de tratar os candidatos do lote. Em caso de interrupção
+antes da confirmação, a repetição reutiliza as rotas dos pares já abertos.
+Uma transação compara a versão do cursor antes de avançar ou removê-lo.
+Um lote cheio pode exigir uma consulta vazia para confirmar o fim.
+
+Cada par continua sendo recalculado em uma transação sobre as fontes
+atuais. As páginas de votos e índices e os lotes de até 256 referências
+são lidos antes da gravação do crédito. Não há soma de pontuações parciais.
+A retomada persistente é da descoberta. Uma transação de par interrompida
+é refeita por inteiro. Tempo, memória e tamanho do documento de rota ainda
+limitam pares muito grandes. Alterações anteriores ao cursor são revistas
+na próxima varredura periódica.
+
+A certificação verifica datas empatadas, remoção do documento do cursor,
+258 avaliações, retomada após o primeiro lote e equivalência do crédito
+dos dois autores com o cálculo completo. As 256 primeiras avaliações
+apontam para mídias ausentes. As métricas de leitura de rotas incluem a
+consulta inicial de retomada. Escritas de cursor são contadas separadamente.
+O cenário anterior de 130 avaliações continua verificando a economia por par.
