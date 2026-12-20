@@ -28,7 +28,9 @@ export async function enqueueCredit(
     if (!scope) throw new Error('Missing credit session');
     const { owner, actor, since } = scope;
     await stage?.(tx);
-    tx.create(receipt, delivery ? { accepted: true, source: delivery.source, revision: delivery.revision } : { accepted: true });
+    tx.create(receipt, delivery
+      ? { accepted: true, source: delivery.source, revision: delivery.revision }
+      : { accepted: true });
     tx.set(root.collection('pending').doc(id), { owner, actor, since, eventId, attempts: 0, availableAt: 0 });
     return true;
   });
