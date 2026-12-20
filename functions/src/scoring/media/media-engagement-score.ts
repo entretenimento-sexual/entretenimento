@@ -3,7 +3,11 @@ import {
 } from '../comment-relevance.shadow';
 import type { CommentEvidence, CommentMomentum, CommentPulse } from '../comment-relevance.shadow';
 
-const COMMENT_WEIGHT = 4;
+function engagementWeight(reactionsCount: number, commentsCount: number, ratingWeight: number): number {
+  return reactionsCount * 2 + commentsCount * 4 + ratingWeight;
+}
+
+const COMMENT_WEIGHT = engagementWeight(0, 1, 0);
 const ENGAGEMENT_SCALE = 18;
 
 export interface MediaScoreBreakdown {
@@ -73,8 +77,7 @@ function composeEngagement(input: MediaEngagementInput, commentsCount: number): 
   const ratingsCount = normalizeMediaCount(input.ratingsCount);
   const ratingAverage = normalizeMediaRatingAverage(input.ratingAverage);
   const ratingWeight = ratingsCount * (ratingAverage / 5) * 3;
-  const weightedEngagement =
-    reactionsCount * 2 + commentsCount * COMMENT_WEIGHT + ratingWeight;
+  const weightedEngagement = engagementWeight(reactionsCount, commentsCount, ratingWeight);
   const engagementScore = normalizeMediaScore(
     Math.round(Math.log1p(weightedEngagement) * ENGAGEMENT_SCALE)
   );
