@@ -1,4 +1,4 @@
-// R1.6.34-39: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-40: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -649,6 +649,100 @@ async function certifyRoutingRepair() {
   }));
 }
 
+// Exhaustive emulator proof only. The fixture retains all targets and versions
+// from 1 through the current version, including superseded viewer evidence.
+async function reconcileEvidence(generation, abortBeforeCommit = false) {
+  return db.runTransaction(async tx => {
+    const task = (await tx.get(root)).get('repair');
+    assert.ok(task?.generation === generation && task.slot === null && !task.complete &&
+      task.cursor === null, 'Global repair must precede counter scanning');
+    const counts = new Map();
+    const owners = (await tx.get(targets)).docs;
+    for (const owner of owners) {
+      const { version, eligible, pending } = owner.data();
+      assert.ok(pending === false && typeof eligible === 'boolean' && Number.isSafeInteger(version) && version > 0);
+      for (let v = 1; v <= version; v++) {
+        const links = await tx.get(evidence(owner.ref, v));
+        const credit = Number(eligible && v === version);
+        for (const link of links.docs) {
+          assert.equal(link.get('synthetic'), true, 'Invalid synthetic evidence');
+          counts.set(link.id, (counts.get(link.id) ?? 0) + credit);
+        }
+      }
+    }
+    // Reject incomplete fixture totals before removing any synthetic reference.
+    const values = [...counts.values()];
+    assert.deepEqual([counts.size, values.filter(n => n > 0).length, values.reduce((a, b) => a + b, 0)],
+      [337, 206, 231], 'Unexpected evidence totals');
+    const current = (await tx.get(refs)).docs;
+    const changes = { missing: 0, excess: 0, mismatched: 0 };
+    for (const row of current) {
+      if (!counts.has(row.id)) {
+        tx.delete(row.ref);
+        changes.excess++;
+      } else {
+        const count = counts.get(row.id);
+        if (row.get('count') !== count) {
+          tx.update(row.ref, { count });
+          changes.mismatched++;
+        }
+        counts.delete(row.id);
+      }
+    }
+    for (const [actor, count] of counts) {
+      tx.create(refs.doc(actor), { count, slot: shard(actor) });
+      changes.missing++;
+    }
+    if (abortBeforeCommit) throw new Error('Synthetic evidence abort');
+    return changes;
+  });
+}
+
+async function certifyEvidenceRepair() {
+  const snapshot = async () => (await refs.orderBy(FieldPath.documentId()).get()).docs;
+  const data = rows => rows.map(row => [row.id, row.data()]);
+  const original = await snapshot();
+  const retired = refs.doc(viewer(200));
+  const extra = refs.doc(actorsFor('extra-history', shard(retired.id), 1)[0]);
+  const shared = original.find(row => row.get('slot') === 0 && row.get('count') === 4);
+  const single = original.find(row => row.get('slot') === 0 && row.get('count') === 1);
+  assert.ok(shared && single);
+  assert.equal((await retired.get()).get('count'), 0);
+  const batch = db.batch();
+  batch.delete(retired);
+  batch.create(extra, { count: 0, slot: shard(extra.id) });
+  batch.update(shared.ref, { count: 1 });
+  batch.update(single.ref, { count: 4 });
+  await batch.commit();
+  const damaged = await snapshot();
+  assert.notDeepEqual(data(damaged), data(original));
+  // Even the per-shard oracle agrees with these corrupted references.
+  assert.deepEqual(await checkedProject(), expected(337, 206, 231));
+  assert.equal(await beginRepair(6), 'pending');
+  await assert.rejects(reconcileEvidence(6, true), /Synthetic evidence abort/);
+  assert.deepEqual(data(await snapshot()), data(damaged));
+  assert.deepEqual(await project(), { status: 'pending' });
+  const changes = await reconcileEvidence(6);
+  assert.deepEqual(changes, { missing: 1, excess: 1, mismatched: 2 });
+  const restored = await snapshot();
+  assert.deepEqual(data(restored), data(original));
+  const repeat = await reconcileEvidence(6);
+  assert.deepEqual(repeat, { missing: 0, excess: 0, mismatched: 0 });
+  const repeated = await snapshot();
+  assert.deepEqual(data(repeated), data(original));
+  assert.ok(repeated.every((row, i) => row.updateTime.isEqual(restored[i].updateTime)));
+  await drainRepair(6, null);
+  await assert.rejects(reconcileEvidence(6), /Global repair must precede/);
+  assert.deepEqual(await project(), { status: 'pending' });
+  const finished = await finishRepair(6);
+  assert.deepEqual(finished, { status: 'applied', generation: 6, scanned: 337, repaired: 0 });
+  const result = await checkedProject();
+  assert.deepEqual(result, expected(337, 206, 231));
+  console.log('[SCORING-R1.6.40] evidence reconciliation', JSON.stringify({
+    mode: 'OBSERVE_ONLY', ...finished, changes, repeat, result,
+  }));
+}
+
 async function certify() {
   await root.create({ mode: 'OBSERVE_ONLY' });
   await seed();
@@ -750,6 +844,7 @@ async function certify() {
   await certifyRepair();
   await certifyScopedRepair();
   await certifyRoutingRepair();
+  await certifyEvidenceRepair();
 }
 
 try {

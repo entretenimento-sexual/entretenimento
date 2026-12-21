@@ -2905,3 +2905,21 @@ os documentos e os instantes de escrita. Esperam-se duas correções de
 é linear no total de referências e inclui a consulta da partição.
 Essa estratégia fica restrita ao emulador. Para reverter o ensaio,
 reverter o commit da R1.6.39. Sem migração ou efeito em produção.
+
+## SCORING-R1.6.40 — Reconciliação das referências a partir das evidências
+
+No emulador, a geração global 6 reconstrói o histórico pela união dos
+espectadores de todas as versões retidas. Somente a versão atual de cada
+alvo elegível contribui para a contagem individual. A conferência ocorre
+antes da primeira página do reconciliador de contadores, sob o mesmo bloqueio.
+O teste substitui um espectador histórico por outro fictício e troca duas
+contagens na mesma partição. Os totais por partição continuam corretos.
+
+O ensaio exige reversão integral da transação interrompida, restauração
+exata das referências, repetição sem novas escritas e projeção bloqueada
+até a conclusão. O custo inclui todas as evidências e referências em
+uma transação. A fonte sintética conserva todos os alvos e versões desde
+a versão 1. Os totais conhecidos são uma verificação adicional do ensaio
+e não provam a completude de fontes reais. A exclusão de excedentes fica
+restrita a esses dados sintéticos. Sem alteração de produtores, permissões,
+ranking ou Booster. A reversão consiste em reverter o commit R1.6.40.
