@@ -1,4 +1,4 @@
-// R1.6.34-44: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-45: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -26,6 +26,15 @@ const db = getFirestore(app);
 const root = db.collection('scoring_emulator_eligible_reach').doc(run);
 const targets = root.collection('targets');
 const refs = root.collection('viewerRefs');
+// Synthetic decision scoped to this profile. Raw reference counts retain per-media eligibility.
+const actorDecisions = root.collection('actorDecisions');
+const actorDecision = row => row.exists ? validateDecision(row.data()) : { revision: 0, allowed: true };
+
+async function excludedActors(tx, rows) {
+  if (!rows.length) return new Set();
+  const decisions = await tx.getAll(...rows.map(row => actorDecisions.doc(row.id)));
+  return new Set(decisions.filter(row => !actorDecision(row).allowed).map(row => row.id));
+}
 const counters = root.collection('reachCounters');
 const partitionOf = (actor, partitions) => createHash('sha256').update(actor).digest().readUInt32BE(0) % partitions;
 const shard = actor => partitionOf(actor, SHARDS);
@@ -161,6 +170,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
     const page = rows.slice(0, PAGE);
     const active = page.filter(creditedEvidence);
     const accounts = active.length ? await tx.getAll(...active.map(row => refs.doc(row.id))) : [];
+    const excluded = await excludedActors(tx, accounts);
     const changes = accounts.map(account => {
       assert.ok(account.exists, 'Missing historical viewer');
       const before = account.get('count');
@@ -169,7 +179,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
       return difference(account.id, before, after);
     });
     // Cursor, viewer refs and increments commit together; no shard pre-read in the candidate.
-    await stageCounters(tx, changes, metrics);
+    await stageCounters(tx, changes.filter(change => !excluded.has(change.actor)), metrics);
     for (const account of accounts) {
       tx.update(account.ref, { count: account.get('count') + task.delta });
     }
@@ -181,7 +191,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
   }, metrics);
 }
 
-async function observe(target, revision, actor, metrics, strategy = 'increment', decisionRevision = 0) {
+async function observe(target, revision, actor, metrics, strategy = 'increment', decisionRevision = 0, actorRevision = 0) {
   return measuredTransaction(async tx => {
     const repair = (await tx.get(root)).get('repair');
     if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
@@ -191,7 +201,10 @@ async function observe(target, revision, actor, metrics, strategy = 'increment',
     const link = evidence(target, current.version).doc(actor);
     const account = refs.doc(actor);
     const pending = pendingDecision(link);
-    const [prior, history, marker] = await tx.getAll(link, account, pending);
+    const [prior, history, marker, scope] = await tx.getAll(link, account, pending, actorDecisions.doc(actor));
+    const policy = actorDecision(scope);
+    if (!policy.allowed) return 'revoked';
+    if (actorRevision !== policy.revision) return 'stale';
     assert.ok(!(prior.exists && marker.exists), 'Duplicate viewer decision');
     if (prior.exists) return 'replay';
     const decision = marker.exists ? validateDecision(marker.data()) : null;
@@ -230,10 +243,12 @@ async function oracle() {
     const pending = await tx.get(targets.where('pending', '==', true).limit(1));
     if (!pending.empty) return { status: 'pending' };
     const audience = (await tx.get(refs)).docs;
-    const counts = audience.map(row => row.get('count'));
+    const denied = new Set((await tx.get(actorDecisions)).docs
+      .filter(row => !validateDecision(row.data()).allowed).map(row => row.id));
+    const counts = audience.map(row => denied.has(row.id) ? 0 : row.get('count'));
     const byShard = Array.from({ length: SHARDS }, zero);
     for (const row of audience) {
-      const count = row.get('count');
+      const count = denied.has(row.id) ? 0 : row.get('count');
       assert.ok(Number.isSafeInteger(count) && count >= 0);
       const index = shard(row.id);
       assert.equal(row.get('slot'), index);
@@ -458,9 +473,11 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false, toke
     if (cursor !== null) query = query.startAfter(cursor);
     const rows = (await tx.get(query.limit(PAGE + 1))).docs;
     const page = rows.slice(0, PAGE);
+    const excluded = await excludedActors(tx, page);
     for (const row of page) {
-      const count = row.get('count');
-      assert.ok(Number.isSafeInteger(count) && count >= 0, 'Invalid source reference');
+      const raw = row.get('count');
+      assert.ok(Number.isSafeInteger(raw) && raw >= 0, 'Invalid source reference');
+      const count = excluded.has(row.id) ? 0 : raw;
       const index = shard(row.id);
       if (task.slot !== null) {
         assert.equal(row.get('slot'), index, 'Misrouted viewer reference');
@@ -1034,7 +1051,7 @@ async function reviseEvidence(target, version, actor, revision, allowed, abort =
     if (media.pending) return 'blocked';
     const link = evidence(target, version).doc(actor);
     const pending = pendingDecision(link);
-    const [row, account, marker] = await tx.getAll(link, refs.doc(actor), pending);
+    const [row, account, marker, scope] = await tx.getAll(link, refs.doc(actor), pending, actorDecisions.doc(actor));
     assert.ok(!(row.exists && marker.exists), 'Duplicate viewer decision');
     const decision = marker.exists ? validateDecision(marker.data()) : row.exists ? row.get('decision') : null;
     const prior = row.exists ? creditedEvidence(row) : decision?.allowed;
@@ -1054,7 +1071,7 @@ async function reviseEvidence(target, version, actor, revision, allowed, abort =
     const delta = media.eligible ? Number(allowed) - Number(prior) : 0;
     assert.ok(Number.isSafeInteger(before) && before >= 0 && before + delta >= 0);
     if (delta) {
-      await stageCounters(tx, [difference(actor, before, before + delta)]);
+      if (actorDecision(scope).allowed) await stageCounters(tx, [difference(actor, before, before + delta)]);
       tx.update(account.ref, { count: before + delta });
     }
     tx.update(link, { decision: { revision, allowed } });
@@ -1146,6 +1163,93 @@ async function certifyEarlyRevocation() {
   assert.deepEqual(result, expected(338, 206, 231));
   console.log('[SCORING-R1.6.44] early viewer revocation', JSON.stringify({
     mode: 'OBSERVE_ONLY', deferredWithoutHistory: true, concurrentDeliveries: race, result,
+  }));
+}
+
+// The producer's actor decision gates all current and future versions in this fixture.
+// Ref and decision reads serialize with observations and media transitions for the same actor.
+async function reviseActor(actor, revision, allowed, abort = false) {
+  validateDecision({ revision, allowed });
+  return db.runTransaction(async tx => {
+    const repair = (await tx.get(root)).get('repair');
+    if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
+    const ref = actorDecisions.doc(actor);
+    const [saved, account] = await tx.getAll(ref, refs.doc(actor));
+    const prior = actorDecision(saved);
+    if (revision < prior.revision) return 'stale';
+    if (revision === prior.revision) {
+      assert.equal(prior.allowed, allowed, 'Conflicting actor decision');
+      return 'replay';
+    }
+    if (account.exists) {
+      const raw = account.get('count');
+      assert.ok(Number.isSafeInteger(raw) && raw >= 0 && account.get('slot') === shard(actor));
+      if (raw && prior.allowed !== allowed) {
+        await stageCounters(tx, [difference(actor, prior.allowed ? raw : 0, allowed ? raw : 0)]);
+      }
+    }
+    tx.set(ref, { revision, allowed });
+    if (abort) throw new Error('Synthetic actor decision abort');
+    return 'applied';
+  });
+}
+
+async function certifyActorRevocation() {
+  const actor = 'cross-media-peer';
+  const testPhoto = targets.doc('actor-photo');
+  const testVideo = targets.doc('actor-video');
+  const original = expected(339, 207, 233);
+  const excluded = expected(339, 206, 231);
+  for (const target of [testPhoto, testVideo]) {
+    await target.create(ready(rev(1, true)));
+    assert.equal(await observe(target, rev(1, true), actor), 'applied');
+  }
+  assert.deepEqual(await checkedProject(), original);
+  assert.equal((await refs.doc(actor).get()).get('count'), 2);
+  await assert.rejects(reviseActor(actor, 1, false, true), /Synthetic actor decision abort/);
+  assert.deepEqual(await checkedProject(), original);
+  const race = await Promise.all([reviseActor(actor, 1, false), reviseActor(actor, 1, false)]);
+  assert.deepEqual(race.sort(), ['applied', 'replay']);
+  await assert.rejects(reviseActor(actor, 1, true), /Conflicting actor decision/);
+  assert.deepEqual(await checkedProject(), excluded);
+  assert.equal(await observe(testVideo, rev(1, true), actor), 'revoked');
+
+  // Rebuild media-level references independently. Only the projection applies the actor decision.
+  assert.equal(await beginRepair(11, null, true), 'pending');
+  assert.equal(await reviseActor(actor, 2, true), 'blocked');
+  let step = 0;
+  while (true) {
+    assert.ok(step < 100);
+    const status = await advanceEvidence(11, step++, false, null, { historical: 339, eligible: 207, links: 233 });
+    if (status === 'applied') break;
+    assert.equal(status, 'pending');
+  }
+  await drainRepair(11, null);
+  assert.equal((await finishRepair(11)).repaired, 0);
+  assert.deepEqual(await checkedProject(), excluded);
+
+  // Remove the video independently and replace the photo while the actor is excluded.
+  assert.equal(await reviseEvidence(testVideo, 1, actor, 3, false), 'applied');
+  const replacement = rev(2, true, 2);
+  assert.equal(await begin(testPhoto, replacement), 'pending');
+  await drain(testPhoto, replacement, await advance(testPhoto, replacement, null));
+  assert.equal((await refs.doc(actor).get()).get('count'), 0);
+  assert.deepEqual(await checkedProject(), excluded);
+  assert.equal(await observe(testPhoto, replacement, actor), 'revoked');
+  assert.equal(await reviseActor(actor, 2, true), 'applied');
+  assert.equal(await reviseActor(actor, 1, false), 'stale');
+  assert.deepEqual(await checkedProject(), excluded);
+  assert.equal(await observe(testPhoto, replacement, actor), 'stale');
+  assert.equal(await observe(testPhoto, replacement, actor, undefined, 'increment', 0, 2), 'applied');
+  assert.deepEqual(await checkedProject(), expected(339, 207, 232));
+  assert.equal(await reviseEvidence(testVideo, 1, actor, 4, true), 'applied');
+  assert.deepEqual(await checkedProject(), original);
+  assert.equal(await reviseActor(actor, 3, false), 'applied');
+  assert.deepEqual(await checkedProject(), excluded);
+  assert.equal(await reviseActor(actor, 4, true), 'applied');
+  assert.deepEqual(await checkedProject(), original);
+  console.log('[SCORING-R1.6.45] coordinated actor revocation', JSON.stringify({
+    mode: 'OBSERVE_ONLY', excluded, rebuildSteps: step, independentVideoDecision: true, restored: original,
   }));
 }
 
@@ -1253,6 +1357,7 @@ async function certify() {
   await certifyEvidenceRepair();
   await certifyIndividualRevocation();
   await certifyEarlyRevocation();
+  await certifyActorRevocation();
 }
 
 try {

@@ -3011,3 +3011,23 @@ precisaria de revisão confiável do produtor, controle da retenção de
 pendências sem visualização e propagação entre alvos. Há uma leitura
 adicional por transação de decisão ou visualização. Nenhuma alteração
 comercial, de acesso ou de pontuação produtiva.
+
+## SCORING-R1.6.45 — Revogação coordenada por espectador
+
+Uma decisão sintética por pessoa no escopo de um perfil retira de uma
+só vez o crédito agregado de suas mídias, preservando histórico e decisões
+individuais. A referência mantém o subtotal por mídia. A projeção e o
+reparo aplicam a exclusão da pessoa ao subtotal. A revisão do espectador
+também protege as novas versões contra entregas atrasadas.
+
+O ensaio retira dois vínculos e confere 339/206/231 na geração 11.
+A substituição da foto e a restrição individual do vídeo persistem
+após a liberação do espectador. Uma nova visualização na versão correta
+e a liberação específica do vídeo devem restaurar 339/207/233.
+A simulação local serializada cobre os deltas e a troca de versão.
+Concorrência e reconstrução paginada ainda dependem do emulador.
+
+A decisão requer leitura adicional por pessoa nas observações, decisões
+individuais, páginas de mídia e reparos. A referência precisa estar íntegra.
+O escopo é um perfil sintético. Sem integração com autoridades reais,
+propagação entre perfis, alteração de acesso, Booster ou score produtivo.
