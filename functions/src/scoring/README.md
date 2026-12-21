@@ -2986,3 +2986,28 @@ A decisão simulada não autoriza acesso nem substitui as autoridades reais.
 A prova cobre vínculos já existentes. Ainda falta tratar revogação anterior
 à chegada da primeira evidência e propagação entre todos os alvos de um
 ator. Nenhum dado real, fórmula, Booster ou permissão foi alterado.
+
+## SCORING-R1.6.44 — Decisão anterior à primeira visualização
+
+O ensaio de alcance guarda uma decisão antecipada por alvo, versão e
+espectador em pendingViewerDecisions, separada das visualizações. Ela
+não cria referência, crédito ou histórico. A reconstrução da geração 10
+deve preservar a decisão pendente sem incluir o espectador nos totais.
+
+Enquanto a decisão negar crédito, o evento retorna revoked. Depois de
+uma liberação explícita, apenas uma observação que traga a revisão exata
+dessa decisão pode criar o vínculo. Revisões antigas, futuras ou ausentes
+não bastam. A transação transfere a decisão para o vínculo e remove a
+pendência junto com os incrementos. Eventos repetidos não renovam crédito.
+Uma decisão posterior de revogação mantém o histórico já adquirido.
+
+O cenário exercita conflito, aborto, versão antiga, reentrega duplicada
+e revogação posterior. Totais previstos de 338/207/232 após a admissão e
+338/206/231 após a retirada. A simulação local serializada não mede
+concorrência do Firestore. A validação integrada depende do Quality Gate.
+
+A revisão é fornecida pela fixture sintética. Uma integração produtiva
+precisaria de revisão confiável do produtor, controle da retenção de
+pendências sem visualização e propagação entre alvos. Há uma leitura
+adicional por transação de decisão ou visualização. Nenhuma alteração
+comercial, de acesso ou de pontuação produtiva.

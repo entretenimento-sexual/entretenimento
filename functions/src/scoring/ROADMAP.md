@@ -24,7 +24,9 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Duas retomadas, 129 temporários removidos e totais preservados de 337/206/231.
 - [ ] R1.6.43. Conferir no [ensaio de alcance](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
   a revogação individual, a reconstrução com 337/205/229 e a restauração
-  com 337/206/231. Depois, testar decisão anterior à primeira evidência.
+  com 337/206/231.
+- [ ] R1.6.44. Verificar revogação anterior à primeira evidência, rejeição
+  de eventos atrasados, crédito único após liberação e totais 338/206/231.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

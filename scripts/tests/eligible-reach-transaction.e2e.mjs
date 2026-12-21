@@ -1,4 +1,4 @@
-// R1.6.34-43: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-44: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -34,6 +34,8 @@ const shardRefs = Array.from({ length: SHARDS }, (_, index) => counter(index));
 const photo = targets.doc('photo-shared');
 const video = targets.doc('video-shared');
 const evidence = (target, version) => target.collection('versions').doc(String(version)).collection('viewers');
+// Decisions received before any view are outside the evidence stream. Never count them as history.
+const pendingDecision = link => link.parent.parent.collection('pendingViewerDecisions').doc(link.id);
 const rev = (revision, eligible, version = 1) => ({ revision, eligible, version });
 const same = (a, b) => a.revision === b.revision && a.version === b.version && a.eligible === b.eligible;
 const viewer = i => 'peer-' + String(i).padStart(4, '0');
@@ -179,7 +181,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
   }, metrics);
 }
 
-async function observe(target, revision, actor, metrics, strategy = 'increment') {
+async function observe(target, revision, actor, metrics, strategy = 'increment', decisionRevision = 0) {
   return measuredTransaction(async tx => {
     const repair = (await tx.get(root)).get('repair');
     if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
@@ -188,11 +190,17 @@ async function observe(target, revision, actor, metrics, strategy = 'increment')
     if (!current.eligible || !same(current, revision)) return 'stale';
     const link = evidence(target, current.version).doc(actor);
     const account = refs.doc(actor);
-    const [prior, history] = await tx.getAll(link, account);
+    const pending = pendingDecision(link);
+    const [prior, history, marker] = await tx.getAll(link, account, pending);
+    assert.ok(!(prior.exists && marker.exists), 'Duplicate viewer decision');
     if (prior.exists) return 'replay';
+    const decision = marker.exists ? validateDecision(marker.data()) : null;
+    if (decision && !decision.allowed) return 'revoked';
+    if (decisionRevision !== (decision?.revision ?? 0)) return 'stale';
     const before = history.exists ? history.get('count') : 0;
     await stageCounters(tx, [difference(actor, before, before + 1, history.exists)], metrics, strategy);
-    tx.create(link, { synthetic: true });
+    tx.create(link, decision ? { synthetic: true, decision } : { synthetic: true });
+    if (decision) tx.delete(pending);
     tx.set(account, { count: before + 1, slot: shard(actor) });
     return 'applied';
   }, metrics);
@@ -1007,10 +1015,13 @@ async function certifyEvidenceRepair() {
 function creditedEvidence(row) {
   assert.equal(row.get('synthetic'), true);
   const decision = row.get('decision');
-  if (decision === undefined) return true;
+  return decision === undefined || validateDecision(decision).allowed;
+}
+
+function validateDecision(decision) {
   assert.ok(Number.isSafeInteger(decision?.revision) && decision.revision > 0 &&
     typeof decision.allowed === 'boolean', 'Invalid viewer decision');
-  return decision.allowed;
+  return decision;
 }
 
 async function reviseEvidence(target, version, actor, revision, allowed, abort = false) {
@@ -1022,14 +1033,21 @@ async function reviseEvidence(target, version, actor, revision, allowed, abort =
     if (!media || media.version !== version) return 'stale';
     if (media.pending) return 'blocked';
     const link = evidence(target, version).doc(actor);
-    const [row, account] = await tx.getAll(link, refs.doc(actor));
-    if (!row.exists) return 'missing';
-    const prior = creditedEvidence(row);
-    const last = row.get('decision')?.revision ?? 0;
+    const pending = pendingDecision(link);
+    const [row, account, marker] = await tx.getAll(link, refs.doc(actor), pending);
+    assert.ok(!(row.exists && marker.exists), 'Duplicate viewer decision');
+    const decision = marker.exists ? validateDecision(marker.data()) : row.exists ? row.get('decision') : null;
+    const prior = row.exists ? creditedEvidence(row) : decision?.allowed;
+    const last = decision?.revision ?? 0;
     if (revision < last) return 'stale';
     if (revision === last) {
       assert.equal(prior, allowed, 'Conflicting viewer decision');
       return 'replay';
+    }
+    if (!row.exists) {
+      tx.set(pending, { revision, allowed });
+      if (abort) throw new Error('Synthetic viewer decision abort');
+      return 'deferred';
     }
     assert.ok(account.exists && account.get('slot') === shard(actor), 'Invalid viewer reference');
     const before = account.get('count');
@@ -1050,7 +1068,8 @@ async function certifyIndividualRevocation() {
   const original = await checkedProject();
   assert.equal((await refs.doc(actor).get()).get('count'), 2);
   assert.equal(await reviseEvidence(photo, 1, actor, 1, false), 'stale');
-  assert.equal(await reviseEvidence(photo, 2, 'absent-viewer', 1, false), 'missing');
+  assert.equal(await reviseEvidence(photo, 2, 'absent-viewer', 1, false), 'deferred');
+  assert.equal((await refs.doc('absent-viewer').get()).exists, false);
   await assert.rejects(reviseEvidence(photo, 2, actor, 1, false, true), /Synthetic viewer decision abort/);
   assert.deepEqual(await checkedProject(), original);
   const race = await Promise.all([reviseEvidence(photo, 2, actor, 1, false),
@@ -1091,6 +1110,42 @@ async function certifyIndividualRevocation() {
   assert.deepEqual(await checkedProject(), original);
   console.log('[SCORING-R1.6.43] individual evidence revocation', JSON.stringify({
     mode: 'OBSERVE_ONLY', revoked, steps: step, restored: original,
+  }));
+}
+
+async function certifyEarlyRevocation() {
+  const actor = 'absent-viewer';
+  const media = rev(4, true, 2);
+  const link = evidence(photo, 2).doc(actor);
+  const pending = pendingDecision(link);
+  const before = await checkedProject();
+  // The marker survived the complete generation 10 rebuild without creating historical reach.
+  assert.deepEqual((await pending.get()).data(), { revision: 1, allowed: false });
+  assert.equal(await observe(photo, media, actor), 'revoked');
+  assert.equal(await reviseEvidence(photo, 2, actor, 1, false), 'replay');
+  await assert.rejects(reviseEvidence(photo, 2, actor, 1, true), /Conflicting viewer decision/);
+  await assert.rejects(reviseEvidence(photo, 2, actor, 2, true, true), /Synthetic viewer decision abort/);
+  assert.equal(await observe(photo, media, actor), 'revoked');
+  assert.equal(await reviseEvidence(photo, 1, actor, 2, true), 'stale');
+  assert.equal(await reviseEvidence(photo, 2, actor, 2, true), 'deferred');
+  assert.equal(await reviseEvidence(photo, 2, actor, 1, false), 'stale');
+  const deliver = revision => observe(photo, media, actor, undefined, 'increment', revision);
+  for (const revision of [0, 1, 3]) assert.equal(await deliver(revision), 'stale');
+  assert.equal((await link.get()).exists, false);
+  assert.equal((await refs.doc(actor).get()).exists, false);
+  assert.deepEqual(await checkedProject(), before);
+  const race = await Promise.all([deliver(2), deliver(2)]);
+  assert.deepEqual(race.sort(), ['applied', 'replay']);
+  assert.equal((await pending.get()).exists, false);
+  assert.deepEqual((await link.get()).get('decision'), { revision: 2, allowed: true });
+  assert.equal(await reviseEvidence(photo, 2, actor, 1, false), 'stale');
+  assert.deepEqual(await checkedProject(), expected(338, 207, 232));
+  assert.equal(await reviseEvidence(photo, 2, actor, 3, false), 'applied');
+  assert.equal(await deliver(2), 'replay');
+  const result = await checkedProject();
+  assert.deepEqual(result, expected(338, 206, 231));
+  console.log('[SCORING-R1.6.44] early viewer revocation', JSON.stringify({
+    mode: 'OBSERVE_ONLY', deferredWithoutHistory: true, concurrentDeliveries: race, result,
   }));
 }
 
@@ -1197,6 +1252,7 @@ async function certify() {
   await certifyRoutingRepair();
   await certifyEvidenceRepair();
   await certifyIndividualRevocation();
+  await certifyEarlyRevocation();
 }
 
 try {
