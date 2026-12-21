@@ -116,6 +116,13 @@ test('trace scoring consumers and literal regional collection references', () =>
     }
   }
   const incoming = dependencyIndex(imports, config.config.compilerOptions.paths);
+  const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
+  const photoAdapter = 'functions/src/media/application/media-audience-score.ts';
+  for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
+    assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),
+      'Expected direct import of the canonical audience policy in ' + owner);
+  }
+  assert.deepEqual([...incoming.get(photoAdapter)], [], 'Unexpected photo audience adapter consumers');
   const isTest = path => /\.(?:test|spec)\.[cm]?[jt]s$/.test(path) || path.startsWith('scripts/tests/');
   for (const [path, , role] of rows) {
     assert.ok(incoming.has(path), 'Untracked scoring entry: ' + path);

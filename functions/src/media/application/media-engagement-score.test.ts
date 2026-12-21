@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { calculateMediaViewScore } from './media-audience-score';
+import { calculateMediaViewScore } from '../../scoring/media/media-audience-score';
 import {
   buildMediaEngagementScore,
   normalizeMediaCount,

@@ -149,3 +149,22 @@ relatório completo e as auditorias de fronteira. Só remover a reexportação
 com zero consumidores, regressão aprovada e reversão disponível. Para desfazer
 R1.7.2, restaurar o teste e a documentação da base e retirar apenas o módulo
 de rastreamento adicionado nesta etapa. Nenhuma fórmula ou política mudou.
+
+## R1.7.3 — Audiência de fotos
+
+O [relatório de fa4c3ab1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50893385829/job/157095071157)
+confirmou os dois importadores diretos da reexportação de audiência e três
+indiretos. A busca regional encontrou somente o seed e o leitor Angular.
+A origem da escrita de produção permanece sem comprovação.
+
+O handler record-photo-view.handler.ts e o teste media-engagement-score.test.ts
+agora importam calculateMediaViewScore diretamente de scoring/media.
+Os pesos 4 e 6, o limite numérico e a contabilização das visualizações
+permanecem iguais. A tabela de R1.7.2 registra a situação anterior.
+
+A auditoria exige os dois vínculos diretos com a política e rejeita qualquer
+importador do adaptador no grafo rastreado. Preservar a reexportação até o
+Quality Gate confirmar zero consumidores e a regressão de Functions passar.
+Na retirada, atualizar também o inventário e check-media-score-boundary.mjs,
+que ainda exige o arquivo. Para reverter, restaurar os dois imports e a
+verificação de dependências da base fa4c3ab1. Nenhuma mudança comercial.

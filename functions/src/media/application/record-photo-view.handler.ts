@@ -18,7 +18,7 @@ import { FUNCTIONS_REGION } from '../../config/functions-region';
 import {
   resolveSocialConnectionAccess,
 } from '../../friendship/application/social-connection-access.policy';
-import { calculateMediaViewScore } from './media-audience-score';
+import { calculateMediaViewScore } from '../../scoring/media/media-audience-score';
 import { logPhotoOperation } from './photo-operation-telemetry';
 import {
   assertPublicMediaConsumptionAccess,
