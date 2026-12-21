@@ -2946,3 +2946,21 @@ conhecidos. A leitura exaustiva dos oráculos fica fora do caminho paginado.
 Não há agendador produtivo nem limpeza automática de gerações abandonadas
 fora da remoção da execução sintética. Reverter o commit R1.6.41 restaura
 o ensaio anterior. Sem alteração de ranking, Booster ou dados reais.
+
+## SCORING-R1.6.42 — Recuperação de reconciliação abandonada
+
+No emulador, a geração 9 simula inatividade durante a comparação e depois
+durante a conferência dos contadores. O relógio controlado usa 60 segundos
+apenas para testar o limite. A retomada transacional verifica a geração e
+o instante da última gravação do controle. O vencedor recebe um novo token.
+Avanço e conclusão com token anterior são recusados. O cursor e o bloqueio
+de projeção permanecem até a conclusão da geração.
+
+A limpeza recebe uma geração conhecida e já encerrada da mesma execução.
+Cada transação remove até 128 temporários, sempre a partir do início.
+O teste injeta 129 resíduos na geração 8, aborta uma transação e verifica
+a repetição sem exclusões adicionais e a preservação dos dados ativos.
+Não há descoberta automática de gerações órfãs nem agendador em produção.
+A recuperação exige a execução de outro trabalhador. Sem mudança de
+ranking, Booster, dados reais ou permissões. Reverter o commit R1.6.42
+restaura o ensaio anterior.

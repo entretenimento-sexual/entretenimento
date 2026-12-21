@@ -1,4 +1,4 @@
-// R1.6.34-41: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-42: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -426,18 +426,18 @@ async function beginRepair(generation, slot = null, pagedEvidence = false) {
     }
     const source = pagedEvidence ? { phase: 'collect', step: 0, afterOwner: null, version: 1,
       cursor: null, scanned: 0, maxPage: 0, totals: zero(), changes: { missing: 0, excess: 0, mismatched: 0 } } : null;
-    tx.update(root, { repair: { generation, source, requestedSlot: slot, slot: scope, cursor: null, scanned: 0,
+    tx.update(root, { repair: { generation, source, token: null, requestedSlot: slot, slot: scope, cursor: null, scanned: 0,
       totals: Array.from({ length: SHARDS }, zero), complete: false } });
     return 'pending';
   });
 }
 
-async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
+async function advanceRepair(generation, cursor, abortBeforeCommit = false, token = null) {
   return db.runTransaction(async tx => {
     const state = (await tx.get(root)).data();
     const task = state.repair;
     if (!task) return work(state.lastRepair?.generation === generation ? 'replay' : 'stale');
-    if (generation !== task.generation) return work('stale');
+    if (generation !== task.generation || task.token !== token) return work('stale');
     if (task.source && task.source.phase !== 'done') return work('blocked');
     if (cursor !== task.cursor) {
       if (task.cursor !== null && (cursor === null || cursor < task.cursor)) return work('replay', task.cursor);
@@ -473,7 +473,7 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
   });
 }
 
-async function finishRepair(generation) {
+async function finishRepair(generation, token = null) {
   return db.runTransaction(async tx => {
     const state = (await tx.get(root)).data();
     const task = state.repair;
@@ -481,7 +481,7 @@ async function finishRepair(generation) {
       return state.lastRepair?.generation === generation
         ? { status: 'replay', ...state.lastRepair } : { status: 'stale' };
     }
-    if (generation !== task.generation) return { status: 'stale' };
+    if (generation !== task.generation || task.token !== token) return { status: 'stale' };
     if (!task.complete) return { status: 'pending' };
     assert.equal(task.totals.length, SHARDS);
     assert.equal(task.totals.reduce((n, row) => n + row.historical, 0), task.scanned);
@@ -502,9 +502,9 @@ async function finishRepair(generation) {
   });
 }
 
-async function drainRepair(generation, cursor) {
-  let page = await advanceRepair(generation, cursor);
-  while (page.status === 'pending') page = await advanceRepair(generation, page.cursor);
+async function drainRepair(generation, cursor, token = null) {
+  let page = await advanceRepair(generation, cursor, false, token);
+  while (page.status === 'pending') page = await advanceRepair(generation, page.cursor, false, token);
   assert.equal(page.status, 'applied');
 }
 
@@ -712,10 +712,10 @@ async function readPage(tx, collection, cursor, limit = PAGE + 1) {
   return (await tx.get(query.limit(limit))).docs;
 }
 
-async function advanceEvidence(generation, step, abortBeforeCommit = false) {
+async function advanceEvidence(generation, step, abortBeforeCommit = false, token = null) {
   return db.runTransaction(async tx => {
     const task = (await tx.get(root)).get('repair');
-    if (task?.generation !== generation || !task.source) return 'stale';
+    if (task?.generation !== generation || !task.source || task.token !== token) return 'stale';
     const state = task.source;
     if (step < state.step || state.phase === 'done') return 'replay';
     if (step !== state.step) return 'rejected';
@@ -846,6 +846,107 @@ async function certifyPagedEvidence(original, snapshot, data) {
   }
 }
 
+// Controlled clock in the emulator. Only a committed checkpoint refreshes
+// the inactivity window. A competing claim invalidates the previous token.
+const IDLE_MS = 60_000;
+async function claimAbandonedRepair(generation, observed, now) {
+  return db.runTransaction(async tx => {
+    const current = await tx.get(root);
+    const task = current.get('repair');
+    if (task?.generation !== generation || !task.source || !current.updateTime.isEqual(observed)) {
+      return { status: 'stale' };
+    }
+    if (now - current.updateTime.toMillis() < IDLE_MS) return { status: 'active' };
+    const token = randomUUID();
+    tx.update(root, { 'repair.token': token });
+    return { status: 'claimed', token };
+  });
+}
+
+// Only retired generations of this synthetic run may be swept. Deleting
+// the first page makes another invocation safe after lost acknowledgement.
+async function sweepStage(generation, abort = false) {
+  assert.ok(Number.isSafeInteger(generation) && generation > 0);
+  return db.runTransaction(async tx => {
+    const state = (await tx.get(root)).data();
+    if (generation > (state.lastRepair?.generation ?? 0) ||
+        state.repair?.generation === generation) return work('blocked');
+    const rows = await readPage(tx, stagedViewers(generation), null);
+    const page = rows.slice(0, PAGE);
+    for (const row of page) tx.delete(row.ref);
+    if (abort) throw new Error('Synthetic sweep abort');
+    return work(rows.length > PAGE ? 'pending' : 'applied', null, page.length);
+  });
+}
+
+async function certifyAbandonedRepair() {
+  const generation = 9;
+  const retired = stagedViewers(8);
+  const batch = db.batch();
+  for (let i = 0; i <= PAGE; i++) batch.create(retired.doc(viewer(i)), { count: 0 });
+  await batch.commit();
+  assert.equal(await beginRepair(generation, null, true), 'pending');
+  const initial = await root.get();
+  let checkpoint = initial.get('repair.source');
+  while (checkpoint.phase === 'collect' || checkpoint.cursor === null) {
+    assert.ok(checkpoint.step < 100);
+    assert.equal(await advanceEvidence(generation, checkpoint.step), 'pending');
+    checkpoint = (await root.get()).get('repair.source');
+  }
+  const active = stagedViewers(generation);
+  const remaining = (await active.get()).size;
+  assert.ok(remaining > 0 && remaining < 337);
+  const observed = (await root.get()).updateTime;
+  const deadline = observed.toMillis() + IDLE_MS;
+  assert.equal((await claimAbandonedRepair(generation, initial.updateTime, deadline)).status, 'stale');
+  assert.equal((await claimAbandonedRepair(generation, observed, deadline - 1)).status, 'active');
+  const claims = await Promise.all([claimAbandonedRepair(generation, observed, deadline),
+    claimAbandonedRepair(generation, observed, deadline)]);
+  assert.deepEqual(claims.map(row => row.status).sort(), ['claimed', 'stale']);
+  const { token } = claims.find(row => row.status === 'claimed');
+  assert.equal(await advanceEvidence(generation, checkpoint.step), 'stale');
+  assert.deepEqual((await root.get()).get('repair.source'), checkpoint);
+  assert.equal((await sweepStage(generation)).status, 'blocked');
+  assert.equal((await sweepStage(generation + 1)).status, 'blocked');
+  await assert.rejects(sweepStage(8, true), /Synthetic sweep abort/);
+  assert.equal((await retired.get()).size, PAGE + 1);
+  const first = await sweepStage(8);
+  assert.deepEqual(first, work('pending', null, PAGE));
+  const last = await sweepStage(8);
+  assert.deepEqual(last, work('applied', null, 1));
+  assert.deepEqual(await sweepStage(8), work('applied'));
+  assert.ok((await retired.limit(1).get()).empty);
+  assert.equal((await active.get()).size, remaining);
+  assert.deepEqual(await project(), { status: 'pending' });
+  while (checkpoint.phase !== 'done') {
+    assert.ok(checkpoint.step < 100);
+    const status = await advanceEvidence(generation, checkpoint.step, false, token);
+    assert.ok(['pending', 'applied'].includes(status));
+    checkpoint = (await root.get()).get('repair.source');
+  }
+  assert.deepEqual(checkpoint.changes, { missing: 1, excess: 1, mismatched: 2 });
+  assert.ok((await active.limit(1).get()).empty);
+  assert.equal((await advanceRepair(generation, null)).status, 'stale');
+  const page = await advanceRepair(generation, null, false, token);
+  assert.equal(page.status, 'pending');
+  const stopped = (await root.get()).updateTime;
+  const next = await claimAbandonedRepair(generation, stopped, stopped.toMillis() + IDLE_MS);
+  assert.equal(next.status, 'claimed');
+  assert.equal((await advanceRepair(generation, page.cursor, false, token)).status, 'stale');
+  await drainRepair(generation, page.cursor, next.token);
+  assert.equal((await finishRepair(generation, token)).status, 'stale');
+  assert.deepEqual(await project(), { status: 'pending' });
+  const finished = await finishRepair(generation, next.token);
+  assert.deepEqual(finished, { status: 'applied', generation, scanned: 337, repaired: 0 });
+  assert.equal((await claimAbandonedRepair(generation, stopped, deadline)).status, 'stale');
+  const result = await checkedProject();
+  assert.deepEqual(result, expected(337, 206, 231));
+  console.log('[SCORING-R1.6.42] abandoned repair', JSON.stringify({
+    mode: 'OBSERVE_ONLY', generation, recovered: 2, swept: first.touched + last.touched,
+    remainingAtTakeover: remaining, changes: checkpoint.changes, result,
+  }));
+}
+
 async function certifyEvidenceRepair() {
   const snapshot = async () => (await refs.orderBy(FieldPath.documentId()).get()).docs;
   const data = rows => rows.map(row => [row.id, row.data()]);
@@ -894,6 +995,9 @@ async function certifyEvidenceRepair() {
   }));
   await injectDrift();
   await certifyPagedEvidence(original, snapshot, data);
+  await injectDrift();
+  await certifyAbandonedRepair();
+  assert.deepEqual(data(await snapshot()), data(original));
 }
 
 async function certify() {
