@@ -3056,3 +3056,66 @@ em actor transaction costs. Não mede faturamento, consultas nem tráfego real.
 A referência negativa ou na partição errada deve abortar a revogação sem
 alterar a decisão nem as 32 partições. O cenário restaura a referência antes
 de conferir a projeção. Nenhuma mudança em produção ou nos boosters.
+
+## R1.6.47 — Auditoria de saída de integridade e escala
+
+Base avaliada em [fc496cbf](https://github.com/entretenimento-sexual/entretenimento/commit/fc496cbfdf5947cb27d313eb77752c073b3b9dac).
+O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50877167926/job/157038993476)
+executou o [ensaio de alcance](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
+em OBSERVE_ONLY. Media E2E passou. WebKit segue pendente para lançamento.
+
+| Critério | Evidência e limite |
+| --- | --- |
+| Falha e concorrência | R1.6.34 interrompe uma página e retoma em outro processo. R1.6.41 percorreu 492 evidências em 35 etapas por passagem. A segunda não corrigiu referências. |
+| Recuperação | R1.6.42 retomou duas vezes, removeu 129 temporários e recuperou 337 históricos, 206 elegíveis e 231 vínculos. |
+| Revogações | R1.6.43–45 cobrem decisão individual, antecipada e coordenada, evento atrasado, troca de versão e restauração. A retirada coordenada levou de 339/207/233 a 339/206/231 e a restauração desfez a diferença. |
+| Custo pontual | R1.6.46 confirmou os nove cenários em uma tentativa cada, duas corrupções rejeitadas e 340/207/233. Não extrapolar para concorrência. |
+
+### Custo e tempo
+
+Por transação de coleta, ler um controle, até um alvo, até 129 evidências e
+128 acumuladores. Na comparação, ler o controle e até 129 documentos de cada
+lado para consumir até 128 IDs. Na reconstrução de contadores, ler o controle,
+até 129 referências e 128 decisões. O documento extra detecta continuação.
+O custo total depende de audiência, versões retidas e tentativas.
+
+Em R1.6.36, com 16 operações por cenário, o incremento atômico na mesma
+partição com pessoas distintas teve zero retentativas e p95 de 18 ms.
+Com pessoas compartilhadas houve 14 retentativas e p95 de 3.525 ms.
+Permanece contenção por pessoa. Medidas do emulador não definem capacidade
+de produção nem faturamento. Dimensionamento real fica em R8.
+
+O log anterior não isolava a duração da recuperação. A partir desta auditoria,
+o registro R1.6.42 inclui recoveryScenarioMs, da disputa pela primeira retomada
+até a confirmação do reparo final. Inclui limpeza, verificações de falha e a
+segunda retomada. A inatividade de 60 segundos por abandono é simulada.
+Registrar o valor observado na certificação, sem limiar arbitrário de tempo.
+
+### Publicações e risco de duplicidade
+
+| Superfície | Identidade e relação com o score |
+| --- | --- |
+| [Mural](../community/community-feed-write.handler.ts) | O documento operacional em community_feed_posts/{communityId}/items/{postId} associa actorUid à comunidade. postId vem de requestId. Texto e localização são publicações independentes de mídia. A resposta tem ID próprio e replyToPostId aponta para a origem. |
+| [Foto do mural](../community/community-feed.model.ts) | O fluxo de escrita usa postId como photoId para o arquivo. Não inferir outra publicação de perfil nem conceder crédito extra só pela existência do anexo. |
+| Projeções do mural | community_public_feed, community_feed_user_posts e community_explore_content_index derivam da escrita. Usar a origem operacional para conferir autoria e estado. Não somar as cópias como novos posts. |
+| [Publicações do perfil visitado](../../../src/app/layout/other-user-profile-view/application/visited-profile-timeline.facade.ts) | A fachada combina páginas autorizadas de fotos e vídeos do titular. A mesma mídia exibida em duas abas continua sendo um item. |
+
+Este mapa delimita as fontes examinadas. O inventário de consumidores e
+duplicações de fórmula pertence à R1.7. A prova de crédito único entre domínios
+no fluxo real pertence à R2.
+
+### Decisão de passagem
+
+O oráculo de partições usa referências. Uma troca de créditos pode preservar
+totais. A auditoria final reutiliza a leitura integral da R1.6.40 para conferir
+cada referência contra as evidências das versões retidas, antes de aplicar
+a exclusão por pessoa. Com as escritas encerradas, compara o resultado com
+a projeção e o oráculo das 32 partições. A varredura integral só atende à
+massa sintética pequena e pressupõe versões sequenciais disponíveis.
+
+Encerrar R1.6 para desenvolvimento quando o Quality Gate confirmar o tempo
+do cenário e a auditoria final 340/207/233. Em caso de divergência, investigar
+a primeira referência inconsistente antes de avançar. Preservar os ensaios
+como regressão. Nenhuma fórmula, peso, chave comercial, regra de acesso ou
+adaptador foi removido. Para reverter, restaurar apenas as alterações desta
+etapa nos três arquivos a partir de fc496cbf, preservando edições posteriores.

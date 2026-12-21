@@ -30,8 +30,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.6.45. Retirada coordenada em foto e vídeo, reconstrução
   com 339/206/231 e restauração para 339/207/233.
   [Quality Gate a1a8653c](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50869917113).
-- [ ] R1.6.46. Confirmar no emulador as leituras e escritas da revogação,
-  duas referências inválidas rejeitadas e projeção final 340/207/233.
+- [x] R1.6.46 no [Quality Gate de fc496cbf](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50877167926).
+  Nove cenários sem retentativas, duas referências inválidas rejeitadas e 340/207/233.
+- [ ] R1.6.47. Conferir recoveryScenarioMs em R1.6.42 e source audit em
+  R1.6.47 com 340/207/233. Registrar a duração e o SHA conforme a
+  [auditoria de saída](README.md#r1647--auditoria-de-saída-de-integridade-e-escala).
+  Se aprovados, concluir R1.6 e iniciar o inventário de autoridades da R1.7.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

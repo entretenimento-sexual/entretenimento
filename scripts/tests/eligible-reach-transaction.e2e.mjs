@@ -698,25 +698,53 @@ async function certifyRoutingRepair() {
 
 // Exhaustive emulator proof only. The fixture retains all targets and versions
 // from 1 through the current version, including superseded viewer evidence.
+async function evidenceCounts(tx) {
+  const counts = new Map();
+  const owners = (await tx.get(targets)).docs;
+  for (const owner of owners) {
+    const { version, eligible, pending } = owner.data();
+    assert.ok(pending === false && typeof eligible === 'boolean' && Number.isSafeInteger(version) && version > 0);
+    for (let v = 1; v <= version; v++) {
+      const links = await tx.get(evidence(owner.ref, v));
+      const credit = Number(eligible && v === version);
+      for (const link of links.docs) {
+        assert.equal(link.get('synthetic'), true, 'Invalid synthetic evidence');
+        counts.set(link.id, (counts.get(link.id) ?? 0) + (creditedEvidence(link) ? credit : 0));
+      }
+    }
+  }
+  return counts;
+}
+
+// Compare each raw reference as well as the effective total. Equal sums can hide swapped credits.
+async function auditFinalReach() {
+  const result = await db.runTransaction(async tx => {
+    assert.ok(!(await tx.get(root)).get('repair'));
+    const counts = await evidenceCounts(tx);
+    const rows = (await tx.get(refs)).docs;
+    assert.equal(rows.length, counts.size, 'Unexpected reference population');
+    for (const row of rows) {
+      assert.ok(counts.has(row.id), 'Reference without source evidence');
+      assert.equal(row.get('count'), counts.get(row.id), 'Reference differs from source evidence');
+    }
+    for (const row of (await tx.get(actorDecisions)).docs) {
+      if (!actorDecision(row).allowed && counts.has(row.id)) counts.set(row.id, 0);
+    }
+    const values = [...counts.values()];
+    return expected(counts.size, values.filter(n => n > 0).length, values.reduce((a, b) => a + b, 0));
+  });
+  // Writers have stopped before these independent reads.
+  assert.deepEqual(result, await checkedProject());
+  assert.deepEqual(result, expected(340, 207, 233));
+  console.log('[SCORING-R1.6.47] source audit', JSON.stringify({ mode: 'OBSERVE_ONLY', result }));
+}
+
 async function reconcileEvidence(generation, abortBeforeCommit = false) {
   return db.runTransaction(async tx => {
     const task = (await tx.get(root)).get('repair');
     assert.ok(task?.generation === generation && !task.source && task.slot === null && !task.complete &&
       task.cursor === null, 'Global repair must precede counter scanning');
-    const counts = new Map();
-    const owners = (await tx.get(targets)).docs;
-    for (const owner of owners) {
-      const { version, eligible, pending } = owner.data();
-      assert.ok(pending === false && typeof eligible === 'boolean' && Number.isSafeInteger(version) && version > 0);
-      for (let v = 1; v <= version; v++) {
-        const links = await tx.get(evidence(owner.ref, v));
-        const credit = Number(eligible && v === version);
-        for (const link of links.docs) {
-          assert.equal(link.get('synthetic'), true, 'Invalid synthetic evidence');
-          counts.set(link.id, (counts.get(link.id) ?? 0) + (creditedEvidence(link) ? credit : 0));
-        }
-      }
-    }
+    const counts = await evidenceCounts(tx);
     // Reject incomplete fixture totals before removing any synthetic reference.
     const values = [...counts.values()];
     assert.deepEqual([counts.size, values.filter(n => n > 0).length, values.reduce((a, b) => a + b, 0)],
@@ -943,6 +971,7 @@ async function certifyAbandonedRepair() {
   const deadline = observed.toMillis() + IDLE_MS;
   assert.equal((await claimAbandonedRepair(generation, initial.updateTime, deadline)).status, 'stale');
   assert.equal((await claimAbandonedRepair(generation, observed, deadline - 1)).status, 'active');
+  const recoveryStart = performance.now();
   const claims = await Promise.all([claimAbandonedRepair(generation, observed, deadline),
     claimAbandonedRepair(generation, observed, deadline)]);
   assert.deepEqual(claims.map(row => row.status).sort(), ['claimed', 'stale']);
@@ -980,13 +1009,16 @@ async function certifyAbandonedRepair() {
   assert.equal((await finishRepair(generation, token)).status, 'stale');
   assert.deepEqual(await project(), { status: 'pending' });
   const finished = await finishRepair(generation, next.token);
+  // Includes competing claims, cleanup and fault probes. Idle time is simulated.
+  const recoveryScenarioMs = Math.round(performance.now() - recoveryStart);
+  assert.ok(Number.isSafeInteger(recoveryScenarioMs) && recoveryScenarioMs >= 0);
   assert.deepEqual(finished, { status: 'applied', generation, scanned: 337, repaired: 0 });
   assert.equal((await claimAbandonedRepair(generation, stopped, deadline)).status, 'stale');
   const result = await checkedProject();
   assert.deepEqual(result, expected(337, 206, 231));
   console.log('[SCORING-R1.6.42] abandoned repair', JSON.stringify({
     mode: 'OBSERVE_ONLY', generation, recovered: 2, swept: first.touched + last.touched,
-    remainingAtTakeover: remaining, changes: checkpoint.changes, result,
+    recoveryScenarioMs, remainingAtTakeover: remaining, changes: checkpoint.changes, result,
   }));
 }
 
@@ -1434,6 +1466,7 @@ async function certify() {
   await certifyEarlyRevocation();
   await certifyActorRevocation();
   await certifyActorCosts();
+  await auditFinalReach();
 }
 
 try {
