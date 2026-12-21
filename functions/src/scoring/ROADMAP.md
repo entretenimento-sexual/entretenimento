@@ -32,10 +32,15 @@ produtiva exige decisão explícita e evidência do consumidor real.
   [Quality Gate a1a8653c](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50869917113).
 - [x] R1.6.46 no [Quality Gate de fc496cbf](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50877167926).
   Nove cenários sem retentativas, duas referências inválidas rejeitadas e 340/207/233.
-- [ ] R1.6.47. Conferir recoveryScenarioMs em R1.6.42 e source audit em
-  R1.6.47 com 340/207/233. Registrar a duração e o SHA conforme a
-  [auditoria de saída](README.md#r1647--auditoria-de-saída-de-integridade-e-escala).
-  Se aprovados, concluir R1.6 e iniciar o inventário de autoridades da R1.7.
+- [x] R1.6.47 no [Quality Gate de fb435ba8](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50883078740/job/157059496990).
+  Duas retomadas, 129 temporários removidos, 3.700 ms no cenário com
+  inatividade simulada e auditoria de origem 340/207/233. R1.6 encerrada
+  para desenvolvimento em OBSERVE_ONLY. Sem autorização de produção.
+- [ ] R1.7.1. Certificar o [inventário de autoridades](AUTHORITIES.md)
+  no Quality Gate. Conferir os 23 módulos dos dois núcleos e os cinco
+  adaptadores de mídia. Sem remoções nem mudança de pesos.
+- [ ] R1.7.2. Rastrear importadores e a origem de regional_hot_places.metrics.score
+  antes de decidir sobre remoções.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -56,7 +61,7 @@ administrativa usa os mesmos comandos e validações do produto.
 
 ## Fases e critérios de saída
 
-### R1.6 — Integridade e escala • em andamento
+### R1.6 — Integridade e escala • concluída no emulador
 
 Reconciliar evidências de origem, referências individuais e contadores.
 Cobrir revogação de ator, exclusão e restauração, eventos atrasados,
@@ -69,7 +74,7 @@ página, retentativas, tempo de recuperação e limites da fonte. Encerrar
 os ensaios que já responderam à hipótese. Abrir nova rodada apenas com
 uma lacuna observável e um critério de decisão.
 
-### R1.7 — Autoridades e saneamento • depende de R1.6
+### R1.7 — Autoridades e saneamento • em andamento
 
 Completar o inventário por domínio com versão, finalidade, proprietário,
 entradas, unidades, pesos, limites, normalização, janela, produtores,

@@ -23,9 +23,10 @@ Compatibilidade individual não equivale à relevância global.
 | Comunidades | scoring/community (V2/V3), src/app/scoring/community (afinidade local); encerramento do escopo R1.3.29 |
 | Perfis | Engajamento em scoring/profile e classificação contextual em src/app/scoring/profile (R1.4) |
 | Contribuição autoral e visitas | Política experimental pura em profile/profile-contribution.policy.test.ts (R1.5.1) |
-| Publicações | Evolução R1.6 |
+| Publicações | Origens mapeadas na R1.6.47, integração entre domínios na R2 |
 
-O domínio publication/ continua previsto para R1.6. O inventário ainda não é exaustivo.
+O [inventário de autoridades](AUTHORITIES.md) separa módulos, adaptadores,
+políticas comerciais e lacunas de rastreamento a partir da R1.7.1.
 
 ## Política de engajamento de mídia (baseline histórico, sem mudança de modelo)
 
