@@ -2738,3 +2738,65 @@ de páginas/partições e evitar concentração de escritas em transições
 simultâneas; depois definir reconciliação da evidência e revogação
 individual com as autoridades existentes. Não ampliar produção antes
 das provas de consistência e custo.
+
+## SCORING-R1.6.36 — Incrementos atômicos e análise de granularidade
+
+R1.6.35 certificada no commit 33f62aff, Quality Gate 50797477748 e
+Media E2E 50797477707 aprovados. O job 156762913641 registrou:
+
+| Cenário (4 workers, 16 operações) | Retentativas | p95 (ms) |
+| --- | ---: | ---: |
+| Partições distintas | 0 | 36 |
+| Mesma partição, pessoas distintas | 13 | 3438 |
+| Mesmos espectadores | 13 | 5281 |
+
+As disputas de duas páginas repetidas e de audiência compartilhada
+tiveram uma retentativa cada. O resultado foi histórico 297, elegível
+166, vínculos 179. 2.399 testes Functions, 3.959 Angular e 400 Rules
+aprovados. WebKit permanece bloqueador de lançamento.
+
+Em vez de mudar imediatamente o número de partições, o ensaio compara
+o read-modify-write anterior com FieldValue.increment para deltas
+agrupados por partição. A variante candidata não lê os contadores na
+transação de escrita. A leitura das referências por espectador, da
+evidência e do cursor continua obrigatória, assim como a deduplicação
+e a atomicidade entre cursor, referências e incrementos. O update
+exige documento previamente criado; o ensaio remove uma partição
+sintética e verifica que a projeção falha e que nem evidência nem
+referência são criadas na transação recusada. Restaura apenas o dado
+sintético após o teste.
+
+As transições de recuperação e as seis rodadas de cenários (três por
+estratégia) mantêm o mesmo oráculo, inclusive por partição. O modelo
+read-modify-write fica somente como controle do ensaio, não como
+fallback produtivo. Registra tentativas e retentativas do callback,
+latências e leituras/escritas de contadores solicitadas em cada
+tentativa; isso não equivale a cobrança real de documentos.
+Replays não solicitam leituras nem escritas de contador.
+Resultado esperado após ambos os grupos: histórico 333, elegível 202,
+vínculos 227. A comparação de latência é exploratória e sequencial,
+sem garantia estatística, sem limiar temporal de aprovação. A métrica
+elapsedMs inclui a conferência do primeiro checkpoint do cenário.
+
+Dimensionamento estrutural separado: 512 IDs sintéticos ordenados,
+páginas 32/64/128 e partições 32/64/128. Para páginas de 128 foram
+observadas em memória 125, 228 e 326 escritas de contador, respectivamente,
+além de 512 referências e quatro checkpoints. Mais partições também
+aumentam o custo da leitura consolidada. Essas contagens não são ensaio
+de contenção nem faturamento. Nesta etapa permanecem 32 partições e
+páginas de 128 até observar a alternativa no emulador.
+
+O incremento elimina a leitura prévia, não a contenção de escrita
+nem a serialização da referência de um mesmo espectador. Também não
+valida o valor anterior do contador: depende de partições inicializadas
+corretamente, produtor exclusivo e reconciliação independente; corrupção
+numérica preexistente exige verificação específica antes de produção.
+Nenhuma mudança produtiva, migração, regra ou promoção V2. Sintaxe e
+fixtures de dimensionamento verificadas localmente; certificação
+transacional e comparação real pendentes do CI.
+
+Próxima etapa: analisar os resultados comparativos, decidir se o
+incremento é aceitável no modelo, e preparar reconciliação de
+contadores/evidências com barreira de consistência e revogação individual.
+Não declarar escalabilidade ilimitada nem escolher shard count pela
+latência de um único ensaio.

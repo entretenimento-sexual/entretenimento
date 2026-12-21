@@ -1,4 +1,4 @@
-// R1.6.34-35: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-36: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -19,7 +19,7 @@ if (mode !== undefined && (mode !== '--commit-first-page' || !/^[a-f0-9]{32}$/.t
   throw new Error('Invalid synthetic run');
 }
 const { initializeApp, deleteApp } = await import('firebase-admin/app');
-const { FieldPath, getFirestore } = await import('firebase-admin/firestore');
+const { FieldPath, FieldValue, getFirestore } = await import('firebase-admin/firestore');
 const run = suppliedRun ?? randomUUID().replaceAll('-', '');
 const app = initializeApp({ projectId: PROJECT }, 'reach-' + run);
 const db = getFirestore(app);
@@ -27,7 +27,8 @@ const root = db.collection('scoring_emulator_eligible_reach').doc(run);
 const targets = root.collection('targets');
 const refs = root.collection('viewerRefs');
 const counters = root.collection('reachCounters');
-const shard = actor => createHash('sha256').update(actor).digest().readUInt32BE(0) % SHARDS;
+const partitionOf = (actor, partitions) => createHash('sha256').update(actor).digest().readUInt32BE(0) % partitions;
+const shard = actor => partitionOf(actor, SHARDS);
 const counter = index => counters.doc(String(index).padStart(2, '0'));
 const shardRefs = Array.from({ length: SHARDS }, (_, index) => counter(index));
 const photo = targets.doc('photo-shared');
@@ -53,7 +54,7 @@ function validateCounts(row) {
 
 // Each viewer belongs to exactly one partition, independent of media and version.
 // Apply only the boundary crossings 0 -> positive / positive -> 0, not the sum of distinct viewers per media.
-async function stageCounters(tx, changes) {
+async function stageCounters(tx, changes, metrics, strategy = 'increment') {
   const deltas = new Map();
   for (const change of changes) {
     const index = shard(change.actor);
@@ -61,6 +62,24 @@ async function stageCounters(tx, changes) {
   }
   const slots = [...deltas.keys()].sort((a, b) => a - b);
   if (!slots.length) return;
+  if (metrics) metrics.counterWrites += slots.length;
+  if (strategy === 'increment') {
+    // The per-viewer reference and cursor are still transactionally read.
+    // No read lock on the shared partition: transforms merge signed deltas at commit.
+    // update (not set/merge) refuses an absent partition and aborts the entire transaction.
+    for (const index of slots) {
+      const delta = deltas.get(index);
+      tx.update(counter(index), {
+        historical: FieldValue.increment(delta.historical),
+        eligible: FieldValue.increment(delta.eligible),
+        links: FieldValue.increment(delta.links),
+      });
+    }
+    return;
+  }
+  // Retain R1.6.35 only as the controlled benchmark baseline.
+  assert.equal(strategy, 'read-modify-write');
+  if (metrics) metrics.counterReads += slots.length;
   const rows = await tx.getAll(...slots.map(counter));
   for (const row of rows) {
     assert.ok(row.exists, 'Missing reach partition');
@@ -144,8 +163,8 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
       assert.ok(Number.isSafeInteger(after) && after >= 0, 'Invalid eligible reference count');
       return difference(account.id, before, after);
     });
-    // Read all affected partitions before staging any writes. Cursor, viewer refs and counts commit together.
-    await stageCounters(tx, changes);
+    // Cursor, viewer refs and increments commit together; no shard pre-read in the candidate.
+    await stageCounters(tx, changes, metrics);
     for (const account of accounts) {
       tx.update(account.ref, { count: account.get('count') + task.delta });
     }
@@ -157,7 +176,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
   }, metrics);
 }
 
-async function observe(target, revision, actor, metrics) {
+async function observe(target, revision, actor, metrics, strategy = 'increment') {
   return measuredTransaction(async tx => {
     const current = (await tx.get(target)).data();
     if (current.pending) return 'blocked';
@@ -167,7 +186,7 @@ async function observe(target, revision, actor, metrics) {
     const [prior, history] = await tx.getAll(link, account);
     if (prior.exists) return 'replay';
     const before = history.exists ? history.get('count') : 0;
-    await stageCounters(tx, [difference(actor, before, before + 1, history.exists)]);
+    await stageCounters(tx, [difference(actor, before, before + 1, history.exists)], metrics, strategy);
     tx.create(link, { synthetic: true });
     tx.set(account, { count: before + 1 });
     return 'applied';
@@ -265,13 +284,14 @@ async function drain(target, next, page) {
 }
 
 function metricsFor() {
-  return { operations: 0, attempts: 0, retries: 0, durations: [] };
+  return { operations: 0, attempts: 0, retries: 0, durations: [], counterReads: 0, counterWrites: 0 };
 }
 
 function reportMetrics(metrics) {
   const sorted = [...metrics.durations].sort((a, b) => a - b);
   const pct = p => Math.round(sorted[Math.ceil(p * sorted.length) - 1]);
   return { operations: metrics.operations, attempts: metrics.attempts, retries: metrics.retries,
+    counterReads: metrics.counterReads, counterWrites: metrics.counterWrites,
     p50Ms: pct(0.5), p95Ms: pct(0.95) };
 }
 
@@ -286,19 +306,20 @@ function actorsFor(prefix, partition, count) {
   return result;
 }
 
-async function contentionCase(name, partitionFor, shareActors) {
+async function contentionCase(name, partitionFor, shareActors, strategy) {
+  const scope = name + '-' + strategy;
   const workers = 4;
   const rounds = 4;
   const before = await checkedProject();
-  const targetsForCase = Array.from({ length: workers }, (_, i) => targets.doc(name + '-' + i));
+  const targetsForCase = Array.from({ length: workers }, (_, i) => targets.doc(scope + '-' + i));
   await Promise.all(targetsForCase.map(target => target.create(ready(rev(1, true)))));
   const actors = targetsForCase.map((_, i) =>
-    actorsFor(name + '-' + (shareActors ? 0 : i), partitionFor(i), rounds));
+    actorsFor(scope + '-' + (shareActors ? 0 : i), partitionFor(i), rounds));
   const metrics = metricsFor();
   const started = performance.now();
   for (let round = 0; round < rounds; round++) {
     const results = await Promise.all(targetsForCase.map((target, i) =>
-      observe(target, rev(1, true), actors[i][round], metrics)));
+      observe(target, rev(1, true), actors[i][round], metrics, strategy)));
     assert.ok(results.every(status => status === 'applied'));
   }
   const unique = shareActors ? rounds : workers * rounds;
@@ -307,14 +328,61 @@ async function contentionCase(name, partitionFor, shareActors) {
   const elapsedMs = Math.round(performance.now() - started);
   const replayMetrics = metricsFor();
   const replays = await Promise.all(targetsForCase.map((target, i) =>
-    observe(target, rev(1, true), actors[i][0], replayMetrics)));
+    observe(target, rev(1, true), actors[i][0], replayMetrics, strategy)));
   assert.ok(replays.every(status => status === 'replay'));
   assert.deepEqual(await checkedProject(), expected(before.historical + unique, before.eligible + unique,
     before.links + workers * rounds));
   assert.equal(metrics.operations, workers * rounds);
   assert.equal(metrics.attempts, metrics.operations + metrics.retries);
-  return { name, workers, rounds, partitions: new Set(actors.flat().map(shard)).size, unique,
+  assert.equal(replayMetrics.counterReads, 0);
+  assert.equal(replayMetrics.counterWrites, 0);
+  assert.equal(metrics.counterReads, strategy === 'increment' ? 0 : metrics.counterWrites);
+  assert.ok(metrics.counterWrites >= workers * rounds);
+  return { name, strategy, workers, rounds, partitions: new Set(actors.flat().map(shard)).size, unique,
     elapsedMs, ...reportMetrics(metrics), replay: reportMetrics(replayMetrics) };
+}
+
+// Structural estimate only: use identical ordered synthetic IDs across configurations.
+// This measures fan-out/read-write shape, not Firestore latency or production cost.
+function dimensioning() {
+  const actors = Array.from({ length: 512 }, (_, i) => viewer(i));
+  const results = [];
+  for (const partitions of [32, 64, 128]) {
+    for (const size of [32, 64, 128]) {
+      const fanout = [];
+      for (let offset = 0; offset < actors.length; offset += size) {
+        fanout.push(new Set(actors.slice(offset, offset + size).map(actor => partitionOf(actor, partitions))).size);
+      }
+      assert.ok(fanout.every(n => n > 0 && n <= Math.min(size, partitions)));
+      const counterWrites = fanout.reduce((a, b) => a + b, 0);
+      results.push({ partitions, pageSize: size, pages: fanout.length, maxPartitionsPerPage: Math.max(...fanout),
+        counterWrites, totalWrites: actors.length + counterWrites + fanout.length,
+        projectionCounterReads: partitions });
+    }
+  }
+  return results;
+}
+
+async function certifyMissingPartition() {
+  const slot = 31;
+  const ref = counter(slot);
+  const saved = (await ref.get()).data();
+  const target = targets.doc('missing-partition');
+  const actor = actorsFor('missing-partition', slot, 1)[0];
+  const original = await checkedProject();
+  await target.create(ready(rev(1, true)));
+  await ref.delete();
+  try {
+    await assert.rejects(project(), error => error.code === 'ERR_ASSERTION');
+    await assert.rejects(observe(target, rev(1, true), actor),
+      error => error.code === 5 || /not found|no document/i.test(error.message));
+    assert.equal((await evidence(target, 1).doc(actor).get()).exists, false);
+    assert.equal((await refs.doc(actor).get()).exists, false);
+    assert.equal((await ref.get()).exists, false);
+  } finally {
+    await ref.create(saved);
+  }
+  assert.deepEqual(await checkedProject(), original);
 }
 
 async function certify() {
@@ -390,15 +458,29 @@ async function certify() {
   }));
 
   const scenarios = [];
-  scenarios.push(await contentionCase('different-shards', i => i, false));
-  scenarios.push(await contentionCase('same-shard', () => 0, false));
-  scenarios.push(await contentionCase('shared-actors', () => 0, true));
+  scenarios.push(await contentionCase('different-shards', i => i, false, 'read-modify-write'));
+  scenarios.push(await contentionCase('same-shard', () => 0, false, 'read-modify-write'));
+  scenarios.push(await contentionCase('shared-actors', () => 0, true, 'read-modify-write'));
   assert.deepEqual(scenarios.map(row => [row.partitions, row.unique]), [[4, 16], [1, 16], [1, 4]]);
   assert.deepEqual(await checkedProject(), expected(297, 166, 179));
   console.log('[SCORING-R1.6.35] partitioned eligible reach', JSON.stringify({
-    mode: 'OBSERVE_ONLY', shards: SHARDS, scenarios,
+    mode: 'OBSERVE_ONLY', shards: SHARDS, scenarios, pageStrategy: 'increment',
     pageContention: { duplicatePage: reportMetrics(duplicatePage), sharedPage: reportMetrics(sharedPage) },
     result: await checkedProject(),
+  }));
+
+  const candidate = [];
+  candidate.push(await contentionCase('different-shards', i => i, false, 'increment'));
+  candidate.push(await contentionCase('same-shard', () => 0, false, 'increment'));
+  candidate.push(await contentionCase('shared-actors', () => 0, true, 'increment'));
+  assert.deepEqual(candidate.map(row => [row.partitions, row.unique]), [[4, 16], [1, 16], [1, 4]]);
+  assert.equal(duplicatePage.counterReads + sharedPage.counterReads, 0);
+  assert.deepEqual(await checkedProject(), expected(333, 202, 227));
+  await certifyMissingPartition();
+  console.log('[SCORING-R1.6.36] atomic counter transforms', JSON.stringify({
+    mode: 'OBSERVE_ONLY', shards: SHARDS, baseline: scenarios, candidate,
+    pageContention: { duplicatePage: reportMetrics(duplicatePage), sharedPage: reportMetrics(sharedPage) },
+    missingPartitionAborted: true, dimensioning: dimensioning(), result: await checkedProject(),
   }));
 }
 
