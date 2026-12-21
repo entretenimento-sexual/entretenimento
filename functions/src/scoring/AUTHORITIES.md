@@ -32,7 +32,6 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `src/app/scoring/profile/profile-compatibility.util.ts` | `evaluateProfileCompatibility` | Origem compartilhada | Compatibilidade obrigatória replicada no servidor. A cópia local não autoriza leitura. |
 | `src/app/scoring/profile/profile-contextual-compatibility-score.ts` | `calculateProfileContextualCompatibilityScore` | Local | 70% de compatibilidade canônica e 30% de preferência quando combinadas, limitado a 0–1. |
 | `src/app/scoring/profile/profile-preference-affinity-score.ts` | `calculateProfilePreferenceAffinityScore` | Local | Fração de preferências atendidas. Valor neutro 0,5 quando inativo. |
-| `functions/src/media/application/media-audience-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/media/application/media-engagement-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/media/application/media-trend-score-shadow.policy.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/media/application/video-audience-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
@@ -62,7 +61,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
   equivalência de paginação e reversão exercitada.
 - **Fotos e vídeos.** Os índices de public_photos e public_videos incluem
   score. A [política de mídia](README.md) descreve composição, normalização
-  e bloqueio por segurança ausente. Os cinco módulos em media/application
+  e bloqueio por segurança ausente. Os quatro adaptadores restantes em media/application
   apenas encaminham a implementação homônima. Migrar importadores, provar
   ausência de consumidores e repetir os testes de equivalência antes de
   remover qualquer um deles. Preservar as verificações de mídia e tendência.
@@ -143,7 +142,7 @@ de referências regionais procura o nome literal da coleção, incluindo textos
 de teste e comentários. Caminhos montados dinamicamente, consumidores externos
 e operações manuais exigem verificação separada.
 
-**Decisão.** Manter os cinco adaptadores. Começar pela audiência de foto,
+**Decisão na R1.7.2.** Manter os cinco adaptadores. Começar pela audiência de foto,
 migrando o handler e o teste para a mesma função canônica após conferir o
 relatório completo e as auditorias de fronteira. Só remover a reexportação
 com zero consumidores, regressão aprovada e reversão disponível. Para desfazer
@@ -162,9 +161,31 @@ agora importam calculateMediaViewScore diretamente de scoring/media.
 Os pesos 4 e 6, o limite numérico e a contabilização das visualizações
 permanecem iguais. A tabela de R1.7.2 registra a situação anterior.
 
-A auditoria exige os dois vínculos diretos com a política e rejeita qualquer
-importador do adaptador no grafo rastreado. Preservar a reexportação até o
-Quality Gate confirmar zero consumidores e a regressão de Functions passar.
-Na retirada, atualizar também o inventário e check-media-score-boundary.mjs,
-que ainda exige o arquivo. Para reverter, restaurar os dois imports e a
-verificação de dependências da base fa4c3ab1. Nenhuma mudança comercial.
+A R1.7.3 manteve a reexportação enquanto o CI verificava os dois vínculos
+diretos com a política. A reversão conjunta está descrita na R1.7.4.
+
+## R1.7.4 — Retirada do adaptador de audiência de fotos
+
+A [auditoria de dependências de 39c96791](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50910902938/job/157155035701)
+confirmou ausência de consumidores diretos e indiretos, inclusive nos testes,
+no grafo rastreado. O Quality Gate agregado reprovou a R1.7.3 porque a
+verificação production-orphans apontou o adaptador como único arquivo de
+Functions fora do grafo exportável. Repetir esse commit manteria a falha.
+A correção preserva a verificação sem exceções e remove só a reexportação
+functions/src/media/application/media-audience-score.ts. O cálculo continua
+em scoring/media/media-audience-score.ts. Nenhuma alteração de pesos,
+contabilização de eventos, visibilidade ou impulsionamento.
+
+A auditoria de mídia exige a ausência do arquivo e a função canônica.
+O inventário inclui o caminho retirado apenas durante a resolução de
+dependências para capturar importações que ficariam sem destino. Os vínculos
+diretos do handler e do teste com a política continuam obrigatórios.
+Para reverter sem reintroduzir um órfão, restaurar na mesma alteração a
+reexportação, seus dois consumidores, o inventário e as verificações de
+fa4c3ab1. Não usar 39c96791 isoladamente como ponto de reversão.
+
+Permanecem os adaptadores de engajamento, tendência, audiência de vídeo e
+retenção de vídeo. Rastrear os consumidores da tendência antes de migrar
+o serviço de observação e o teste. Se forem os últimos consumidores,
+retirar a reexportação no mesmo commit para evitar outro órfão. Preservar
+OBSERVE_ONLY.

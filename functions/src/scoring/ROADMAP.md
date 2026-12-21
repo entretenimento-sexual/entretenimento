@@ -41,10 +41,14 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.7.2. [Quality Gate de fa4c3ab1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50893385829).
   Confirmados dois consumidores diretos da audiência de fotos. Referências
   regionais limitadas ao seed e ao leitor na busca literal.
-- [ ] R1.7.3. Confirmar no CI a importação direta da política de audiência
-  pelo handler e pelo teste, sem consumidores da reexportação no grafo.
-- [ ] R1.7.4. Após aprovação, retirar o adaptador de audiência de fotos e
-  atualizar as auditorias conforme o [inventário](AUTHORITIES.md#r173--audiência-de-fotos).
+- [x] R1.7.3. A [auditoria de 39c96791](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50910902938)
+  confirmou zero consumidores. O Quality Gate agregado reprovou o adaptador
+  órfão. A R1.7.4 corrige essa pendência sem dispensar a auditoria.
+- [ ] R1.7.4. Recuperar o Quality Gate e certificar a retirada da reexportação de audiência de fotos,
+  a rejeição de imports sem destino e os quatro adaptadores restantes.
+- [ ] R1.7.5. Conferir o grafo da tendência e migrar os consumidores
+  confirmados mantendo OBSERVE_ONLY. Se zerar o uso, retirar a reexportação
+  no mesmo commit com as verificações correspondentes.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

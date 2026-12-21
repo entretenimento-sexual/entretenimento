@@ -35,8 +35,16 @@ function forbidIncludes(source, fragment, label) {
 const canonicalPath =
   'functions/src/scoring/media/media-engagement-score.ts';
 const canonical = read(canonicalPath);
+if (fs.existsSync(path.join(root, 'functions/src/media/application/media-audience-score.ts'))) {
+  throw new Error('[media-score-boundary] retired photo audience adapter restored');
+}
+requireIncludes(
+  read('functions/src/scoring/media/media-audience-score.ts'),
+  'export function calculateMediaViewScore',
+  'canonical audience policy missing'
+);
+
 for (const name of [
-  'media-audience-score',
   'video-audience-score',
   'video-retention-score',
   'media-trend-score-shadow.policy',

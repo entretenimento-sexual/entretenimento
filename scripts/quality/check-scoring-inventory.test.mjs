@@ -87,6 +87,31 @@ test('consumer graph handles aliases, barrels, tests, repeated edges and cycles'
   });
 });
 
+const retiredPhotoAdapter = 'functions/src/media/application/media-audience-score.ts';
+
+function checkedDependencyIndex(imports, aliases) {
+  assert.ok(!imports.has(retiredPhotoAdapter), 'Photo audience adapter restored');
+  // Resolve imports of the deleted file too. Otherwise unresolved edges disappear from the graph.
+  const candidates = new Map(imports);
+  candidates.set(retiredPhotoAdapter, []);
+  const incoming = dependencyIndex(candidates, aliases);
+  assert.deepEqual([...incoming.get(retiredPhotoAdapter)], [], 'Retired photo audience import');
+  incoming.delete(retiredPhotoAdapter);
+  return incoming;
+}
+
+test('photo audience cannot return through a restored file or a dangling import', () => {
+  const owner = 'functions/src/media/application/example.ts';
+  assert.throws(() => checkedDependencyIndex(new Map([[retiredPhotoAdapter, []]]), {}), /adapter restored/);
+  for (const specifier of ['./media-audience-score', './media-audience-score.js', './media-audience-score.ts']) {
+    assert.throws(() => checkedDependencyIndex(new Map([[owner, [specifier]]]), {}), /Retired photo/);
+  }
+  const policy = 'functions/src/scoring/media/media-audience-score.ts';
+  const graph = checkedDependencyIndex(new Map([[owner, ['../../scoring/media/media-audience-score']], [policy, []]]), {});
+  assert.deepEqual([...graph.get(policy)], [owner]);
+  assert.ok(!graph.has(retiredPhotoAdapter));
+});
+
 function moduleReferences(source) {
   return ts.preProcessFile(source, true, true).importedFiles.map(item => item.fileName);
 }
@@ -115,14 +140,12 @@ test('trace scoring consumers and literal regional collection references', () =>
       regional.push(path);
     }
   }
-  const incoming = dependencyIndex(imports, config.config.compilerOptions.paths);
+  const incoming = checkedDependencyIndex(imports, config.config.compilerOptions.paths);
   const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
-  const photoAdapter = 'functions/src/media/application/media-audience-score.ts';
   for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
     assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),
       'Expected direct import of the canonical audience policy in ' + owner);
   }
-  assert.deepEqual([...incoming.get(photoAdapter)], [], 'Unexpected photo audience adapter consumers');
   const isTest = path => /\.(?:test|spec)\.[cm]?[jt]s$/.test(path) || path.startsWith('scripts/tests/');
   for (const [path, , role] of rows) {
     assert.ok(incoming.has(path), 'Untracked scoring entry: ' + path);
