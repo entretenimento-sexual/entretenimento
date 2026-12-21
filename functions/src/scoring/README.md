@@ -3031,3 +3031,28 @@ A decisão requer leitura adicional por pessoa nas observações, decisões
 individuais, páginas de mídia e reparos. A referência precisa estar íntegra.
 O escopo é um perfil sintético. Sem integração com autoridades reais,
 propagação entre perfis, alteração de acesso, Booster ou score produtivo.
+
+## R1.6.46 — Leituras da revogação coordenada
+
+No ensaio OBSERVE_ONLY, validar a decisão da pessoa antes de buscar o vínculo,
+a referência e a decisão individual evita três leituras quando a pessoa está
+revogada ou a revisão da pessoa está atrasada. A decisão repetida ou antiga
+também dispensa a referência. O custo depende da distribuição dos eventos.
+
+| Cenário | Documentos antes → depois | Escritas preparadas depois |
+| --- | --- | --- |
+| Pessoa revogada ou revisão da pessoa atrasada | 6 → 3 | 0 |
+| Decisão repetida ou antiga | 3 → 2 | 0 |
+| Retirada com um ou dois vínculos | 3 → 3 | 2 |
+| Primeira visualização sem decisão individual | 6 → 6 | 3 |
+| Visualização repetida na revisão vigente | 6 → 6 | 0 |
+| Mídia pendente, inelegível ou desatualizada | 2 → 3 | 0 |
+| Decisão bloqueada por reparo | 1 → 2 | 0 |
+
+Os dois últimos casos refletem as leituras agrupadas da decisão com a mídia
+ou com o controle do reparo. O ensaio instrumenta as chamadas pontuais por
+tentativa do SDK e registra o número de tentativas e as operações da última
+em actor transaction costs. Não mede faturamento, consultas nem tráfego real.
+A referência negativa ou na partição errada deve abortar a revogação sem
+alterar a decisão nem as 32 partições. O cenário restaura a referência antes
+de conferir a projeção. Nenhuma mudança em produção ou nos boosters.

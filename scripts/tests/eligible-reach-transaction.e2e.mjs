@@ -1,4 +1,4 @@
-// R1.6.34-45: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-46: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -110,7 +110,22 @@ async function measuredTransaction(operation, metrics) {
   const start = performance.now();
   const result = await db.runTransaction(async tx => {
     attempts++;
-    return operation(tx);
+    if (!metrics?.audit) return operation(tx);
+    // Count requested documents and staged writes separately for each SDK callback.
+    // Only point operations use this adapter. No query cost or billing estimate.
+    const sample = { reads: 0, writes: 0, batches: 0 };
+    metrics.audit.push(sample);
+    const observed = {};
+    for (const method of ['get', 'getAll', 'set', 'update', 'create', 'delete']) {
+      observed[method] = (...args) => {
+        if (method === 'get' || method === 'getAll') {
+          sample.reads += method === 'get' ? 1 : args.length;
+          sample.batches++;
+        } else sample.writes++;
+        return tx[method](...args);
+      };
+    }
+    return operation(observed);
   });
   if (metrics) {
     metrics.operations++;
@@ -195,22 +210,23 @@ async function observe(target, revision, actor, metrics, strategy = 'increment',
   return measuredTransaction(async tx => {
     const repair = (await tx.get(root)).get('repair');
     if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
-    const current = (await tx.get(target)).data();
+    const [media, scope] = await tx.getAll(target, actorDecisions.doc(actor));
+    const current = media.data();
     if (current.pending) return 'blocked';
     if (!current.eligible || !same(current, revision)) return 'stale';
-    const link = evidence(target, current.version).doc(actor);
-    const account = refs.doc(actor);
-    const pending = pendingDecision(link);
-    const [prior, history, marker, scope] = await tx.getAll(link, account, pending, actorDecisions.doc(actor));
     const policy = actorDecision(scope);
     if (!policy.allowed) return 'revoked';
     if (actorRevision !== policy.revision) return 'stale';
+    const link = evidence(target, current.version).doc(actor);
+    const account = refs.doc(actor);
+    const pending = pendingDecision(link);
+    const [prior, history, marker] = await tx.getAll(link, account, pending);
     assert.ok(!(prior.exists && marker.exists), 'Duplicate viewer decision');
     if (prior.exists) return 'replay';
     const decision = marker.exists ? validateDecision(marker.data()) : null;
     if (decision && !decision.allowed) return 'revoked';
     if (decisionRevision !== (decision?.revision ?? 0)) return 'stale';
-    const before = history.exists ? history.get('count') : 0;
+    const before = history.exists ? checkedReference(history, actor) : 0;
     await stageCounters(tx, [difference(actor, before, before + 1, history.exists)], metrics, strategy);
     tx.create(link, decision ? { synthetic: true, decision } : { synthetic: true });
     if (decision) tx.delete(pending);
@@ -1166,24 +1182,31 @@ async function certifyEarlyRevocation() {
   }));
 }
 
+function checkedReference(account, actor) {
+  const count = account.get('count');
+  assert.ok(Number.isSafeInteger(count) && count >= 0 && account.get('slot') === shard(actor),
+    'Invalid actor reference');
+  return count;
+}
+
 // The producer's actor decision gates all current and future versions in this fixture.
 // Ref and decision reads serialize with observations and media transitions for the same actor.
-async function reviseActor(actor, revision, allowed, abort = false) {
+async function reviseActor(actor, revision, allowed, abort = false, metrics) {
   validateDecision({ revision, allowed });
-  return db.runTransaction(async tx => {
-    const repair = (await tx.get(root)).get('repair');
-    if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
+  return measuredTransaction(async tx => {
     const ref = actorDecisions.doc(actor);
-    const [saved, account] = await tx.getAll(ref, refs.doc(actor));
+    const [control, saved] = await tx.getAll(root, ref);
+    const repair = control.get('repair');
+    if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
     const prior = actorDecision(saved);
     if (revision < prior.revision) return 'stale';
     if (revision === prior.revision) {
       assert.equal(prior.allowed, allowed, 'Conflicting actor decision');
       return 'replay';
     }
+    const account = await tx.get(refs.doc(actor));
     if (account.exists) {
-      const raw = account.get('count');
-      assert.ok(Number.isSafeInteger(raw) && raw >= 0 && account.get('slot') === shard(actor));
+      const raw = checkedReference(account, actor);
       if (raw && prior.allowed !== allowed) {
         await stageCounters(tx, [difference(actor, prior.allowed ? raw : 0, allowed ? raw : 0)]);
       }
@@ -1191,7 +1214,7 @@ async function reviseActor(actor, revision, allowed, abort = false) {
     tx.set(ref, { revision, allowed });
     if (abort) throw new Error('Synthetic actor decision abort');
     return 'applied';
-  });
+  }, metrics);
 }
 
 async function certifyActorRevocation() {
@@ -1250,6 +1273,58 @@ async function certifyActorRevocation() {
   assert.deepEqual(await checkedProject(), original);
   console.log('[SCORING-R1.6.45] coordinated actor revocation', JSON.stringify({
     mode: 'OBSERVE_ONLY', excluded, rebuildSteps: step, independentVideoDecision: true, restored: original,
+  }));
+}
+
+async function certifyActorCosts() {
+  const samples = {};
+  async function check(name, execute, status, reads, writes, batches) {
+    const metrics = { ...metricsFor(), audit: [] };
+    assert.equal(await execute(metrics), status);
+    assert.equal(metrics.audit.length, metrics.attempts);
+    assert.deepEqual(metrics.audit.at(-1), { reads, writes, batches }, name);
+    samples[name] = { attempts: metrics.attempts, ...metrics.audit.at(-1) };
+  }
+  const actor = 'cross-media-peer';
+  const target = targets.doc('actor-photo');
+  const media = rev(2, true, 2);
+  const original = await checkedProject();
+  const decide = (revision, allowed) => metrics => reviseActor(actor, revision, allowed, false, metrics);
+  const deliver = revision => metrics => observe(target, media, actor, metrics, 'increment', 0, revision);
+  await check('excludeTwoLinks', decide(5, false), 'applied', 3, 2, 2);
+  await check('duplicateDecision', decide(5, false), 'replay', 2, 0, 1);
+  await check('staleDecision', decide(4, true), 'stale', 2, 0, 1);
+  await check('revokedView', deliver(4), 'revoked', 3, 0, 2);
+  assert.deepEqual(await checkedProject(), expected(339, 206, 231));
+  await check('restoreTwoLinks', decide(6, true), 'applied', 3, 2, 2);
+  await check('staleView', deliver(4), 'stale', 3, 0, 2);
+  await check('duplicateView', deliver(6), 'replay', 6, 0, 3);
+  assert.deepEqual(await checkedProject(), original);
+
+  // A malformed derived reference must never transfer credit to another partition.
+  const account = refs.doc(actor);
+  const saved = (await account.get()).data();
+  const scope = actorDecisions.doc(actor);
+  const previous = await scope.get();
+  const partitions = async () => (await db.getAll(...shardRefs)).map(row => row.data());
+  const before = await partitions();
+  try {
+    for (const defect of [{ count: -1 }, { slot: (saved.slot + 1) % SHARDS }]) {
+      await account.set({ ...saved, ...defect });
+      await assert.rejects(reviseActor(actor, 7, false), /Invalid actor reference/);
+      assert.ok(previous.updateTime.isEqual((await scope.get()).updateTime));
+      assert.deepEqual(await partitions(), before);
+    }
+  } finally {
+    await account.set(saved);
+  }
+  assert.deepEqual(await checkedProject(), original);
+  const fresh = 'actor-cost-first';
+  await check('firstView', metrics => observe(target, media, fresh, metrics), 'applied', 6, 3, 3);
+  await check('excludeOneLink', metrics => reviseActor(fresh, 1, false, false, metrics), 'applied', 3, 2, 2);
+  assert.deepEqual(await checkedProject(), expected(340, 207, 233));
+  console.log('[SCORING-R1.6.46] actor transaction costs', JSON.stringify({
+    mode: 'OBSERVE_ONLY', samples, rejectedCorruptions: 2, result: await checkedProject(),
   }));
 }
 
@@ -1358,6 +1433,7 @@ async function certify() {
   await certifyIndividualRevocation();
   await certifyEarlyRevocation();
   await certifyActorRevocation();
+  await certifyActorCosts();
 }
 
 try {

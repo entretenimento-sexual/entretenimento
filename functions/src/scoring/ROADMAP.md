@@ -27,8 +27,11 @@ produtiva exige decisão explícita e evidência do consumidor real.
   com 337/206/231.
 - [x] R1.6.44 no [Quality Gate de 0e0165ab](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50862527276). Confirmadas revogação anterior à primeira evidência, rejeição
   de eventos atrasados, crédito único após liberação e totais 338/206/231.
-- [ ] R1.6.45. Conferir retirada coordenada em foto e vídeo, reconstrução
+- [x] R1.6.45. Retirada coordenada em foto e vídeo, reconstrução
   com 339/206/231 e restauração para 339/207/233.
+  [Quality Gate a1a8653c](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50869917113).
+- [ ] R1.6.46. Confirmar no emulador as leituras e escritas da revogação,
+  duas referências inválidas rejeitadas e projeção final 340/207/233.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
