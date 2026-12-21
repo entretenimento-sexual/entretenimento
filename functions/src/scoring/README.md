@@ -1,5 +1,7 @@
 # Núcleo canônico de scoring
 
+[Roadmap de scoring e critérios de aceite](ROADMAP.md)
+
 ## Diretriz permanente
 
 Este diretório é a autoridade de fórmulas de score do backend. Serviços

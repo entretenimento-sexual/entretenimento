@@ -209,6 +209,15 @@ Evitar wrappers genéricos com `ng-content` para conteúdo protegido. O padrão 
 - Usar Functions transacionais, idempotentes e auditáveis.
 - Cliente lê apenas dados sanitizados e o próprio vínculo quando autorizado.
 
+## Continuidade de scoring e descoberta
+
+Consultar o [roadmap de scoring](../../functions/src/scoring/ROADMAP.md)
+para a sequência de intervenções e os critérios de aceite. Manter o
+[inventário técnico](../../functions/src/scoring/README.md) como registro
+das políticas e evidências. O plano inclui Booster, gestão sazonal e
+recuperação de incidentes. A adoção do plano não ativa políticas comerciais
+ou experimentais nem autoriza deploy.
+
 ## Próximas prioridades
 
 Ordem de trabalho preferencial:

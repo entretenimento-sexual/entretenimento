@@ -1,0 +1,164 @@
+# Roadmap de scoring, descoberta e impulsionamento
+
+Este é o plano de trabalho do domínio. O [inventário técnico](README.md)
+registra fórmulas, autoridades, contratos e evidências. Acompanhar uma
+prioridade por vez. Para encerrar uma fase, registrar o commit avaliado,
+os testes e resultados, os riscos residuais e a decisão de reversão.
+Uma simulação aprovada permite avançar no desenvolvimento. A promoção
+produtiva exige decisão explícita e evidência do consumidor real.
+
+## Ponto de retomada
+
+- [x] R1.6.37 no emulador. O [Quality Gate de 78208636](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50809652501)
+  confirmou 333 referências, duas correções e zero reescritas na repetição.
+- [ ] R1.6.38. Conferir no Quality Gate do commit que contém o ensaio
+  [de reparo por partição](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
+  a linha SCORING-R1.6.38. Exigir uma partição corrigida, duas observações
+  externas admitidas, reentrega única e totais 337 históricos, 206 elegíveis
+  e 231 vínculos. Confirmar que a projeção parcial ficou bloqueada.
+- [ ] Depois da aprovação, testar referências sem partição ou na partição
+  errada. Comparar a origem completa com o índice antes de corrigir.
+  Um filtro local pode omitir exatamente a referência defeituosa.
+- [ ] Manter o WebKit oficial como pendência de lançamento conforme a
+  [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
+
+## Regras de integração
+
+O backend é responsável pela pontuação global. O cliente apresenta
+projeções sanitizadas e calcula apenas afinidade contextual permitida.
+Não confundir ordenação local de uma página com ordenação global.
+Privacidade, maioridade, consentimento, bloqueios, moderação, elegibilidade
+de conta e compatibilidade obrigatória prevalecem inclusive no patrocínio.
+Revalidar acesso na entrega e no consumo. Em dúvida, negar a exposição.
+Não permitir enumeração de perfis nem expor preferências íntimas de terceiros.
+
+Preservar os mecanismos existentes em OBSERVE_ONLY até aprovação específica.
+Mudanças de organização, fórmula, pesos e ativação devem ser rastreáveis
+separadamente. Manter uma autoridade de escrita por decisão. A gestão
+administrativa usa os mesmos comandos e validações do produto.
+
+## Fases e critérios de saída
+
+### R1.6 — Integridade e escala • em andamento
+
+Reconciliar evidências de origem, referências individuais e contadores.
+Cobrir revogação de ator, exclusão e restauração, eventos atrasados,
+duplicados, troca de versão e retomada. Mapear publicações independentes
+e suas relações com mídia, autor e comunidade.
+
+**Saída.** Demonstrar equivalência com a referência exaustiva nos pontos
+de controle, inclusive após concorrência e falhas. Documentar custo por
+página, retentativas, tempo de recuperação e limites da fonte. Encerrar
+os ensaios que já responderam à hipótese. Abrir nova rodada apenas com
+uma lacuna observável e um critério de decisão.
+
+### R1.7 — Autoridades e saneamento • depende de R1.6
+
+Completar o inventário por domínio com versão, finalidade, proprietário,
+entradas, unidades, pesos, limites, normalização, janela, produtores,
+consumidores, índices, fallback, testes e condição de retirada do legado.
+Identificar fórmulas duplicadas, reexportações e dependências residuais.
+
+**Saída.** Auditar automaticamente as fronteiras no Quality Gate. Cada
+cálculo global tem uma implementação responsável. Remover adaptadores só
+após migrar consumidores, certificar equivalência e preservar reversão.
+
+### R2 — Integração dos domínios • depende de R1.7
+
+Rastrear um evento desde a origem até perfis, fotos, vídeos, comunidades
+e publicações. Separar autoria, popularidade do item, atividade coletiva
+e afinidade. Definir deduplicação e alcance de cada contribuição.
+
+**Saída.** Um comentário em foto de uma comunidade produz os efeitos
+previstos por domínio uma única vez. Repetição, moderação, bloqueio e
+restauração convergem nas telas e no backend sem crédito indevido.
+
+### R3 — Relevância temporal • depende de R2
+
+Calibrar esfriamento por sinal, preservar histórico e permitir recuperação
+por atividade legítima nova. Programar atualizações seletivas dos itens
+que precisam mudar de posição mesmo sem receber eventos.
+
+**Saída.** Com relógio controlado, demonstrar queda gradual de uma foto
+com 100 mil comentários estagnados, oportunidade para concorrentes,
+recuperação e ausência de renovação artificial por replay. Validar a
+ordenação persistida e o custo de atualização sem varredura global rotineira.
+
+### R4 — Descoberta personalizada • depende de R2 e R3
+
+Validar compatibilidade bilateral e paginação estável com desempate.
+Medir repetição, concentração por autor, exposição inicial, diversidade e
+redescoberta. Oferecer controles acessíveis para ocultar, reduzir repetição,
+redefinir recomendações e desativar personalização comportamental. Definir
+minimização, retenção e descarte de sinais antes de coletá-los.
+
+**Saída.** Testes com várias páginas e mudanças de versão não perdem nem
+duplicam candidatos no mesmo recorte. Validar revogação imediata de acesso,
+isolamento entre sessões e explicações que preservem a intimidade.
+
+### R5 — Booster e monetização • transversal desde R1.6, integração após R4
+
+Preservar a [política de Promotion/Boost](../promotion-boost/promotion-boost.policy.ts).
+Fotos e comunidades têm implementação comercial. Confirmar configuração
+e entrega antes de declarar disponibilidade real. Vídeo permanece desabilitado.
+Perfis e publicações são extensões propostas, sujeitas a decisão de produto.
+Pagamento compra exposição identificada como Patrocinado. Separar atribuição
+paga e orgânica e medir possíveis efeitos indiretos sobre o ranking.
+
+**Saída.** Verificar orçamento, frequência, expiração, antifraude, isolamento
+de autoatividade e cobrança idempotente exclusivamente no backend. Testar
+ausência de campanha, substituição por conteúdo orgânico, suspensão,
+reconciliação financeira e ausência de bônus permanente por pagamento.
+
+### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
+
+Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
+tipados em faixas validadas no servidor. Fórmulas novas seguem revisão de
+código. Reaproveitar a experiência de [reversão de comunidades](../community/community-ranking-rollout.policy.ts).
+Cada versão registra autor, justificativa, escopo, valores anteriores e
+novos, aprovador, vigência, fuso, precedência, limites e versão de retorno.
+
+**Saída.** Ensaiar uma campanha de Carnaval, sobreposição, cancelamento,
+reinício do agendador e expiração. Retornar à política então vigente sem
+sobrescrever uma mudança posterior. Rejeitar valores inválidos, permissões
+insuficientes e conflitos de versão. Reverter sem novo deploy de parâmetros.
+
+### R7 — Simulação e experimentação • depende de R6
+
+Comparar versões sobre a mesma amostra sintética ou autorizada e protegida.
+Definir hipótese, segmentos, janela, limites de custo, sucesso e interrupção
+antes de iniciar. Priorizar conexões recíprocas desejadas, acompanhadas de
+diversidade, satisfação, denúncias, retenção, entrega comercial e custo por
+mil recomendações. Evitar identificação de pessoas em grupos pequenos.
+
+**Saída.** Reproduzir resultados por versão, demonstrar detecção de regressão
+e praticar interrupção e retorno à versão estável. Qualquer exposição real
+exige aprovação própria. Pesos e percentuais ilustrativos não são padrões.
+
+### R8 — Resiliência e homologação • depende de R1.6 a R7
+
+Manter procedimentos de incidente com responsável, sinal de alerta,
+ação segura, reconciliação e teste de recuperação.
+
+| Incidente | Ação a certificar | Evidência de recuperação |
+| --- | --- | --- |
+| Política inválida ou ranking indisponível | Restaurar versão certificada e revalidar acesso | Versão e ordem conferidas nas telas |
+| Personalização indisponível | Usar ordenação contextual segura | Preferências obrigatórias preservadas |
+| Divergência de contadores | Isolar a partição e reprocessar | Referência e projeção convergem |
+| Falha comercial | Suspender entrega afetada e impedir cobrança sem evidência | Livro de registros reconciliado sem duplicidade |
+| Falha de autorização | Bloquear a exposição afetada | Testes negativos e de restauração aprovados |
+| Pico de carga | Limitar trabalho adiável e preservar revogações | Fila drenada e custo medido |
+
+**Saída.** Definir metas com base nas medições e registrar limites de carga,
+latência p95/p99, consumo, recuperação, perda tolerável e orçamento.
+Exercitar falhas e reversão por domínio nos consumidores reais.
+
+## SCORING-GOLD — Registro de aceite final
+
+- [ ] R1.6 e R1.7 certificadas com inventário completo e auditoria automatizada.
+- [ ] R2 a R4 validadas de ponta a ponta com privacidade, tempo e paginação.
+- [ ] R5 validada para cada modalidade autorizada e demais explicitamente inativas.
+- [ ] R6 e R7 demonstradas com gestão auditável, simulação, expiração e reversão.
+- [ ] R8 validada com evidência de carga, incidentes, custos e navegadores.
+- [ ] Registrar SHA, versões, links de CI, métricas, riscos residuais e decisão
+  do responsável pelo aceite. Separar aprovação técnica da autorização de deploy.
