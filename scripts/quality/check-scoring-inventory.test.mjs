@@ -87,29 +87,59 @@ test('consumer graph handles aliases, barrels, tests, repeated edges and cycles'
   });
 });
 
-const retiredPhotoAdapter = 'functions/src/media/application/media-audience-score.ts';
+const application = 'functions/src/media/application/';
+const retiredModules = ['media-audience-score', 'media-trend-score-shadow.policy'];
 
 function checkedDependencyIndex(imports, aliases) {
-  assert.ok(!imports.has(retiredPhotoAdapter), 'Photo audience adapter restored');
-  // Resolve imports of the deleted file too. Otherwise unresolved edges disappear from the graph.
+  // Keep deleted targets visible to the resolver so dangling imports cannot disappear.
   const candidates = new Map(imports);
-  candidates.set(retiredPhotoAdapter, []);
+  const retired = retiredModules.map(name => application + name + '.ts');
+  for (const path of retired) {
+    assert.ok(!imports.has(path), 'Retired adapter restored: ' + path);
+    candidates.set(path, []);
+  }
   const incoming = dependencyIndex(candidates, aliases);
-  assert.deepEqual([...incoming.get(retiredPhotoAdapter)], [], 'Retired photo audience import');
-  incoming.delete(retiredPhotoAdapter);
+  for (const path of retired) {
+    assert.deepEqual([...incoming.get(path)], [], 'Retired adapter import: ' + path);
+    incoming.delete(path);
+  }
   return incoming;
 }
 
-test('photo audience cannot return through a restored file or a dangling import', () => {
-  const owner = 'functions/src/media/application/example.ts';
-  assert.throws(() => checkedDependencyIndex(new Map([[retiredPhotoAdapter, []]]), {}), /adapter restored/);
-  for (const specifier of ['./media-audience-score', './media-audience-score.js', './media-audience-score.ts']) {
-    assert.throws(() => checkedDependencyIndex(new Map([[owner, [specifier]]]), {}), /Retired photo/);
-  }
-  const policy = 'functions/src/scoring/media/media-audience-score.ts';
-  const graph = checkedDependencyIndex(new Map([[owner, ['../../scoring/media/media-audience-score']], [policy, []]]), {});
-  assert.deepEqual([...graph.get(policy)], [owner]);
-  assert.ok(!graph.has(retiredPhotoAdapter));
+for (const name of retiredModules) {
+  test(name + ' rejects restored files and dangling imports', () => {
+    const owner = application + 'example.ts';
+    const retired = application + name + '.ts';
+    assert.throws(() => checkedDependencyIndex(new Map([[retired, []]]), {}), /adapter restored/);
+    for (const extension of ['', '.js', '.ts']) {
+      const files = new Map([[owner, ['./' + name + extension]]]);
+      assert.throws(() => checkedDependencyIndex(files, {}), /Retired adapter import/);
+    }
+    const policy = 'functions/src/scoring/media/' + name + '.ts';
+    const graph = checkedDependencyIndex(new Map([[owner, ['../../scoring/media/' + name]], [policy, []]]), {});
+    assert.deepEqual([...graph.get(policy)], [owner]);
+    assert.ok(!graph.has(retired));
+  });
+}
+
+const trendPolicy = 'functions/src/scoring/media/media-trend-score-shadow.policy.ts';
+const trendOwners = [
+  application + 'media-trend-score-shadow-observation.service.ts',
+  application + 'media-trend-score-shadow.policy.test.ts',
+];
+
+function checkTrendOwners(incoming) {
+  assert.deepEqual(incoming.get(trendPolicy), new Set(trendOwners),
+    'OBSERVE_ONLY requires direct imports only from the observation service and policy test');
+}
+
+test('trend policy rejects a new runtime consumer or missing direct service import', () => {
+  const graph = new Map([[trendPolicy, new Set(trendOwners)]]);
+  checkTrendOwners(graph);
+  graph.get(trendPolicy).add(application + 'get-public-media-discovery.handler.ts');
+  assert.throws(() => checkTrendOwners(graph), /OBSERVE_ONLY/);
+  graph.set(trendPolicy, new Set([trendOwners[1]]));
+  assert.throws(() => checkTrendOwners(graph), /OBSERVE_ONLY/);
 });
 
 function moduleReferences(source) {
@@ -141,6 +171,7 @@ test('trace scoring consumers and literal regional collection references', () =>
     }
   }
   const incoming = checkedDependencyIndex(imports, config.config.compilerOptions.paths);
+  checkTrendOwners(incoming);
   const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
   for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
     assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),

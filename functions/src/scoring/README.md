@@ -88,7 +88,8 @@ e dupla contabilização; certificar auditoria automatizada e Quality Gate.
   a 0–100. Exclusivamente OBSERVE_ONLY: sem ranking, descoberta, notificações,
   comércio ou persistência. Revisão depende da política de evidência existente.
 
-A R1.7.4 retirou a reexportação de audiência de fotos. Os quatro adaptadores
+A R1.7.4 retirou a reexportação de audiência de fotos e a R1.7.5 retirou a
+de tendência. Os três adaptadores
 restantes estão no [inventário](AUTHORITIES.md). Os testes históricos
 continuam exercitando os mesmos contratos. A auditoria verifica a origem
 da fórmula e rejeita referências ao caminho retirado.

@@ -44,10 +44,18 @@ requireIncludes(
   'canonical audience policy missing'
 );
 
+if (fs.existsSync(path.join(root, 'functions/src/media/application/media-trend-score-shadow.policy.ts'))) {
+  throw new Error('[media-score-boundary] retired trend adapter restored');
+}
+requireIncludes(
+  read('functions/src/scoring/media/media-trend-score-shadow.policy.ts'),
+  'export function buildMediaTrendScoreShadow',
+  'canonical trend policy missing'
+);
+
 for (const name of [
   'video-audience-score',
   'video-retention-score',
-  'media-trend-score-shadow.policy',
 ]) {
   const legacyPath = 'functions/src/media/application/' + name + '.ts';
   const policyPath = 'functions/src/scoring/media/' + name + '.ts';

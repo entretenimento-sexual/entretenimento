@@ -14,7 +14,7 @@ import {
 import {
   MEDIA_TREND_SCORE_RUNTIME_METRIC,
   buildMediaTrendScoreShadow,
-} from './media-trend-score-shadow.policy';
+} from '../../scoring/media/media-trend-score-shadow.policy';
 
 export type MediaTrendScoreShadowEvent =
   | 'reaction'

@@ -5,7 +5,7 @@ import {
   MEDIA_TREND_SCORE_MODEL_VERSION,
   buildMediaTrendScoreShadow,
   evaluateMediaTrendScoreReviewReadiness,
-} from './media-trend-score-shadow.policy';
+} from '../../scoring/media/media-trend-score-shadow.policy';
 
 const DAY_MS = 24 * 60 * 60 * 1_000;
 const NOW = Date.UTC(2026, 8, 28, 12, 0, 0);

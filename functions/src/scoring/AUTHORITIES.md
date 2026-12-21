@@ -33,7 +33,6 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `src/app/scoring/profile/profile-contextual-compatibility-score.ts` | `calculateProfileContextualCompatibilityScore` | Local | 70% de compatibilidade canônica e 30% de preferência quando combinadas, limitado a 0–1. |
 | `src/app/scoring/profile/profile-preference-affinity-score.ts` | `calculateProfilePreferenceAffinityScore` | Local | Fração de preferências atendidas. Valor neutro 0,5 quando inativo. |
 | `functions/src/media/application/media-engagement-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
-| `functions/src/media/application/media-trend-score-shadow.policy.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/media/application/video-audience-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/media/application/video-retention-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/community-boost/community-boost-selection.service.ts` | `selectCommunityBoostSponsoredPlacementWithDiagnostics` | Comercial | Campanhas de comunidade por déficit de entrega em milésimos de centavo, desempate por ID e rotação por pessoa. |
@@ -61,7 +60,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
   equivalência de paginação e reversão exercitada.
 - **Fotos e vídeos.** Os índices de public_photos e public_videos incluem
   score. A [política de mídia](README.md) descreve composição, normalização
-  e bloqueio por segurança ausente. Os quatro adaptadores restantes em media/application
+  e bloqueio por segurança ausente. Os três adaptadores restantes em media/application
   apenas encaminham a implementação homônima. Migrar importadores, provar
   ausência de consumidores e repetir os testes de equivalência antes de
   remover qualquer um deles. Preservar as verificações de mídia e tendência.
@@ -184,8 +183,27 @@ Para reverter sem reintroduzir um órfão, restaurar na mesma alteração a
 reexportação, seus dois consumidores, o inventário e as verificações de
 fa4c3ab1. Não usar 39c96791 isoladamente como ponto de reversão.
 
-Permanecem os adaptadores de engajamento, tendência, audiência de vídeo e
+Na R1.7.4 restaram os adaptadores de engajamento, tendência, audiência de vídeo e
 retenção de vídeo. Rastrear os consumidores da tendência antes de migrar
 o serviço de observação e o teste. Se forem os últimos consumidores,
 retirar a reexportação no mesmo commit para evitar outro órfão. Preservar
 OBSERVE_ONLY.
+
+## R1.7.5 — Tendência de mídia em observação
+
+O [grafo de 1e6362f4](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50915391113/job/157170403773)
+registrou um serviço e um teste como consumidores diretos do adaptador de
+tendência, mais dez consumidores indiretos. O serviço de observação e o teste
+da política passaram a importar scoring/media/media-trend-score-shadow.policy
+diretamente. A reexportação em media/application foi retirada na mesma alteração.
+
+Enquanto vigorar OBSERVE_ONLY, o inventário exige exatamente esses dois
+importadores diretos da política e rejeita a restauração do arquivo ou
+importações do caminho retirado. A auditoria de tendência preserva a janela
+de 24 horas e a emissão de telemetria. Não há mudança em pesos, descoberta,
+ranking, notificações, persistência ou impulsionamento.
+
+Restam engajamento, audiência de vídeo e retenção de vídeo. Os dois últimos
+compartilham os handlers de vista e retenção. Conferir o grafo e os testes
+individuais antes de migrá-los. Para reverter a R1.7.5, restaurar em conjunto
+o adaptador, os dois imports, as verificações e o inventário da base 1e6362f4.
