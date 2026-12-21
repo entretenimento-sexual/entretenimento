@@ -461,11 +461,153 @@ async function auditViewerScope(runId) {
   }
 }
 
+// R1.6.31. The historical index and active media aggregate describe different
+// scopes. Recompute the exact eligible-media union ONLY in the disposable
+// test fixture. Never scan per-viewer histories from a productive refresh.
+async function auditEligibleViewerScope(runId) {
+  const { db } = await import('../../functions/lib/firebaseApp.js');
+  const { refreshPublicProfileMediaMetrics, PROFILE_VIEWERS_COLLECTION } =
+    await import('../../functions/lib/media/application/public-profile-media-metrics.js');
+  const { calculatePublicProfileEngagementScore } =
+    await import('../../functions/lib/scoring/profile/profile-engagement-score.js');
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  assert.equal(db.projectId, PROJECT_ID);
+  const owner = 'eligible-scope-' + runId;
+  const profile = db.doc('public_profiles/' + owner);
+  const shared = 'shared-' + runId;
+  const photoOnly = 'photo-' + runId;
+  const secondOnly = 'second-' + runId;
+  const videoOnly = 'video-' + runId;
+  // Equal document IDs across media kinds are distinct assets, not duplicate views.
+  const photo = profile.collection('public_photos').doc('shared-id');
+  const second = profile.collection('public_photos').doc('second-photo');
+  const video = profile.collection('public_videos').doc('shared-id');
+  const when = Date.now();
+  const projection = (ref, viewers) => ({
+    id: ref.id, ownerUid: owner, visibility: 'PUBLIC', moderationStatus: 'APPROVED',
+    viewsCount: viewers.length, uniqueViewersCount: viewers.length,
+    reactionsCount: 0, assetVersion: when,
+  });
+
+  // Exhaustive reference for the fixture, matching the current aggregate's
+  // PUBLIC/APPROVED predicates. This is not an authorization or exposure oracle:
+  // actor/account restrictions and asset-version revocation remain distinct.
+  const eligibleUnion = async () => {
+    const snapshots = await Promise.all(['public_photos', 'public_videos'].map(kind =>
+      profile.collection(kind)
+        .where('visibility', '==', 'PUBLIC')
+        .where('moderationStatus', '==', 'APPROVED').get()));
+    const eligible = new Set();
+    let mediaUniqueViewersCount = 0;
+    for (const snapshot of snapshots) {
+      for (const media of snapshot.docs) {
+        const viewers = await media.ref.collection('views').get();
+        const perMedia = new Set();
+        for (const row of viewers.docs) {
+          const uid = String(row.get('viewerUid') ?? '').trim() || row.id;
+          if (uid && uid !== owner) perMedia.add(uid);
+        }
+        mediaUniqueViewersCount += perMedia.size;
+        for (const uid of perMedia) eligible.add(uid);
+      }
+    }
+    return { eligibleUniqueViewersCount: eligible.size, mediaUniqueViewersCount };
+  };
+  const read = async () => {
+    await refreshPublicProfileMediaMetrics(owner);
+    const [snapshot, history, eligible] = await Promise.all([
+      profile.get(), profile.collection(PROFILE_VIEWERS_COLLECTION).count().get(), eligibleUnion(),
+    ]);
+    const { mediaCount, photosCount, videosCount, viewsCount, uniqueViewersCount,
+      profileUniqueViewersCount, mediaUniqueViewersCount, reactionsCount, engagementScore } = snapshot.data();
+    const historicalIndexedCount = history.data().count;
+    const activeOnly = calculatePublicProfileEngagementScore({
+      mediaCount, photosCount, videosCount, viewsCount,
+      uniqueViewersCount: eligible.eligibleUniqueViewersCount, reactionsCount,
+    });
+    assert.equal(uniqueViewersCount, profileUniqueViewersCount);
+    assert.equal(mediaUniqueViewersCount, eligible.mediaUniqueViewersCount);
+    assert.equal(engagementScore, calculatePublicProfileEngagementScore({
+      mediaCount, photosCount, videosCount, viewsCount, uniqueViewersCount, reactionsCount,
+    }));
+    return { mediaCount, photosCount, videosCount, viewsCount, uniqueViewersCount,
+      historicalIndexedCount, eligibleUniqueViewersCount: eligible.eligibleUniqueViewersCount,
+      mediaUniqueViewersCount, engagementScore, activeOnly };
+  };
+  const assertScope = (state, photos, videos, perMedia, eligible) => {
+    assert.equal(state.photosCount, photos);
+    assert.equal(state.videosCount, videos);
+    assert.equal(state.mediaCount, photos + videos);
+    assert.equal(state.viewsCount, perMedia);
+    assert.equal(state.mediaUniqueViewersCount, perMedia);
+    assert.equal(state.eligibleUniqueViewersCount, eligible);
+    assert.equal(state.historicalIndexedCount, 4);
+    assert.equal(state.uniqueViewersCount, 4); // Characterize, not activate, current ranking.
+    assert.ok(state.activeOnly <= state.engagementScore);
+  };
+  try {
+    const seed = db.batch();
+    seed.create(profile, { uid: owner });
+    for (const [ref, viewers] of [
+      [photo, [shared, photoOnly]],
+      [second, [shared, secondOnly]],
+      [video, [shared, videoOnly]],
+    ]) {
+      seed.create(ref, projection(ref, viewers));
+      for (const viewer of viewers) {
+        seed.create(ref.collection('views').doc(viewer), {
+          viewerUid: viewer, viewsCount: 1, firstViewedAt: when, lastViewedAt: when,
+        });
+      }
+    }
+    await seed.commit();
+
+    const active = await read();
+    assertScope(active, 2, 1, 6, 4);
+    assert.equal(active.engagementScore, active.activeOnly);
+
+    // The shared person remains eligible via the other assets.
+    await photo.update({ moderationStatus: 'PENDING' });
+    const pending = await read();
+    assertScope(pending, 1, 1, 4, 3);
+
+    await second.update({ visibility: 'PRIVATE' });
+    const hidden = await read();
+    assertScope(hidden, 0, 1, 2, 2);
+
+    // Remove the public projection (not a real deletion command). Its child
+    // view evidence intentionally stays in this fixture for same-version restore.
+    await video.delete();
+    const absent = await read();
+    assertScope(absent, 0, 0, 0, 0);
+    assert.equal(absent.activeOnly, 0);
+    assert.ok(absent.engagementScore > 0, 'Current historical reach remains observable');
+
+    // Restoring in a different order must not double-count a shared viewer.
+    await video.create(projection(video, [shared, videoOnly]));
+    const videoRestored = await read();
+    assert.deepEqual(videoRestored, hidden);
+    await photo.update({ moderationStatus: 'APPROVED' });
+    const partial = await read();
+    assertScope(partial, 1, 1, 4, 3);
+    await second.update({ visibility: 'PUBLIC' });
+    const restored = await read();
+    assert.deepEqual(restored, active);
+    assert.deepEqual(await read(), restored, 'Replaying refresh must not increase reach');
+    console.log('[SCORING-R1.6.31] OBSERVE_ONLY profile projection', JSON.stringify({
+      active, pending, hidden, absent, videoRestored, partial, restored,
+    }));
+  } finally {
+    await db.recursiveDelete(profile);
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
   const runId = randomUUID();
   await auditViewerScope(runId);
+  await auditEligibleViewerScope(runId);
   const photoId = `social-photo-${runId}`;
   const ownerClient = createClientApp(`photo-social-owner-${runId}`);
   const visitorClient = createClientApp(`photo-social-visitor-${runId}`);

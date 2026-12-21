@@ -2493,3 +2493,53 @@ ao proprietário. Visitas recíprocas e recorrentes não geram crédito autoral.
 - O recálculo temporal e a autoria continuam isolados. A integração requer
   fonte consistente, atualização de projeções, controle de custos e testes
   de paginação. Nenhuma recalibração, reexportação ou remoção nesta etapa.
+
+## SCORING-R1.6.31 — Separação entre alcance histórico e elegível
+
+O índice privado profile_viewers, preenchido pelas evidências anteriores e
+pelas transações de visualização, preserva a audiência histórica por pessoa.
+Os campos uniqueViewersCount/profileUniqueViewersCount utilizados hoje pela
+fórmula permanecem históricos; o refresh conserva o máximo entre o contador
+anterior e o índice. Não reinterpretar esses campos nem alterar a fórmula.
+
+O agregado de mídia já filtra visibility PUBLIC e moderationStatus APPROVED.
+O alcance elegível em observação é a união de espectadores distintos das
+projeções de mídia desse mesmo escopo. A soma de pessoas únicas por mídia
+não equivale à união por perfil. Fotos e vídeos com o mesmo ID permanecem
+alvos distintos; uma pessoa presente nos dois conta uma vez na união.
+A referência exclui autoatividade. Esse recorte não substitui as outras
+autoridades de acesso, ciclo de vida do proprietário, bloqueio de atores
+ou versão do ativo.
+
+O ensaio em scripts/tests/photo-social.e2e.mjs usa dados fictícios no
+emulador, duas fotos, um vídeo e quatro pessoas, uma compartilhada pelos
+três alvos. Compara contagem histórica, união elegível, soma por mídia e
+a fórmula vigente aplicada às duas entradas, sem publicar o candidato.
+
+| Estado | Histórico | União elegível | Soma por mídia |
+| --- | ---: | ---: | ---: |
+| Três mídias aprovadas | 4 | 4 | 6 |
+| Primeira foto pendente | 4 | 3 | 4 |
+| Segunda foto privada | 4 | 2 | 2 |
+| Projeção do vídeo ausente | 4 | 0 | 0 |
+| Vídeo restaurado | 4 | 2 | 2 |
+| Primeira foto restaurada | 4 | 3 | 4 |
+| Todas restauradas | 4 | 4 | 6 |
+
+A restauração é de mesma versão e usa a evidência de visualização preservada
+na fixture; não simula reversão de exclusão física nem autoriza reaproveitar
+eventos entre versões. A repetição do refresh deve manter os resultados.
+
+A referência exaustiva serve apenas de oráculo de teste. Não acrescentar
+leitura de subcoleções views ao refresh produtivo. Para a fase seguinte,
+avaliar uma projeção derivada por participante e alvo/versão, com
+idempotência, revisão de elegibilidade, processamento paginado de
+revogações/restaurações e reconciliação de falhas. O estado de elegibilidade
+continua sob autoridade de mídia e conta; não criar autoridade paralela.
+O cálculo de alcance elegível não será fonte de autorização, não terá
+identidades expostas ao cliente e não poderá manter benefício de mídia
+inelegível na eventual promoção. Sem novo índice, trigger, escrita
+produtiva, mudança de pesos, ranking ou configuração real nesta etapa.
+A certificação de Media E2E deve demonstrar o ensaio antes de concluir
+a etapa. O WebKit oficial continua bloqueador de lançamento; não reabrir
+experimentos equivalentes sem hipótese material nova.
