@@ -116,7 +116,9 @@ test('R1.6.32 incrementally reproduces the certified three-media eligibility seq
   for (const [target, viewers] of [
     [photo, ['shared', 'photoOnly']], [second, ['shared', 'secondOnly']], [video, ['shared', 'videoOnly']],
   ] as const) {
-    for (const viewer of viewers) assert.deepEqual(model.observeView(view(target, viewer)), { status: 'applied', touched: 1 });
+    for (const viewer of viewers) {
+      assert.deepEqual(model.observeView(view(target, viewer)), { status: 'applied', touched: 1 });
+    }
   }
   assert.deepEqual(model.project(), counts(4, 4, 6));
   assert.deepEqual(model.applyMedia(rev(photo, 2, false)), { status: 'applied', touched: 2 });
