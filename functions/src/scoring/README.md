@@ -2800,3 +2800,59 @@ incremento é aceitável no modelo, e preparar reconciliação de
 contadores/evidências com barreira de consistência e revogação individual.
 Não declarar escalabilidade ilimitada nem escolher shard count pela
 latência de um único ensaio.
+
+## SCORING-R1.6.37 — Reconciliação dos contadores derivados
+
+R1.6.36: Quality Gate 50803318453 e Media E2E 50803318492 aprovados
+no commit 13c33638. O log de R1.6.36 observou p95 antes/depois de
+37/24 ms (partições distintas), 3419/26 ms (mesma partição com pessoas
+distintas), 7053/3457 ms (espectadores compartilhados). Retentativas
+respectivamente 0/0, 12/0 e 13/10. Resultado histórico 333, elegível
+202, vínculos 227, com aborto por partição ausente certificado.
+A variante de incrementos permanece candidata de observação.
+WebKit continua bloqueador de lançamento.
+
+O ensaio acrescenta uma barreira de manutenção por raiz sintética.
+beginRepair só abre uma geração monotônica quando não há transição
+pendente de alvo. beginMedia (begin no ensaio), advance, observe e
+project leem a barreira na mesma transação; durante a manutenção,
+mutações retornam blocked (exigem reentrega) e a projeção retorna
+pending. O documento de controle não é escrito pelas interações
+normais. A barreira evita mudança da fonte durante o percurso,
+não substitui autorização ou autoridade de elegibilidade.
+
+advanceRepair lê até 129 referências ordenadas por ID, acumula até
+128 (uma de lookahead) nos 32 totais e persiste cursor e totais na
+mesma transação. A geração, o cursor e o estado concluído protegem
+contra repetição, adiantamento e replays atrasados. A tarefa pode
+retomar com novo processo usando apenas o checkpoint durável.
+finishRepair exige percurso concluído, compara os 32 contadores
+e escreve somente partições divergentes ou ausentes; reabre a
+projeção e grava a confirmação de geração no mesmo commit.
+Uma confirmação perdida não repete a correção.
+
+O cenário injeta deriva numérica plausível em um contador e remove
+outro. Confere a detecção pelo oráculo, aborto de página, perda de
+confirmação, retomada em outro processo, concorrência, bloqueio de
+projeção e reentrega. A primeira recuperação deve corrigir duas
+partições em três páginas de 333 referências. Uma segunda geração
+rejeita referência negativa e fica bloqueada; depois da restauração
+manual exclusivamente da fixture, termina sem escrita de contadores.
+O modelo não corrige a fonte de evidência nem deduz valor de referência
+inválida. Resultado esperado depois da reentrega: histórico 334,
+elegível 203, vínculos 228. A sintaxe e a recusa sem emulador foram
+verificadas localmente; certificação integral pendente.
+
+A correção é exclusivamente sobre referências por pessoa já derivadas,
+não reconcilia essas referências com a origem de visualizações. Uma
+deriva positiva plausível pode passar numa leitura limitada antes da
+auditoria; ainda não existe detector automático contínuo. A pausa global
+do perfil durante o percurso é uma prova de consistência, não estratégia
+escalável para o ranking de produção. O custo de leitura da barreira e
+a latência devem ser avaliados. Nenhum arquivo produtivo, Rules, índice,
+fórmula, fonte de autoridade ou dado real foi alterado.
+
+Próxima etapa após certificação: delimitar reconciliação por partição,
+com origem/revisão verificáveis e bloqueio isolado, sem congelar a
+atividade de um perfil inteiro; depois reconciliar referências com
+evidências canônicas e implementar revogação individual.

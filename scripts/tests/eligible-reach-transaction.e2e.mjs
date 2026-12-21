@@ -1,9 +1,9 @@
-// R1.6.34-36: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-37: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
+import { isDeepStrictEqual, promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
@@ -15,7 +15,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' ||
     [process.env.GCLOUD_PROJECT, process.env.GCP_PROJECT].some(id => id && id !== PROJECT)) {
   throw new Error('Eligible reach requires the isolated demo Firestore emulator');
 }
-if (mode !== undefined && (mode !== '--commit-first-page' || !/^[a-f0-9]{32}$/.test(suppliedRun ?? ''))) {
+if (mode !== undefined && (!['--commit-first-page', '--repair-first-page'].includes(mode) || !/^[a-f0-9]{32}$/.test(suppliedRun ?? ''))) {
   throw new Error('Invalid synthetic run');
 }
 const { initializeApp, deleteApp } = await import('firebase-admin/app');
@@ -112,6 +112,7 @@ async function measuredTransaction(operation, metrics) {
 
 async function begin(target, next) {
   return db.runTransaction(async tx => {
+    if ((await tx.get(root)).get('repair')) return 'blocked';
     const current = (await tx.get(target)).data();
     assert.ok(current);
     if (current.pending) {
@@ -142,6 +143,7 @@ async function begin(target, next) {
 
 async function advance(target, next, cursor, abortBeforeCommit = false, metrics) {
   return measuredTransaction(async tx => {
+    if ((await tx.get(root)).get('repair')) return work('blocked');
     const current = (await tx.get(target)).data();
     assert.ok(current);
     if (!current.pending) return work(same(current, next) ? 'replay' : 'stale');
@@ -178,6 +180,7 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
 
 async function observe(target, revision, actor, metrics, strategy = 'increment') {
   return measuredTransaction(async tx => {
+    if ((await tx.get(root)).get('repair')) return 'blocked';
     const current = (await tx.get(target)).data();
     if (current.pending) return 'blocked';
     if (!current.eligible || !same(current, revision)) return 'stale';
@@ -197,6 +200,7 @@ async function observe(target, revision, actor, metrics, strategy = 'increment')
 // This is not a published score or an authorization decision.
 async function project() {
   return db.runTransaction(async tx => {
+    if ((await tx.get(root)).get('repair')) return { status: 'pending' };
     const pending = await tx.get(targets.where('pending', '==', true).limit(1));
     if (!pending.empty) return { status: 'pending' };
     const rows = await tx.getAll(...shardRefs);
@@ -212,6 +216,7 @@ async function project() {
 // Exhaustive oracle only; called by the test at settled checkpoints, never by project().
 async function oracle() {
   return db.runTransaction(async tx => {
+    if ((await tx.get(root)).get('repair')) return { status: 'pending' };
     const pending = await tx.get(targets.where('pending', '==', true).limit(1));
     if (!pending.empty) return { status: 'pending' };
     const audience = (await tx.get(refs)).docs;
@@ -385,6 +390,155 @@ async function certifyMissingPartition() {
   assert.deepEqual(await checkedProject(), original);
 }
 
+// R1.6.37 maintenance-only consistency barrier. Ordinary operations read the fence,
+// but never update it. This deliberately pauses this synthetic profile's writes during a scan.
+// It is not a scalable production repair scheduler and never repairs viewer evidence.
+async function beginRepair(generation) {
+  assert.ok(Number.isSafeInteger(generation) && generation > 0);
+  return db.runTransaction(async tx => {
+    const state = (await tx.get(root)).data();
+    const last = state.lastRepair?.generation ?? 0;
+    if (generation < last) return 'stale';
+    if (generation === last) return 'replay';
+    if (state.repair) return state.repair.generation === generation ? 'replay' : 'blocked';
+    const pending = await tx.get(targets.where('pending', '==', true).limit(1));
+    if (!pending.empty) return 'blocked';
+    tx.update(root, { repair: { generation, cursor: null, scanned: 0,
+      totals: Array.from({ length: SHARDS }, zero), complete: false } });
+    return 'pending';
+  });
+}
+
+async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
+  return db.runTransaction(async tx => {
+    const state = (await tx.get(root)).data();
+    const task = state.repair;
+    if (!task) return work(state.lastRepair?.generation === generation ? 'replay' : 'stale');
+    if (generation !== task.generation) return work('stale');
+    if (cursor !== task.cursor) {
+      if (task.cursor !== null && (cursor === null || cursor < task.cursor)) return work('replay', task.cursor);
+      return work('rejected');
+    }
+    if (task.complete) return work('replay', task.cursor);
+    let query = refs.orderBy(FieldPath.documentId());
+    if (cursor !== null) query = query.startAfter(cursor);
+    const rows = (await tx.get(query.limit(PAGE + 1))).docs;
+    const page = rows.slice(0, PAGE);
+    for (const row of page) {
+      const count = row.get('count');
+      assert.ok(Number.isSafeInteger(count) && count >= 0, 'Invalid source reference');
+      const index = shard(row.id);
+      task.totals[index] = addCounts(task.totals[index], {
+        historical: 1, eligible: Number(count > 0), links: count,
+      });
+      validateCounts(task.totals[index]);
+    }
+    const end = page.at(-1)?.id ?? cursor;
+    const complete = rows.length <= PAGE;
+    tx.update(root, { repair: { ...task, cursor: end, scanned: task.scanned + page.length, complete } });
+    if (abortBeforeCommit) throw new Error('Synthetic repair abort');
+    return work(complete ? 'applied' : 'pending', end, page.length);
+  });
+}
+
+async function finishRepair(generation) {
+  return db.runTransaction(async tx => {
+    const state = (await tx.get(root)).data();
+    const task = state.repair;
+    if (!task) {
+      return state.lastRepair?.generation === generation
+        ? { status: 'replay', ...state.lastRepair } : { status: 'stale' };
+    }
+    if (generation !== task.generation) return { status: 'stale' };
+    if (!task.complete) return { status: 'pending' };
+    assert.equal(task.totals.length, SHARDS);
+    assert.equal(task.totals.reduce((n, row) => n + row.historical, 0), task.scanned);
+    const rows = await tx.getAll(...shardRefs);
+    let repaired = 0;
+    for (const row of rows) {
+      const expected = task.totals[Number(row.id)];
+      validateCounts(expected);
+      if (!isDeepStrictEqual(row.data(), expected)) {
+        tx.set(row.ref, expected);
+        repaired++;
+      }
+    }
+    // All corrected counters and removal of the fence are atomic.
+    const lastRepair = { generation, scanned: task.scanned, repaired };
+    tx.update(root, { repair: null, lastRepair });
+    return { status: 'applied', ...lastRepair };
+  });
+}
+
+async function drainRepair(generation, cursor) {
+  let page = await advanceRepair(generation, cursor);
+  while (page.status === 'pending') page = await advanceRepair(generation, page.cursor);
+  assert.equal(page.status, 'applied');
+}
+
+async function certifyRepair() {
+  const original = await checkedProject();
+  const source = (await refs.orderBy(FieldPath.documentId()).get()).docs.map(row => [row.id, row.data()]);
+  const damaged = counter(0);
+  const missing = counter(1);
+  const saved = (await damaged.get()).data();
+  // Plausible numeric drift is not detected by a normal bounded projection.
+  await damaged.update({ historical: saved.historical + 3 });
+  assert.notDeepEqual(await project(), original);
+  await assert.rejects(oracle(), /Partition diverged/);
+  await missing.delete();
+  assert.equal(await beginRepair(1), 'pending');
+  assert.equal(await beginRepair(1), 'replay');
+  assert.equal(await beginRepair(2), 'blocked');
+  assert.deepEqual(await checkedProject(), { status: 'pending' });
+  assert.equal(await begin(photo, rev(5, false, 2)), 'blocked');
+  const actor = 'repair-redelivery-peer';
+  assert.equal(await observe(photo, rev(4, true, 2), actor), 'blocked');
+  assert.equal((await advance(photo, rev(5, false, 2), null)).status, 'blocked');
+  assert.deepEqual(await finishRepair(1), { status: 'pending' });
+  assert.equal((await advanceRepair(1, viewer(0))).status, 'rejected');
+  assert.equal((await advanceRepair(2, null)).status, 'stale');
+  await assert.rejects(advanceRepair(1, null, true), /Synthetic repair abort/);
+  assert.equal((await root.get()).get('repair.scanned'), 0);
+  await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.url), '--repair-first-page', run],
+    { timeout: 90_000 });
+  const replay = await advanceRepair(1, null);
+  assert.equal(replay.status, 'replay');
+  assert.equal((await root.get()).get('repair.scanned'), PAGE);
+  const race = await Promise.all([advanceRepair(1, replay.cursor), advanceRepair(1, replay.cursor)]);
+  assert.deepEqual(race.map(row => row.status).sort(), ['pending', 'replay']);
+  assert.equal(race.reduce((n, row) => n + row.touched, 0), PAGE);
+  assert.equal(race[0].cursor, race[1].cursor);
+  await drainRepair(1, race[0].cursor);
+  assert.deepEqual(await project(), { status: 'pending' });
+  const finished = await finishRepair(1);
+  assert.deepEqual(finished, { status: 'applied', generation: 1, scanned: 333, repaired: 2 });
+  assert.deepEqual(await finishRepair(1), { ...finished, status: 'replay' });
+  assert.deepEqual(await checkedProject(), original);
+  assert.deepEqual((await refs.orderBy(FieldPath.documentId()).get()).docs.map(row => [row.id, row.data()]), source);
+
+  // Invalid reference data must stop repair; do not turn it into an authoritative count.
+  // Restore only the intentionally corrupted fixture, then resume the same generation.
+  const first = refs.doc(source[0][0]);
+  assert.equal(await beginRepair(2), 'pending');
+  await first.update({ count: -1 });
+  await assert.rejects(advanceRepair(2, null), /Invalid source reference/);
+  assert.equal((await root.get()).get('repair.scanned'), 0);
+  assert.deepEqual(await project(), { status: 'pending' });
+  await first.set(source[0][1]);
+  await drainRepair(2, null);
+  assert.deepEqual(await finishRepair(2), { status: 'applied', generation: 2, scanned: 333, repaired: 0 });
+  assert.equal(await beginRepair(1), 'stale');
+  assert.deepEqual(await checkedProject(), original);
+  assert.equal(await observe(photo, rev(4, true, 2), actor), 'applied');
+  assert.equal(await observe(photo, rev(4, true, 2), actor), 'replay');
+  assert.deepEqual(await checkedProject(), expected(334, 203, 228));
+  console.log('[SCORING-R1.6.37] counter reconciliation', JSON.stringify({
+    mode: 'OBSERVE_ONLY', ...finished, pages: 3, recovery: true, invalidSourceBlocked: true,
+    repeatRepairWrites: 0, redelivery: true, result: await checkedProject(),
+  }));
+}
+
 async function certify() {
   await root.create({ mode: 'OBSERVE_ONLY' });
   await seed();
@@ -392,6 +546,7 @@ async function certify() {
   const revoke = rev(2, false);
   const restore = rev(3, true);
   assert.equal(await begin(photo, revoke), 'pending');
+  assert.equal(await beginRepair(1), 'blocked');
   assert.deepEqual(await checkedProject(), { status: 'pending' });
   assert.equal(await begin(photo, restore), 'blocked');
   assert.equal(await begin(photo, revoke), 'replay');
@@ -482,12 +637,18 @@ async function certify() {
     pageContention: { duplicatePage: reportMetrics(duplicatePage), sharedPage: reportMetrics(sharedPage) },
     missingPartitionAborted: true, dimensioning: dimensioning(), result: await checkedProject(),
   }));
+  await certifyRepair();
 }
 
 try {
   if (mode === '--commit-first-page') {
     assert.equal((await root.get()).get('mode'), 'OBSERVE_ONLY');
     assert.deepEqual(await advance(photo, rev(2, false), null), work('pending', viewer(127), PAGE));
+  } else if (mode === '--repair-first-page') {
+    assert.equal((await root.get()).get('mode'), 'OBSERVE_ONLY');
+    const result = await advanceRepair(1, null);
+    assert.equal(result.status, 'pending');
+    assert.equal(result.touched, PAGE);
   } else {
     await certify();
   }
