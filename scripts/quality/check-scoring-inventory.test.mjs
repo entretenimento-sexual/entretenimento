@@ -1,3 +1,6 @@
+import { execFileSync } from 'node:child_process';
+import { consumers, dependencyIndex } from './scoring-consumers.mjs';
+import ts from 'typescript';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { test } from 'node:test';
@@ -65,4 +68,70 @@ test('rejects omissions, repeated paths and logic in a facade', () => {
   assert.throws(() => checkInventory([entry, entry], [path]), /Duplicate/);
   const facade = rows.find(row => row[2] === 'Adaptador');
   if (facade) assert.throws(() => checkFacade(facade[0], read(facade[0]) + '\nexport const extra = 1;'), assert.AssertionError);
+});
+
+test('consumer graph handles aliases, barrels, tests, repeated edges and cycles', () => {
+  const graph = dependencyIndex(new Map([
+    ['src/app/policy.ts', ['./service']],
+    ['src/app/bridge/index.ts', ['../policy.js', '../policy']],
+    ['src/app/service.ts', ['@app/bridge']],
+    ['src/app/service.spec.ts', ['./service']],
+    ['src/app/unrelated.ts', ['external']],
+  ]), { '@app/*': ['./src/app/*'] });
+  assert.deepEqual(consumers(graph, 'src/app/policy.ts'), {
+    direct: ['src/app/bridge/index.ts'],
+    indirect: [
+      ['src/app/service.ts', 'src/app/bridge/index.ts', 'src/app/policy.ts'],
+      ['src/app/service.spec.ts', 'src/app/service.ts', 'src/app/bridge/index.ts', 'src/app/policy.ts'],
+    ],
+  });
+});
+
+function moduleReferences(source) {
+  return ts.preProcessFile(source, true, true).importedFiles.map(item => item.fileName);
+}
+
+test('module scanning separates import syntax from comments', () => {
+  assert.deepEqual(moduleReferences([
+    "// import './ignored';",
+    "import type { A } from './types';",
+    "export * from './policy';",
+    "import './service';",
+  ].join('\n')), ['./types', './policy', './service']);
+});
+
+test('trace scoring consumers and literal regional collection references', () => {
+  const config = ts.parseConfigFileTextToJson('tsconfig.json', read('tsconfig.json'));
+  assert.equal(config.error, undefined);
+  const paths = execFileSync('git', ['ls-files', '-z', '--', 'src', 'functions/src', 'scripts'],
+    { cwd: root, encoding: 'utf8', maxBuffer: 8 * 1024 * 1024 })
+    .split('\0').filter(path => /\.(?:ts|js|cjs|mjs)$/.test(path) && !path.endsWith('.d.ts'));
+  const imports = new Map();
+  const regional = [];
+  for (const path of paths) {
+    const source = read(path);
+    imports.set(path, moduleReferences(source));
+    if (path !== 'scripts/quality/check-scoring-inventory.test.mjs' && source.includes('regional_hot_places')) {
+      regional.push(path);
+    }
+  }
+  const incoming = dependencyIndex(imports, config.config.compilerOptions.paths);
+  const isTest = path => /\.(?:test|spec)\.[cm]?[jt]s$/.test(path) || path.startsWith('scripts/tests/');
+  for (const [path, , role] of rows) {
+    assert.ok(incoming.has(path), 'Untracked scoring entry: ' + path);
+    const { direct, indirect } = consumers(incoming, path);
+    const testCount = indirect.filter(chain => isTest(chain[0])).length;
+    console.log('[SCORING-R1.7.2] imports', JSON.stringify({
+      path, role, direct: direct.filter(owner => !isTest(owner)), tests: direct.filter(isTest),
+      indirect: indirect.length - testCount, indirectTests: testCount,
+      example: indirect.find(chain => !isTest(chain[0])),
+    }));
+    if (role === 'Adaptador') {
+      const policy = path.replace('media/application/', 'scoring/media/');
+      assert.ok(incoming.get(policy)?.has(path), 'Missing re-export edge: ' + path);
+    }
+  }
+  assert.ok(regional.includes('src/app/core/services/places/hot-places.service.ts'));
+  assert.ok(regional.includes('scripts/dev/seed-regional-hot-places.mjs'));
+  console.log('[SCORING-R1.7.2] regional references', JSON.stringify(regional));
 });

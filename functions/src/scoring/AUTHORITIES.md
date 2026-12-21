@@ -40,7 +40,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `functions/src/community-boost/community-boost-selection.service.ts` | `selectCommunityBoostSponsoredPlacementWithDiagnostics` | Comercial | Campanhas de comunidade por déficit de entrega em milésimos de centavo, desempate por ID e rotação por pessoa. |
 | `functions/src/promotion-boost/photo-promotion-selection.service.ts` | `selectPhotoPromotionPlacement` | Comercial | Campanhas de foto por menor entrega diária e chave. Revalida a foto antes da reserva. |
 | `functions/src/promotion-boost/video-promotion-calibration.policy.ts` | `VIDEO_PROMOTION_RUNTIME_ENABLEMENT` | Calibração V1 | Ativação de promoção de vídeo desabilitada no código auditado. |
-| `src/app/core/services/places/hot-places.service.ts` | `HotPlacesService` | Leitor regional | Consulta metrics.score em ordem decrescente. Origem da escrita ainda a confirmar. |
+| `src/app/core/services/places/hot-places.service.ts` | `HotPlacesService` | Leitor regional | Consulta metrics.score em ordem decrescente. Seed do emulador confirmado. Escrita operacional sem evidência. |
 
 ## Produção, leitura e reversão
 
@@ -75,8 +75,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
   campanha não altera os pesos orgânicos. Não inferir venda ou entrega efetiva
   a partir da existência de código. Não habilitar vídeo por analogia.
 - **Lugares.** O índice de regional_hot_places contém metrics.score.
-  HotPlacesService filtra e ordena a projeção. Identificar o produtor
-  operacional antes de classificar a fórmula ou substituir o campo.
+  HotPlacesService filtra e ordena a projeção. Ver a análise da escrita abaixo.
 
 ## Cobertura e manutenção
 
@@ -85,8 +84,68 @@ A tabela acima alimenta o teste. Registrar cada novo módulo e sua entrada
 exportada na mesma alteração. O teste verifica caminhos, duplicidade de
 registro, presença das declarações e reexportações simples. Não reconhece
 fórmulas equivalentes escritas de formas distintas nem valida pesos comerciais.
-Para a próxima etapa, rastrear importadores diretos e indiretos, inclusive
-testes, e documentar o produtor regional. Manter as políticas existentes
+Manter as políticas existentes
 até demonstrar equivalência e reversão. Para desfazer R1.7.1, retirar juntos
 o passo do CI e o teste, restaurando a documentação anterior sem alterar
 as políticas nem os consumidores.
+
+## R1.7.2 — Consumidores e dependências externas
+
+Base [c2d3913a](https://github.com/entretenimento-sexual/entretenimento/commit/c2d3913a2639f96d222b5d638af934c4af150065).
+O levantamento abaixo considera os 331 arquivos TypeScript em functions/src/media
+e a entrada functions/src/index.ts. Cada par de arquivos conta uma vez por
+adaptador. Um mesmo consumidor pode usar duas políticas. As colunas indiretas
+incluem testes e excluem quem já importa diretamente o adaptador.
+
+| Adaptador em media/application | Diretos fora dos testes | Testes diretos | Indiretos nesse recorte |
+| --- | ---: | ---: | ---: |
+| media-audience-score | 1 | 1 | 3 |
+| media-engagement-score | 10 | 1 | 7 |
+| media-trend-score-shadow.policy | 1 | 1 | 10 |
+| video-audience-score | 2 | 1 | 4 |
+| video-retention-score | 2 | 1 | 4 |
+
+- Audiência de foto passa por record-photo-view.handler e pelo orquestrador
+  da visualização. O teste media-engagement-score.test usa também a audiência.
+- Engajamento atende comentários, avaliações e reações de foto e vídeo,
+  registro de vista e retenção de vídeo, denúncia e revisão de denúncia de
+  vídeo. O teste media-engagement-score.test usa a mesma entrada.
+- Tendência chega a comentários e reações pelo serviço de observação.
+  media-trend-score-shadow.policy.test cobre o adaptador. Preservar OBSERVE_ONLY.
+- Audiência e retenção de vídeo compartilham record-video-view.handler e
+  record-video-retention.handler. Cada política tem seu teste homônimo.
+
+Os cinco caminhos chegam a functions/src/index.ts pelo índice de mídia.
+O grafo inclui referências de tipo e reexportações. A existência de um
+caminho indica dependência estática, sem provar que uma função foi executada.
+
+### Lugares em destaque
+
+[HotPlacesService](../../../src/app/core/services/places/hot-places.service.ts)
+consulta regional_hot_places por metrics.score decrescente com mínimo padrão 1.
+[O widget](../../../src/app/dashboard/hot-places/hot-places-widget/hot-places-widget.component.ts)
+injeta esse serviço. As [regras](../../../firestore-rules/regional_hot_places.rules)
+exigem administrador e carga válida para criação e atualização pelo cliente.
+A faixa aceita é de 0 a 100.000. Isso não identifica quem grava via Admin SDK.
+
+O [seed](../../../scripts/dev/seed-regional-hot-places.mjs) exige
+FIRESTORE_EMULATOR_HOST e usa valores fixos, inclusive 99 para o exemplo
+oculto. Não há evidência suficiente para atribuir uma fórmula ou produtor
+de produção. Preservar campo, índice, filtros e controle de acesso.
+
+### Leitura do Quality Gate
+
+O teste de inventário usa o pré-processador TypeScript nos arquivos rastreados
+em src, functions/src e scripts. O log SCORING-R1.7.2 registra para cada módulo
+os importadores diretos, testes, totais indiretos e um exemplo de cadeia.
+O alcance maior pode gerar totais diferentes da tabela acima. O levantamento
+de referências regionais procura o nome literal da coleção, incluindo textos
+de teste e comentários. Caminhos montados dinamicamente, consumidores externos
+e operações manuais exigem verificação separada.
+
+**Decisão.** Manter os cinco adaptadores. Começar pela audiência de foto,
+migrando o handler e o teste para a mesma função canônica após conferir o
+relatório completo e as auditorias de fronteira. Só remover a reexportação
+com zero consumidores, regressão aprovada e reversão disponível. Para desfazer
+R1.7.2, restaurar o teste e a documentação da base e retirar apenas o módulo
+de rastreamento adicionado nesta etapa. Nenhuma fórmula ou política mudou.
