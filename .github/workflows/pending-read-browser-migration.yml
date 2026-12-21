@@ -35,12 +35,16 @@ jobs:
           - { engine: chromium, channel: msedge, replica: 1, artifact: msedge }
           - { engine: firefox, replica: 1, artifact: firefox-r1 }
           - { engine: webkit, replica: 1, artifact: webkit-r1 }
+          # Temporary real-workload control; never substitutes for the official WebKit leg.
+          - { engine: webkit, replica: 1, artifact: webkit-loopback-candidate, native_loopback: true }
+    continue-on-error: ${{ matrix.native_loopback == true }}
     timeout-minutes: 20
     env:
       CI: 'true'
       CHAT_BROWSER_MIGRATION_ONLY: 'true'
       CHAT_BROWSER_ENGINE: ${{ matrix.engine }}
       CHAT_BROWSER_CHANNEL: ${{ matrix.channel || '' }}
+      CHAT_BROWSER_NATIVE_LOOPBACK: ${{ matrix.native_loopback == true && 'true' || 'false' }}
       CHAT_BROWSER_ARTIFACTS: artifacts/chat-browser
     steps:
       - uses: actions/checkout@v6
@@ -73,11 +77,21 @@ jobs:
           npm run rules:check
           npm run functions:build
       - name: Run actual Angular and Firebase browser scenarios
+        id: browser_scenarios
         shell: bash
         run: |
           set -euo pipefail
           export CHAT_BROWSER_PLAYWRIGHT="$RUNNER_TEMP/chat-browser-playwright/node_modules/playwright/index.mjs"
           npx --no-install firebase emulators:exec --config firebase.chat-browser-ci.json --only auth,firestore,storage,functions,database --project demo-entretenimento-media-e2e "node scripts/tests/chat-integrated-browser.e2e.mjs" 2>&1 | tee "$CHAT_BROWSER_ARTIFACTS/emulator.log"
+      - name: Report candidate strict outcome
+        if: always() && matrix.native_loopback == true
+        env:
+          STRICT_SCENARIO_OUTCOME: ${{ steps.browser_scenarios.outcome }}
+        run: |
+          printf '### Experimental WebKit loopback candidate (not official certification)\n\nStrict scenario outcome: **%s**\n' "$STRICT_SCENARIO_OUTCOME" >> "$GITHUB_STEP_SUMMARY"
+          if [ -f "$CHAT_BROWSER_ARTIFACTS/migration-route-policy.json" ]; then
+            cat "$CHAT_BROWSER_ARTIFACTS/migration-route-policy.json"
+          fi
       - name: Upload browser evidence
         if: always()
         uses: actions/upload-artifact@v4

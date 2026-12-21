@@ -59,6 +59,22 @@ if(p3EndpointFile){
   assert.equal(browserEngine,'webkit');
   assert.ok(!browserChannel&&!cssCandidate);
 }
+// R1.4.15.2.35: compare the real migration workload, not a synthetic page.
+// The candidate bypasses only the explicit loopback route handler. Playwright
+// may still enable interception internally when the external guard is installed.
+// Keep the official matrices, offline barriers and strict assertions unchanged.
+const nativeLoopbackCandidate=process.env.CHAT_BROWSER_NATIVE_LOOPBACK==='true';
+if(nativeLoopbackCandidate){
+  assert.equal(process.env.GITHUB_WORKFLOW,'Pending Read Browser Migration Certification');
+  assert.equal(process.env.GITHUB_REF,'refs/heads/main');
+  assert.equal(process.env.CHAT_BROWSER_MIGRATION_ONLY,'true');
+  assert.equal(browserEngine,'webkit');
+  assert.ok(!browserChannel&&!cssCandidate&&!p3EndpointFile);
+}
+const migrationRoutePolicy={
+  mode:nativeLoopbackCandidate?'loopback-handler-bypass-candidate':'intercepted-control',
+  diagnosticOnly:true,externalGuard:true,contexts:0,loopbackRequests:0,loopbackRouted:0,externalBlocked:0
+};
 const runnerKind=p3EndpointFile?'preserved-native-wpe':'distributed-playwright';
 const playwright = await import(pathToFileURL(resolve(process.env.CHAT_BROWSER_PLAYWRIGHT)).href);
 const browserType = playwright[browserEngine];
@@ -552,9 +568,21 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   const context = existingContext ?? await browser.newContext({viewport,serviceWorkers:'block'});
   if(!existingContext) {
   // Browser traffic cannot reach a cloud Firebase service or external provider.
-  await context.route('**/*', route => {
+  const isLoopback=url=>['127.0.0.1','localhost'].includes(url.hostname);
+  const migrationEvidence=process.env.CHAT_BROWSER_MIGRATION_ONLY==='true';
+  if(migrationEvidence){
+    migrationRoutePolicy.contexts++;
+    context.on('request',request=>{
+      if(isLoopback(new URL(request.url())))migrationRoutePolicy.loopbackRequests++;
+    });
+  }
+  await context.route(nativeLoopbackCandidate ? url=>!isLoopback(url) : '**/*', route => {
     const url = new URL(route.request().url());
-    if (!['127.0.0.1','localhost'].includes(url.hostname)) return route.abort();
+    if (!isLoopback(url)){
+      if(migrationEvidence)migrationRoutePolicy.externalBlocked++;
+      return route.abort();
+    }
+    if(migrationEvidence)migrationRoutePolicy.loopbackRouted++;
     // Intercepted requests must not bypass an offline emulation boundary.
     if (offlineContexts.has(context)) return route.abort('internetdisconnected');
     return route.continue();
@@ -747,6 +775,9 @@ async function reconcilePendingTransportEvidence(accepts=()=>true, timeoutMs=150
   })));
 }
 async function setVerifiedOffline(page, offline) {
+  // Experimental mode is restricted to the migration-only workload, which
+  // contains no offline simulation. Fail closed if that scope changes.
+  assert.ok(!nativeLoopbackCandidate,'Loopback candidate must not enter an offline scenario');
   const context=page.context();
   if(offline) offlineContexts.add(context);
   else offlineContexts.delete(context);
@@ -2625,6 +2656,10 @@ try {
   if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
     await certifyBrowserMigration();
     await certifyMigrationCancellation();
+    if(nativeLoopbackCandidate){
+      assert.ok(migrationRoutePolicy.loopbackRequests>0,'Candidate must exercise real local traffic');
+      assert.equal(migrationRoutePolicy.loopbackRouted,0,'Candidate must bypass the explicit loopback route handler');
+    }
     // Do not downgrade the WebKit runtime gate or filter navigation errors.
     assert.equal(nativeRuntimeFailures.length,0,'Unhandled native runtime exceptions during migration');
     assert.equal(browserErrors.filter(e=>e.type==='pageerror').length,0,'Unhandled browser exceptions during migration');
@@ -3180,6 +3215,16 @@ try {
   writeFileSync(resolve(out,'spa-lifecycle-samples.json'),JSON.stringify(spaSamples,null,2));
   writeFileSync(resolve(out,'friendship-reactive-samples.json'),JSON.stringify(friendshipSamples,null,2));
   writeFileSync(resolve(out,'browser-diagnostics.json'),JSON.stringify(browserErrors,null,2));
+  if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
+    const pageErrorsByPhase=browserErrors.filter(row=>row.type==='pageerror').reduce((counts,row)=>{
+      counts[row.phase]=(counts[row.phase]??0)+1;return counts;
+    },{});
+    const evidence={...migrationRoutePolicy,pageErrorsByPhase,
+      pageErrors:browserErrors.filter(row=>row.type==='pageerror').length,
+      nativeRuntimeFailures:nativeRuntimeFailures.length};
+    writeFileSync(resolve(out,'migration-route-policy.json'),JSON.stringify(evidence,null,2));
+    console.log('Migration route policy '+JSON.stringify(evidence));
+  }
   const networkEvidence=correlateBrowserNetworkErrors(browserNetworkErrors,browserNetworkFailures);
   const networkLifecycle=summarizeBrowserNetworkLifecycle(browserNetworkErrors,[...browserNetworkRequests.values()]);
   const navigationProximity=summarizeBrowserNavigationProximity(browserNetworkErrors,pendingOrigins,[...browserNetworkRequests.values()]);
