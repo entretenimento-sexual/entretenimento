@@ -1,4 +1,4 @@
-// R1.6.34-38: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-39: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -408,12 +408,21 @@ async function beginRepair(generation, slot = null) {
     }
     if (state.repair) {
       if (state.repair.generation !== generation) return 'blocked';
-      assert.equal(state.repair.slot, slot, 'Conflicting repair slot');
+      assert.equal(state.repair.requestedSlot, slot, 'Conflicting repair slot');
       return 'replay';
     }
     const pending = await tx.get(targets.where('pending', '==', true).limit(1));
     if (!pending.empty) return 'blocked';
-    tx.update(root, { repair: { generation, slot, cursor: null, scanned: 0,
+    // Emulator-only preflight. A filtered query cannot prove its own completeness.
+    let scope = slot;
+    if (slot !== null) {
+      const source = (await tx.get(refs.orderBy(FieldPath.documentId()))).docs;
+      const indexed = (await tx.get(refs.where('slot', '==', slot).orderBy(FieldPath.documentId()))).docs;
+      const canonicalIds = source.filter(row => shard(row.id) === slot).map(row => row.id);
+      if (!isDeepStrictEqual(canonicalIds, indexed.map(row => row.id)) ||
+          source.some(row => row.get('slot') !== shard(row.id))) scope = null;
+    }
+    tx.update(root, { repair: { generation, requestedSlot: slot, slot: scope, cursor: null, scanned: 0,
       totals: Array.from({ length: SHARDS }, zero), complete: false } });
     return 'pending';
   });
@@ -439,8 +448,13 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
       const count = row.get('count');
       assert.ok(Number.isSafeInteger(count) && count >= 0, 'Invalid source reference');
       const index = shard(row.id);
-      assert.equal(row.get('slot'), index, 'Misrouted viewer reference');
-      if (task.slot !== null) assert.equal(index, task.slot);
+      if (task.slot !== null) {
+        assert.equal(row.get('slot'), index, 'Misrouted viewer reference');
+        assert.equal(index, task.slot);
+      } else if (row.get('slot') !== index) {
+        // Repair only the derived index, atomically with the page checkpoint.
+        tx.update(row.ref, { slot: index });
+      }
       task.totals[index] = addCounts(task.totals[index], {
         historical: 1, eligible: Number(count > 0), links: count,
       });
@@ -478,7 +492,7 @@ async function finishRepair(generation) {
     }
     // All corrected counters and removal of the fence are atomic.
     const lastRepair = { generation, scanned: task.scanned, repaired };
-    tx.update(root, { repair: null, lastRepair, lastSlot: task.slot });
+    tx.update(root, { repair: null, lastRepair, lastSlot: task.requestedSlot });
     return { status: 'applied', ...lastRepair };
   });
 }
@@ -590,6 +604,51 @@ async function certifyScopedRepair() {
   }));
 }
 
+async function certifyRoutingRepair() {
+  const snapshot = async () => (await refs.orderBy(FieldPath.documentId()).get()).docs;
+  const source = await snapshot();
+  const original = source.map(row => [row.id, row.data()]);
+  const [missing, misplaced] = source;
+  const slot = shard(missing.id);
+  const wrong = (shard(misplaced.id) + 1) % SHARDS;
+  await missing.ref.update({ slot: FieldValue.delete() });
+  await misplaced.ref.update({ slot: wrong });
+  const damaged = await snapshot();
+  assert.equal(damaged[0].get('slot'), undefined);
+  assert.equal(damaged[1].get('slot'), wrong);
+  assert.equal(await beginRepair(4, slot), 'pending');
+  assert.equal((await root.get()).get('repair.slot'), null);
+  assert.equal(await beginRepair(4, slot), 'replay');
+  await assert.rejects(beginRepair(4, null), /Conflicting repair slot/);
+  assert.deepEqual(await project(), { status: 'pending' });
+  await assert.rejects(advanceRepair(4, null, true), /Synthetic repair abort/);
+  assert.equal((await root.get()).get('repair.scanned'), 0);
+  assert.equal((await missing.ref.get()).get('slot'), undefined);
+  assert.equal((await misplaced.ref.get()).get('slot'), wrong);
+  await drainRepair(4, null);
+  assert.deepEqual(await project(), { status: 'pending' });
+  const finished = await finishRepair(4);
+  assert.deepEqual(finished, { status: 'applied', generation: 4, scanned: 337, repaired: 0 });
+  assert.equal(await beginRepair(4, slot), 'replay');
+  const restored = await snapshot();
+  assert.deepEqual(restored.map(row => [row.id, row.data()]), original);
+  const changed = (before, after) => after.filter((row, i) => !row.updateTime.isEqual(before[i].updateTime));
+  const corrected = changed(damaged, restored);
+  assert.deepEqual(corrected.map(row => row.id), [missing.id, misplaced.id]);
+  assert.equal(await beginRepair(5), 'pending');
+  await drainRepair(5, null);
+  assert.deepEqual(await finishRepair(5), { status: 'applied', generation: 5, scanned: 337, repaired: 0 });
+  const repeated = await snapshot();
+  assert.deepEqual(repeated.map(row => [row.id, row.data()]), original);
+  const repeatWrites = changed(restored, repeated).length;
+  assert.equal(repeatWrites, 0);
+  const result = await checkedProject();
+  assert.deepEqual(result, expected(337, 206, 231));
+  console.log('[SCORING-R1.6.39] viewer routing repair', JSON.stringify({
+    mode: 'OBSERVE_ONLY', ...finished, correctedSlots: corrected.length, repeatWrites, result,
+  }));
+}
+
 async function certify() {
   await root.create({ mode: 'OBSERVE_ONLY' });
   await seed();
@@ -690,6 +749,7 @@ async function certify() {
   }));
   await certifyRepair();
   await certifyScopedRepair();
+  await certifyRoutingRepair();
 }
 
 try {

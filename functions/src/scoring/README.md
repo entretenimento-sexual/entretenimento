@@ -2880,7 +2880,7 @@ admitidas. O cenário registra duas observações externas em momentos
 distintos, verifica que o reparo preserva o instante da última escrita
 do outro contador e reentrega a observação bloqueada uma única vez.
 O oráculo verifica os totais finais esperados de 337 pessoas históricas,
-206 elegíveis e 231 vínculos. A certificação no emulador está pendente.
+206 elegíveis e 231 vínculos. O Quality Gate 50815941936 aprovou o ensaio.
 
 O ensaio admite uma manutenção por vez. Mudanças de elegibilidade de
 mídia que podem afetar múltiplas partições e a projeção consolidada
@@ -2889,3 +2889,19 @@ ainda pode causar retentativas em observações externas. Uma referência
 com índice ausente ou incorreto pode escapar ao filtro local. A completude
 dos produtores e a revogação individual ainda exigem validação. Sem
 alteração de ranking, Booster, Rules ou Functions produtivas.
+
+## SCORING-R1.6.39 — Referências sem partição ou na partição errada
+
+No emulador, a abertura do reparo localizado compara os IDs do índice com
+a origem completa e verifica a distribuição derivada de cada ID. Em caso
+de divergência, a mesma transação bloqueia todas as partições. A geração
+preserva o escopo solicitado para reconhecer repetições. Cada página
+corrige apenas o campo derivado slot junto com o avanço do cursor.
+Contagens inválidas continuam interrompendo a operação.
+
+O ensaio injeta duas falhas, aborta a primeira página, retoma e compara
+os documentos e os instantes de escrita. Esperam-se duas correções de
+índice e nenhuma reescrita na repetição. O custo da conferência inicial
+é linear no total de referências e inclui a consulta da partição.
+Essa estratégia fica restrita ao emulador. Para reverter o ensaio,
+reverter o commit da R1.6.39. Sem migração ou efeito em produção.

@@ -11,14 +11,11 @@ produtiva exige decisão explícita e evidência do consumidor real.
 
 - [x] R1.6.37 no emulador. O [Quality Gate de 78208636](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50809652501)
   confirmou 333 referências, duas correções e zero reescritas na repetição.
-- [ ] R1.6.38. Conferir no Quality Gate do commit que contém o ensaio
-  [de reparo por partição](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
-  a linha SCORING-R1.6.38. Exigir uma partição corrigida, duas observações
-  externas admitidas, reentrega única e totais 337 históricos, 206 elegíveis
-  e 231 vínculos. Confirmar que a projeção parcial ficou bloqueada.
-- [ ] Depois da aprovação, testar referências sem partição ou na partição
-  errada. Comparar a origem completa com o índice antes de corrigir.
-  Um filtro local pode omitir exatamente a referência defeituosa.
+- [x] R1.6.38 no [Quality Gate de dab9d6fa](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50815941936).
+  Uma partição corrigida, duas observações externas, uma reentrega e projeção
+  parcial bloqueada. Totais de 337 históricos, 206 elegíveis e 231 vínculos.
+- [ ] R1.6.39. Conferir no [ensaio transacional](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
+  dois índices restaurados, zero reescritas na repetição e os mesmos totais.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
