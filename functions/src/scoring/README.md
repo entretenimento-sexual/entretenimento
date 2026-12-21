@@ -2591,3 +2591,50 @@ validar persistência e custos no emulador. Não há nova coleção, trigger,
 autoridade de acesso, fórmula, peso nem consumidor de ranking nesta etapa;
 o modelo permanece OBSERVE_ONLY. Certificação integral do build pendente.
 WebKit oficial mantém o bloqueio de lançamento.
+
+## SCORING-R1.6.33 — Transição paginada do alcance elegível
+
+R1.6.32.1 certificada no commit 7cbb7e6c, Quality Gate 50781427523:
+2.397 testes Functions, 3.959 Angular e 400 Rules aprovados. Os ensaios
+integrados de Chromium, Chrome, Edge e Firefox também passaram. WebKit
+oficial continua reprovado por pageerrors e permanece bloqueador da release.
+
+O mesmo modelo de referência (sem segundo redutor) separa beginMedia,
+advanceMedia e finishMedia. Uma transição por alvo/versão/revisão altera
+até 128 associações por avanço. O ensaio conserva uma sequência de inserção
+por alvo, além do Set de deduplicação, sem copiar o conjunto a cada página.
+O cursor representa a próxima associação ainda não aplicada. Repetir
+uma página confirmada retorna o cursor atual sem reaplicar deltas.
+Cursor adiantado ou inválido é rejeitado. Uma revisão incompatível não
+avança a tarefa. O novo estado da mídia só é consolidado ao final.
+
+A mídia em transição não admite novas evidências no ensaio; uma revisão
+mais recente retorna blocked e exige reentrega pelo produtor, não descarte.
+Outras mídias podem continuar e ter transições independentes. A projeção
+de alcance não é disponibilizada enquanto houver transições incompletas,
+inclusive se uma delas já terminou. Não publicar o último alcance
+conhecido como se ainda fosse válido. O histórico continua preservado e
+uma nova versão não recebe o alcance da versão anterior.
+
+O teste de 128.000 vínculos mantém a união esperada de 64.500 pessoas:
+a retirada de uma mídia com 1.000 vínculos percorre oito páginas
+(sete de 128 e uma de 104), reduz a união a 64.000 e a restauração
+volta a 64.500. O teste de 300 vínculos verifica perda de confirmação,
+repetição, bloqueio de projeção parcial, revisão concorrente e atividade
+em outra mídia. Outro ensaio intercala duas transições, substituição de
+versão e restauração com espectadores compartilhados.
+
+Limites: o cursor e deltas são mantidos no mesmo processo e o avanço
+é síncrono. A retomada simula perda de confirmação de página, não queda
+de processo ou transação distribuída. O Set e a sequência consomem memória
+proporcional ao acervo; apenas a quantidade de associações por avanço é
+limitada. 128 é um tamanho de ensaio, não limite de escrita do Firestore.
+Não foi medida contenção, custo ou latência de armazenamento real.
+Não há uso produtivo, nova coleção, mudança de score ou remoção de testes.
+
+Próxima etapa após Quality Gate: verificar atomicidade de cursor/deltas
+e retomada após reinício no emulador, com isolamento por alvo/versão,
+conflitos transacionais, reentrega de evidências bloqueadas e um mecanismo
+de publicação que não dependa de um documento quente por perfil.
+Separar essa prova da revogação individual e da integração produtiva;
+não presumir completude da origem nem liberar V2.

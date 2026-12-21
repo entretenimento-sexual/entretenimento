@@ -1,19 +1,23 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 
-// R1.6.32: test-only, OBSERVE_ONLY. Each input is a complete, authorized
+// R1.6.32-33: test-only, OBSERVE_ONLY. Each input is a complete, authorized
 // projection transition supplied by the media producer, not a new authority.
 // No Firebase reads/writes, runtime consumers, public identifiers or weights.
 type Target = { kind: 'photo' | 'video'; id: string };
 type MediaRevision = Target & { assetVersion: number; revision: number; eligible: boolean };
 type ViewerEvidence = Target & { assetVersion: number; revision: number; viewer: string; authorized: boolean };
-type Stored = MediaRevision & { viewers: Set<string> };
-type Work = { status: 'applied' | 'replay' | 'stale' | 'rejected'; touched: number };
+type Stored = MediaRevision & { viewers: Set<string>; orderedViewers: string[] };
+type Work = { status: 'applied' | 'replay' | 'stale' | 'rejected' | 'pending' | 'blocked'; touched: number };
+type PageWork = Work & { nextCursor: number };
+type Transition = { input: MediaRevision; cursor: number; delta: 1 | -1 };
+const PAGE_SIZE = 128;
 
 function createReachShadow(owner: string) {
   const media = new Map<string, Stored>();
   const eligibleByViewer = new Map<string, number>();
   const historical = new Set<string>();
+  const pending = new Map<string, Transition>();
   let eligibleMediaLinks = 0;
 
   const key = ({ kind, id }: Target) => kind + '/' + id;
@@ -33,16 +37,25 @@ function createReachShadow(owner: string) {
     assert.ok(eligibleMediaLinks >= 0);
   }
 
-  function applyMedia(input: MediaRevision): Work {
+  function beginMedia(input: MediaRevision): Work {
     if (!validTarget(input) || !validRevision(input.assetVersion) ||
         !validRevision(input.revision) || typeof input.eligible !== 'boolean') {
       throw new Error('Invalid media revision');
     }
     const id = key(input);
     const previous = media.get(id);
+    const active = pending.get(id);
     if (!previous) {
-      media.set(id, { ...input, viewers: new Set() });
+      media.set(id, { ...input, viewers: new Set(), orderedViewers: [] });
       return result('applied');
+    }
+    if (active) {
+      if (input.revision < active.input.revision) return result('stale');
+      if (input.revision > active.input.revision) return result('blocked');
+      if (input.assetVersion !== active.input.assetVersion || input.eligible !== active.input.eligible) {
+        throw new Error('Conflicting media revision');
+      }
+      return result('replay');
     }
     if (input.revision < previous.revision) return result('stale');
     if (input.revision === previous.revision) {
@@ -54,22 +67,70 @@ function createReachShadow(owner: string) {
     if (input.assetVersion < previous.assetVersion) throw new Error('Regressive asset version');
 
     const replaced = input.assetVersion !== previous.assetVersion;
-    // Revisions of the same asset preserve only that asset's original evidence.
-    // A replacement never imports a former version's viewers into the new one.
-    const viewers = replaced ? new Set<string>() : previous.viewers;
-    let touched = 0;
-    if (previous.eligible && (replaced || !input.eligible)) {
-      for (const viewer of previous.viewers) {
-        applyLink(viewer, -1);
-        touched++;
-      }
-    } else if (!previous.eligible && input.eligible && !replaced) {
-      for (const viewer of viewers) {
-        applyLink(viewer, 1);
-        touched++;
-      }
+    const delta = previous.eligible && (replaced || !input.eligible) ? -1 :
+      !previous.eligible && input.eligible && !replaced ? 1 : 0;
+    if (delta && previous.orderedViewers.length) {
+      pending.set(id, { input: { ...input }, cursor: 0, delta });
+      return result('pending');
     }
-    media.set(id, { ...input, viewers });
+    finishMedia(id, previous, input);
+    return result('applied');
+  }
+
+  function finishMedia(id: string, previous: Stored, input: MediaRevision) {
+    // A replacement never imports viewers from a former version.
+    const replaced = input.assetVersion !== previous.assetVersion;
+    media.set(id, {
+      ...input,
+      viewers: replaced ? new Set<string>() : previous.viewers,
+      orderedViewers: replaced ? [] : previous.orderedViewers,
+    });
+    pending.delete(id);
+  }
+
+  function advanceMedia(input: MediaRevision, cursor: number): PageWork {
+    if (!validTarget(input) || !validRevision(input.assetVersion) || !validRevision(input.revision) ||
+        typeof input.eligible !== 'boolean' || !Number.isSafeInteger(cursor) || cursor < 0) {
+      return { status: 'rejected', touched: 0, nextCursor: 0 };
+    }
+    const id = key(input);
+    const active = pending.get(id);
+    const previous = media.get(id);
+    const page = (status: Work['status'], nextCursor = 0, touched = 0): PageWork =>
+      ({ status, touched, nextCursor });
+    if (!active || !previous) {
+      return page(previous?.revision === input.revision && previous.assetVersion === input.assetVersion &&
+        previous.eligible === input.eligible ? 'replay' : 'stale');
+    }
+    if (input.revision !== active.input.revision || input.assetVersion !== active.input.assetVersion ||
+        input.eligible !== active.input.eligible) return page('stale');
+    if (cursor > active.cursor) return page('rejected');
+    // Repeating a committed page after losing its acknowledgement resumes at the stored cursor.
+    if (cursor < active.cursor) return page('replay', active.cursor);
+
+    const end = Math.min(cursor + PAGE_SIZE, previous.orderedViewers.length);
+    for (let index = cursor; index < end; index++) {
+      applyLink(previous.orderedViewers[index], active.delta);
+    }
+    active.cursor = end;
+    if (end === previous.orderedViewers.length) {
+      finishMedia(id, previous, active.input);
+      return page('applied', end, end - cursor);
+    }
+    return page('pending', end, end - cursor);
+  }
+
+  // Synchronous test convenience; the actual transition is always bounded by PAGE_SIZE per advance.
+  function applyMedia(input: MediaRevision): Work {
+    const start = beginMedia(input);
+    if (start.status !== 'pending') return start;
+    let page = advanceMedia(input, 0);
+    let touched = page.touched;
+    while (page.status === 'pending') {
+      page = advanceMedia(input, page.nextCursor);
+      touched += page.touched;
+    }
+    assert.equal(page.status, 'applied');
     return result('applied', touched);
   }
 
@@ -78,25 +139,30 @@ function createReachShadow(owner: string) {
         input.authorized !== true || typeof input.viewer !== 'string' ||
         !input.viewer.trim() || input.viewer === owner) return result('rejected');
     const target = media.get(key(input));
+    if (pending.has(key(input))) return result('blocked');
     if (!target || !target.eligible || target.assetVersion !== input.assetVersion ||
         target.revision !== input.revision) return result('stale');
     if (target.viewers.has(input.viewer)) return result('replay');
 
     target.viewers.add(input.viewer);
+    target.orderedViewers.push(input.viewer);
     historical.add(input.viewer);
     applyLink(input.viewer, 1);
     return result('applied', 1);
   }
 
   return {
-    applyMedia, observeView,
-    // O(1) query: never enumerate a profile's history on normal projection.
-    project: () => ({
-      mode: 'OBSERVE_ONLY' as const,
-      historicalUnique: historical.size,
-      eligibleUnique: eligibleByViewer.size,
-      eligibleMediaLinks,
-    }),
+    applyMedia, beginMedia, advanceMedia, observeView,
+    // Fail closed until all target transitions finish; partial counts are never a projection.
+    project: () => {
+      if (pending.size) throw new Error('Reach transition pending');
+      return {
+        mode: 'OBSERVE_ONLY' as const,
+        historicalUnique: historical.size,
+        eligibleUnique: eligibleByViewer.size,
+        eligibleMediaLinks,
+      };
+    },
   };
 }
 
@@ -220,8 +286,22 @@ test('R1.6.32 exact union at scale touches only the affected media, not the prof
   for (let i = 0; i < 10_000; i++) {
     assert.equal(model.observeView(view(target, 'shared-' + (i % 500))).touched, 0);
   }
-  const revoked = model.applyMedia(rev(target, 2, false));
-  assert.equal(revoked.touched, 1000);
+  const transition = rev(target, 2, false);
+  assert.equal(model.beginMedia(transition).status, 'pending');
+  let page = model.advanceMedia(transition, 0);
+  let pages = 1;
+  let affectedLinks = page.touched;
+  while (page.status === 'pending') {
+    assert.equal(page.touched, PAGE_SIZE);
+    assert.throws(() => model.project(), /pending/);
+    page = model.advanceMedia(transition, page.nextCursor);
+    affectedLinks += page.touched;
+    pages++;
+  }
+  assert.equal(page.status, 'applied');
+  assert.equal(page.touched, 104);
+  assert.equal(pages, 8);
+  assert.equal(affectedLinks, 1000);
   active.delete(identity(target));
   compare();
   assert.deepEqual(model.project(), counts(64_500, 64_000, 127_000));
@@ -232,7 +312,71 @@ test('R1.6.32 exact union at scale touches only the affected media, not the prof
   compare();
   assert.deepEqual(model.project(), counts(64_500, 64_500, 128_000));
   console.log('[SCORING-R1.6.32] eligible reach shadow', JSON.stringify({
-    media: targets.length, accepted, replayed: 10_000, affectedLinks: revoked.touched,
+    media: targets.length, accepted, replayed: 10_000, affectedLinks, pages,
     restoredLinks: restored.touched, result: model.project(),
   }));
+});
+
+
+test('R1.6.33 paginated revocation and recovery fence partial projection and replay safely', () => {
+  const model = createReachShadow('owner');
+  model.applyMedia(rev(photo));
+  model.applyMedia(rev(video));
+  for (let i = 0; i < 300; i++) {
+    model.observeView(view(photo, 'peer-' + i));
+    if (i < 150) model.observeView(view(video, 'peer-' + i));
+  }
+  const revoke = rev(photo, 2, false);
+  assert.deepEqual(model.project(), counts(300, 300, 450));
+  assert.equal(model.beginMedia(revoke).status, 'pending');
+  assert.throws(() => model.project(), /pending/);
+  assert.equal(model.beginMedia(revoke).status, 'replay');
+  assert.throws(() => model.beginMedia(rev(photo, 2)), /Conflicting/);
+  assert.equal(model.beginMedia(rev(photo, 3)).status, 'blocked');
+  assert.equal(model.observeView(view(photo, 'late')).status, 'blocked');
+  assert.equal(model.advanceMedia(revoke, 1).status, 'rejected');
+  assert.equal(model.advanceMedia(rev(photo, 1), 0).status, 'stale');
+  const first = model.advanceMedia(revoke, 0);
+  assert.deepEqual(first, { status: 'pending', touched: 128, nextCursor: 128 });
+  assert.throws(() => model.project(), /pending/);
+  // Loss of acknowledgement: restart with the previous cursor without applying its links twice.
+  const resumed = model.advanceMedia(revoke, 0);
+  assert.deepEqual(resumed, { status: 'replay', touched: 0, nextCursor: 128 });
+  assert.equal(model.observeView(view(video, 'new-peer')).status, 'applied');
+  assert.deepEqual(model.advanceMedia(revoke, resumed.nextCursor),
+    { status: 'pending', touched: 128, nextCursor: 256 });
+  assert.deepEqual(model.advanceMedia(revoke, 256), { status: 'applied', touched: 44, nextCursor: 300 });
+  assert.equal(model.advanceMedia(revoke, 256).status, 'replay');
+  assert.deepEqual(model.project(), counts(301, 151, 151));
+
+  const restore = rev(photo, 3);
+  assert.equal(model.beginMedia(restore).status, 'pending');
+  assert.equal(model.advanceMedia(revoke, 0).status, 'stale');
+  assert.equal(model.advanceMedia(restore, 0).touched, 128);
+  assert.throws(() => model.project(), /pending/);
+  assert.equal(model.advanceMedia(restore, 128).touched, 128);
+  assert.equal(model.advanceMedia(restore, 256).touched, 44);
+  assert.deepEqual(model.project(), counts(301, 301, 451));
+});
+
+test('R1.6.33 independent target transitions and version replacement converge without inherited viewers', () => {
+  const model = createReachShadow('owner');
+  for (const target of [photo, video]) {
+    model.applyMedia(rev(target));
+    for (let i = 0; i < 129; i++) model.observeView(view(target, 'peer-' + i));
+  }
+  const replace = rev(photo, 2, true, 2);
+  const revoke = rev(video, 2, false);
+  assert.equal(model.beginMedia(replace).status, 'pending');
+  assert.equal(model.beginMedia(revoke).status, 'pending');
+  assert.equal(model.advanceMedia(replace, 0).touched, 128);
+  assert.equal(model.advanceMedia(revoke, 0).touched, 128);
+  assert.equal(model.advanceMedia(replace, 128).status, 'applied');
+  assert.throws(() => model.project(), /pending/);
+  assert.equal(model.observeView(view(photo, 'peer-0', 2, 1)).status, 'stale');
+  assert.equal(model.observeView(view(photo, 'new', 2, 2)).status, 'applied');
+  assert.equal(model.advanceMedia(revoke, 128).status, 'applied');
+  assert.deepEqual(model.project(), counts(130, 1, 1));
+  model.applyMedia(rev(video, 3));
+  assert.deepEqual(model.project(), counts(130, 130, 130));
 });
