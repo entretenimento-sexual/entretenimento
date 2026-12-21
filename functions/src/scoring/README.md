@@ -2682,3 +2682,59 @@ contadores com o oráculo de união e medir contenção/retries por faixa
 de espectadores, inclusive quando vários alvos compartilham audiência.
 Preservar o bloqueio de publicação parcial; a revogação individual e
 a integração com os produtores canônicos continuam pendentes.
+
+## SCORING-R1.6.35 — Contadores particionados de alcance
+
+R1.6.34 certificada no commit 1b03eca4, Quality Gate 50791452791.
+O job 156742443868 registrou a recuperação com página 128, três páginas
+na retirada inicial, abort, processo independente, dois workers,
+reentrega e resultado histórico 261, elegível 130, vínculos 131.
+2.399 testes Functions, 3.959 Angular e 400 Rules aprovados. Media E2E
+50791452733 aprovado. WebKit continua bloqueador oficial de lançamento.
+
+O mesmo ensaio transacional passa a manter 32 documentos de contagem
+por raiz sintética. A partição é SHA-256 do identificador do espectador,
+independente do alvo ou versão. A entrada inicial na história incrementa
+uma vez o total histórico; a união muda somente na travessia zero/positivo
+da referência do espectador. Vínculos variam por associação. Uma página
+agrupa deltas por partição antes das escritas. Referências, cursor e os
+contadores atingidos são alterados na mesma transação, com todas as
+leituras antes das escritas. Uma página de 128 toca no máximo 32
+contadores além das referências e do checkpoint; a proteção de revisão
+e replays continua preservada.
+
+A projeção candidata usa consulta de pendência (limit 1) e leitura
+consistente de 32 documentos, independentemente do total de espectadores.
+A referência exaustiva permanece exclusiva do ensaio: em cada checkpoint
+confere o total e todas as partições contra as referências por pessoa.
+A projeção falha fechada se faltar uma partição, e não fornece contagem
+quando uma transição estiver em curso. Não se transforma em cache
+autorizador ou publicador produtivo. O ensaio prévio continua verificando
+recuperação; o abort agora verifica também todos os contadores.
+
+O experimento de contenção usa quatro alvos concorrentes, quatro rodadas
+de observação, mais replays sem alteração, em três cenários: quatro
+partições diferentes (16 pessoas), uma partição com 16 pessoas distintas,
+uma partição com quatro pessoas compartilhadas. Registra operações,
+tentativas do callback SDK, retentativas, p50/p95 e tempo decorrido por
+cenário; registra separadamente duas páginas com cursor repetido e duas
+com audiência sobreposta. Não há limiar temporal de aprovação.
+O oráculo verifica a união e os vínculos após cada cenário; o resultado
+final esperado é histórico 297, elegível 166, vínculos 179. Bloqueios
+pessimistas também podem aumentar latência sem repetir o callback.
+
+32 é uma escolha experimental, não capacidade contratada nem garantia
+de escrita distribuída sem contenção. Páginas grandes podem tocar todas
+as partições; mesmo espectador em vários alvos continua a serializar
+sua referência e a partição. A leitura limitada não resolve publicação
+distribuída, atualização de posição global, completude do produtor,
+revogação individual ou promoção V2. A verificação local de sintaxe,
+deltas e distribuição das fixtures passou; o emulador ainda deve
+certificar os resultados e registrar as métricas. Sem alterações em
+Functions produtivas, índices, Rules, pesos, ranking ou configuração.
+
+Próxima etapa: usar os dados de contenção para avaliar granularidade
+de páginas/partições e evitar concentração de escritas em transições
+simultâneas; depois definir reconciliação da evidência e revogação
+individual com as autoridades existentes. Não ampliar produção antes
+das provas de consistência e custo.
