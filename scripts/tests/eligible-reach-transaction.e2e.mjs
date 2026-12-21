@@ -1,4 +1,4 @@
-// R1.6.34-37: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-38: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -180,7 +180,8 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
 
 async function observe(target, revision, actor, metrics, strategy = 'increment') {
   return measuredTransaction(async tx => {
-    if ((await tx.get(root)).get('repair')) return 'blocked';
+    const repair = (await tx.get(root)).get('repair');
+    if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
     const current = (await tx.get(target)).data();
     if (current.pending) return 'blocked';
     if (!current.eligible || !same(current, revision)) return 'stale';
@@ -191,7 +192,7 @@ async function observe(target, revision, actor, metrics, strategy = 'increment')
     const before = history.exists ? history.get('count') : 0;
     await stageCounters(tx, [difference(actor, before, before + 1, history.exists)], metrics, strategy);
     tx.create(link, { synthetic: true });
-    tx.set(account, { count: before + 1 });
+    tx.set(account, { count: before + 1, slot: shard(actor) });
     return 'applied';
   }, metrics);
 }
@@ -226,6 +227,7 @@ async function oracle() {
       const count = row.get('count');
       assert.ok(Number.isSafeInteger(count) && count >= 0);
       const index = shard(row.id);
+      assert.equal(row.get('slot'), index);
       byShard[index].historical++;
       byShard[index].eligible += Number(count > 0);
       byShard[index].links += count;
@@ -267,7 +269,7 @@ async function seed() {
     await put(evidence(photo, 1).doc(actor), { synthetic: true });
     if (i < 130) await put(evidence(video, 1).doc(actor), { synthetic: true });
     const count = i < 130 ? 2 : 1;
-    await put(refs.doc(actor), { count });
+    await put(refs.doc(actor), { count, slot: shard(actor) });
     const index = shard(actor);
     totals[index] = addCounts(totals[index], { historical: 1, eligible: 1, links: count });
   }
@@ -391,19 +393,27 @@ async function certifyMissingPartition() {
 }
 
 // R1.6.37 maintenance-only consistency barrier. Ordinary operations read the fence,
-// but never update it. This deliberately pauses this synthetic profile's writes during a scan.
+// but never update it. Scoped scans admit observations outside the affected partition.
 // It is not a scalable production repair scheduler and never repairs viewer evidence.
-async function beginRepair(generation) {
+async function beginRepair(generation, slot = null) {
+  assert.ok(slot === null || (Number.isInteger(slot) && slot >= 0 && slot < SHARDS), 'Invalid repair slot');
   assert.ok(Number.isSafeInteger(generation) && generation > 0);
   return db.runTransaction(async tx => {
     const state = (await tx.get(root)).data();
     const last = state.lastRepair?.generation ?? 0;
     if (generation < last) return 'stale';
-    if (generation === last) return 'replay';
-    if (state.repair) return state.repair.generation === generation ? 'replay' : 'blocked';
+    if (generation === last) {
+      assert.equal(state.lastSlot, slot, 'Conflicting repair slot');
+      return 'replay';
+    }
+    if (state.repair) {
+      if (state.repair.generation !== generation) return 'blocked';
+      assert.equal(state.repair.slot, slot, 'Conflicting repair slot');
+      return 'replay';
+    }
     const pending = await tx.get(targets.where('pending', '==', true).limit(1));
     if (!pending.empty) return 'blocked';
-    tx.update(root, { repair: { generation, cursor: null, scanned: 0,
+    tx.update(root, { repair: { generation, slot, cursor: null, scanned: 0,
       totals: Array.from({ length: SHARDS }, zero), complete: false } });
     return 'pending';
   });
@@ -420,7 +430,8 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
       return work('rejected');
     }
     if (task.complete) return work('replay', task.cursor);
-    let query = refs.orderBy(FieldPath.documentId());
+    const scope = task.slot === null ? refs : refs.where('slot', '==', task.slot);
+    let query = scope.orderBy(FieldPath.documentId());
     if (cursor !== null) query = query.startAfter(cursor);
     const rows = (await tx.get(query.limit(PAGE + 1))).docs;
     const page = rows.slice(0, PAGE);
@@ -428,6 +439,8 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
       const count = row.get('count');
       assert.ok(Number.isSafeInteger(count) && count >= 0, 'Invalid source reference');
       const index = shard(row.id);
+      assert.equal(row.get('slot'), index, 'Misrouted viewer reference');
+      if (task.slot !== null) assert.equal(index, task.slot);
       task.totals[index] = addCounts(task.totals[index], {
         historical: 1, eligible: Number(count > 0), links: count,
       });
@@ -453,7 +466,7 @@ async function finishRepair(generation) {
     if (!task.complete) return { status: 'pending' };
     assert.equal(task.totals.length, SHARDS);
     assert.equal(task.totals.reduce((n, row) => n + row.historical, 0), task.scanned);
-    const rows = await tx.getAll(...shardRefs);
+    const rows = task.slot === null ? await tx.getAll(...shardRefs) : [await tx.get(counter(task.slot))];
     let repaired = 0;
     for (const row of rows) {
       const expected = task.totals[Number(row.id)];
@@ -465,7 +478,7 @@ async function finishRepair(generation) {
     }
     // All corrected counters and removal of the fence are atomic.
     const lastRepair = { generation, scanned: task.scanned, repaired };
-    tx.update(root, { repair: null, lastRepair });
+    tx.update(root, { repair: null, lastRepair, lastSlot: task.slot });
     return { status: 'applied', ...lastRepair };
   });
 }
@@ -536,6 +549,44 @@ async function certifyRepair() {
   console.log('[SCORING-R1.6.37] counter reconciliation', JSON.stringify({
     mode: 'OBSERVE_ONLY', ...finished, pages: 3, recovery: true, invalidSourceBlocked: true,
     repeatRepairWrites: 0, redelivery: true, result: await checkedProject(),
+  }));
+}
+
+async function certifyScopedRepair() {
+  const slot = 0;
+  const other = 1;
+  const ownerRevision = rev(4, true, 2);
+  const blocked = actorsFor('repair-blocked', slot, 1)[0];
+  const admitted = actorsFor('repair-admitted', other, 2);
+  const before = await checkedProject();
+  const source = (await refs.get()).docs.filter(row => shard(row.id) === slot);
+  assert.ok(source.length > 0 && source.length < before.historical);
+  const saved = (await counter(slot).get()).data();
+  await counter(slot).update({ links: saved.links + 7 });
+  await assert.rejects(beginRepair(3, SHARDS), /Invalid repair slot/);
+  assert.equal(await beginRepair(3, slot), 'pending');
+  await assert.rejects(beginRepair(3, other), /Conflicting repair slot/);
+  assert.equal(await observe(photo, ownerRevision, blocked), 'blocked');
+  assert.equal((await refs.doc(blocked).get()).exists, false);
+  assert.equal(await observe(photo, ownerRevision, admitted[0]), 'applied');
+  assert.equal(await observe(photo, ownerRevision, admitted[0]), 'replay');
+  await drainRepair(3, null);
+  assert.equal((await root.get()).get('repair.scanned'), source.length);
+  assert.equal(await observe(photo, ownerRevision, admitted[1]), 'applied');
+  assert.deepEqual(await project(), { status: 'pending' });
+  const untouched = await counter(other).get();
+  const finished = await finishRepair(3);
+  assert.deepEqual(finished, { status: 'applied', generation: 3, scanned: source.length, repaired: 1 });
+  assert.ok(untouched.updateTime.isEqual((await counter(other).get()).updateTime));
+  assert.deepEqual((await counter(slot).get()).data(), saved);
+  assert.equal(await beginRepair(3, slot), 'replay');
+  await assert.rejects(beginRepair(3, other), /Conflicting repair slot/);
+  assert.deepEqual(await checkedProject(), expected(336, 205, 230));
+  assert.equal(await observe(photo, ownerRevision, blocked), 'applied');
+  assert.equal(await observe(photo, ownerRevision, blocked), 'replay');
+  assert.deepEqual(await checkedProject(), expected(337, 206, 231));
+  console.log('[SCORING-R1.6.38] scoped repair', JSON.stringify({
+    mode: 'OBSERVE_ONLY', ...finished, slot, admitted: 2, redelivered: 1, result: await checkedProject(),
   }));
 }
 
@@ -638,6 +689,7 @@ async function certify() {
     missingPartitionAborted: true, dimensioning: dimensioning(), result: await checkedProject(),
   }));
   await certifyRepair();
+  await certifyScopedRepair();
 }
 
 try {

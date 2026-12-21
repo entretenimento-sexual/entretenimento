@@ -2856,3 +2856,34 @@ Próxima etapa após certificação: delimitar reconciliação por partição,
 com origem/revisão verificáveis e bloqueio isolado, sem congelar a
 atividade de um perfil inteiro; depois reconciliar referências com
 evidências canônicas e implementar revogação individual.
+
+## SCORING-R1.6.38 — Reconciliação por partição
+
+O Quality Gate 50809652501 e o Media E2E 50809652449 aprovaram a
+R1.6.37 em 78208636. O job 156804208988 confirmou 333 referências em
+três páginas, duas correções e zero reescritas de contador na repetição.
+A retomada, a recusa de fonte inválida e a reentrega passaram no emulador.
+O resultado foi histórico 334, alcance 203 e 228 vínculos.
+
+O mesmo reconciliador aceita uma partição opcional. Cada referência
+sintética recebe o índice derivado do ID do espectador. O percurso
+filtra por esse índice, valida a distribuição dos resultados e só
+consolida o contador selecionado. Uma geração não pode trocar de
+partição. O percurso integral permanece disponível para auditoria
+e para detectar inconsistências de distribuição que um filtro por
+partição não enxerga. Não há migração de dados reais.
+
+Durante o reparo localizado, observações de outras partições continuam
+admitidas. O cenário registra duas observações externas em momentos
+distintos, verifica que o reparo preserva o instante da última escrita
+do outro contador e reentrega a observação bloqueada uma única vez.
+O oráculo verifica os totais finais esperados de 337 pessoas históricas,
+206 elegíveis e 231 vínculos. A certificação no emulador está pendente.
+
+O ensaio admite uma manutenção por vez. Mudanças de elegibilidade de
+mídia que podem afetar múltiplas partições e a projeção consolidada
+continuam aguardando a conclusão. A leitura do controle da manutenção
+ainda pode causar retentativas em observações externas. Uma referência
+com índice ausente ou incorreto pode escapar ao filtro local. A completude
+dos produtores e a revogação individual ainda exigem validação. Sem
+alteração de ranking, Booster, Rules ou Functions produtivas.
