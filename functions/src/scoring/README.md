@@ -2638,3 +2638,47 @@ conflitos transacionais, reentrega de evidências bloqueadas e um mecanismo
 de publicação que não dependa de um documento quente por perfil.
 Separar essa prova da revogação individual e da integração produtiva;
 não presumir completude da origem nem liberar V2.
+
+## SCORING-R1.6.34 — Atomicidade e retomada em armazenamento
+
+R1.6.33 certificada no commit 67937472, Quality Gate 50786238690:
+2.399 testes Functions, 3.959 Angular e 400 Rules aprovados. Chromium,
+Chrome, Edge e Firefox passaram; WebKit oficial permanece bloqueador.
+
+O ensaio scripts/tests/eligible-reach-transaction.e2e.mjs é executado
+no mesmo emulador isolado de test:media:callables:e2e, já exigido pelo
+Quality Gate. Não é importado por Functions. Antes de inicializar o SDK,
+valida o host de Firestore, a presença do hub e o projeto demonstrativo.
+Cada execução tem raiz sintética exclusiva, removida ao final.
+
+O fixture completo registra evidências por alvo/versão e referências
+ativas por espectador. Uma transação lê a revisão da mídia, o cursor,
+até 129 evidências ordenadas por ID (uma apenas para indicar próxima
+página) e até 128 referências; modifica até 128 referências e o cursor
+ou conclui a revisão na mesma transação. Não há documento global de
+perfil atualizado por interação. Substituir a versão não copia evidências.
+Novas evidências e revisões do alvo em processamento exigem reentrega.
+
+O cenário verifica abortar antes do commit, recuperar a primeira página
+confirmada por um processo Node independente que termina sem devolver
+cursor, repetir uma confirmação perdida e disputar a mesma página com
+dois workers. Intercala retirada/restauração de mídias com espectadores
+compartilhados, reentrega evidência bloqueada e substitui uma versão.
+O resultado esperado final é histórico 261, alcance 130 e 131 vínculos.
+A leitura diagnóstica em transação recusa qualquer projeção enquanto
+existir alvo pendente e compara as contagens depois da convergência.
+
+A verificação local de sintaxe e as recusas fora do emulador/projeto
+demonstrativo não equivalem à certificação de armazenamento. A execução
+integral ainda depende do Quality Gate. A consulta diagnóstica lê todas
+as referências; não é mecanismo de publicação escalável nem novo
+consumidor de score. O tamanho de página é experimental; a prova não
+garante capacidade, ausência de contenção entre alvos, recuperação após
+queda do próprio emulador ou completude do produtor em produção.
+Não altera regras, índices, pesos, autorizadores ou dados reais.
+
+Próxima etapa após homologação: comparar uma projeção particionada de
+contadores com o oráculo de união e medir contenção/retries por faixa
+de espectadores, inclusive quando vários alvos compartilham audiência.
+Preservar o bloqueio de publicação parcial; a revogação individual e
+a integração com os produtores canônicos continuam pendentes.
