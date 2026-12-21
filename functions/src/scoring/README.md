@@ -2543,3 +2543,51 @@ produtiva, mudança de pesos, ranking ou configuração real nesta etapa.
 A certificação de Media E2E deve demonstrar o ensaio antes de concluir
 a etapa. O WebKit oficial continua bloqueador de lançamento; não reabrir
 experimentos equivalentes sem hipótese material nova.
+
+## SCORING-R1.6.32 — Modelo incremental de alcance elegível
+
+R1.6.31 certificada: Quality Gate 50765016513 e Media E2E 50765016436
+aprovados no commit aecccca7. O job de foto 156653487036 registrou os sete
+estados previstos. Com nenhuma mídia elegível, o score atual conservou 4
+pontos e o cálculo com a união elegível retornou 0; a restauração voltou a 19
+em ambos. Histórico 4, união inicial 4 e soma por mídia 6. Somente emulador.
+
+O modelo de referência incremental permanece dentro de
+scoring/profile/profile-eligible-reach.shadow.test.ts, sem consumidor
+produtivo. O estado da mídia chega do produtor autorizado com tipo, ID,
+versão e revisão monotônica. O ensaio parte do fluxo completo desde o início;
+não presume que uma mídia existente sem histórico carregado tenha zero
+espectadores. A projeção registra a primeira participação por versão/ator.
+A consulta só lê três contadores, sem varrer o histórico. A mesma pessoa
+em vários alvos incrementa a união apenas na primeira associação ativa.
+Ao remover uma associação, a pessoa só sai da união quando sua última
+associação ativa desaparece.
+
+A mudança de elegibilidade na mesma versão mantém as associações de origem
+para retirada e restauração idempotentes. Uma substituição de versão não
+herda espectadores antigos. A história do ensaio preserva pessoas já
+observadas. Repetições idênticas não incrementam; revisões antigas, eventos
+sem autorização e versões incompatíveis não avançam a projeção. Uma
+revisão repetida com conteúdo divergente falha fechada. A origem deve
+reconciliar evidências válidas que cheguem fora de ordem; rejeitá-las não
+constitui uma política de perda permanente. O modelo não redefine o índice
+histórico existente nem resolve a revogação individual de espectadores.
+
+Complexidade no ensaio: O(1) amortizado por associação nova e O(1) para
+ler contadores; O(k) para mudar uma mídia com k associações. Memória do
+modelo em processo cresce com a quantidade de associações e participantes.
+O teste de 128 mídias, 128.000 vínculos e 64.500 pessoas compara a referência
+exaustiva nos pontos de controle. Repetir 10.000 eventos não altera a
+projeção; retirar e restaurar uma mídia toca somente seus 1.000 vínculos.
+Não equivale a uma medição de latência, custo ou capacidade de Firestore
+em produção.
+
+Próxima etapa: paginar a transição por mídia e versão, preservar idempotência
+e retomada, evitar publicar união parcialmente revogada e medir contenção.
+Não usar um documento por perfil atualizado por toda interação. Determinar
+como o produtor garante a completude e a revisão das associações, inclusive
+revogação individual/reconciliação de eventos atrasados. Somente depois
+validar persistência e custos no emulador. Não há nova coleção, trigger,
+autoridade de acesso, fórmula, peso nem consumidor de ranking nesta etapa;
+o modelo permanece OBSERVE_ONLY. Certificação integral do build pendente.
+WebKit oficial mantém o bloqueio de lançamento.
