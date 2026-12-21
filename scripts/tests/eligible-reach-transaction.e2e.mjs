@@ -1,4 +1,4 @@
-// R1.6.34-40: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-41: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -15,7 +15,7 @@ if (process.env.FIRESTORE_EMULATOR_HOST !== '127.0.0.1:18080' ||
     [process.env.GCLOUD_PROJECT, process.env.GCP_PROJECT].some(id => id && id !== PROJECT)) {
   throw new Error('Eligible reach requires the isolated demo Firestore emulator');
 }
-if (mode !== undefined && (!['--commit-first-page', '--repair-first-page'].includes(mode) || !/^[a-f0-9]{32}$/.test(suppliedRun ?? ''))) {
+if (mode !== undefined && (!['--commit-first-page', '--repair-first-page', '--evidence-page'].includes(mode) || !/^[a-f0-9]{32}$/.test(suppliedRun ?? ''))) {
   throw new Error('Invalid synthetic run');
 }
 const { initializeApp, deleteApp } = await import('firebase-admin/app');
@@ -395,7 +395,8 @@ async function certifyMissingPartition() {
 // R1.6.37 maintenance-only consistency barrier. Ordinary operations read the fence,
 // but never update it. Scoped scans admit observations outside the affected partition.
 // It is not a scalable production repair scheduler and never repairs viewer evidence.
-async function beginRepair(generation, slot = null) {
+async function beginRepair(generation, slot = null, pagedEvidence = false) {
+  if (pagedEvidence) assert.equal(slot, null);
   assert.ok(slot === null || (Number.isInteger(slot) && slot >= 0 && slot < SHARDS), 'Invalid repair slot');
   assert.ok(Number.isSafeInteger(generation) && generation > 0);
   return db.runTransaction(async tx => {
@@ -408,6 +409,7 @@ async function beginRepair(generation, slot = null) {
     }
     if (state.repair) {
       if (state.repair.generation !== generation) return 'blocked';
+      assert.equal(Boolean(state.repair.source), pagedEvidence, 'Conflicting repair mode');
       assert.equal(state.repair.requestedSlot, slot, 'Conflicting repair slot');
       return 'replay';
     }
@@ -422,7 +424,9 @@ async function beginRepair(generation, slot = null) {
       if (!isDeepStrictEqual(canonicalIds, indexed.map(row => row.id)) ||
           source.some(row => row.get('slot') !== shard(row.id))) scope = null;
     }
-    tx.update(root, { repair: { generation, requestedSlot: slot, slot: scope, cursor: null, scanned: 0,
+    const source = pagedEvidence ? { phase: 'collect', step: 0, afterOwner: null, version: 1,
+      cursor: null, scanned: 0, maxPage: 0, totals: zero(), changes: { missing: 0, excess: 0, mismatched: 0 } } : null;
+    tx.update(root, { repair: { generation, source, requestedSlot: slot, slot: scope, cursor: null, scanned: 0,
       totals: Array.from({ length: SHARDS }, zero), complete: false } });
     return 'pending';
   });
@@ -434,6 +438,7 @@ async function advanceRepair(generation, cursor, abortBeforeCommit = false) {
     const task = state.repair;
     if (!task) return work(state.lastRepair?.generation === generation ? 'replay' : 'stale');
     if (generation !== task.generation) return work('stale');
+    if (task.source && task.source.phase !== 'done') return work('blocked');
     if (cursor !== task.cursor) {
       if (task.cursor !== null && (cursor === null || cursor < task.cursor)) return work('replay', task.cursor);
       return work('rejected');
@@ -654,7 +659,7 @@ async function certifyRoutingRepair() {
 async function reconcileEvidence(generation, abortBeforeCommit = false) {
   return db.runTransaction(async tx => {
     const task = (await tx.get(root)).get('repair');
-    assert.ok(task?.generation === generation && task.slot === null && !task.complete &&
+    assert.ok(task?.generation === generation && !task.source && task.slot === null && !task.complete &&
       task.cursor === null, 'Global repair must precede counter scanning');
     const counts = new Map();
     const owners = (await tx.get(targets)).docs;
@@ -698,6 +703,149 @@ async function reconcileEvidence(generation, abortBeforeCommit = false) {
   });
 }
 
+// Only this synthetic run owns the temporary counts. No production reader.
+const stagedViewers = generation => root.collection('evidenceStage-' + generation);
+
+async function readPage(tx, collection, cursor, limit = PAGE + 1) {
+  let query = collection.orderBy(FieldPath.documentId());
+  if (cursor !== null) query = query.startAfter(cursor);
+  return (await tx.get(query.limit(limit))).docs;
+}
+
+async function advanceEvidence(generation, step, abortBeforeCommit = false) {
+  return db.runTransaction(async tx => {
+    const task = (await tx.get(root)).get('repair');
+    if (task?.generation !== generation || !task.source) return 'stale';
+    const state = task.source;
+    if (step < state.step || state.phase === 'done') return 'replay';
+    if (step !== state.step) return 'rejected';
+    const stage = stagedViewers(generation);
+    if (state.phase === 'collect') {
+      // A single owner and version per transaction. Never enumerate all targets.
+      const [owner] = await readPage(tx, targets, state.afterOwner, 1);
+      if (!owner) {
+        assert.deepEqual(state.totals, { historical: 337, eligible: 206, links: 231 },
+          'Unexpected evidence totals');
+        state.phase = 'merge';
+        state.cursor = null;
+      } else {
+        const { version, eligible, pending } = owner.data();
+        assert.ok(pending === false && typeof eligible === 'boolean' &&
+          Number.isSafeInteger(version) && version >= state.version);
+        const credit = Number(eligible && state.version === version);
+        const rows = await readPage(tx, evidence(owner.ref, state.version), state.cursor);
+        const page = rows.slice(0, PAGE);
+        const prior = page.length ? await tx.getAll(...page.map(row => stage.doc(row.id))) : [];
+        for (const [i, row] of page.entries()) {
+          assert.equal(row.get('synthetic'), true, 'Invalid synthetic evidence');
+          const old = prior[i];
+          assert.equal(old.id, row.id);
+          const before = old.exists ? old.get('count') : 0;
+          const count = before + credit;
+          state.totals = addCounts(state.totals, difference(row.id, before, count, old.exists));
+          if (!old.exists || credit) tx.set(old.ref, { count });
+        }
+        state.scanned += page.length;
+        state.maxPage = Math.max(state.maxPage, page.length);
+        state.cursor = rows.length > PAGE ? page.at(-1).id : null;
+        if (state.cursor === null) {
+          if (state.version === version) {
+            state.afterOwner = owner.id;
+            state.version = 1;
+          } else state.version++;
+        }
+      }
+    } else {
+      assert.equal(state.phase, 'merge');
+      // Both ordered streams cover the first PAGE distinct IDs after the cursor.
+      // Fixture IDs are ASCII. Keep the lookahead for the next transaction.
+      const left = await readPage(tx, stage, state.cursor);
+      const right = await readPage(tx, refs, state.cursor);
+      const desired = new Map(left.map(row => [row.id, row]));
+      const current = new Map(right.map(row => [row.id, row]));
+      const ids = [...new Set([...desired.keys(), ...current.keys()])].sort();
+      const page = ids.slice(0, PAGE);
+      for (const id of page) {
+        const source = desired.get(id);
+        const row = current.get(id);
+        if (!source) {
+          tx.delete(row.ref);
+          state.changes.excess++;
+          continue;
+        }
+        const count = source.get('count');
+        if (!row) {
+          tx.create(refs.doc(id), { count, slot: shard(id) });
+          state.changes.missing++;
+        } else if (row.get('count') !== count) {
+          tx.update(row.ref, { count });
+          state.changes.mismatched++;
+        }
+        tx.delete(source.ref);
+      }
+      state.cursor = page.at(-1) ?? state.cursor;
+      if (ids.length <= PAGE) state.phase = 'done';
+    }
+    state.step++;
+    tx.update(root, { 'repair.source': state });
+    if (abortBeforeCommit) throw new Error('Synthetic evidence page abort');
+    return state.phase === 'done' ? 'applied' : 'pending';
+  });
+}
+
+async function certifyPagedEvidence(original, snapshot, data) {
+  const checkpoint = async () => (await root.get()).get('repair.source');
+  for (const generation of [7, 8]) {
+    assert.equal(await beginRepair(generation, null, true), 'pending');
+    assert.equal((await advanceRepair(generation, null)).status, 'blocked');
+    assert.equal(await advanceEvidence(generation - 1, 0), 'stale');
+    assert.equal(await advanceEvidence(generation, 1), 'rejected');
+    if (generation === 7) {
+      await promisify(execFile)(process.execPath, [fileURLToPath(import.meta.url), '--evidence-page', run],
+        { timeout: 90_000 });
+      assert.equal((await checkpoint()).step, 1);
+      assert.equal(await advanceEvidence(7, 0), 'replay');
+      const race = await Promise.all([advanceEvidence(7, 1), advanceEvidence(7, 1)]);
+      assert.deepEqual(race.sort(), ['pending', 'replay']);
+    }
+    let state = await checkpoint();
+    let interrupted = false;
+    while (state.phase !== 'done') {
+      assert.ok(state.step < 100, 'Evidence cursor stalled');
+      if (generation === 7 && state.phase === 'merge' && !interrupted) {
+        const before = data(await snapshot());
+        await assert.rejects(advanceEvidence(7, state.step, true), /Synthetic evidence page abort/);
+        assert.deepEqual(await checkpoint(), state);
+        assert.deepEqual(data(await snapshot()), before);
+        interrupted = true;
+      }
+      const status = await advanceEvidence(generation, state.step);
+      assert.ok(['pending', 'applied'].includes(status));
+      state = await checkpoint();
+    }
+    assert.equal(interrupted, generation === 7);
+    assert.equal(state.maxPage, PAGE);
+    assert.deepEqual(state.changes, generation === 7 ? { missing: 1, excess: 1, mismatched: 2 } :
+      { missing: 0, excess: 0, mismatched: 0 });
+    assert.ok((await stagedViewers(generation).limit(1).get()).empty);
+    assert.deepEqual(await project(), { status: 'pending' });
+    assert.deepEqual(await finishRepair(generation), { status: 'pending' });
+    const restored = await snapshot();
+    assert.deepEqual(data(restored), data(original));
+    if (generation === 8) assert.ok(restored.every((row, i) => row.updateTime.isEqual(original[i].updateTime)));
+    original = restored;
+    await drainRepair(generation, null);
+    const finished = await finishRepair(generation);
+    assert.deepEqual(finished, { status: 'applied', generation, scanned: 337, repaired: 0 });
+    const result = await checkedProject();
+    assert.deepEqual(result, expected(337, 206, 231));
+    console.log('[SCORING-R1.6.41] paged evidence', JSON.stringify({
+      mode: 'OBSERVE_ONLY', generation, steps: state.step, evidence: state.scanned,
+      maxPage: state.maxPage, changes: state.changes, result,
+    }));
+  }
+}
+
 async function certifyEvidenceRepair() {
   const snapshot = async () => (await refs.orderBy(FieldPath.documentId()).get()).docs;
   const data = rows => rows.map(row => [row.id, row.data()]);
@@ -708,12 +856,15 @@ async function certifyEvidenceRepair() {
   const single = original.find(row => row.get('slot') === 0 && row.get('count') === 1);
   assert.ok(shared && single);
   assert.equal((await retired.get()).get('count'), 0);
-  const batch = db.batch();
-  batch.delete(retired);
-  batch.create(extra, { count: 0, slot: shard(extra.id) });
-  batch.update(shared.ref, { count: 1 });
-  batch.update(single.ref, { count: 4 });
-  await batch.commit();
+  async function injectDrift() {
+    const batch = db.batch();
+    batch.delete(retired);
+    batch.create(extra, { count: 0, slot: shard(extra.id) });
+    batch.update(shared.ref, { count: 1 });
+    batch.update(single.ref, { count: 4 });
+    await batch.commit();
+  }
+  await injectDrift();
   const damaged = await snapshot();
   assert.notDeepEqual(data(damaged), data(original));
   // Even the per-shard oracle agrees with these corrupted references.
@@ -741,6 +892,8 @@ async function certifyEvidenceRepair() {
   console.log('[SCORING-R1.6.40] evidence reconciliation', JSON.stringify({
     mode: 'OBSERVE_ONLY', ...finished, changes, repeat, result,
   }));
+  await injectDrift();
+  await certifyPagedEvidence(original, snapshot, data);
 }
 
 async function certify() {
@@ -851,6 +1004,9 @@ try {
   if (mode === '--commit-first-page') {
     assert.equal((await root.get()).get('mode'), 'OBSERVE_ONLY');
     assert.deepEqual(await advance(photo, rev(2, false), null), work('pending', viewer(127), PAGE));
+  } else if (mode === '--evidence-page') {
+    assert.equal((await root.get()).get('mode'), 'OBSERVE_ONLY');
+    assert.equal(await advanceEvidence(7, 0), 'pending');
   } else if (mode === '--repair-first-page') {
     assert.equal((await root.get()).get('mode'), 'OBSERVE_ONLY');
     const result = await advanceRepair(1, null);

@@ -2923,3 +2923,26 @@ a versão 1. Os totais conhecidos são uma verificação adicional do ensaio
 e não provam a completude de fontes reais. A exclusão de excedentes fica
 restrita a esses dados sintéticos. Sem alteração de produtores, permissões,
 ranking ou Booster. A reversão consiste em reverter o commit R1.6.40.
+
+## SCORING-R1.6.41 — Reconciliação paginada das evidências
+
+A geração 7 repete os defeitos da geração 6. A geração 8 confere a
+idempotência. O ensaio integral permanece como referência independente.
+A manutenção global bloqueia observações, transições e projeção enquanto
+a coleta e a comparação estão em andamento. A etapa de contadores só
+pode avançar após a conclusão da comparação.
+
+Cada transação de coleta lê o controle, um alvo por vez, até 129 evidências
+de uma versão e até 128 acumuladores temporários por espectador. A comparação
+lê até 129 documentos de cada lado em ordem de ID e consome até 128 IDs
+distintos. O registro temporário por geração é removido junto com a correção
+e o avanço do cursor. O passo persistido rejeita saltos e evita reaplicação.
+A prova cobre retomada após saída do processo, trabalhadores concorrentes
+e cancelamento de uma página de comparação antes do commit.
+
+O percurso total e o armazenamento temporário ainda crescem com a audiência.
+A prova usa IDs ASCII, versões sequenciais retidas e totais sintéticos
+conhecidos. A leitura exaustiva dos oráculos fica fora do caminho paginado.
+Não há agendador produtivo nem limpeza automática de gerações abandonadas
+fora da remoção da execução sintética. Reverter o commit R1.6.41 restaura
+o ensaio anterior. Sem alteração de ranking, Booster ou dados reais.

@@ -16,9 +16,10 @@ produtiva exige decisão explícita e evidência do consumidor real.
   parcial bloqueada. Totais de 337 históricos, 206 elegíveis e 231 vínculos.
 - [x] R1.6.39 no [Quality Gate de 25d47b56](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50819962532).
   Dois índices restaurados, zero reescritas na repetição e totais preservados.
-- [ ] R1.6.40. Conferir no [ensaio transacional](../../../scripts/tests/eligible-reach-transaction.e2e.mjs)
-  uma referência ausente, uma excedente e duas contagens divergentes.
-  Exigir recuperação após aborto, zero reescritas na repetição e totais de 337/206/231.
+- [x] R1.6.40 no [Quality Gate de df747497](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50822689886).
+  Uma referência ausente, uma excedente e duas contagens corrigidas, sem reescritas na repetição.
+- [ ] R1.6.41. Comparar as gerações 7 e 8 do [ensaio paginado](../../../scripts/tests/eligible-reach-transaction.e2e.mjs).
+  Exigir retomada, equivalência com a geração 6, zero alterações individuais na segunda passagem e totais de 337/206/231.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
