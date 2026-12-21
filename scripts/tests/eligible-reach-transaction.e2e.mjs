@@ -1,4 +1,4 @@
-// R1.6.34-42: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
+// R1.6.34-43: OBSERVE_ONLY storage proof. No production caller, ranking or access authority.
 import assert from 'node:assert/strict';
 import { createHash, randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
@@ -157,7 +157,8 @@ async function advance(target, next, cursor, abortBeforeCommit = false, metrics)
     if (cursor !== null) query = query.startAfter(cursor);
     const rows = (await tx.get(query.limit(PAGE + 1))).docs;
     const page = rows.slice(0, PAGE);
-    const accounts = page.length ? await tx.getAll(...page.map(row => refs.doc(row.id))) : [];
+    const active = page.filter(creditedEvidence);
+    const accounts = active.length ? await tx.getAll(...active.map(row => refs.doc(row.id))) : [];
     const changes = accounts.map(account => {
       assert.ok(account.exists, 'Missing historical viewer');
       const before = account.get('count');
@@ -671,7 +672,7 @@ async function reconcileEvidence(generation, abortBeforeCommit = false) {
         const credit = Number(eligible && v === version);
         for (const link of links.docs) {
           assert.equal(link.get('synthetic'), true, 'Invalid synthetic evidence');
-          counts.set(link.id, (counts.get(link.id) ?? 0) + credit);
+          counts.set(link.id, (counts.get(link.id) ?? 0) + (creditedEvidence(link) ? credit : 0));
         }
       }
     }
@@ -712,7 +713,8 @@ async function readPage(tx, collection, cursor, limit = PAGE + 1) {
   return (await tx.get(query.limit(limit))).docs;
 }
 
-async function advanceEvidence(generation, step, abortBeforeCommit = false, token = null) {
+async function advanceEvidence(generation, step, abortBeforeCommit = false, token = null,
+  expectedTotals = { historical: 337, eligible: 206, links: 231 }) {
   return db.runTransaction(async tx => {
     const task = (await tx.get(root)).get('repair');
     if (task?.generation !== generation || !task.source || task.token !== token) return 'stale';
@@ -724,7 +726,7 @@ async function advanceEvidence(generation, step, abortBeforeCommit = false, toke
       // A single owner and version per transaction. Never enumerate all targets.
       const [owner] = await readPage(tx, targets, state.afterOwner, 1);
       if (!owner) {
-        assert.deepEqual(state.totals, { historical: 337, eligible: 206, links: 231 },
+        assert.deepEqual(state.totals, expectedTotals,
           'Unexpected evidence totals');
         state.phase = 'merge';
         state.cursor = null;
@@ -741,9 +743,9 @@ async function advanceEvidence(generation, step, abortBeforeCommit = false, toke
           const old = prior[i];
           assert.equal(old.id, row.id);
           const before = old.exists ? old.get('count') : 0;
-          const count = before + credit;
+          const count = before + (creditedEvidence(row) ? credit : 0);
           state.totals = addCounts(state.totals, difference(row.id, before, count, old.exists));
-          if (!old.exists || credit) tx.set(old.ref, { count });
+          if (!old.exists || count !== before) tx.set(old.ref, { count });
         }
         state.scanned += page.length;
         state.maxPage = Math.max(state.maxPage, page.length);
@@ -1000,6 +1002,98 @@ async function certifyEvidenceRepair() {
   assert.deepEqual(data(await snapshot()), data(original));
 }
 
+// A synthetic producer supplies the decision. This flag never grants access to media.
+// Old fixture rows without a decision are the original admitted observations.
+function creditedEvidence(row) {
+  assert.equal(row.get('synthetic'), true);
+  const decision = row.get('decision');
+  if (decision === undefined) return true;
+  assert.ok(Number.isSafeInteger(decision?.revision) && decision.revision > 0 &&
+    typeof decision.allowed === 'boolean', 'Invalid viewer decision');
+  return decision.allowed;
+}
+
+async function reviseEvidence(target, version, actor, revision, allowed, abort = false) {
+  assert.ok(Number.isSafeInteger(revision) && revision > 0 && typeof allowed === 'boolean');
+  return db.runTransaction(async tx => {
+    const repair = (await tx.get(root)).get('repair');
+    if (repair && (repair.slot === null || repair.slot === shard(actor))) return 'blocked';
+    const media = (await tx.get(target)).data();
+    if (!media || media.version !== version) return 'stale';
+    if (media.pending) return 'blocked';
+    const link = evidence(target, version).doc(actor);
+    const [row, account] = await tx.getAll(link, refs.doc(actor));
+    if (!row.exists) return 'missing';
+    const prior = creditedEvidence(row);
+    const last = row.get('decision')?.revision ?? 0;
+    if (revision < last) return 'stale';
+    if (revision === last) {
+      assert.equal(prior, allowed, 'Conflicting viewer decision');
+      return 'replay';
+    }
+    assert.ok(account.exists && account.get('slot') === shard(actor), 'Invalid viewer reference');
+    const before = account.get('count');
+    const delta = media.eligible ? Number(allowed) - Number(prior) : 0;
+    assert.ok(Number.isSafeInteger(before) && before >= 0 && before + delta >= 0);
+    if (delta) {
+      await stageCounters(tx, [difference(actor, before, before + delta)]);
+      tx.update(account.ref, { count: before + delta });
+    }
+    tx.update(link, { decision: { revision, allowed } });
+    if (abort) throw new Error('Synthetic viewer decision abort');
+    return 'applied';
+  });
+}
+
+async function certifyIndividualRevocation() {
+  const actor = viewer(0);
+  const original = await checkedProject();
+  assert.equal((await refs.doc(actor).get()).get('count'), 2);
+  assert.equal(await reviseEvidence(photo, 1, actor, 1, false), 'stale');
+  assert.equal(await reviseEvidence(photo, 2, 'absent-viewer', 1, false), 'missing');
+  await assert.rejects(reviseEvidence(photo, 2, actor, 1, false, true), /Synthetic viewer decision abort/);
+  assert.deepEqual(await checkedProject(), original);
+  const race = await Promise.all([reviseEvidence(photo, 2, actor, 1, false),
+    reviseEvidence(photo, 2, actor, 1, false)]);
+  assert.deepEqual(race.sort(), ['applied', 'replay']);
+  assert.equal(await observe(photo, rev(4, true, 2), actor), 'replay');
+  assert.deepEqual(await checkedProject(), expected(337, 206, 230));
+  await assert.rejects(reviseEvidence(photo, 2, actor, 1, true), /Conflicting viewer decision/);
+  assert.equal(await reviseEvidence(video, 1, actor, 1, false), 'applied');
+  const revoked = expected(337, 205, 229);
+  assert.deepEqual(await checkedProject(), revoked);
+
+  // A lifecycle round trip must not restore excluded viewers.
+  for (const next of [rev(4, false), rev(5, true)]) {
+    assert.equal(await begin(video, next), 'pending');
+    assert.equal(await reviseEvidence(video, 1, actor, 2, true), 'blocked');
+    await drain(video, next, await advance(video, next, null));
+  }
+  assert.deepEqual(await checkedProject(), revoked);
+  assert.equal(await beginRepair(10, null, true), 'pending');
+  assert.equal(await reviseEvidence(photo, 2, actor, 2, true), 'blocked');
+  const totals = { historical: 337, eligible: 205, links: 229 };
+  let step = 0;
+  while (true) {
+    assert.ok(step < 100);
+    const status = await advanceEvidence(10, step++, false, null, totals);
+    if (status === 'applied') break;
+    assert.equal(status, 'pending');
+  }
+  assert.deepEqual((await root.get()).get('repair.source.changes'), { missing: 0, excess: 0, mismatched: 0 });
+  await drainRepair(10, null);
+  assert.equal((await finishRepair(10)).repaired, 0);
+  assert.deepEqual(await checkedProject(), revoked);
+  assert.equal(await reviseEvidence(photo, 2, actor, 2, true), 'applied');
+  assert.equal(await reviseEvidence(photo, 2, actor, 1, false), 'stale');
+  assert.deepEqual(await checkedProject(), expected(337, 206, 230));
+  assert.equal(await reviseEvidence(video, 1, actor, 2, true), 'applied');
+  assert.deepEqual(await checkedProject(), original);
+  console.log('[SCORING-R1.6.43] individual evidence revocation', JSON.stringify({
+    mode: 'OBSERVE_ONLY', revoked, steps: step, restored: original,
+  }));
+}
+
 async function certify() {
   await root.create({ mode: 'OBSERVE_ONLY' });
   await seed();
@@ -1102,6 +1196,7 @@ async function certify() {
   await certifyScopedRepair();
   await certifyRoutingRepair();
   await certifyEvidenceRepair();
+  await certifyIndividualRevocation();
 }
 
 try {

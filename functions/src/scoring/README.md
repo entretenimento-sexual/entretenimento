@@ -2964,3 +2964,25 @@ Não há descoberta automática de gerações órfãs nem agendador em produçã
 A recuperação exige a execução de outro trabalhador. Sem mudança de
 ranking, Booster, dados reais ou permissões. Reverter o commit R1.6.42
 restaura o ensaio anterior.
+
+## SCORING-R1.6.43 — Revogação de uma evidência individual
+
+No ensaio OBSERVE_ONLY, a decisão sintética por espectador, alvo e versão
+tem revisão monotônica independente da revisão de mídia. Uma observação
+repetida não restaura crédito. Uma revisão posterior pode restaurá-lo.
+A transação atualiza decisão, referência e contador da partição em conjunto.
+A audiência histórica é preservada. Exclusão de dados pessoais exige
+tratamento próprio e está fora deste ensaio.
+
+O cenário usa a mesma pessoa em uma foto e um vídeo. A retirada do primeiro
+vínculo mantém 206 pessoas elegíveis. Ao retirar o segundo, espera-se
+337 históricas, 205 elegíveis e 229 vínculos. Verificar que a republicação
+do vídeo e a reconstrução paginada não recuperam crédito indevido, que a
+reentrega de decisão após manutenção funciona e que a restauração explícita
+volta a 337/206/231. O teste local em memória cobre deltas, repetição,
+decisão antiga, aborto e restauração. A transação real depende do emulador.
+
+A decisão simulada não autoriza acesso nem substitui as autoridades reais.
+A prova cobre vínculos já existentes. Ainda falta tratar revogação anterior
+à chegada da primeira evidência e propagação entre todos os alvos de um
+ator. Nenhum dado real, fórmula, Booster ou permissão foi alterado.
