@@ -33,8 +33,6 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `src/app/scoring/profile/profile-contextual-compatibility-score.ts` | `calculateProfileContextualCompatibilityScore` | Local | 70% de compatibilidade canônica e 30% de preferência quando combinadas, limitado a 0–1. |
 | `src/app/scoring/profile/profile-preference-affinity-score.ts` | `calculateProfilePreferenceAffinityScore` | Local | Fração de preferências atendidas. Valor neutro 0,5 quando inativo. |
 | `functions/src/media/application/media-engagement-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
-| `functions/src/media/application/video-audience-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
-| `functions/src/media/application/video-retention-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/community-boost/community-boost-selection.service.ts` | `selectCommunityBoostSponsoredPlacementWithDiagnostics` | Comercial | Campanhas de comunidade por déficit de entrega em milésimos de centavo, desempate por ID e rotação por pessoa. |
 | `functions/src/promotion-boost/photo-promotion-selection.service.ts` | `selectPhotoPromotionPlacement` | Comercial | Campanhas de foto por menor entrega diária e chave. Revalida a foto antes da reserva. |
 | `functions/src/promotion-boost/video-promotion-calibration.policy.ts` | `VIDEO_PROMOTION_RUNTIME_ENABLEMENT` | Calibração V1 | Ativação de promoção de vídeo desabilitada no código auditado. |
@@ -60,10 +58,9 @@ do commit indicado. Os números documentam a política, sem configurar o produto
   equivalência de paginação e reversão exercitada.
 - **Fotos e vídeos.** Os índices de public_photos e public_videos incluem
   score. A [política de mídia](README.md) descreve composição, normalização
-  e bloqueio por segurança ausente. Os três adaptadores restantes em media/application
-  apenas encaminham a implementação homônima. Migrar importadores, provar
-  ausência de consumidores e repetir os testes de equivalência antes de
-  remover qualquer um deles. Preservar as verificações de mídia e tendência.
+  e bloqueio por segurança ausente. Resta a reexportação de engajamento em
+  media/application. Migrar seus consumidores e retirar o arquivo na mesma
+  alteração após conferir equivalência. Preservar as verificações de mídia e tendência.
 - **Publicações.** A [auditoria de origem](README.md#r1647--auditoria-de-saída-de-integridade-e-escala)
   separa a postagem no mural das projeções e da timeline de mídia.
   Não atribuir score independente às cópias. A prova entre domínios fica na R2.
@@ -203,7 +200,29 @@ importações do caminho retirado. A auditoria de tendência preserva a janela
 de 24 horas e a emissão de telemetria. Não há mudança em pesos, descoberta,
 ranking, notificações, persistência ou impulsionamento.
 
-Restam engajamento, audiência de vídeo e retenção de vídeo. Os dois últimos
+Na R1.7.5 restaram engajamento, audiência de vídeo e retenção de vídeo. Os dois últimos
 compartilham os handlers de vista e retenção. Conferir o grafo e os testes
 individuais antes de migrá-los. Para reverter a R1.7.5, restaurar em conjunto
 o adaptador, os dois imports, as verificações e o inventário da base 1e6362f4.
+
+## R1.7.6 — Audiência e retenção de vídeo
+
+O [grafo de f54f4bb2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50925970148/job/157206087937)
+identificou os mesmos dois consumidores de execução para cada reexportação,
+mais um teste direto por política e quatro dependências indiretas por módulo.
+
+record-video-view.handler.ts e record-video-retention.handler.ts passaram a
+importar ambas as políticas diretamente de scoring/media. Cada teste de vídeo
+passou a consumir sua política nesse mesmo diretório. As duas reexportações
+foram retiradas na mesma alteração. A tabela da R1.7.2 é histórica.
+
+O inventário exige os seis vínculos diretos e rejeita arquivos restaurados
+ou imports sem destino nos caminhos aposentados. A auditoria de mídia exige
+as funções canônicas. As fórmulas, a janela de contabilização, as verificações
+de acesso e o tratamento de erros foram preservados. Nenhuma mudança em
+OBSERVE_ONLY, preço ou impulsionamento.
+
+Resta migrar o engajamento de mídia. Conferir todos os consumidores no CI,
+inclusive denúncia e revisão de vídeo. Para reverter a R1.7.6, restaurar
+as duas reexportações, os quatro arquivos consumidores, as verificações e
+a documentação da base f54f4bb2 em conjunto.

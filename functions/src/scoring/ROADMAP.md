@@ -46,10 +46,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
   órfão. A R1.7.4 corrige essa pendência sem dispensar a auditoria.
 - [x] R1.7.4. [Quality Gate de 1e6362f4](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50915391113)
   aprovado após a retirada do adaptador de audiência de foto, sem Functions órfãs.
-- [ ] R1.7.5. Certificar a retirada do adaptador de tendência e os dois
-  importadores diretos permitidos em OBSERVE_ONLY.
-- [ ] R1.7.6. Verificar o grafo e migrar em conjunto audiência e retenção
-  de vídeo, preservando testes, fórmulas e políticas de acesso.
+- [x] R1.7.5. [Quality Gate de f54f4bb2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50925970148)
+  confirmou os dois importadores da tendência em OBSERVE_ONLY e a ausência de órfãos.
+- [ ] R1.7.6. Certificar as seis importações diretas das políticas de vídeo,
+  a retirada dos dois adaptadores e a regressão de mídia.
+- [ ] R1.7.7. Conferir o grafo de engajamento e migrar seus consumidores
+  junto com a retirada do último adaptador de mídia.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

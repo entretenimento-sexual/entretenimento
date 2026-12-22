@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import {
   buildVideoRetentionAggregate,
   calculateVideoRetentionBasisPoints,
-} from './video-retention-score';
+} from '../../scoring/media/video-retention-score';
 
 describe('video-retention-score', () => {
   it('normaliza progresso reproduzido em basis points', () => {

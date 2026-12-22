@@ -4,7 +4,7 @@ import { describe, it } from 'node:test';
 import {
   calculateVideoViewScore,
   normalizeVideoAudienceScore,
-} from './video-audience-score';
+} from '../../scoring/media/video-audience-score';
 
 describe('video-audience-score', () => {
   it('pondera visualizadores únicos acima de repetições qualificadas', () => {

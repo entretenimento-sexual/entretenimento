@@ -88,7 +88,8 @@ test('consumer graph handles aliases, barrels, tests, repeated edges and cycles'
 });
 
 const application = 'functions/src/media/application/';
-const retiredModules = ['media-audience-score', 'media-trend-score-shadow.policy'];
+const videoPolicies = ['video-audience-score', 'video-retention-score'];
+const retiredModules = ['media-audience-score', 'media-trend-score-shadow.policy', ...videoPolicies];
 
 function checkedDependencyIndex(imports, aliases) {
   // Keep deleted targets visible to the resolver so dangling imports cannot disappear.
@@ -142,6 +143,31 @@ test('trend policy rejects a new runtime consumer or missing direct service impo
   assert.throws(() => checkTrendOwners(graph), /OBSERVE_ONLY/);
 });
 
+function checkVideoOwners(incoming) {
+  for (const name of videoPolicies) {
+    const owners = incoming.get('functions/src/scoring/media/' + name + '.ts');
+    for (const consumer of ['record-video-view.handler.ts', 'record-video-retention.handler.ts', name + '.test.ts']) {
+      assert.ok(owners?.has(application + consumer), consumer + ' must import the canonical ' + name);
+    }
+  }
+}
+
+test('video handlers and tests must retain their direct policy imports', () => {
+  const graph = new Map(videoPolicies.map(name => ['functions/src/scoring/media/' + name + '.ts', new Set([
+    application + 'record-video-view.handler.ts',
+    application + 'record-video-retention.handler.ts',
+    application + name + '.test.ts',
+  ])]));
+  checkVideoOwners(graph);
+  for (const owners of graph.values()) {
+    for (const owner of [...owners]) {
+      owners.delete(owner);
+      assert.throws(() => checkVideoOwners(graph), /must import the canonical/);
+      owners.add(owner);
+    }
+  }
+});
+
 function moduleReferences(source) {
   return ts.preProcessFile(source, true, true).importedFiles.map(item => item.fileName);
 }
@@ -172,6 +198,7 @@ test('trace scoring consumers and literal regional collection references', () =>
   }
   const incoming = checkedDependencyIndex(imports, config.config.compilerOptions.paths);
   checkTrendOwners(incoming);
+  checkVideoOwners(incoming);
   const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
   for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
     assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),

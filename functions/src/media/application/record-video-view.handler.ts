@@ -29,8 +29,8 @@ import { calculatePublicProfileEngagementScore } from '../../scoring/profile/pro
 import {
   calculateVideoViewScore,
   normalizeVideoAudienceScore,
-} from './video-audience-score';
-import { buildVideoRetentionAggregate } from './video-retention-score';
+} from '../../scoring/media/video-audience-score';
+import { buildVideoRetentionAggregate } from '../../scoring/media/video-retention-score';
 import {
   VIDEO_RETENTION_TOKEN_TTL_MS,
   createVideoRetentionToken,

@@ -15,8 +15,8 @@ import {
 } from './public-media-consumption-access.policy';
 import { assertCurrentPublicMediaOwnerLifecycle } from './public-media-transaction-owner-access.policy';
 import { assertVideoAudienceAccessInTransaction } from './video-audience-access.policy';
-import { normalizeVideoAudienceScore } from './video-audience-score';
-import { buildVideoRetentionAggregate } from './video-retention-score';
+import { normalizeVideoAudienceScore } from '../../scoring/media/video-audience-score';
+import { buildVideoRetentionAggregate } from '../../scoring/media/video-retention-score';
 import {
   hashVideoRetentionToken,
   normalizeVideoRetentionToken,

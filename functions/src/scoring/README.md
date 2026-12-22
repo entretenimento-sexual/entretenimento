@@ -89,8 +89,8 @@ e dupla contabilização; certificar auditoria automatizada e Quality Gate.
   comércio ou persistência. Revisão depende da política de evidência existente.
 
 A R1.7.4 retirou a reexportação de audiência de fotos e a R1.7.5 retirou a
-de tendência. Os três adaptadores
-restantes estão no [inventário](AUTHORITIES.md). Os testes históricos
+de tendência. A R1.7.6 retirou as de audiência e retenção de vídeo.
+Resta o adaptador de engajamento no [inventário](AUTHORITIES.md). Os testes históricos
 continuam exercitando os mesmos contratos. A auditoria verifica a origem
 da fórmula e rejeita referências ao caminho retirado.
 

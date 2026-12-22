@@ -35,35 +35,19 @@ function forbidIncludes(source, fragment, label) {
 const canonicalPath =
   'functions/src/scoring/media/media-engagement-score.ts';
 const canonical = read(canonicalPath);
-if (fs.existsSync(path.join(root, 'functions/src/media/application/media-audience-score.ts'))) {
-  throw new Error('[media-score-boundary] retired photo audience adapter restored');
-}
-requireIncludes(
-  read('functions/src/scoring/media/media-audience-score.ts'),
-  'export function calculateMediaViewScore',
-  'canonical audience policy missing'
-);
-
-if (fs.existsSync(path.join(root, 'functions/src/media/application/media-trend-score-shadow.policy.ts'))) {
-  throw new Error('[media-score-boundary] retired trend adapter restored');
-}
-requireIncludes(
-  read('functions/src/scoring/media/media-trend-score-shadow.policy.ts'),
-  'export function buildMediaTrendScoreShadow',
-  'canonical trend policy missing'
-);
-
-for (const name of [
-  'video-audience-score',
-  'video-retention-score',
+for (const [name, symbols] of [
+  ['media-audience-score', ['calculateMediaViewScore']],
+  ['media-trend-score-shadow.policy', ['buildMediaTrendScoreShadow']],
+  ['video-audience-score', ['calculateVideoViewScore', 'normalizeVideoAudienceScore']],
+  ['video-retention-score', ['calculateVideoRetentionBasisPoints', 'buildVideoRetentionAggregate']],
 ]) {
-  const legacyPath = 'functions/src/media/application/' + name + '.ts';
-  const policyPath = 'functions/src/scoring/media/' + name + '.ts';
-  const expected = "export * from '../../scoring/media/" + name + "';";
-  if (read(legacyPath).trim() !== expected) {
-    throw new Error('[media-score-boundary] duplicate authority: ' + name);
+  if (fs.existsSync(path.join(root, 'functions/src/media/application', name + '.ts'))) {
+    throw new Error('[media-score-boundary] retired adapter restored: ' + name);
   }
-  requireIncludes(read(policyPath), 'export function', 'canonical policy missing');
+  const policy = read('functions/src/scoring/media/' + name + '.ts');
+  for (const symbol of symbols) {
+    requireIncludes(policy, 'export function ' + symbol + '(', 'canonical policy missing: ' + name);
+  }
 }
 
 const legacy = read('functions/src/media/application/media-engagement-score.ts');
