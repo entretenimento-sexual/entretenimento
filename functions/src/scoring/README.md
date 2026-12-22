@@ -3122,3 +3122,31 @@ a primeira referência inconsistente antes de avançar. Preservar os ensaios
 como regressão. Nenhuma fórmula, peso, chave comercial, regra de acesso ou
 adaptador foi removido. Para reverter, restaurar apenas as alterações desta
 etapa nos três arquivos a partir de fc496cbf, preservando edições posteriores.
+
+## R2.1 — Comentário em foto do mural
+
+Base [0b01b9f7](https://github.com/entretenimento-sexual/entretenimento/commit/0b01b9f736fe4e27d7c694f6536fc149f549bc75).
+O [ensaio de comunidade](../../../scripts/tests/community-creation.e2e.mjs)
+publica uma imagem sintética no emulador e repete o mesmo pedido de comentário.
+Somente as leituras e comparações de score são OBSERVE_ONLY. A massa de teste
+usa os handlers de publicação, comentário, consulta, moderação e exclusão.
+
+| Destino | Evidência e limite |
+| --- | --- |
+| Origem | community_feed_posts/{communityId}/items/{postId}/comments/{commentId} identifica o evento lógico. O recibo inclui os três identificadores. O índice do participante aponta para a mesma origem. |
+| Foto e publicação | A imagem pertence ao item do mural. Origem e projeção pública espelham um comentário. O anexo não cria um item em public_photos nem recebe outro crédito de mídia. |
+| Autor | O observador usa o caminho operacional e as regras de consentimento. Dois exemplares do evento preservam o mesmo valor experimental. O bloqueio em qualquer direção retira a evidência e o desbloqueio permite reavaliá-la. |
+| Comunidade | O aumento de commentCount na projeção alimenta interactionCount. O candidato V3 mede o crescimento entre duas leituras. A repetição da mesma linha de base não gera crescimento. |
+| Descoberta | V3 é calculada em memória. A consulta real de comentários testa o filtro bilateral. A posição personalizada na tela e o ranking produtivo não são medidos aqui. |
+
+Distinguir o reenvio do pedido da reentrega do evento do Firestore. O ensaio
+reavalia a mesma transição duas vezes em memória e compara a soma bruta com
+a contribuição por origem. O trigger syncCommunityFeedActivity aplica um
+incremento sem recibo transacional. Uma repetição pode inflar a atividade.
+A moderação reduz o contador do post, mas a política de crescimento positivo
+não desfaz o histórico agregado. Não somar communityCommentShadow à V3.
+O desbloqueio restaura a elegibilidade. Não se reativa um comentário removido.
+
+Nenhuma fórmula, autoridade ou adaptação retirada. Preservar os controles
+do mural e os limites comerciais. Para reverter o ensaio, restaurar só o
+recorte R2.1 do script, deste documento e do roteiro a partir de 0b01b9f7.

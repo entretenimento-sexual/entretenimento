@@ -129,10 +129,14 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.7.18. [Auditoria de saída](AUTHORITIES.md#r1718--auditoria-de-saída)
   sobre f0788966. O aceite para desenvolvimento depende do Quality Gate
   desta revisão. Preservar a auditoria de reexportações e dos sete leitores.
-- [ ] R2.1. Rastrear em OBSERVE_ONLY um comentário em foto de comunidade.
+- [ ] R2.1. [Ensaio de comentário em foto do mural](README.md#r21--comentário-em-foto-do-mural)
+  em OBSERVE_ONLY. Conferir o registro SCORING-R2.1 no Quality Gate.
   Identificar origem, chave de deduplicação, projeções e consumidores.
   Exigir o mesmo resultado após reentrega e verificar moderação, bloqueio
   e restauração antes de propor qualquer alteração de pesos.
+- [ ] R2.2. Medir reentrega concorrente da mesma transição no emulador
+  e comparar com contabilização idempotente em observação. Separar
+  atividade histórica de crédito elegível após moderação.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

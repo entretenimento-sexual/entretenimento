@@ -32,6 +32,7 @@ import {
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
+import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 
 const PROJECT_ID = 'demo-entretenimento-media-e2e';
 const HOST = '127.0.0.1';
@@ -141,7 +142,7 @@ async function waitForCommunityActivity(reference, predicate, description) {
 
 // R1.6.1 OBSERVE_ONLY. Only the fixture mutates emulator state. Each
 // observation uses one consistent snapshot and produces no persistent score.
-async function certifyCommunityRecognition(db, communityId, owner, peer, creator, participant) {
+async function certifyCommunityRecognition(db, communityId, owner, peer, creator, participant, bucket) {
   const { responseEvidence, summarizeAuthorship } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
   const { assertCommunityMembershipActorEligible } =
@@ -602,6 +603,76 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
 
   const active = { post: 0.2, comment: 0.2, citation: 0.2, nested: 0.2, creator: 0.2, participant: 0.2 };
   const none = { post: 0, comment: 0, citation: 0, nested: 0, creator: 0, participant: 0 };
+  // R2.1 OBSERVE_ONLY. The mural owns this photo. Never mirror a
+  // comment into the owner's separate public photo collection.
+  const draft = bucket.file('users/' + owner + '/uploads/images/' + postId + '.png');
+  let publishedPath;
+  const { resolveCommunityFeedInteractionDelta } =
+    await import('../../functions/lib/community/community-feed-activity.policy.js');
+  const { buildCommunityDiscoveryRankingCandidateV3: candidate } =
+    await import('../../functions/lib/scoring/community/community-ranking-candidate-v3.policy.js');
+  const trace = { mode: 'OBSERVE_ONLY', blocked: 0, restored: 0 };
+  const interactionCount = data => Number(data.metrics?.interactionCount ?? 0);
+  async function assertCommentDelivery(expected) {
+    const { data } = await call(creator, 'getCommunityFeedCommentsPage', { postId, limit: 12 });
+    const matches = data.items.filter(item => item.commentId === commentId);
+    assert.equal(matches.length, expected);
+    assert.ok(matches.every(item => !('actorUid' in item)));
+  }
+
+  async function traceRootComment() {
+    const origin = posts.doc(postId), projection = feed.doc(postId);
+    const [initial, before] = await db.getAll(group, projection);
+    assert.equal(before.get('kind'), 'photo');
+    publishedPath = before.get('image.storagePath');
+    assert.ok(publishedPath.startsWith('users/' + owner + '/published/images/' + postId + '/'));
+    assert.equal((await bucket.file(publishedPath).exists())[0], true);
+    assert.equal(before.get('metrics.commentCount'), 0);
+    const command = { requestId: commentId, postId, text: 'Uma pergunta sobre o tema.' };
+    const created = await call(participant, 'createCommunityFeedComment', command);
+    const replay = await call(participant, 'createCommunityFeedComment', command);
+    assert.equal(created.data.created, true);
+    assert.equal(replay.data.deduplicated, true);
+    assert.equal(replay.data.commentId, commentId);
+    const baseline = interactionCount(initial.data());
+    await waitForCommunityActivity(group, value => interactionCount(value) > baseline, 'R2.1 photo comment');
+    const [current, root, after, comment, index, standalone, copy] = await db.runTransaction(tx =>
+      tx.getAll(group, origin, projection, parentRef,
+        db.doc('community_feed_user_comments/' + peer + '/items/' + [communityId, postId, commentId].join(':')),
+        profile.collection('public_photos').doc(postId),
+        profile.collection('public_photos').doc(postId).collection('comments').doc(commentId)),
+    { readOnly: true });
+    assert.equal(comment.get('actorUid'), peer);
+    assert.equal(comment.get('postId'), postId);
+    assert.equal(index.get('commentId'), commentId);
+    assert.equal(root.get('actorUid'), owner);
+    assert.equal(root.get('image.storagePath'), publishedPath);
+    for (const doc of [root, after]) assert.equal(doc.get('metrics.commentCount'), 1);
+    assert.equal(standalone.exists, false);
+    assert.equal(copy.exists, false);
+    assert.equal(interactionCount(current.data()) - baseline, 1);
+    const now = Date.now();
+    const first = candidate({ rawCommunity: initial.data(), rawDiscovery: {}, now });
+    const next = candidate({ rawCommunity: current.data(), rawDiscovery: { rankingCandidate: first }, now });
+    assert.equal(next.activityDelta.interactionGrowth, 1);
+    assert.equal(candidate({ rawCommunity: current.data(), rawDiscovery: { rankingCandidate: next }, now })
+      .activityDelta.interactionGrowth, 0);
+    assert.equal(resolveCommunityFeedInteractionDelta(after.data(), after.data()), 0);
+    // Re-evaluate the exact same transition in memory. No second trigger write.
+    const deliveries = [created.data, replay.data].map(receipt => ({
+      path: db.doc('community_feed_posts/' + receipt.communityId + '/items/' + receipt.postId +
+        '/comments/' + receipt.commentId).path,
+      delta: resolveCommunityFeedInteractionDelta(before.data(), after.data()),
+    }));
+    const unique = new Map(deliveries.map(({ path, delta }) => [path, delta]));
+    assert.equal(unique.size, 1);
+    assert.equal(unique.get(parentRef.path), 1);
+    Object.assign(trace, { requests: 2, comments: 1, standalonePhotos: 0,
+      growth: next.activityDelta.interactionGrowth, rawReplaySum: deliveries[0].delta + deliveries[1].delta,
+      uniqueGrowth: unique.get(parentRef.path) });
+    await assertCommentDelivery(1);
+  }
+
   async function revoke(label, change, restore) {
     await change();
     assert.deepEqual(await observe(), none, label);
@@ -621,15 +692,15 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       uid: peer, status: 'active', role: 'member', joinedAt: Date.now(), updatedAt: Date.now(), ...consent,
     };
     await members[1].set(membership);
+    await draft.save(Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+      { resumable: false, metadata: { contentType: 'image/png' } });
     await call(creator, 'createCommunityFeedPost', {
-      requestId: postId, text: 'Tema para o debate.', audience: 'public_preview',
+      requestId: postId, text: 'Tema para o debate.', audience: 'public_preview', imageUploadPath: draft.name,
     });
     await call(participant, 'createCommunityFeedPost', {
       requestId: answerId, text: 'Minha resposta ao tema.', audience: 'public_preview', replyToPostId: postId,
     });
-    await call(participant, 'createCommunityFeedComment', {
-      requestId: commentId, postId, text: 'Uma pergunta sobre o tema.',
-    });
+    await traceRootComment();
     await call(creator, 'createCommunityFeedComment', {
       requestId: citationId, postId, text: 'Resposta com referência.', replyToCommentId: commentId,
     });
@@ -641,6 +712,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await members[0].update(consent);
     assert.deepEqual(await observe(), active, 'direct recipients and distinct participants');
     await expectCommunity(true);
+    const events = communityEvidence(await db.getAll(...directRefs, comments.doc(citationId), nestedRef), Date.now()).toRoot;
+    assert.deepEqual(events.map(event => event.eventId), [parentRef.path]);
+    assert.equal(summarizeAuthorship(owner, [...events, ...events], Date.now(), new Set()).community, active.comment);
+    trace.authorShadow = active.comment;
     // Use document references independently of the event IDs built by the adapter.
     const prior = new Set([posts.doc(answerId).path, comments.doc(citationId).path]);
     assert.deepEqual(await observe(prior), { ...none, comment: 0.2, nested: 0.2 },
@@ -650,7 +725,15 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.deepEqual(await observe(prior), none, 'full replay');
     console.log('[SCORING-R1.6.2] PASS partial and full replay of operational paths');
     for (const block of blocks) {
-      await revoke('bilateral block', () => block.set({ isBlocked: true }), () => block.delete());
+      await revoke('bilateral block', async () => {
+        await block.set({ actorUid: block.parent.parent.id, uid: block.id, isBlocked: true });
+        await assertCommentDelivery(0);
+        trace.blocked++;
+      }, async () => {
+        await block.delete();
+        await assertCommentDelivery(1);
+        trace.restored++;
+      });
     }
     for (const member of members) {
       await revoke('hidden membership', () => member.update({ profileVisibility: 'hidden' }),
@@ -670,10 +753,18 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.deepEqual(await observe(), active, 'renewed consent');
     await expectCommunity(true);
     await certifyMediaInputs();
+    const beforeRemoval = await feed.doc(postId).get();
     await call(creator, 'moderateCommunityFeedComment', {
       requestId: removeId, postId, commentId, action: 'remove', reason: 'Viola as regras da Comunidade.',
     });
     assert.deepEqual(await observe(), { ...none, post: 0.2, creator: 0.2 }, 'only post reply survives');
+    const [removed, reduced, operational] = await db.getAll(parentRef, feed.doc(postId), posts.doc(postId));
+    assert.equal(removed.get('status'), 'removed');
+    const remaining = beforeRemoval.get('metrics.commentCount') - 1;
+    assert.equal(reduced.get('metrics.commentCount'), remaining);
+    assert.equal(operational.get('metrics.commentCount'), remaining);
+    assert.equal(resolveCommunityFeedInteractionDelta(beforeRemoval.data(), reduced.data()), 0);
+    await assertCommentDelivery(0);
     await checkCredit(5, 5, 1, 0.156, true);
     await waitForDelivery(parentRef, 0.156);
     await reverse.expect(new Map(), 0, 0);
@@ -697,6 +788,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(cost.reads, 21 * cost.attempts);
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     await certifyDurableCredit();
+    console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
     await stopProducers();
@@ -728,6 +820,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       db.doc(`community_feed_user_state/${peer}`),
     ]) batch.delete(ref);
     await batch.commit();
+    await draft.delete({ ignoreNotFound: true });
+    if (publishedPath?.startsWith('users/' + owner + '/published/images/' + postId + '/')) {
+      await bucket.file(publishedPath).delete({ ignoreNotFound: true });
+    }
     const rejected = observers.find(result => result.status === 'rejected');
     if (rejected) throw rejected.reason;
     console.log('[SCORING-R1.6.13] observer costs', JSON.stringify(observers.map(result => result.value)));
@@ -2006,7 +2102,8 @@ async function run() {
       .map((document) => document.id);
 
     await certifyCommunityRecognition(
-      db, communityId, creatorUid, incompleteUid, creatorClient, incompleteClient
+      db, communityId, creatorUid, incompleteUid, creatorClient, incompleteClient,
+      getAdminStorage(adminApp).bucket(PROJECT_ID + '.appspot.com')
     );
 
     await certifyCreditTransactions(db);
