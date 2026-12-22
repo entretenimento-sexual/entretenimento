@@ -620,6 +620,82 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.ok(matches.every(item => !('actorUid' in item)));
   }
 
+  // R2.2. A single source, one isolated receipt and two independent facts:
+  // an interaction happened, and the author may still receive credit for it.
+  // Never publish this fixture to the community or to a profile.
+  const receiptKey = createHash('sha256').update(parentRef.path).digest('hex');
+  const shadow = db.collection('scoring_emulator_tests').doc(randomUUID());
+  const receipt = shadow.collection('comments').doc(receiptKey);
+  const observed = { mode: 'OBSERVE_ONLY', concurrent: 4, checkpoints: [] };
+  let transition;
+  async function deliverComment(injectFailure = false) {
+    assert.equal(transition.after.ref.path, feed.doc(postId).path);
+    assert.equal(resolveCommunityFeedInteractionDelta(transition.before.data(), transition.after.data()), 1);
+    return db.runTransaction(async tx => {
+      const [prior, totals, ...sources] = await tx.getAll(receipt, shadow,
+        ...directRefs, comments.doc(citationId), nestedRef);
+      if (!prior.exists) {
+        const source = sources.find(doc => doc.ref.path === parentRef.path);
+        assert.equal(source.get('communityId'), communityId);
+        assert.equal(source.get('postId'), postId);
+        assert.equal(source.get('commentId'), commentId);
+      }
+      const priorEligible = prior.get('eligible') ?? 0;
+      // Only the current operational state may grant credit. A delayed
+      // positive projection is historical evidence, never authorization.
+      const events = communityEvidence(sources, Date.now()).toRoot;
+      const eligible = Number(events.some(event => event.eventId === parentRef.path));
+      const historicalDelta = Number(!prior.exists);
+      const eligibleDelta = eligible - priorEligible;
+      if (!historicalDelta && !eligibleDelta) return false;
+      tx.set(receipt, { eligible });
+      tx.set(shadow, {
+        historical: (totals.get('historical') ?? 0) + historicalDelta,
+        eligible: (totals.get('eligible') ?? 0) + eligibleDelta,
+      });
+      if (injectFailure) throw Error('R2.2 before commit');
+      return true;
+    }, { maxAttempts: 8 });
+  }
+
+  async function parallelDeliveries(work) {
+    const outcomes = await Promise.allSettled(Array.from({ length: observed.concurrent }, () => work()));
+    const failed = outcomes.find(result => result.status === 'rejected');
+    if (failed) throw failed.reason;
+    return outcomes.map(result => result.value);
+  }
+
+  async function checkpoint(phase, eligible, expectedChanges, concurrent = false) {
+    const results = concurrent ? await parallelDeliveries(() => deliverComment()) : [await deliverComment()];
+    assert.equal(results.filter(Boolean).length, expectedChanges, phase);
+    const [state, origin] = await db.getAll(shadow, receipt);
+    assert.deepEqual(state.data(), { historical: 1, eligible }, phase);
+    assert.equal(origin.get('eligible'), eligible, phase);
+    observed.checkpoints.push({ phase, eligible, changes: results.filter(Boolean).length });
+  }
+
+  async function replayActivityTrigger() {
+    // The real handler runs only against the disposable demo group, after
+    // all ordinary assertions. These are direct invocations, not broker retries.
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+    assert.equal(process.env.GCLOUD_PROJECT, PROJECT_ID);
+    const { syncCommunityFeedActivity } =
+      await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
+    const { db: handlerDb } = await import('../../functions/lib/firebaseApp.js');
+    assert.equal(handlerDb.projectId, PROJECT_ID);
+    assert.equal(transition.after.ref.path, feed.doc(postId).path);
+    const before = interactionCount(await readData(group));
+    const event = { id: randomUUID(), params: { communityId, itemId: postId }, data: transition };
+    await parallelDeliveries(() => syncCommunityFeedActivity.run(event));
+    const extra = interactionCount(await readData(group)) - before;
+    // Measure the control without making overcounting a requirement for success.
+    assert.ok(extra >= 0 && extra <= observed.concurrent);
+    observed.triggerExtra = extra;
+    await checkpoint('late-after-delete', 0, 0, true);
+    observed.historical = (await shadow.get()).get('historical');
+    console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
+  }
+
   async function traceRootComment() {
     const origin = posts.doc(postId), projection = feed.doc(postId);
     const [initial, before] = await db.getAll(group, projection);
@@ -642,6 +718,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         profile.collection('public_photos').doc(postId),
         profile.collection('public_photos').doc(postId).collection('comments').doc(commentId)),
     { readOnly: true });
+    transition = { before, after };
     assert.equal(comment.get('actorUid'), peer);
     assert.equal(comment.get('postId'), postId);
     assert.equal(index.get('commentId'), commentId);
@@ -701,6 +778,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       requestId: answerId, text: 'Minha resposta ao tema.', audience: 'public_preview', replyToPostId: postId,
     });
     await traceRootComment();
+    await assert.rejects(deliverComment(true), /R2.2 before commit/);
+    assert.ok((await db.getAll(shadow, receipt)).every(doc => !doc.exists));
+    await checkpoint('initial-without-consent', 0, 1, true);
     await call(creator, 'createCommunityFeedComment', {
       requestId: citationId, postId, text: 'Resposta com referência.', replyToCommentId: commentId,
     });
@@ -716,6 +796,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.deepEqual(events.map(event => event.eventId), [parentRef.path]);
     assert.equal(summarizeAuthorship(owner, [...events, ...events], Date.now(), new Set()).community, active.comment);
     trace.authorShadow = active.comment;
+    await checkpoint('consent', 1, 1, true);
+    await checkpoint('replay', 1, 0, true);
     // Use document references independently of the event IDs built by the adapter.
     const prior = new Set([posts.doc(answerId).path, comments.doc(citationId).path]);
     assert.deepEqual(await observe(prior), { ...none, comment: 0.2, nested: 0.2 },
@@ -728,10 +810,12 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       await revoke('bilateral block', async () => {
         await block.set({ actorUid: block.parent.parent.id, uid: block.id, isBlocked: true });
         await assertCommentDelivery(0);
+        await checkpoint('blocked', 0, 1);
         trace.blocked++;
       }, async () => {
         await block.delete();
         await assertCommentDelivery(1);
+        await checkpoint('restored', 1, 1);
         trace.restored++;
       });
     }
@@ -765,6 +849,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(operational.get('metrics.commentCount'), remaining);
     assert.equal(resolveCommunityFeedInteractionDelta(beforeRemoval.data(), reduced.data()), 0);
     await assertCommentDelivery(0);
+    await checkpoint('moderated', 0, 1, true);
+    await checkpoint('late-after-removal', 0, 0, true);
     await checkCredit(5, 5, 1, 0.156, true);
     await waitForDelivery(parentRef, 0.156);
     await reverse.expect(new Map(), 0, 0);
@@ -788,6 +874,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(cost.reads, 21 * cost.attempts);
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     await certifyDurableCredit();
+    await replayActivityTrigger();
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
@@ -801,7 +888,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const key = `${communityId}:${postId}`;
     const batch = db.batch();
     for (const ref of [
-      ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
+      receipt, shadow, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
       photo.collection('ratings').doc(peer), videoVote, photoPub, videoPub, photo, video, contributor, summary,
       ...[owner, peer].map(uid => db.doc('age_eligibility_records/' + uid)),
       ...notices.docs.filter(doc => [postId, answerId].includes(doc.get('postId'))).map(doc => doc.ref),

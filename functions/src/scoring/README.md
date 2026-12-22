@@ -3150,3 +3150,34 @@ O desbloqueio restaura a elegibilidade. Não se reativa um comentário removido.
 Nenhuma fórmula, autoridade ou adaptação retirada. Preservar os controles
 do mural e os limites comerciais. Para reverter o ensaio, restaurar só o
 recorte R2.1 do script, deste documento e do roteiro a partir de 0b01b9f7.
+
+## R2.2 — Reentrega concorrente no emulador
+
+O [ensaio de comunidade](../../../scripts/tests/community-creation.e2e.mjs)
+usa a transição de foto da R2.1 e o mesmo comentário operacional. Na massa
+de teste, há um comentário novo identificável e incremento unitário.
+Uma mudança de contador por si só não fornece esse identificador.
+
+O controle chama quatro vezes em paralelo a função registrada em
+syncCommunityFeedActivity com o mesmo evento sintético e os snapshots
+originais. O grupo é descartável e o controle ocorre após as verificações
+normais, com a publicação já excluída. O campo triggerExtra mede a diferença
+no contador histórico do grupo. Não se mede a frequência de reenvio do serviço.
+
+Em OBSERVE_ONLY, uma transação lê o recibo por caminho operacional e o
+estado corrente usado por responseEvidence. A primeira entrega registra uma
+unidade histórica. Mudanças posteriores aplicam apenas a diferença de
+elegibilidade autoral. O indicador elegível é binário e não representa
+o peso do autor, a visibilidade pública ou uma decisão comercial.
+Recibo e totais de teste vivem em scoring_emulator_tests e são removidos
+na limpeza. A falha injetada antes do commit deve deixar ambos ausentes.
+
+O registro SCORING-R2.2 exige uma única alteração nas quatro entregas
+iniciais e na concessão de consentimento. Repetir sem mudança não grava.
+Os dois sentidos de bloqueio e o desbloqueio alternam o indicador. Após
+moderação, reenvio e exclusão, permanece uma origem histórica sem crédito.
+Somente o ensaio invoca essa comparação. Não há assinatura produtiva,
+teste de carga, alteração de ranking ou autorização para deploy.
+Preservar a política atual até provar a ligação entre a origem e o evento
+de projeção em lotes e fora de ordem. Nenhum adaptador foi retirado.
+Reverter apenas o recorte R2.2 do ensaio e dos documentos a partir de 4fd77e0f.
