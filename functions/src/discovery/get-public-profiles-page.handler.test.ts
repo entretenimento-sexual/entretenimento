@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
+import { Timestamp } from 'firebase-admin/firestore';
 import { buildIntimateInterestOrder, optedInIntimateInterests } from './intimate-interest-order';
 
 import {
@@ -25,6 +26,14 @@ function profile(overrides: Record<string, unknown> = {}) {
 }
 
 describe('get-public-profiles-page boundary', () => {
+  it('usa milissegundos Unix em timestamps do Firestore e preserva valores numéricos', () => {
+    const at = NOW - 123;
+    for (const updatedAt of [Timestamp.fromMillis(at), at, new Date(at)]) {
+      const card = serializePublicProfileForDiscovery('target', profile({ updatedAt }), NOW);
+      assert.equal(card?.['updatedAt'], at);
+    }
+  });
+
   it('omite a completude legada da projeção pública sem remover o engajamento', () => {
     const card = serializePublicProfileForDiscovery('target', profile({
       profileCompletenessScore: 100,

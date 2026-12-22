@@ -143,9 +143,8 @@ function positiveEpoch(value: unknown): number | null {
 }
 
 function timestampToMillis(value: unknown): number | null {
-  const direct = positiveEpoch(value);
-  if (direct !== null) return direct;
-
+  // Firestore Timestamp.valueOf() is a sortable string, not Unix milliseconds.
+  // Read the explicit unit before any numeric coercion, including for page cursors.
   if (
     value &&
     typeof value === 'object' &&
@@ -154,7 +153,7 @@ function timestampToMillis(value: unknown): number | null {
     return positiveEpoch((value as { toMillis: () => number }).toMillis());
   }
 
-  return null;
+  return positiveEpoch(value);
 }
 
 function normalizePageSize(value: unknown): number {

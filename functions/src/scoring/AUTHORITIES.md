@@ -356,3 +356,18 @@ cursor do último candidato examinado. Atualizar as expectativas históricas
 que hoje verificam o marcador de incompatibilidade em cartões devolvidos.
 Separar a política de histórico, busca e recomendação antes de qualquer
 mudança. Para reverter, retirar apenas o cenário e os registros da R1.7.9.
+
+### R1.7.9.1 — Conversão de horário na paginação
+
+Na [primeira execução](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50943604865)
+a segunda página do modo geral voltou vazia. O conversor compartilhado da
+descoberta tentava Number antes de toMillis. A representação ordenável do
+Timestamp podia passar como um número válido em outra unidade. O cursor
+voltava ao Firestore por Timestamp.fromMillis com o valor incorreto.
+
+Dar precedência a toMillis preserva a unidade dos horários de cartões e do
+cursor. Manter o caminho numérico para datas e épocas legadas. O ensaio usa
+empate exato em milissegundos e não certifica precisão abaixo de um milissegundo.
+Não houve alteração da política de compatibilidade ou dos critérios de
+bloqueio. Para reverter a correção de horários, restaurar o conversor e os
+testes da base fd61d6a8, ciente da falha de continuidade.

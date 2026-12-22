@@ -751,6 +751,8 @@ try {
         assert.equal(first.items.length, 1, label);
         assert.ok(first.nextCursor, label);
         assert.equal(first.nextCursor.uid, first.items[0].uid, label);
+        assert.equal(first.nextCursor.updatedAtMs, updatedAt.getTime(), label + ' cursor milliseconds');
+        assert.equal(first.items[0].updatedAt, updatedAt.getTime(), label + ' projection milliseconds');
         const next = (await readPage({ ...request, pageSize: 1, cursor: first.nextCursor })).data;
         assert.equal(next.items.length, 1, label);
         assert.notEqual(first.items[0].uid, next.items[0].uid, label);
