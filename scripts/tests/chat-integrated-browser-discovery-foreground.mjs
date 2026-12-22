@@ -18,8 +18,16 @@ export async function certifyDiscoveryForeground({
     ]);
     const screen = String(number).trim();
     assert.match(screen, /^\d+$/);
-    browser = await browserType.launch({ headless: false, env: { ...process.env, DISPLAY: ':' + screen } });
+    browser = await browserType.launch({
+      headless: false,
+      ignoreDefaultArgs: ['--disable-backgrounding-occluded-windows'],
+      env: { ...process.env, DISPLAY: ':' + screen },
+    });
     const page = await openPage(browser);
+    // Playwright normally keeps every page focused. Let Chromium report
+    // native visibility when another tab in this window takes focus.
+    const session = await page.context().newCDPSession(page);
+    await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
     const reads = new Map();
     page.on('request', request => {
       if (!firstPage(request)) return;
@@ -86,6 +94,10 @@ export async function certifyDiscoveryForeground({
     };
     evidence.phase = 'hidden';
     const other = await page.context().newPage();
+    const sibling = await other.context().newCDPSession(other);
+    await sibling.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    const windowOf = async client => (await client.send('Browser.getWindowForTarget')).windowId;
+    assert.equal(await windowOf(session), await windowOf(sibling), 'Expected two tabs in one window');
     await hide(other);
     await block();
     assert.equal(await page.evaluate(() => document.visibilityState), 'hidden');
