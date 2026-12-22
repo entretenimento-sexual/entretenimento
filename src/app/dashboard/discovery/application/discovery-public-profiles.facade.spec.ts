@@ -586,6 +586,32 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
+  it('não reapresenta a página anterior enquanto aguarda o seletor da nova revisão', () => {
+    const previous = new BehaviorSubject<any>({
+      ...emptyDiscoveryFeedSlice, items: [{ uid: 'old', nickname: 'Anterior' }],
+    });
+    const next = new Subject<DiscoveryFeedSlice>();
+    storeMock.select.mockReturnValue(previous.asObservable());
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const sub = facade.state$.subscribe();
+    try {
+      const enrich = cardEnrichmentMock.buildCardsResult;
+      expect(enrich).toHaveBeenCalledWith(expect.objectContaining({
+        profiles: [expect.objectContaining({ uid: 'old' })],
+      }));
+      enrich.mockClear();
+      storeMock.select.mockReturnValue(next.asObservable());
+      currentUser$.next({ ...viewer, discoveryPreferencesUpdatedAt: 123 });
+      previous.next(previous.value);
+      onlineUsers$.next([]);
+      expect(enrich).not.toHaveBeenCalledWith(expect.objectContaining({
+        profiles: expect.arrayContaining([expect.objectContaining({ uid: 'old' })]),
+      }));
+      next.next(emptyDiscoveryFeedSlice);
+      expect(enrich).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [] }));
+    } finally { sub.unsubscribe(); }
+  });
+
   it('recarrega a compatibilidade quando a revisão salva do visitante muda', () => {
     TestBed.inject(DiscoveryPublicProfilesFacade);
     storeMock.dispatch.mockClear();

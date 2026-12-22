@@ -182,19 +182,20 @@ export class DiscoveryPublicProfilesFacade {
     shareReplay({ bufferSize: 1, refCount: true })
   );
 
-  private readonly feedSlice$: Observable<DiscoveryFeedSlice> = this.request$.pipe(
-    switchMap((request) => request
-      ? this.store.select(selectDiscoveryFeedSlice(buildDiscoveryFeedQueryKey(request)))
-      : of(emptyDiscoveryFeedSlice)),
+  // combineLatest can retain the previous slice while the next selector
+  // starts. Keep its origin alongside the data, including cache emissions.
+  private readonly currentFeedSlice$: Observable<{
+    key: string;
+    slice: DiscoveryFeedSlice;
+  }> = this.request$.pipe(
+    switchMap(request => {
+      const key = this.requestKey(request);
+      return request
+        ? this.store.select(selectDiscoveryFeedSlice(key)).pipe(map(slice => ({ key, slice })))
+        : of({ key, slice: emptyDiscoveryFeedSlice });
+    }),
     shareReplay({ bufferSize: 1, refCount: true })
   );
-
-  /**
-   * O backend entrega apenas perfis cuja conta/lifecycle permite exposição.
-   * Discovery não reavalia assurance etário no cliente.
-   */
-  private readonly currentFeedSlice$: Observable<DiscoveryFeedSlice> =
-    this.feedSlice$;
 
   /**
    * A single owner-scoped Firestore listener while Discovery is mounted.
@@ -338,12 +339,13 @@ export class DiscoveryPublicProfilesFacade {
     this.currentViewerIntentStatus$,
     this.ownBlockedUids$,
   ]).pipe(
-    map(([request, slice, viewerStatus, ownBlocks]) => ({
+    map(([request, { key, slice }, viewerStatus, ownBlocks]) => ({
       request,
       viewerStatus,
       uids: Array.from(
         new Set(
-          (ownBlocks.phase === 'ready' && ownBlocks.viewerUid === request?.viewerUid
+          (ownBlocks.phase === 'ready' && key === this.requestKey(request) &&
+            key === this.requestKey(ownBlocks.request)
             ? (slice.items ?? [])
             : [])
             .map((item) => this.toNullableText(item?.uid))
@@ -398,10 +400,10 @@ export class DiscoveryPublicProfilesFacade {
     this.currentFeedSlice$,
     this.ownBlockedUids$,
   ]).pipe(
-    map(([slice, ownBlocks]) =>
+    map(([{ key, slice }, ownBlocks]) =>
       Array.from(
         new Set(
-          (ownBlocks.phase === 'ready' ? (slice.items ?? []) : [])
+          (ownBlocks.phase === 'ready' && key === this.requestKey(ownBlocks.request) ? (slice.items ?? []) : [])
             .map((item) => this.toNullableText(item?.uid))
             .filter((uid): uid is string =>
               !!uid && !ownBlocks.uids.includes(uid)
@@ -569,7 +571,7 @@ export class DiscoveryPublicProfilesFacade {
   ]).pipe(
     map(([
       request,
-      slice,
+      { key, slice },
       currentUser,
       onlinePresenceByUid,
       viewerLocation,
@@ -587,6 +589,9 @@ export class DiscoveryPublicProfilesFacade {
       contextualVisited,
     ]) => {
       if (!request) return EMPTY_STATE;
+      if (key !== this.requestKey(request) || key !== this.requestKey(ownBlocks.request)) {
+        return { ...EMPTY_STATE, loading: true };
+      }
       if (ownBlocks.phase !== 'ready' || ownBlocks.viewerUid !== request.viewerUid) {
         return {
           ...EMPTY_STATE,

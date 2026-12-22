@@ -63,10 +63,15 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.7.11. O [inventário de 73bcd254](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51005457469)
   encontrou sete importadores da fronteira de leitura. Quatro usam UIDs
   para consultas de usuários, visibilidade de mídia, amizades e Descoberta.
-- [ ] R1.7.12. Certificar a [reposição de amigos](AUTHORITIES.md#r1712--reposição-de-amigos)
-  com decisão positiva e a consulta de Visitados após troca de preferência.
-- [ ] R1.7.13. Verificar invalidação de cartões já carregados após mudança
-  de preferências ou bloqueio, inclusive em respostas atrasadas e cache.
+- [x] R1.7.12. [Quality Gate de b0f438ab](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51018802093)
+  aprovado para a separação entre recomendações de amigos e Visitados.
+- [ ] R1.7.13. Certificar a troca de revisão com seletor atrasado, bloqueios
+  e cache. A fachada exige a mesma chave na consulta, página e confirmação
+  de bloqueios antes de enriquecer cartões. Para reverter, restaurar a
+  fachada e seu teste de b0f438ab. Bloqueios recebidos ainda dependem de
+  revalidação no servidor.
+- [ ] R1.7.14. Conferir a revalidação de cartões em cache após bloqueio
+  recebido durante a ausência do visitante.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
