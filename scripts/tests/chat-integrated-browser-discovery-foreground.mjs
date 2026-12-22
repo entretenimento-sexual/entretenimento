@@ -35,7 +35,7 @@ export async function certifyDiscoveryForeground({
     const port = await until('local Chromium endpoint', async () => {
       if (chrome.exitCode !== null) throw Error('Chromium exited before connection');
       const info = await readFile(join(directory, 'DevToolsActivePort'), 'utf8').catch(() => '');
-      return Number(info.split('\\n')[0]);
+      return Number.parseInt(info, 10);
     }, value => value > 0 && value <= 65535, 15000);
     browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { noDefaults: true });
     const [context] = browser.contexts();
