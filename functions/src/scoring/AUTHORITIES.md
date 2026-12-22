@@ -40,7 +40,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 ## Produção, leitura e reversão
 
 - **Perfis.** public-profile-media-metrics.ts chama o cálculo de engajamento.
-  get-public-profiles-page.handler.ts aplica a compatibilidade no servidor.
+  get-public-profiles-page.handler.ts calcula a decisão bilateral no servidor.
   As consultas usam geohash, apelido normalizado ou atualização conforme o modo.
   A ordenação Angular soma os pesos do modo e o desempate apenas sobre os itens
   recebidos. O total local não é uma porcentagem nem uma chave de paginação.
@@ -248,3 +248,81 @@ Não houve mudança de pesos, acesso, anonimização, persistência, impulsionam
 ou OBSERVE_ONLY. Para reverter esta etapa, restaurar juntos a reexportação
 de engajamento, os treze consumidores, as duas auditorias e a documentação
 da base 3fc6ece9. Preservar as retiradas anteriores.
+
+## R1.7.8 — Perfil e Descoberta
+
+A [base 02d28e0c](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50934820884/job/157235975363)
+permite distinguir três decisões. A auditoria do inventário confere os
+importadores diretos de sete políticas do perfil, excluindo os arquivos de
+teste. Mudanças de consumidor exigem revisar a lista no mesmo commit.
+
+### Engajamento global
+
+[O cálculo do perfil](profile/profile-engagement-score.ts) recebe agregados
+de public-profile-media-metrics, record-photo-view e record-video-view.
+A soma arredondada usa mídia até 10 itens, vídeo até 4 e log10 de contagem
+mais um para vistas, pessoas únicas e reações. Os divisores logarítmicos são
+4, 4 e 3. Os tetos respectivos dos cinco termos são 20, 8, 32, 24 e 16.
+O parâmetro photosCount não produz um sexto termo. A fórmula não lê o plano.
+
+[A página do servidor](../discovery/get-public-profiles-page.handler.ts)
+serializa engagementScore de 0 a 100 ou null. A ordenação local divide os
+pontos válidos por 100 e usa zero se ausentes ou inválidos. Um ponto de
+engajamento vale 0,01 antes da ponderação. Fotos e vídeos também influenciam
+qualidade e mídia localmente. Essa sobreposição de sinais merece calibração,
+sem concluir que houve duas gravações do mesmo evento.
+
+### Compatibilidade e entrega
+
+O backend usa profile-compatibility.server.ts, espelho da política pura
+[do cliente](../../../src/app/scoring/profile/profile-compatibility.util.ts).
+A comparação integral após o cabeçalho passou. Manter ambos enquanto os
+ambientes exigirem o espelho. A prévia de preferências tem pesos próprios
+e só serve à prévia. Não usar seu resultado como autorização de leitura.
+
+Na consulta padrão por atualização, o modo compatible exige compatibilityReady.
+O backend calcula a reciprocidade com dados privados e devolve a decisão,
+a nota e um motivo resumido. O filtro viewerCompatibilityAllowed === true
+limita candidatos à sugestão opcional, mas o retorno de items usa finalizedItems.
+Portanto, esta leitura do código não garante que todo cartão incompatível
+seja excluído antes da resposta. A filtragem de exibição no Angular não
+constitui um controle de acesso. Verificar separadamente a resposta da API
+no emulador, inclusive paginação, busca por apelido e proximidade. Usar
+dados sintéticos e distinguir recomendações de histórico autorizado.
+
+[O enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts)
+prioriza a decisão do servidor. O filtro de preferências rejeita uma negativa
+explícita por reciprocal_mismatch. Na ausência da decisão existem caminhos
+locais de compatibilidade. A afinidade combina 70% de compatibilidade e 30%
+de preferência. A normalização de compatibilidade aparece em
+profile-contextual-compatibility-score e discovery-profile-score.utils.
+Ambas aceitam fração e percentual, com 1 interpretado como fração inteira.
+Antes de unificar essas rotinas, testar os limites e preservar a escala
+distinta de engagementScore.
+
+### Ordenação e comércio
+
+O cliente pontua somente os candidatos recebidos e elegíveis. O total local
+não altera o cursor global. Sugestões podem reordenar grupos com diferença
+de até dois pontos. No modo geral, interesse pendente e visitas recentes
+também afetam a posição. O bônus de visita decai de até três posições
+durante 24 horas. É uma regra de histórico local.
+
+A pontuação de role usa vip 1, premium 0,86, basic 0,68, free 0,42 e
+visitante 0,20. O papel do candidato já diferencia a ordenação. Não deduzir
+pagamento vigente pelo valor desse campo. Para o mesmo cartão sintético,
+a troca de free para vip produziu os deltas locais abaixo.
+
+| Modo | Peso de role | Diferença em pontos |
+| --- | ---: | ---: |
+| all | 8 | 4,64 |
+| online | 6 | 3,48 |
+| nearby, region, recent, trending | 5 | 2,90 |
+| compatible | 4 | 2,32 |
+
+Os campos sintéticos sponsored, campaignId e boost não modificaram a função
+local nos sete modos. Essa prova não cobre faturamento nem entrega de campanha.
+As políticas de promoção continuam separadas. Os testes de cartões exercitam
+a negativa do servidor em all e compatible com papel vip e engajamento máximo.
+Nenhum peso, permissão, índice ou código de execução foi alterado. Reverter
+apenas os testes e registros desta etapa para restaurar a base.

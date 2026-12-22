@@ -200,3 +200,19 @@ describe('R1.6.30 / influência da projeção do perfil por modo', () => {
     }
   });
 });
+
+describe('DiscoveryProfileScoreUtils / separação de sinais', () => {
+  for (const mode of ['all', 'online', 'nearby', 'region', 'recent', 'trending', 'compatible'] as const) {
+    it(`isola o peso do plano em ${mode} e ignora metadados de campanha`, () => {
+      const context = { mode, nowMs: 1_700_000_000_000 };
+      const profile = { uid: 'target', role: 'free', engagementScore: 65, compatibilityScore: 0.8 };
+      const free = scoreDiscoveryProfile(profile, context);
+      const vip = scoreDiscoveryProfile({ ...profile, role: 'vip' }, context);
+      expect(vip.role).toBeGreaterThan(free.role);
+      expect(vip.total - free.total).toBeCloseTo(vip.role - free.role, 8);
+      expect({ ...vip, role: free.role, total: free.total }).toEqual(free);
+      const withCampaign = { ...profile, sponsored: true, campaignId: 'fixture', boost: 100 };
+      expect(scoreDiscoveryProfile(withCampaign, context)).toEqual(free);
+    });
+  }
+});

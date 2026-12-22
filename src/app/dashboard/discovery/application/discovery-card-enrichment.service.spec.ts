@@ -27,6 +27,38 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     service = TestBed.inject(DiscoveryCardEnrichmentService);
   });
 
+  for (const mode of ['all', 'compatible'] as const) {
+    it(`mantém a negativa do servidor em ${mode} mesmo com plano, engajamento e prioridade local`, () => {
+      const denied = {
+        ...candidate('denied', {
+          role: 'vip',
+          viewerCompatibilityAllowed: false,
+          viewerCompatibilityScore: 0,
+          viewerCompatibilityReason: 'incompatible',
+        }),
+        engagementScore: 100,
+      };
+      const result = service.buildCardsResult({
+        profiles: [denied, candidate('allowed', {
+          viewerCompatibilityAllowed: true,
+          viewerCompatibilityScore: 0.83,
+          viewerCompatibilityReason: 'compatible',
+          compatibilityReady: true,
+        })],
+        currentUser: user('viewer'),
+        mode,
+        applyVisibility: true,
+        suggestedOrders: [['denied', 'allowed']],
+        contextualInterestUids: new Set(['denied']),
+        recentVisitTimestamps: new Map([['denied', Date.now()]]),
+      });
+      expect(result.profiles.map(profile => profile.uid)).toEqual(['allowed']);
+      expect(result.rejected).toContainEqual(expect.objectContaining({
+        uid: 'denied', reason: 'reciprocal_mismatch',
+      }));
+    });
+  }
+
   it('deriva qualidade do cartão mesmo quando o cache traz uma nota legada', () => {
     const cached = { ...candidate('cached'), profileCompletenessScore: 100 };
     const result = service.buildCardsResult({

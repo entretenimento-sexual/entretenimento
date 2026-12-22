@@ -196,6 +196,60 @@ test('requires direct engagement imports including account anonymization and bot
   }
 });
 
+// R1.7.8: approval to rank a profile is separate from local presentation.
+// Keep this list independent of the generated consumer report.
+const profileBoundaries = new Map([
+  ['functions/src/scoring/profile/profile-compatibility.server.ts', [
+    'functions/src/discovery/get-public-profiles-page.handler.ts',
+  ]],
+  ['functions/src/scoring/profile/profile-engagement-score.ts', [
+    'functions/src/media/application/public-profile-media-metrics.ts',
+    'functions/src/media/application/record-photo-view.handler.ts',
+    'functions/src/media/application/record-video-view.handler.ts',
+  ]],
+  ['src/app/scoring/profile/discovery-profile-score.utils.ts', [
+    'src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts',
+  ]],
+  ['src/app/scoring/profile/profile-compatibility-preview-score.ts', [
+    'src/app/preferences/services/compatibility-preview.service.ts',
+  ]],
+  ['src/app/scoring/profile/profile-compatibility.util.ts', [
+    'src/app/core/utils/discovery/profile-type-preference-filter.util.ts',
+    'src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts',
+  ]],
+  ['src/app/scoring/profile/profile-contextual-compatibility-score.ts', [
+    'src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts',
+  ]],
+  ['src/app/scoring/profile/profile-preference-affinity-score.ts', [
+    'src/app/core/utils/discovery/profile-type-preference-filter.util.ts',
+  ]],
+]);
+
+function checkProfileBoundaries(incoming) {
+  for (const [policy, owners] of profileBoundaries) {
+    const actual = [...(incoming.get(policy) ?? [])].filter(path => !/\.(?:spec|test)\.[cm]?[jt]s$/.test(path)
+      && !path.startsWith('scripts/tests/'));
+    assert.deepEqual(new Set(actual), new Set(owners), 'Unexpected profile consumers: ' + policy);
+  }
+}
+
+test('profile scoring rejects a second ranking path or a missing compatibility decision', () => {
+  const graph = new Map([...profileBoundaries].map(([policy, owners]) => [policy, new Set(owners)]));
+  checkProfileBoundaries(graph);
+  for (const [policy, owners] of graph) {
+    const sample = [...owners][0];
+    owners.delete(sample);
+    assert.throws(() => checkProfileBoundaries(graph), /Unexpected profile consumers/);
+    owners.add(sample);
+    const extra = 'functions/src/promotion-boost/fixture.ts';
+    owners.add(extra);
+    assert.throws(() => checkProfileBoundaries(graph), /Unexpected profile consumers/);
+    owners.delete(extra);
+    owners.add(policy.replace(/\.ts$/, '.spec.ts'));
+  }
+  checkProfileBoundaries(graph);
+});
+
 function moduleReferences(source) {
   return ts.preProcessFile(source, true, true).importedFiles.map(item => item.fileName);
 }
@@ -228,6 +282,7 @@ test('trace scoring consumers and literal regional collection references', () =>
   checkTrendOwners(incoming);
   checkVideoOwners(incoming);
   checkEngagementOwners(incoming);
+  checkProfileBoundaries(incoming);
   const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
   for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
     assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),
