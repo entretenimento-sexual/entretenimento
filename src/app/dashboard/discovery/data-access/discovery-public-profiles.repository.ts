@@ -8,8 +8,8 @@
 
 import { Injectable, inject } from '@angular/core';
 
-import { EMPTY, Observable, Subject, concat, defer, of, throwError } from 'rxjs';
-import { filter, map, switchMap, take, takeUntil, tap } from 'rxjs/operators';
+import { Observable, Subject, defer, of, throwError } from 'rxjs';
+import { filter, map, switchMap, take, takeUntil } from 'rxjs/operators';
 
 import {
   PublicProfileReadBoundaryService,
@@ -18,19 +18,15 @@ import { AccessControlService } from '@core/services/autentication/auth/access-c
 import { CacheService } from 'src/app/core/services/general/cache/cache.service';
 
 import {
-  CachedDiscoveryFeedPage,
   DiscoveryFeedCursor,
   DiscoveryFeedPage,
   DiscoveryFeedRequest,
-  buildDiscoveryFeedPageCacheKey,
   buildDiscoveryViewerCachePrefix,
   normalizeDiscoveryCursor,
   normalizeDiscoveryRequest,
 } from '../models/discovery-feed-page.model';
 import { PublicProfileCard } from '../models/public-profile-card.model';
 import { mapPublicProfileCard } from './public-profile-card.mapper';
-
-const DISCOVERY_PAGE_CACHE_TTL_MS = 60_000;
 
 @Injectable({ providedIn: 'root' })
 export class DiscoveryPublicProfilesRepository {
@@ -42,7 +38,8 @@ export class DiscoveryPublicProfilesRepository {
   private readonly readGenerations = new Map<string, number>();
   private readonly invalidatedViewerPrefixes$ = new Subject<string>();
 
-  /** Invalidates only the current viewer's paginated Discovery pages. */
+  // Cancel pending reads and purge pages written by older clients.
+  // Keep prefix cleanup until the v6 data retirement described in ROADMAP.
   invalidateViewerCache$(viewerUid: string): Observable<void> {
     const prefix = buildDiscoveryViewerCachePrefix(viewerUid);
     if (!prefix) {
@@ -59,8 +56,7 @@ export class DiscoveryPublicProfilesRepository {
 
   loadPage$(
     request: DiscoveryFeedRequest,
-    cursor: DiscoveryFeedCursor | null = null,
-    bypassCache = false
+    cursor: DiscoveryFeedCursor | null = null
   ): Observable<DiscoveryFeedPage> {
     const normalizedRequest = normalizeDiscoveryRequest(request);
     const normalizedCursor = normalizeDiscoveryCursor(cursor);
@@ -71,60 +67,18 @@ export class DiscoveryPublicProfilesRepository {
       );
     }
 
-    const cacheKey = buildDiscoveryFeedPageCacheKey(
-      normalizedRequest,
-      normalizedCursor
-    );
-
-    // O limite de sessão também pertence ao repositório: consumidores fora do
-    // NgRx não podem reidratar memória/IndexedDB ou persistir respostas de A em B.
     return this.access.authUid$.pipe(
       take(1),
       filter((uid) => uid === normalizedRequest.viewerUid),
       switchMap(() => {
         const prefix = buildDiscoveryViewerCachePrefix(normalizedRequest.viewerUid);
         const generation = this.readGenerations.get(prefix);
-        const server$ = this.fetchServerPage$(
+        return this.fetchServerPage$(
           normalizedRequest,
           normalizedCursor,
           generation
         ).pipe(
           filter(() => this.readGenerations.get(prefix) === generation),
-          tap((page) => {
-            const cachedPage: CachedDiscoveryFeedPage = {
-              items: page.items,
-              nextCursor: page.nextCursor,
-              reachedEnd: page.reachedEnd,
-              fetchedAt: page.fetchedAt,
-            };
-
-            this.cache.set(
-              cacheKey,
-              cachedPage,
-              this.resolveCacheTtl(),
-              { persist: true }
-            );
-          })
-        );
-
-        const source$ = bypassCache
-          ? server$
-          : this.cache.get<CachedDiscoveryFeedPage>(cacheKey).pipe(
-              take(1),
-              switchMap((cached) =>
-                concat(
-                  cached
-                    ? of<DiscoveryFeedPage>({
-                        ...cached,
-                        items: cached.items,
-                        source: 'cache',
-                      })
-                    : EMPTY,
-                  server$
-                )
-              )
-            );
-        return source$.pipe(
           takeUntil(this.invalidatedViewerPrefixes$.pipe(filter((value) => value === prefix))),
           takeUntil(
             this.access.authUid$.pipe(
@@ -207,10 +161,6 @@ export class DiscoveryPublicProfilesRepository {
         );
       })
     );
-  }
-
-  private resolveCacheTtl(): number {
-    return DISCOVERY_PAGE_CACHE_TTL_MS;
   }
 
   private fetchServerPage$(

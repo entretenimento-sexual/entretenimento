@@ -67,7 +67,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
   aprovado para a separação entre recomendações de amigos e Visitados.
 - [x] R1.7.13. [Quality Gate de 281b03a5](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51039277090)
   confirmou a troca de revisão com seletor atrasado e 3.970 testes Angular.
-- [ ] R1.7.14. Confirmar a reentrada após bloqueio recebido durante a ausência.
+- [x] R1.7.14. O [Quality Gate de 8008403d](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51049568958)
+  confirmou a reentrada após bloqueio recebido durante a ausência.
   A cada montagem ou troca de conta, após a confirmação dos bloqueios próprios,
   limpar o feed NgRx e invalidar as páginas do visitante antes da leitura
   pelo servidor. A lista própria vazia não confirma os bloqueios recebidos.
@@ -76,9 +77,20 @@ produtiva exige decisão explícita e evidência do consumidor real.
   O ensaio usa fachada, efeito e reducer com respostas controladas. Não cobre
   uma aba mantida aberta sem remontagem. Restaurar os dois componentes e
   testes de 281b03a5 reabriria a possibilidade de exibir cartões desatualizados.
-- [ ] R1.7.15. Retirar leituras e gravações persistentes de páginas que o
-  reducer já ignora, após verificar consumidores e limpeza de dados antigos.
-  Preservar a invalidação de requisições e o isolamento de sessão.
+- [ ] R1.7.15. Certificar que a primeira página e as seguintes fazem apenas
+  a leitura do servidor, sem consultar ou gravar páginas locais. Retirados
+  o prazo de validade, a chave por cursor, o tipo de página persistida e
+  a opção bypassCache das ações, da fachada, do efeito e do repositório.
+  O estado NgRx continua em memória. O reducer recusa mensagens antigas de
+  cache. A geração por visitante cancela respostas atrasadas e a limpeza
+  pelo prefixo v6 elimina resíduos de versões anteriores na reentrada.
+  Manter essa limpeza até confirmar a retirada dos clientes que escreviam
+  v6 e a expiração ou limpeza de todas as páginas antigas. A chave de
+  consulta, a deduplicação de requisições e o histórico seguem independentes.
+  Reverter o conjunto da R1.7.15 para 8008403d restauraria a persistência.
+- [ ] R1.7.16. Verificar a revalidação ao voltar a uma aba que permaneceu
+  montada durante um bloqueio recebido. Medir chamadas por retorno e impedir
+  duplicação com a primeira carga, troca de sessão e atualização manual.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

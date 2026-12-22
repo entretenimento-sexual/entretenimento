@@ -3,7 +3,6 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  buildDiscoveryFeedPageCacheKey,
   buildDiscoveryFeedQueryKey,
   buildDiscoveryViewerCachePrefix,
   normalizeDiscoveryCursor,
@@ -14,11 +13,13 @@ import {
 describe('discovery-feed-page.model', () => {
   it('prefixo privado delimita todos os cursores e modos sem atingir outro viewer', () => {
     const prefix = buildDiscoveryViewerCachePrefix('viewer-a');
-    const page = buildDiscoveryFeedPageCacheKey({
+    const query = buildDiscoveryFeedQueryKey({
       viewerUid: 'viewer-a', mode: 'compatible', pageSize: 48,
-    }, { updatedAtMs: 1_700_000_000_000, uid: 'profile-b' });
-
-    expect(page.startsWith(prefix)).toBe(true);
+    });
+    expect(prefix).toBe('discovery:public_profiles:uids:v6|viewer=viewer-a|');
+    for (const cursor of ['first', '1700000000000:profile-b']) {
+      expect((query + '|cursor=' + cursor).startsWith(prefix)).toBe(true);
+    }
     expect(buildDiscoveryViewerCachePrefix('viewer-b')).not.toBe(prefix);
     expect(buildDiscoveryViewerCachePrefix('../../viewer')).toBe('');
   });
@@ -81,20 +82,9 @@ describe('discovery-feed-page.model', () => {
   });
 
   it('deve diferenciar primeira página de páginas com cursor', () => {
-    const request = {
-      viewerUid: 'viewer-a',
-      mode: 'all' as const,
-      pageSize: 24,
-    };
-
-    const first = buildDiscoveryFeedPageCacheKey(request, null);
-    const next = buildDiscoveryFeedPageCacheKey(request, {
-      updatedAtMs: 1_700_000_000_000,
-      uid: 'profile-z',
-    });
-
-    expect(first).not.toBe(next);
-    expect(first.endsWith('cursor=first')).toBe(true);
+    expect(normalizeDiscoveryCursor(null)).toBeNull();
+    expect(normalizeDiscoveryCursor({ updatedAtMs: 1_700_000_000_000, uid: 'profile-z' }))
+      .toEqual({ updatedAtMs: 1_700_000_000_000, uid: 'profile-z' });
   });
 
   it('deve manter cursor serializável em epoch e uid', () => {

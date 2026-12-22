@@ -6,7 +6,7 @@
 // - nenhum QueryDocumentSnapshot/Timestamp entra no NgRx;
 // - cursor usa epoch + uid para paginação determinística;
 // - chave de consulta inclui usuário, modo, tamanho da página e revisão das preferências;
-// - chave de cache inclui também o cursor da página;
+// - páginas vêm do servidor, sem persistência local;
 // - o prefixo pertence à política sensível já removida no logout.
 // -----------------------------------------------------------------------------
 
@@ -35,13 +35,6 @@ export interface DiscoveryFeedPage {
   readonly source: DiscoveryPageSource;
   readonly fetchedAt: number;
   readonly suggestedOrder?: readonly string[];
-}
-
-export interface CachedDiscoveryFeedPage {
-  readonly items: readonly PublicProfileCard[];
-  readonly nextCursor: DiscoveryFeedCursor | null;
-  readonly reachedEnd: boolean;
-  readonly fetchedAt: number;
 }
 
 export const DEFAULT_DISCOVERY_PAGE_SIZE = 24;
@@ -131,17 +124,4 @@ export function buildDiscoveryFeedQueryKey(
     `size=${normalized.pageSize}`,
     `preferences=${normalized.preferencesRevision ?? 0}`,
   ].join('|');
-}
-
-export function buildDiscoveryFeedPageCacheKey(
-  request: DiscoveryFeedRequest,
-  cursor: DiscoveryFeedCursor | null | undefined
-): string {
-  const queryKey = buildDiscoveryFeedQueryKey(request);
-  const normalizedCursor = normalizeDiscoveryCursor(cursor);
-  const cursorKey = normalizedCursor
-    ? `${normalizedCursor.updatedAtMs}:${normalizedCursor.uid}`
-    : 'first';
-
-  return `${queryKey}|cursor=${cursorKey}`;
 }

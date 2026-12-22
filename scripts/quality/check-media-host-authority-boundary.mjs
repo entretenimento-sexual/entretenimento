@@ -149,13 +149,17 @@ const discoveryRepo = read(
 requireIncludes(discoveryRepo, [
   'PublicProfileReadBoundaryService',
   'this.publicProfileRead.read$(',
-  'DISCOVERY_PAGE_CACHE_TTL_MS',
-], 'Discovery deve consumir backend e manter cache técnico independente de assurance');
+  "source: 'server'",
+  'this.cache.deleteByPrefix$(prefix)',
+  'this.readGenerations.get(prefix) === generation',
+], 'Discovery deve consultar o servidor, isolar gerações e limpar páginas antigas');
 
 forbid(discoveryRepo, [
+  [/this\.cache\s*\.\s*(?!deleteByPrefix\$\s*\()[\w$]+/, 'apenas limpeza do cache legado é permitida'],
+  [/DISCOVERY_PAGE_CACHE_TTL_MS|CachedDiscoveryFeedPage|buildDiscoveryFeedPageCacheKey|bypassCache/, 'persistência de páginas retirada na R1.7.15'],
   [/ageEligibilityVerifiedAdult/, 'repositório Discovery não pode decidir maioridade por projeção etária'],
-  [/ageEligibilityValidUntil/, 'TTL/cache Discovery não pode depender de validade etária'],
-  [/filterCurrentAdultCards/, 'cache Discovery não pode manter filtro etário local'],
+  [/ageEligibilityValidUntil/, 'Discovery não pode depender de validade etária'],
+  [/filterCurrentAdultCards/, 'Discovery não pode manter filtro etário local'],
 ], 'repositório Discovery');
 
 const discoveryMapper = read(

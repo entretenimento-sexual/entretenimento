@@ -666,7 +666,6 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(repoMock.invalidateViewerCache$).toHaveBeenCalledWith('viewer');
     expect(storeMock.dispatch).toHaveBeenCalledWith(DiscoveryActions.loadDiscoveryFirstPage({
       request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 },
-      bypassCache: true,
     }));
 
     ownBlockedUids$.next(['profile-2']);
@@ -703,7 +702,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(storeMock.dispatch.mock.calls.map(([action]) => action)).toEqual([
       DiscoveryActions.clearDiscoveryFeeds(),
       DiscoveryActions.loadDiscoveryFirstPage({
-        request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 }, bypassCache: true,
+        request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 },
       }),
     ]);
     expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
@@ -767,9 +766,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
     const actions = new Subject<Action>();
     const stale = new Subject<DiscoveryFeedPage>();
     const fresh = new Subject<DiscoveryFeedPage>();
-    const loadPage$ = vi.fn((_request: unknown, _cursor: unknown, bypass: boolean) =>
-      bypass ? fresh.asObservable() : stale.asObservable()
-    );
+    const loadPage$ = vi.fn(() => fresh.asObservable())
+      .mockReturnValueOnce(stale.asObservable());
     TestBed.configureTestingModule({
       providers: [
         DiscoveryFeedEffects,
@@ -798,6 +796,10 @@ describe('DiscoveryPublicProfilesFacade', () => {
     const effectSub = TestBed.inject(DiscoveryFeedEffects).loadFirstOrRefresh$.subscribe(action =>
       storeMock.dispatch(action)
     );
+    // Keep an old transport pending across remount and verify cancellation.
+    actions.next(DiscoveryActions.loadDiscoveryFirstPage({ request }));
+    expect(stale.observers).toHaveLength(1);
+    loadPage$.mockClear();
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
     const observed: string[][] = [];
     const sub = facade.state$.subscribe(value => observed.push(value.profiles.map(card => card.uid)));
@@ -817,7 +819,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
 
       invalidation.next();
       invalidation.complete();
-      expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
+      expect(loadPage$).toHaveBeenLastCalledWith(request, null);
       expect(loadPage$).toHaveBeenCalledTimes(1);
       fresh.next({
         items: [{ uid: 'blocked', nickname: 'Bloqueado' }],
@@ -853,7 +855,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
       let state: DiscoveryFeedState = { byQuery: {} };
       const actions = new Subject<Action>();
       const reads: Subject<DiscoveryFeedPage>[] = [];
-      const loadPage$ = vi.fn((_request: unknown, _cursor: unknown, _bypass: boolean) => {
+      const loadPage$ = vi.fn((_request: unknown, _cursor: unknown) => {
         const read = new Subject<DiscoveryFeedPage>();
         reads.push(read);
         return read.asObservable();
@@ -946,7 +948,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         returnPurge.next();
         returnPurge.complete();
         expect(loadPage$).toHaveBeenCalledTimes(3);
-        expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
+        expect(loadPage$).toHaveBeenLastCalledWith(request, null);
         reads[2].next(page([control], 4));
         expect(state.byQuery[key]?.items.map(item => item.uid), 'fresh HTTP must reach NgRx').toEqual(['control']);
         const result = enrichment.mock.results.at(-1);
@@ -988,7 +990,6 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(storeMock.dispatch).toHaveBeenCalledTimes(2);
     expect(storeMock.dispatch).toHaveBeenLastCalledWith(DiscoveryActions.loadDiscoveryFirstPage({
       request: { viewerUid: 'viewer', mode: 'all', pageSize: 24, preferencesRevision: 123 },
-      bypassCache: true,
     }));
   });
 
@@ -1013,7 +1014,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     second.complete();
     expect(storeMock.dispatch).toHaveBeenCalledTimes(3);
     expect(storeMock.dispatch).toHaveBeenLastCalledWith(DiscoveryActions.loadDiscoveryFirstPage({
-      request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 }, bypassCache: true,
+      request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 },
     }));
   });
 

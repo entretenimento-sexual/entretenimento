@@ -13,7 +13,7 @@ import { DiscoveryFeedEffects } from './discovery-feed.effects';
 describe('DiscoveryFeedEffects / isolamento por viewerUid', () => {
   const request = { viewerUid: 'user-a', mode: 'all' as const, pageSize: 24 };
 
-  it('cancelamento de cache de descoberta impede retorno atrasado do servidor', () => {
+  it('invalidação da descoberta impede retorno atrasado do servidor', () => {
     const actions = new Subject<any>();
     const uid = new BehaviorSubject<string | null>('user-a');
     const response = new Subject<any>();
@@ -32,8 +32,8 @@ describe('DiscoveryFeedEffects / isolamento por viewerUid', () => {
     const emitted: any[] = [];
     const sub = effects.loadFirstOrRefresh$.subscribe((value) => emitted.push(value));
 
-    actions.next(D.loadDiscoveryFirstPage({ request, bypassCache: true }));
-    expect(repository.loadPage$).toHaveBeenCalledWith(request, null, true);
+    actions.next(D.loadDiscoveryFirstPage({ request }));
+    expect(repository.loadPage$).toHaveBeenCalledWith(request, null);
     actions.next(D.clearDiscoveryFeeds());
     expect(response.observers).toHaveLength(0);
     response.next({ items: [{ uid: 'old' }], source: 'server', reachedEnd: true, nextCursor: null, fetchedAt: 1 });

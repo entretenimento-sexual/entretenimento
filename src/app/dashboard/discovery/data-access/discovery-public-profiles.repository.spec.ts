@@ -7,7 +7,7 @@ import { CacheService } from 'src/app/core/services/general/cache/cache.service'
 import { PublicProfileReadBoundaryService } from 'src/app/core/services/discovery/public-profile-read-boundary.service';
 import { DiscoveryPublicProfilesRepository } from './discovery-public-profiles.repository';
 
-describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
+describe('DiscoveryPublicProfilesRepository / sessão e paginação pelo servidor', () => {
   const request = { viewerUid: 'user-a', mode: 'all' as const, pageSize: 24 };
 
   it('hidrata amigos em lote sem cache e omite perfis ocultos ou não solicitados', () => {
@@ -107,45 +107,46 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
     expect(backend.read$).toHaveBeenCalledTimes(1);
   });
 
-  it('força servidor sem emitir página persistida após invalidação', () => {
-    const uid = new BehaviorSubject<string | null>('user-a');
-    const cache = {
-      get: vi.fn(() => of({ items: [{ uid: 'old-card' }], nextCursor: null, reachedEnd: true, fetchedAt: 1 })),
-      set: vi.fn(),
-      deleteByPrefix$: vi.fn(() => of(void 0)),
-    };
-    const backend = {
-      read$: vi.fn(() => of({
-        items: [{ uid: 'one', nickname: 'One' }, { uid: 'two', nickname: 'Two' }],
-        suggestedOrder: ['two', 'unknown', 'one'],
-        nextCursor: null, reachedEnd: true, fetchedAt: 2,
-      })),
-    };
-    TestBed.configureTestingModule({ providers: [
-      DiscoveryPublicProfilesRepository,
-      { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
-      { provide: CacheService, useValue: cache },
-      { provide: PublicProfileReadBoundaryService, useValue: backend },
-    ] });
-    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
-    const output: any[] = [];
-    repository.loadPage$(request, null, true).subscribe((page) => output.push(page));
-    expect(cache.get).not.toHaveBeenCalled();
-    expect(output).toHaveLength(1);
-    expect(output[0].source).toBe('server');
-    expect(output[0].suggestedOrder).toEqual(['two', 'one']);
-    expect(cache.set).toHaveBeenCalledWith(
-      expect.any(String),
-      expect.not.objectContaining({ suggestedOrder: expect.anything() }),
-      expect.any(Number),
-      { persist: true }
-    );
+  it.each([null, { uid: 'last', updatedAtMs: 1700000000000 }])(
+    'consulta somente o servidor sem persistir a página com cursor %j', cursor => {
+      const uid = new BehaviorSubject<string | null>('user-a');
+      const cache = {
+        get: vi.fn(() => of({ items: [{ uid: 'old-card' }], nextCursor: null, reachedEnd: true, fetchedAt: 1 })),
+        set: vi.fn(),
+        deleteByPrefix$: vi.fn(() => of(void 0)),
+      };
+      const backend = {
+        read$: vi.fn(() => of({
+          items: [{ uid: 'one', nickname: 'One' }, { uid: 'two', nickname: 'Two' }],
+          suggestedOrder: ['two', 'unknown', 'one'],
+          nextCursor: null, reachedEnd: true, fetchedAt: 2,
+        })),
+      };
+      TestBed.configureTestingModule({ providers: [
+        DiscoveryPublicProfilesRepository,
+        { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+        { provide: CacheService, useValue: cache },
+        { provide: PublicProfileReadBoundaryService, useValue: backend },
+      ] });
+      const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+      const output: any[] = [];
+      repository.loadPage$(request, cursor).subscribe((page) => output.push(page));
+      expect(cache.get).not.toHaveBeenCalled();
+      expect(output).toHaveLength(1);
+      expect(output[0].source).toBe('server');
+      expect(output[0].suggestedOrder).toEqual(['two', 'one']);
+      expect(cache.set).not.toHaveBeenCalled();
+      expect(backend.read$).toHaveBeenCalledExactlyOnceWith(
+        { mode: 'all', pageSize: 24, cursor, suggestByIntimateInterests: true },
+        undefined, undefined
+      );
 
-    repository.invalidateViewerCache$('user-a').subscribe();
-    expect(cache.deleteByPrefix$).toHaveBeenCalledWith(
-      expect.stringContaining('viewer=user-a|')
-    );
-  });
+      repository.invalidateViewerCache$('user-a').subscribe();
+      expect(cache.deleteByPrefix$).toHaveBeenCalledWith(
+        expect.stringContaining('viewer=user-a|')
+      );
+    }
+  );
 
   it('isola leituras após invalidação e impede resposta antiga de repovoar o cache', () => {
     const uid = new BehaviorSubject<string | null>('user-a');
@@ -162,18 +163,18 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
       { provide: PublicProfileReadBoundaryService, useValue: backend },
     ] });
     const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
-    const oldOutput: unknown[] = [], newOutput: unknown[] = [];
-    const oldSub = repository.loadPage$(request, null, true).subscribe(page => oldOutput.push(page));
+    const oldOutput: unknown[] = [], newOutput: string[][] = [];
+    const oldSub = repository.loadPage$(request).subscribe(page => oldOutput.push(page));
     repository.invalidateViewerCache$('user-a').subscribe();
-    const newSub = repository.loadPage$(request, null, true).subscribe(page => newOutput.push(page));
+    const newSub = repository.loadPage$(request).subscribe(page => newOutput.push(page.items.map(item => item.uid)));
     expect(backend.read$.mock.calls.map(args => args[2])).toEqual([undefined, 1]);
     oldRead.next({ items: [{ uid: 'revoked', nickname: 'Revoked' }], nextCursor: null, reachedEnd: true, fetchedAt: 1 });
     expect(oldOutput).toEqual([]);
     expect(cache.set).not.toHaveBeenCalled();
     newRead.next({ items: [{ uid: 'allowed', nickname: 'Allowed' }], nextCursor: null, reachedEnd: true, fetchedAt: 2 });
-    expect(newOutput).toHaveLength(1);
-    expect(cache.set).toHaveBeenCalledTimes(1);
-    expect(cache.set.mock.calls[0][1].items.map((item: {uid: string}) => item.uid)).toEqual(['allowed']);
+    expect(newOutput).toEqual([['allowed']]);
+    expect(cache.get).not.toHaveBeenCalled();
+    expect(cache.set).not.toHaveBeenCalled();
     oldSub.unsubscribe();
     newSub.unsubscribe();
   });

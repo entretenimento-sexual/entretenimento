@@ -126,7 +126,7 @@ const PREFERENCE_REJECTION_REASONS = new Set<DiscoveryPreferenceRejectionReason>
  *
  * O provider pertence ao componente da página, não ao injector da rota
  * (que pode ser reutilizado). DestroyRef encerra os observadores na saída
- * e o retorno cria uma nova facade, mantendo o cache NgRx transversal.
+ * e o retorno cria uma nova facade, revalidando as páginas do NgRx.
  */
 @Injectable()
 export class DiscoveryPublicProfilesFacade {
@@ -145,7 +145,7 @@ export class DiscoveryPublicProfilesFacade {
   private readonly friendshipService = inject(FriendshipService);
   private readonly repository = inject(DiscoveryPublicProfilesRepository);
   private readonly visitHistory = inject(DiscoverySessionVisitHistoryService);
-  // Escolha de apresentação: não integra a chave da consulta ou do cache.
+  // Escolha de apresentação: não integra a chave da consulta.
   private readonly exploreModeSubject = new BehaviorSubject(false);
   private readonly contextualFilterSubject = new BehaviorSubject<DiscoveryContextualFilter>('recommended');
   readonly contextualFilter$ = this.contextualFilterSubject.pipe(distinctUntilChanged());
@@ -183,7 +183,7 @@ export class DiscoveryPublicProfilesFacade {
   );
 
   // combineLatest can retain the previous slice while the next selector
-  // starts. Keep its origin alongside the data, including cache emissions.
+  // starts. Keep its origin alongside the server data.
   private readonly feedSlice$: Observable<{
     key: string;
     slice: DiscoveryFeedSlice;
@@ -829,7 +829,6 @@ export class DiscoveryPublicProfilesFacade {
     let previousReady: DiscoveryOwnBlockSnapshot | null = null;
     let lastAdmitted: { key: string; refreshVersion: number } | null = null;
     let sequence = 0;
-    const pendingBypass = new Set<string>();
 
     this.ownBlockedUids$.pipe(
       map((current) => {
@@ -854,16 +853,15 @@ export class DiscoveryPublicProfilesFacade {
           || !this.sameStringArray(previous.uids, current.uids);
         const requestChanged = this.requestKey(previous?.request ?? null) !== key;
         const refresh = current.refreshVersion !== (previous?.refreshVersion ?? 0);
-        // A purge may finish while a newer snapshot is still loading. Carry
-        // the bypass requirement until a confirmed request can consume it.
+        // If a purge ends while blocks are loading, resume on confirmation.
         const resume = previousPhase !== 'ready' && (
-          pendingBypass.has(request.viewerUid) || lastAdmitted?.key !== key
+          lastAdmitted?.key !== key
           || lastAdmitted.refreshVersion !== current.refreshVersion
         );
         if (!invalidate && !requestChanged && !refresh && !resume) return null;
 
         if (invalidate) {
-          pendingBypass.add(request.viewerUid);
+          lastAdmitted = null;
           this.store.dispatch(DiscoveryActions.clearDiscoveryFeeds());
         }
         return { request, key, invalidate, refreshVersion: current.refreshVersion, sequence: ++sequence };
@@ -891,15 +889,10 @@ export class DiscoveryPublicProfilesFacade {
           tap(() => {
             if (plan.sequence !== sequence || latest?.phase !== 'ready'
                 || this.requestKey(latest.request) !== plan.key) return;
-            const bypassCache = pendingBypass.delete(plan.request.viewerUid);
             const refresh = lastAdmitted?.key === plan.key
               && lastAdmitted.refreshVersion !== plan.refreshVersion;
             lastAdmitted = { key: plan.key, refreshVersion: plan.refreshVersion };
-            if (bypassCache) {
-              this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({
-                request: plan.request, bypassCache: true,
-              }));
-            } else if (refresh) {
+            if (refresh) {
               this.store.dispatch(DiscoveryActions.refreshDiscoveryFeed({ request: plan.request }));
             } else {
               this.store.dispatch(DiscoveryActions.loadDiscoveryFirstPage({ request: plan.request }));

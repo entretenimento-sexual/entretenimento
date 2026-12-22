@@ -9,12 +9,12 @@ import {
 
 export const loadDiscoveryFirstPage = createAction(
   '[Discovery Feed] Load First Page',
-  props<{ request: DiscoveryFeedRequest; bypassCache?: boolean }>()
+  props<{ request: DiscoveryFeedRequest }>()
 );
 
 export const refreshDiscoveryFeed = createAction(
   '[Discovery Feed] Refresh',
-  props<{ request: DiscoveryFeedRequest; bypassCache?: boolean }>()
+  props<{ request: DiscoveryFeedRequest }>()
 );
 
 export const loadDiscoveryNextPage = createAction(
