@@ -565,8 +565,8 @@ async function certifyWebKitNavigationTransport(browser) {
   return result;
 }
 
-async function newPage(name, viewport={width:1440,height:1000}, existingContext=null, pageBrowser=browser) {
-  const context = existingContext ?? await pageBrowser.newContext({viewport,serviceWorkers:'block'});
+async function newPage(name, viewport={width:1440,height:1000}, existingContext=null, freshContext=null) {
+  const context = existingContext ?? freshContext ?? await browser.newContext({viewport,serviceWorkers:'block'});
   if(!existingContext) {
   // Browser traffic cannot reach a cloud Firebase service or external provider.
   const isLoopback=url=>['127.0.0.1','localhost'].includes(url.hostname);

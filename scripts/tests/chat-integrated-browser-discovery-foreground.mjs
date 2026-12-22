@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 
 // A headed browser on an isolated display gives us actual tab visibility.
 // Never override document.hidden or dispatch synthetic visibility events.
@@ -9,7 +13,7 @@ export async function certifyDiscoveryForeground({
 }) {
   const display = spawn('Xvfb', ['-displayfd', '1', '-screen', '0', '1600x1100x24', '-nolisten', 'tcp'],
     { stdio: ['ignore', 'pipe', 'inherit'] });
-  let browser;
+  let browser, chrome, directory;
   const evidence = { phase: 'display', reads: [], transitions: [], reappearances: null };
   try {
     const [number] = await Promise.race([
@@ -18,16 +22,25 @@ export async function certifyDiscoveryForeground({
     ]);
     const screen = String(number).trim();
     assert.match(screen, /^\d+$/);
-    browser = await browserType.launch({
-      headless: false,
-      ignoreDefaultArgs: ['--disable-backgrounding-occluded-windows'],
-      env: { ...process.env, DISPLAY: ':' + screen },
-    });
-    const page = await openPage(browser);
-    // Playwright normally keeps every page focused. Let Chromium report
-    // native visibility when another tab in this window takes focus.
-    const session = await page.context().newCDPSession(page);
-    await session.send('Emulation.setFocusEmulationEnabled', { enabled: false });
+    // The normal Playwright runner forces focus on every page. Attach
+    // without overrides to a fresh default context on the same Chromium build.
+    const { chromium } = await import(pathToFileURL(process.env.DISCOVERY_DRIVER).href);
+    directory = await mkdtemp(join(tmpdir(), 'discovery-visibility-'));
+    chrome = spawn(browserType.executablePath(), [
+      '--user-data-dir=' + directory, '--remote-debugging-port=0', '--remote-debugging-address=127.0.0.1',
+      '--no-first-run', '--no-default-browser-check', '--disable-background-networking',
+      '--disable-component-update', '--disable-sync', '--no-sandbox', '--window-size=1440,1000',
+      '--host-resolver-rules=MAP * ~NOTFOUND, EXCLUDE localhost, EXCLUDE 127.0.0.1', 'about:blank',
+    ], { env: { ...process.env, DISPLAY: ':' + screen }, stdio: 'ignore' });
+    const port = await until('local Chromium endpoint', async () => {
+      if (chrome.exitCode !== null) throw Error('Chromium exited before connection');
+      const info = await readFile(join(directory, 'DevToolsActivePort'), 'utf8').catch(() => '');
+      return Number(info.split('\\n')[0]);
+    }, value => value > 0 && value <= 65535, 15000);
+    browser = await chromium.connectOverCDP('http://127.0.0.1:' + port, { noDefaults: true });
+    const [context] = browser.contexts();
+    const page = await openPage(context);
+    const session = await context.newCDPSession(page);
     const reads = new Map();
     page.on('request', request => {
       if (!firstPage(request)) return;
@@ -95,7 +108,6 @@ export async function certifyDiscoveryForeground({
     evidence.phase = 'hidden';
     const other = await page.context().newPage();
     const sibling = await other.context().newCDPSession(other);
-    await sibling.send('Emulation.setFocusEmulationEnabled', { enabled: false });
     const windowOf = async client => (await client.send('Browser.getWindowForTarget')).windowId;
     assert.equal(await windowOf(session), await windowOf(sibling), 'Expected two tabs in one window');
     await hide(other);
@@ -129,6 +141,16 @@ export async function certifyDiscoveryForeground({
     evidence.phase = 'passed';
   } finally {
     record(evidence);
-    try { await browser?.close(); } finally { display.kill(); }
+    try {
+      await browser?.close();
+    } finally {
+      if (chrome && chrome.exitCode === null && chrome.signalCode === null) {
+        const stopped = once(chrome, 'exit');
+        chrome.kill();
+        await stopped;
+      }
+      display.kill();
+      if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 3 });
+    }
   }
 }
