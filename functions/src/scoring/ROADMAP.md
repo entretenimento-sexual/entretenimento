@@ -48,10 +48,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
   aprovado após a retirada do adaptador de audiência de foto, sem Functions órfãs.
 - [x] R1.7.5. [Quality Gate de f54f4bb2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50925970148)
   confirmou os dois importadores da tendência em OBSERVE_ONLY e a ausência de órfãos.
-- [ ] R1.7.6. Certificar as seis importações diretas das políticas de vídeo,
-  a retirada dos dois adaptadores e a regressão de mídia.
-- [ ] R1.7.7. Conferir o grafo de engajamento e migrar seus consumidores
-  junto com a retirada do último adaptador de mídia.
+- [x] R1.7.6. [Quality Gate de 3fc6ece9](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50930726071)
+  confirmou a migração conjunta de audiência e retenção de vídeo.
+- [ ] R1.7.7. Certificar os treze vínculos diretos de engajamento, as duas
+  saídas de regressão e a ausência dos cinco adaptadores de mídia.
+- [ ] R1.7.8. Auditar as fronteiras de perfil e descoberta, incluindo a
+  separação entre engajamento global, compatibilidade e ordenação local.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

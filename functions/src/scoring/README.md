@@ -44,8 +44,7 @@ a 0–5; scores arredondados e limitados a 0–100.
 - Segurança não avaliada (null ou ausente): ranking zero.
 - Sinais opcionais de vídeo ausentes valem zero na composição de vídeo.
 
-Consumidores históricos de fotos e vídeos permanecem compatíveis via
-reexportação, sem segunda implementação. A contabilização e autorização
+Consumidores de fotos e vídeos importam a política diretamente do núcleo. A contabilização e autorização
 de eventos permanecem sob responsabilidade dos serviços existentes.
 Testes de regressão e auditorias de autoridade preservam a fórmula.
 Não ativar trendScore em ranking, descoberta, notificações ou comércio
@@ -90,7 +89,8 @@ e dupla contabilização; certificar auditoria automatizada e Quality Gate.
 
 A R1.7.4 retirou a reexportação de audiência de fotos e a R1.7.5 retirou a
 de tendência. A R1.7.6 retirou as de audiência e retenção de vídeo.
-Resta o adaptador de engajamento no [inventário](AUTHORITIES.md). Os testes históricos
+A R1.7.7 retirou a de engajamento, completando a migração dos cinco
+adaptadores de mídia do [inventário](AUTHORITIES.md). Os testes históricos
 continuam exercitando os mesmos contratos. A auditoria verifica a origem
 da fórmula e rejeita referências ao caminho retirado.
 

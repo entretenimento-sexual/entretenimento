@@ -34,40 +34,33 @@ function checkInventory(entries, sourcesOnDisk) {
   assert.deepEqual(registered.sort(), [...sourcesOnDisk].sort(), 'Scoring inventory differs from source tree');
 }
 
-function checkFacade(path, source) {
-  const name = path.split('/').at(-1).slice(0, -3);
-  assert.equal(source.trim(), "export * from '../../scoring/media/" + name + "';", path);
-  assert.ok(rows.some(([target]) => target === 'functions/src/scoring/media/' + name + '.ts'));
+function checkMediaPaths(paths, entries) {
+  const duplicates = paths.filter(path =>
+    entries.some(([entry]) => entry === path.replace('media/application/', 'scoring/media/')));
+  assert.deepEqual(duplicates, [], 'Unexpected media policy outside the scoring core');
 }
 
-test('scoring inventory covers both source trees once', () => {
+test('scoring inventory covers both source trees once without media adapters', () => {
   checkInventory(rows, roots.flatMap(sources));
-  const adapters = sources('functions/src/media/application/').filter(path =>
-    rows.some(([entry]) => entry === path.replace('media/application/', 'scoring/media/')));
-  assert.deepEqual(rows.filter(row => row[2] === 'Adaptador').map(row => row[0]).sort(), adapters.sort());
+  checkMediaPaths(sources('functions/src/media/application/'), rows);
 });
 
-test('documented entry points exist and compatibility files only re-export', () => {
-  for (const [path, symbol, role] of rows) {
+test('documented entry points exist', () => {
+  for (const [path, symbol] of rows) {
     const source = read(path);
-    if (role === 'Adaptador') {
-      assert.equal(symbol, '*');
-      checkFacade(path, source);
-    } else {
-      assert.match(symbol, /^[a-zA-Z_]\w*$/);
-      const declarations = [...source.matchAll(/^export\s+(?:async\s+)?(?:function|class|const)\s+(\w+)/gm)];
-      assert.ok(declarations.some(match => match[1] === symbol), path + ' missing ' + symbol);
-    }
+    assert.match(symbol, /^[a-zA-Z_]\w*$/);
+    const declarations = [...source.matchAll(/^export\s+(?:async\s+)?(?:function|class|const)\s+(\w+)/gm)];
+    assert.ok(declarations.some(match => match[1] === symbol), path + ' missing ' + symbol);
   }
 });
 
-test('rejects omissions, repeated paths and logic in a facade', () => {
+test('rejects omissions, repeated paths and duplicate media policies', () => {
   const path = roots[0] + 'example.ts';
   const entry = [path, 'example', 'local', 'fixture'];
   assert.throws(() => checkInventory([], [path]), /differs/);
   assert.throws(() => checkInventory([entry, entry], [path]), /Duplicate/);
-  const facade = rows.find(row => row[2] === 'Adaptador');
-  if (facade) assert.throws(() => checkFacade(facade[0], read(facade[0]) + '\nexport const extra = 1;'), assert.AssertionError);
+  assert.throws(() => checkMediaPaths(['functions/src/media/application/example.ts'],
+    [['functions/src/scoring/media/example.ts']]), /Unexpected media policy/);
 });
 
 test('consumer graph handles aliases, barrels, tests, repeated edges and cycles', () => {
@@ -89,7 +82,7 @@ test('consumer graph handles aliases, barrels, tests, repeated edges and cycles'
 
 const application = 'functions/src/media/application/';
 const videoPolicies = ['video-audience-score', 'video-retention-score'];
-const retiredModules = ['media-audience-score', 'media-trend-score-shadow.policy', ...videoPolicies];
+const retiredModules = ['media-engagement-score', 'media-audience-score', 'media-trend-score-shadow.policy', ...videoPolicies];
 
 function checkedDependencyIndex(imports, aliases) {
   // Keep deleted targets visible to the resolver so dangling imports cannot disappear.
@@ -168,6 +161,41 @@ test('video handlers and tests must retain their direct policy imports', () => {
   }
 });
 
+const engagementPolicy = 'functions/src/scoring/media/media-engagement-score.ts';
+const engagementConsumers = [
+  'functions/src/account_lifecycle/account-shared-publication-anonymization.firestore.ts',
+  'functions/src/media/application/manage-photo-comment.handler.ts',
+  'functions/src/media/application/manage-video-comment.handler.ts',
+  'functions/src/media/application/rate-photo.handler.ts',
+  'functions/src/media/application/rate-video.handler.ts',
+  'functions/src/media/application/record-video-retention.handler.ts',
+  'functions/src/media/application/record-video-view.handler.ts',
+  'functions/src/media/application/report-video-content.handler.ts',
+  'functions/src/media/application/review-video-content-report.handler.ts',
+  'functions/src/media/application/toggle-photo-reaction.handler.ts',
+  'functions/src/media/application/toggle-video-reaction.handler.ts',
+  'functions/src/media/application/media-engagement-score.test.ts',
+  'functions/src/scoring/media/media-engagement-score.test.ts',
+];
+
+function checkEngagementOwners(incoming) {
+  const owners = incoming.get(engagementPolicy);
+  for (const owner of engagementConsumers) {
+    assert.ok(owners?.has(owner), 'Missing direct engagement import: ' + owner);
+  }
+}
+
+test('requires direct engagement imports including account anonymization and both tests', () => {
+  const owners = new Set(engagementConsumers);
+  const graph = new Map([[engagementPolicy, owners]]);
+  checkEngagementOwners(graph);
+  for (const path of engagementConsumers) {
+    owners.delete(path);
+    assert.throws(() => checkEngagementOwners(graph), /Missing direct engagement import/);
+    owners.add(path);
+  }
+});
+
 function moduleReferences(source) {
   return ts.preProcessFile(source, true, true).importedFiles.map(item => item.fileName);
 }
@@ -199,6 +227,7 @@ test('trace scoring consumers and literal regional collection references', () =>
   const incoming = checkedDependencyIndex(imports, config.config.compilerOptions.paths);
   checkTrendOwners(incoming);
   checkVideoOwners(incoming);
+  checkEngagementOwners(incoming);
   const photoPolicy = 'functions/src/scoring/media/media-audience-score.ts';
   for (const owner of ['record-photo-view.handler.ts', 'media-engagement-score.test.ts']) {
     assert.ok(incoming.get(photoPolicy)?.has('functions/src/media/application/' + owner),
@@ -214,10 +243,6 @@ test('trace scoring consumers and literal regional collection references', () =>
       indirect: indirect.length - testCount, indirectTests: testCount,
       example: indirect.find(chain => !isTest(chain[0])),
     }));
-    if (role === 'Adaptador') {
-      const policy = path.replace('media/application/', 'scoring/media/');
-      assert.ok(incoming.get(policy)?.has(path), 'Missing re-export edge: ' + path);
-    }
   }
   assert.ok(regional.includes('src/app/core/services/places/hot-places.service.ts'));
   assert.ok(regional.includes('scripts/dev/seed-regional-hot-places.mjs'));

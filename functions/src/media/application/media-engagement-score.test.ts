@@ -7,7 +7,7 @@ import {
   normalizeMediaCount,
   normalizeMediaRatingAverage,
   normalizeMediaScore,
-} from './media-engagement-score';
+} from '../../scoring/media/media-engagement-score';
 
 describe('media-engagement-score', () => {
   it('normaliza contadores, médias e scores inválidos', () => {

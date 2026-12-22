@@ -8,7 +8,7 @@ import { REQUIRE_PUBLIC_MEDIA_APP_CHECK, assertPublicMediaCallableAppCheck } fro
 import { assertPublicMediaConsumptionAccessInTransaction } from './public-media-consumption-access.policy';
 import { evaluatePublicMediaOwnerExposure, isCurrentPublicPhotoAssetExposure } from './public-media-exposure.policy';
 import { consumePublicPhotoSocialInteractionQuota } from './public-photo-social-interaction-rate-limit.service';
-import { buildMediaEngagementScore, normalizeMediaCount } from './media-engagement-score';
+import { buildMediaEngagementScore, normalizeMediaCount } from '../../scoring/media/media-engagement-score';
 import {
   buildNextVideoRatingAggregate as nextAggregate,
   buildVideoRatingAggregateAfterRemoval as removeRating,

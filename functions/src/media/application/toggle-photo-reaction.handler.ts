@@ -28,7 +28,7 @@ import {
   buildMediaEngagementScore,
   normalizeMediaCount,
   type MediaScoreBreakdown,
-} from './media-engagement-score';
+} from '../../scoring/media/media-engagement-score';
 import { observeMediaTrendScoreShadow } from './media-trend-score-shadow-observation.service';
 import {
   REQUIRE_PUBLIC_MEDIA_APP_CHECK,

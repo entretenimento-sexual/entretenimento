@@ -14,7 +14,7 @@ import {
   normalizeMediaCount,
   normalizeMediaRatingAverage,
   type MediaScoreBreakdown,
-} from '../media/application/media-engagement-score';
+} from '../scoring/media/media-engagement-score';
 import type {
   AccountSharedPublicationAnonymizationAdapter,
 } from './account-shared-publication-anonymization.executor';

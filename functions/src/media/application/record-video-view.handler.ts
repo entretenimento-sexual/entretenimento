@@ -5,7 +5,7 @@ import { db, FieldValue } from '../../firebaseApp';
 import {
   assertNoActiveBilateralBlockInTransaction,
 } from '../../friendship/application/bilateral-block-access.policy';
-import { buildMediaEngagementScore } from './media-engagement-score';
+import { buildMediaEngagementScore } from '../../scoring/media/media-engagement-score';
 import {
   assertCurrentPublicVideoTransactionExposure,
 } from './public-video-transaction-exposure.policy';

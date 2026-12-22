@@ -13,7 +13,7 @@ import {
   buildMediaEngagementScore,
   normalizeMediaCount,
   type MediaScoreBreakdown,
-} from './media-engagement-score';
+} from '../../scoring/media/media-engagement-score';
 import { observeMediaTrendScoreShadow } from './media-trend-score-shadow-observation.service';
 import { assertCurrentPublicVideoTransactionExposure } from './public-video-transaction-exposure.policy';
 import {

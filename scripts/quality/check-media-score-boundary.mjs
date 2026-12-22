@@ -36,6 +36,7 @@ const canonicalPath =
   'functions/src/scoring/media/media-engagement-score.ts';
 const canonical = read(canonicalPath);
 for (const [name, symbols] of [
+  ['media-engagement-score', ['buildMediaEngagementScore', 'normalizeMediaCount']],
   ['media-audience-score', ['calculateMediaViewScore']],
   ['media-trend-score-shadow.policy', ['buildMediaTrendScoreShadow']],
   ['video-audience-score', ['calculateVideoViewScore', 'normalizeVideoAudienceScore']],
@@ -50,18 +51,7 @@ for (const [name, symbols] of [
   }
 }
 
-const legacy = read('functions/src/media/application/media-engagement-score.ts');
-if (legacy.trim() !== "export * from '../../scoring/media/media-engagement-score';") {
-  throw new Error('[media-score-boundary] legacy path must only re-export canonical policy');
-}
-
-for (const fragment of [
-  'export function buildMediaEngagementScore',
-  'export function normalizeMediaCount',
-  'scoreBreakdown.rankingScore',
-]) {
-  requireIncludes(canonical, fragment, 'canonical score contract drift');
-}
+requireIncludes(canonical, 'scoreBreakdown.rankingScore', 'canonical ranking contract drift');
 
 const photoMutationPaths = [
   'functions/src/media/application/toggle-photo-reaction.handler.ts',

@@ -32,7 +32,7 @@ import {
   buildMediaEngagementScore,
   normalizeMediaCount,
   type MediaScoreBreakdown,
-} from './media-engagement-score';
+} from '../../scoring/media/media-engagement-score';
 import {
   ensurePreservedModerationCleanupJob,
   queueModerationEvidencePreservation,

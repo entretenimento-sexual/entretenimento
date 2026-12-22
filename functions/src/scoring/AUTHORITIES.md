@@ -32,7 +32,6 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `src/app/scoring/profile/profile-compatibility.util.ts` | `evaluateProfileCompatibility` | Origem compartilhada | Compatibilidade obrigatória replicada no servidor. A cópia local não autoriza leitura. |
 | `src/app/scoring/profile/profile-contextual-compatibility-score.ts` | `calculateProfileContextualCompatibilityScore` | Local | 70% de compatibilidade canônica e 30% de preferência quando combinadas, limitado a 0–1. |
 | `src/app/scoring/profile/profile-preference-affinity-score.ts` | `calculateProfilePreferenceAffinityScore` | Local | Fração de preferências atendidas. Valor neutro 0,5 quando inativo. |
-| `functions/src/media/application/media-engagement-score.ts` | `*` | Adaptador | Reexportação de mídia para consumidores anteriores à centralização. |
 | `functions/src/community-boost/community-boost-selection.service.ts` | `selectCommunityBoostSponsoredPlacementWithDiagnostics` | Comercial | Campanhas de comunidade por déficit de entrega em milésimos de centavo, desempate por ID e rotação por pessoa. |
 | `functions/src/promotion-boost/photo-promotion-selection.service.ts` | `selectPhotoPromotionPlacement` | Comercial | Campanhas de foto por menor entrega diária e chave. Revalida a foto antes da reserva. |
 | `functions/src/promotion-boost/video-promotion-calibration.policy.ts` | `VIDEO_PROMOTION_RUNTIME_ENABLEMENT` | Calibração V1 | Ativação de promoção de vídeo desabilitada no código auditado. |
@@ -58,9 +57,8 @@ do commit indicado. Os números documentam a política, sem configurar o produto
   equivalência de paginação e reversão exercitada.
 - **Fotos e vídeos.** Os índices de public_photos e public_videos incluem
   score. A [política de mídia](README.md) descreve composição, normalização
-  e bloqueio por segurança ausente. Resta a reexportação de engajamento em
-  media/application. Migrar seus consumidores e retirar o arquivo na mesma
-  alteração após conferir equivalência. Preservar as verificações de mídia e tendência.
+  e bloqueio por segurança ausente. As cinco políticas de mídia são importadas
+  diretamente do núcleo. Preservar as verificações de mídia e tendência.
 - **Publicações.** A [auditoria de origem](README.md#r1647--auditoria-de-saída-de-integridade-e-escala)
   separa a postagem no mural das projeções e da timeline de mídia.
   Não atribuir score independente às cópias. A prova entre domínios fica na R2.
@@ -77,7 +75,7 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 Executar `node --test scripts/quality/check-scoring-inventory.test.mjs` na raiz.
 A tabela acima alimenta o teste. Registrar cada novo módulo e sua entrada
 exportada na mesma alteração. O teste verifica caminhos, duplicidade de
-registro, presença das declarações e reexportações simples. Não reconhece
+registro, presença das declarações e retorno dos adaptadores retirados. Não reconhece
 fórmulas equivalentes escritas de formas distintas nem valida pesos comerciais.
 Manter as políticas existentes
 até demonstrar equivalência e reversão. Para desfazer R1.7.1, retirar juntos
@@ -222,7 +220,31 @@ as funções canônicas. As fórmulas, a janela de contabilização, as verifica
 de acesso e o tratamento de erros foram preservados. Nenhuma mudança em
 OBSERVE_ONLY, preço ou impulsionamento.
 
-Resta migrar o engajamento de mídia. Conferir todos os consumidores no CI,
-inclusive denúncia e revisão de vídeo. Para reverter a R1.7.6, restaurar
+Na R1.7.6 restou o engajamento de mídia. Para reverter a R1.7.6, restaurar
 as duas reexportações, os quatro arquivos consumidores, as verificações e
 a documentação da base f54f4bb2 em conjunto.
+
+## R1.7.7 — Engajamento de mídia
+
+O [grafo completo de 3fc6ece9](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50930726071/job/157222114722)
+encontrou onze consumidores diretos de execução, dois testes e dez importadores
+indiretos do adaptador. O recorte da R1.7.2 não incluía a anonimização de
+publicações no ciclo de vida da conta nem o teste interno do núcleo.
+
+Os handlers de comentários, avaliações, reações, visualização e retenção de
+vídeo, denúncia e revisão, além da anonimização, usam a política canônica
+diretamente. O teste da aplicação também usa o núcleo. O teste do núcleo
+já importava a política e deixou de importar a reexportação para comparar
+a identidade da função. Em seu lugar, verifica duas saídas completas medidas
+na base, com engajamento 69 e ranking 78 para foto e 74 para vídeo.
+
+Os cinco arquivos de reexportação de mídia foram retirados. O inventário
+verifica os treze vínculos diretos de engajamento, rejeita os cinco caminhos
+retirados e identifica arquivos com nomes de políticas do núcleo em
+media/application. A cobertura é estática. Não comprova a ausência de
+fórmulas equivalentes com outro nome em outros domínios.
+
+Não houve mudança de pesos, acesso, anonimização, persistência, impulsionamento
+ou OBSERVE_ONLY. Para reverter esta etapa, restaurar juntos a reexportação
+de engajamento, os treze consumidores, as duas auditorias e a documentação
+da base 3fc6ece9. Preservar as retiradas anteriores.

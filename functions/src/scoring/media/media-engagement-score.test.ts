@@ -3,13 +3,19 @@ import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
 import { buildMediaEngagementScore } from './media-engagement-score';
-import {
-  buildMediaEngagementScore as legacyBuild,
-} from '../../media/application/media-engagement-score';
 
 describe('canonical media engagement score', () => {
-  it('preserves the legacy export identity', () => {
-    assert.equal(legacyBuild, buildMediaEngagementScore);
+  it('preserves the photo and video outputs captured before removing the adapter', () => {
+    const signals = { reactionsCount: 10, commentsCount: 5, ratingsCount: 2, ratingAverage: 4 };
+    const photo = { qualityScore: 80, safetyScore: 90 };
+    const video = { ...photo, audienceScore: 40, retentionScore: 60 };
+    for (const [currentBreakdown, score] of [[photo, 78], [video, 74]] as const) {
+      assert.deepEqual(buildMediaEngagementScore({ ...signals, currentBreakdown }), {
+        score,
+        engagementScore: 69,
+        scoreBreakdown: { ...currentBreakdown, engagementScore: 69, rankingScore: score },
+      });
+    }
   });
 
   it('preserves the historical interaction weights', () => {
