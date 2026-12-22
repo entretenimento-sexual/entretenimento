@@ -77,7 +77,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
   O ensaio usa fachada, efeito e reducer com respostas controladas. Não cobre
   uma aba mantida aberta sem remontagem. Restaurar os dois componentes e
   testes de 281b03a5 reabriria a possibilidade de exibir cartões desatualizados.
-- [ ] R1.7.15. Certificar que a primeira página e as seguintes fazem apenas
+- [x] R1.7.15. O [Quality Gate de e8e6ea23](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51061068413)
+  confirmou que a primeira página e as seguintes fazem apenas
   a leitura do servidor, sem consultar ou gravar páginas locais. Retirados
   o prazo de validade, a chave por cursor, o tipo de página persistida e
   a opção bypassCache das ações, da fachada, do efeito e do repositório.
@@ -88,6 +89,14 @@ produtiva exige decisão explícita e evidência do consumidor real.
   v6 e a expiração ou limpeza de todas as páginas antigas. A chave de
   consulta, a deduplicação de requisições e o histórico seguem independentes.
   Reverter o conjunto da R1.7.15 para 8008403d restauraria a persistência.
+- [ ] R1.7.15.1. Certificar o perfil visitado em três abas no Firefox.
+  [Duas execuções](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51061068315)
+  excederam 60 segundos aguardando o título. Na ausência de uma primeira
+  decisão de visibilidade, substituir a assinatura uma vez após 15 segundos.
+  Após 45 segundos totais sem resultado, apresentar o erro com nova tentativa.
+  Uma negativa continua válida e uma confirmação continua sujeita a revogação.
+  A espera do navegador e as políticas de acesso permanecem inalteradas.
+  Para reverter, restaurar o componente e seu teste de e8e6ea23.
 - [ ] R1.7.16. Verificar a revalidação ao voltar a uma aba que permaneceu
   montada durante um bloqueio recebido. Medir chamadas por retorno e impedir
   duplicação com a primeira carga, troca de sessão e atualização manual.

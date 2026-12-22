@@ -845,6 +845,60 @@ describe('OtherUserProfileViewComponent', () => {
     expect(navigate).not.toHaveBeenCalled();
   });
 
+  it('substitui uma escuta inicial silenciosa e só carrega após confirmação', () => {
+    vi.useFakeTimers();
+    try {
+      const visibility = vi.mocked(TestBed.inject(PublicProfileVisibilityService).watch$);
+      const query = vi.mocked(TestBed.inject(FirestoreUserQueryService).getPublicUserById$);
+      const first = new Subject<boolean>();
+      const second = new Subject<boolean>();
+      const profile = component.userProfile!;
+      visibility.mockClear().mockReturnValueOnce(first).mockReturnValueOnce(second);
+      query.mockClear().mockReturnValue(of({ ...profile, uid: 'silent' }));
+      routeParamMap$.next(convertToParamMap({ id: 'silent' }));
+      vi.advanceTimersByTime(15_000);
+      expect(first.observed).toBe(false);
+      expect(second.observed).toBe(true);
+      first.next(true);
+      expect(query).not.toHaveBeenCalled();
+      expect(component.isLoading).toBe(true);
+      second.next(true);
+      expect(component.userProfile?.uid).toBe('silent');
+      expect(query).toHaveBeenCalledTimes(1);
+      vi.advanceTimersByTime(46_000);
+      expect(visibility).toHaveBeenCalledTimes(2);
+      second.next(false);
+      expect(component.userProfile).toBeNull();
+      expect(component.profileLoadError).toBe(false);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('encerra a espera sem autorização, permite retry e respeita uma negativa', () => {
+    vi.useFakeTimers();
+    try {
+      const visibility = vi.mocked(TestBed.inject(PublicProfileVisibilityService).watch$);
+      const query = vi.mocked(TestBed.inject(FirestoreUserQueryService).getPublicUserById$);
+      const silent = new Subject<boolean>();
+      visibility.mockClear().mockReturnValueOnce(silent).mockReturnValueOnce(silent)
+        .mockReturnValueOnce(of(false));
+      query.mockClear();
+      routeParamMap$.next(convertToParamMap({ id: 'timeout' }));
+      vi.advanceTimersByTime(45_000);
+      expect(silent.observed).toBe(false);
+      expect(component.isLoading).toBe(false);
+      expect(component.profileLoadError).toBe(true);
+      expect(component.userProfile).toBeNull();
+      expect(TestBed.inject(ApplicationErrorService).report).toHaveBeenCalledWith(
+        expect.anything(), expect.objectContaining({ operation: 'loadProfile.initialConfirmation' })
+      );
+      component.retryProfile();
+      vi.advanceTimersByTime(46_000);
+      expect(visibility).toHaveBeenCalledTimes(3);
+      expect(component.profileLoadError).toBe(false);
+      expect(query).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); }
+  });
+
   it('permite repetir a leitura pública do perfil atual após erro transitório', () => {
     const query = TestBed.inject(FirestoreUserQueryService);
     const profileA = component.userProfile!;

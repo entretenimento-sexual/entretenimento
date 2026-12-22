@@ -41,8 +41,11 @@ import {
   tap,
 } from 'rxjs';
 import {
+  catchError,
   distinctUntilChanged,
   finalize,
+  throwIfEmpty,
+  timeout,
 } from 'rxjs/operators';
 
 import { ProfileOfficialCommunitiesComponent } from 'src/app/community/profile-official-communities/profile-official-communities.component';
@@ -96,6 +99,9 @@ interface FriendshipInteractionState {
   friendRequestAriaLabel: string;
   liveStatus: string;
 }
+
+const VISIBILITY_RECONNECT_MS = 15_000;
+const PROFILE_BOOTSTRAP_TIMEOUT_MS = 45_000;
 
 const DEFAULT_PROFILE_PHOTO_URL = 'assets/imagem-padrao.webp';
 import { ProfileAvatarDirective } from 'src/app/shared/directives/profile-avatar.directive';
@@ -233,6 +239,7 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
       }
 
       if (result.kind === 'load-error') {
+        this.viewedProfileUid$.next(null);
         this.uid = result.targetUid;
         this.userProfile = null;
         this.profileLoadError = true;
@@ -290,6 +297,12 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
           return this.bootstrapOrchestrator.load$(targetUid);
         }
         return this.profileVisibility.watch$(targetUid).pipe(
+          // Only a silent first subscription may be replaced. A denial is a
+          // decision and the same listener must keep observing revocations.
+          timeout({
+            first: VISIBILITY_RECONNECT_MS,
+            with: () => this.profileVisibility.watch$(targetUid),
+          }),
           switchMap((available) => available
             ? this.bootstrapOrchestrator.load$(targetUid)
             : of({
@@ -298,6 +311,15 @@ export class OtherUserProfileViewComponent implements OnInit, OnDestroy {
               })
           )
         );
+      }),
+      // Bound initial loading only. Never expire an active visibility watch.
+      timeout({ first: PROFILE_BOOTSTRAP_TIMEOUT_MS }),
+      throwIfEmpty(() => new Error('Perfil sem confirmação de disponibilidade.')),
+      catchError((error: unknown) => {
+        this.reportError('Falha ao carregar perfil do usuário.', {
+          op: 'loadProfile.initialConfirmation',
+        }, error);
+        return of({ kind: 'load-error' as const, targetUid });
       }),
       tap(() => {
         this.isLoading = false;
