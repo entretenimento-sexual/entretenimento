@@ -10,6 +10,7 @@ import {
   finalizeDiscoveryViewerCompatibility,
   filterDiscoveryCardsByOwnerLifecycle,
   filterDiscoveryCardsByViewerBlocks,
+  filterDiscoveryRecommendations,
   selectVisibleDiscoveryBatch,
 } from './get-public-profiles-page.handler';
 
@@ -306,6 +307,24 @@ describe('get-public-profiles-page boundary', () => {
     ]);
 
     assert.deepEqual(filterDiscoveryCardsByOwnerLifecycle(cards, owners), cards);
+  });
+
+  it('exige compatibilidade explícita antes da paginação, inclusive para VIP e booster', () => {
+    const cards = [
+      { uid: 'vip', viewerCompatibilityAllowed: false, role: 'vip', boosted: true },
+      { uid: 'unknown', viewerCompatibilityScore: 100 },
+      { uid: 'viewer', viewerCompatibilityAllowed: true },
+      { uid: 'a', viewerCompatibilityAllowed: true },
+      { uid: 'b', viewerCompatibilityAllowed: true },
+    ];
+    const candidates = cards.map(card => ({ card, position: { uid: card.uid, updatedAtMs: NOW } }));
+    const eligible = filterDiscoveryRecommendations(cards, 'viewer');
+    assert.deepEqual(eligible.map(card => card['uid']), ['a', 'b']);
+    const visible = new Map(eligible.map(card => [card['uid'], card]));
+    const first = selectVisibleDiscoveryBatch(candidates, visible, 1);
+    assert.deepEqual(first.filledAt, candidates[3].position);
+    assert.deepEqual(first.items, [cards[3]]);
+    assert.deepEqual(filterDiscoveryRecommendations(cards.slice(0, 3), 'viewer'), []);
   });
 
   it('repõe perfis válidos e mantém cursor sem perder candidatos pré-carregados', () => {

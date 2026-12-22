@@ -385,8 +385,10 @@ try {
 
   await saveProfileType(b, bUid, 'drag_king');
   const backwards = (await bDiscovery({ uids: [aUid] })).data;
+  const rejected = await listWithSuggestions();
+  assert.ok(!rejected.items.some(item => item.uid === bUid));
+  assert.ok(!rejected.suggestedOrder?.includes(bUid));
   for (const [response, uid] of [
-    [await listWithSuggestions(), bUid],
     [(await aDiscovery({ uids: [bUid] })).data, bUid],
     [backwards, aUid],
   ]) {
@@ -672,7 +674,8 @@ try {
     await saveProfileType(matrixViewer, matrixViewerUid, key);
     const { items } = (await discoverTypes({ pageSize: 24 })).data;
     const cards = items.filter(({ uid }) => candidateUids.has(uid));
-    assert.equal(cards.length, candidateUids.size, key);
+    assert.deepEqual(cards.map(card => card.uid), [candidates.get(key)], key);
+    assert.ok(items.every(card => card.viewerCompatibilityAllowed === true && card.uid !== matrixViewerUid), key);
     assert.deepEqual(
       cards.filter(({ viewerCompatibilityAllowed }) => viewerCompatibilityAllowed).map(({ uid }) => uid),
       [candidates.get(key)],
@@ -684,7 +687,7 @@ try {
   await auditDiscoveryDelivery();
 
   async function auditDiscoveryDelivery() {
-    // R1.7.9: observe raw callable responses before any Angular filtering.
+    // R1.7.10: verify raw callable responses before any Angular filtering.
     // A separate authenticated viewer keeps the audit within the real burst budget.
     const audit = makeClient('delivery');
     const expectedUid = 'delivery-' + id;
@@ -701,11 +704,14 @@ try {
     const control = candidates.get('men');
     const prefix = 'audit' + id;
     const location = { latitude: -22.9, longitude: -43.2, geohash: '75cm8' };
-    const pair = [target, control];
-    const projections = pair.map(uid => db.doc('public_profiles/' + uid));
+    // Reuse a synthetic owner after the matrix, with a UID sorting after the control.
+    const second = candidates.get('agender');
+    const trio = [target, control, second];
+    const projections = trio.map(uid => db.doc('public_profiles/' + uid));
     // Let the normal owner trigger publish location and readiness before pinning the tie.
     // A pending sync would overwrite manually injected fields with the owner's values.
-    await Promise.all(pair.map((uid, index) => db.doc('users/' + uid).update({
+    await Promise.all(trio.map((uid, index) => db.doc('users/' + uid).update({
+      ...(uid === second ? { gender: 'homem', declaredIdentityCode: 'homem' } : {}),
       latitude: location.latitude, longitude: location.longitude,
       nickname: prefix + index, nicknameNormalized: prefix + index,
       orientation: 'bissexual', showOrientationPublicly: true,
@@ -725,7 +731,7 @@ try {
     await saveProfileType(audit, expectedUid, 'men');
     const saved = (await history({ expectedUid })).data.history;
     assert.deepEqual(saved.entries.map(entry => entry.targetUid), [target]);
-    // Both records share the same millisecond. Descending UID puts women before men.
+    // Same millisecond, descending UID order is target, control, second.
     const updatedAt = new Date(Date.now() + 60_000);
     const tie = db.batch();
     projections.forEach((ref, index) => tie.update(ref, {
@@ -746,7 +752,9 @@ try {
       assert.equal(controls[0].viewerCompatibilityAllowed, true, label);
       const matches = cards.filter(card => card.uid === target);
       assert.ok(matches.length <= 1, label + ' repeated target');
-      if (blocked) assert.equal(matches.length, 0, label + ' returned blocked target');
+      const hydration = label === 'historyHydration';
+      assert.equal(matches.length, hydration && !blocked ? 1 : 0, label + ' unexpected target delivery');
+      if (!hydration) assert.ok(cards.every(card => card.viewerCompatibilityAllowed === true), label);
       if (matches.length) {
         assert.equal(matches[0].viewerCompatibilityAllowed, false, label);
         assert.equal(matches[0].viewerCompatibilityReason, 'incompatible', label);
@@ -756,7 +764,6 @@ try {
           assert.equal(Object.hasOwn(card, field), false, label + ' exposed ' + field);
         }
       }
-      // Report delivery without making exposure a required behavior.
       return matches.length;
     }
     const returnedIncompatible = {};
@@ -771,11 +778,13 @@ try {
         assert.equal(first.items[0].updatedAt, updatedAt.getTime(), label + ' projection milliseconds');
         const next = (await readPage({ ...request, pageSize: 1, cursor: first.nextCursor })).data;
         assert.equal(next.items.length, 1, label);
-        assert.notEqual(first.items[0].uid, next.items[0].uid, label);
+        assert.deepEqual([first.items[0].uid, next.items[0].uid], [control, second], label);
+        assert.ok(first.scanned <= 4 && next.scanned <= 4, label + ' scan budget');
         returnedIncompatible[label] = inspect([...first.items, ...next.items], label);
         cursorChecks++;
       } else {
-        const response = (await readPage({ ...request, pageSize: 4 })).data;
+        const response = (await readPage({ ...request, pageSize: 2 })).data;
+        if (!request.uids) assert.deepEqual(response.items.map(card => card.uid).sort(), [control, second].sort(), label);
         if (label === 'nearby') assert.equal(response.items.find(card => card.uid === control)?.distanciaKm, 0);
         returnedIncompatible[label] = inspect(response.items, label);
       }
@@ -797,9 +806,9 @@ try {
         await block.delete();
       }
     }
-    const restored = inspect((await readPage(requests.historyHydration)).data.items, 'unblocked');
+    const restored = inspect((await readPage(requests.historyHydration)).data.items, 'historyHydration');
     assert.equal(restored, returnedIncompatible.historyHydration);
-    console.log('[SCORING-R1.7.9] delivery audit', JSON.stringify({
+    console.log('[SCORING-R1.7.10] delivery audit', JSON.stringify({
       returnedIncompatible, cursorChecks, blockedChecks, blockedHistoryWrites: 2, restored,
     }));
   }

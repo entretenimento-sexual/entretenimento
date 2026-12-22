@@ -371,3 +371,30 @@ empate exato em milissegundos e não certifica precisão abaixo de um milissegun
 Não houve alteração da política de compatibilidade ou dos critérios de
 bloqueio. Para reverter a correção de horários, restaurar o conversor e os
 testes da base fd61d6a8, ciente da falha de continuidade.
+
+## R1.7.10 — Compatibilidade antes da paginação
+
+O [ensaio de 42a3a0e1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50951178974/job/157290674962)
+confirmou que o alvo recusado chegava nas cinco consultas. A listagem geral,
+o modo compatível, o prefixo de apelido e a proximidade agora exigem
+viewerCompatibilityAllowed igual a true e excluem o próprio visitante.
+A decisão continua em evaluateProfileCompatibility. Preservar as regras
+atuais para dados insuficientes. Plano, promoção e afinidade não dão acesso.
+
+Na listagem paginada, usar a leitura de conta da entrada para selecionar
+candidatos em cada lote e revalidar o visitante na saída. As duas verificações
+usam assertPlatformAccountAccessData. Reaproveitar os donos já lidos.
+Manter o limite de quatro vezes o tamanho da página, até 480. Uma página
+cheia continua do último cartão selecionado. Ao atingir o limite sem
+preencher a página, continuar do último registro examinado. Uma mudança de
+preferência durante a leitura pode encurtar a resposta na validação final.
+Apelido e proximidade filtram antes do corte dentro da janela já consultada.
+
+A consulta explícita por UIDs continua com lifecycle, bloqueios bilaterais
+e sinal de compatibilidade. Ela pode devolver um cartão incompatível e
+não comprova vínculo com o histórico. Auditar os consumidores na R1.7.11.
+O ensaio exige zero entregas incompatíveis nas quatro consultas de descoberta
+e uma na hidratação após a troca de preferência, salvo bloqueio.
+Não há mudança de fórmula, peso, espelho, adaptador ou política comercial.
+Reverter em conjunto o handler e os testes desta etapa para 42a3a0e1
+restauraria a exposição documentada.

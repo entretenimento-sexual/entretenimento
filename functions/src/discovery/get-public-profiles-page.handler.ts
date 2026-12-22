@@ -12,7 +12,6 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { warn } from 'firebase-functions/logger';
 
 import {
-  assertInteractionAccess,
   assertPlatformAccountAccessData,
 } from '../account_lifecycle/interaction-access.policy';
 import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
@@ -589,6 +588,17 @@ export function attachViewerCompatibilityToPublicCards(
   });
 }
 
+// Explicit UID hydration keeps its compatibility signal. Discovery requires
+// a positive decision before any page limit, ranking or commercial ordering.
+export function filterDiscoveryRecommendations(
+  cards: readonly Record<string, unknown>[],
+  viewerUid: string
+): Record<string, unknown>[] {
+  return cards.filter(card =>
+    card['uid'] !== viewerUid && card['viewerCompatibilityAllowed'] === true
+  );
+}
+
 /** Preserve the cursor of the last delivered result, not the scan-ahead. */
 export function selectVisibleDiscoveryBatch(
   candidates: readonly {
@@ -771,7 +781,11 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
     }
 
-    await assertInteractionAccess(viewerUid);
+    // Reuse the authorized snapshot for every scan batch. Finalization still
+    // reads current access and preferences before returning selected cards.
+    const scanViewer = await readDiscoveryViewer(viewerUid);
+    assertPlatformAccountAccessData(scanViewer);
+    if (!scanViewer) throw new HttpsError('not-found', 'Conta não encontrada.');
 
     const nowMs = Date.now();
     const requestedUids = normalizeUidList(request.data?.uids);
@@ -811,7 +825,7 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         await getNearbyProfiles(nearby, pageSize, filters, nowMs),
         viewerUid
       );
-      return { ...nearbyPage, items: nearbyPage.items.slice(0, pageSize) };
+      return { ...nearbyPage, items: filterDiscoveryRecommendations(nearbyPage.items, viewerUid).slice(0, pageSize) };
     }
 
     const initialCursor = normalizeCursor(request.data?.cursor);
@@ -853,7 +867,7 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         fetchedAt: nowMs,
         scanned: searchSnapshot.size,
       }, viewerUid);
-      return { ...visiblePage, items: visiblePage.items.slice(0, pageSize) };
+      return { ...visiblePage, items: filterDiscoveryRecommendations(visiblePage.items, viewerUid).slice(0, pageSize) };
     }
 
     let cursor = initialCursor;
@@ -929,7 +943,12 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         nextCursor: null, reachedEnd: true,
         fetchedAt: nowMs, scanned,
       }, viewerUid);
-      const visibleByUid = new Map(visibleBatch.page.items.map((item) => [item['uid'], item]));
+      const eligible = filterDiscoveryRecommendations(
+        attachViewerCompatibilityToPublicCards(
+          visibleBatch.page.items, viewerUid, scanViewer, visibleBatch.owners
+        ), viewerUid
+      );
+      const visibleByUid = new Map(eligible.map((item) => [item['uid'], item]));
       const selected = selectVisibleDiscoveryBatch(
         candidates, visibleByUid, pageSize - items.length
       );
@@ -945,13 +964,12 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       }
     }
 
-    const finalizedItems = await finalizeDiscoveryViewerCompatibility(
-      items, viewerUid, selectedOwners
+    const finalizedItems = filterDiscoveryRecommendations(
+      await finalizeDiscoveryViewerCompatibility(items, viewerUid, selectedOwners),
+      viewerUid
     );
     const suggestionCandidates = considerIntimateInterests
-      ? finalizedItems.filter((item) => item['viewerCompatibilityAllowed'] === true)
-        .map((item) => cleanUid(item['uid']))
-        .filter((uid) => uid && uid !== viewerUid)
+      ? finalizedItems.map((item) => cleanUid(item['uid']))
       : [];
     const suggestedOrder = await getIntimateInterestOrder(viewerUid, suggestionCandidates)
       .catch(() => {
