@@ -162,13 +162,22 @@ export class DiscoveryPublicProfilesRepository {
     request: DiscoveryFeedRequest,
     uids: readonly string[]
   ): Observable<readonly PublicProfileCard[]> {
-    return this.readContextualProfiles$(request, uids);
+    return this.readContextualBatch$(request, uids, 24, 'recommendation');
   }
 
   readContextualProfiles$(
     request: DiscoveryFeedRequest,
     uids: readonly string[],
     limit: 24 | 50 = 24
+  ): Observable<readonly PublicProfileCard[]> {
+    return this.readContextualBatch$(request, uids, limit, 'visited');
+  }
+
+  private readContextualBatch$(
+    request: DiscoveryFeedRequest,
+    uids: readonly string[],
+    limit: 24 | 50,
+    context: 'recommendation' | 'visited'
   ): Observable<readonly PublicProfileCard[]> {
     const requested = [...new Set(uids.map(uid => uid.trim()).filter(uid =>
       /^[A-Za-z0-9_-]{1,128}$/.test(uid) && uid !== request.viewerUid
@@ -182,11 +191,14 @@ export class DiscoveryPublicProfilesRepository {
       switchMap(() => {
         const prefix = buildDiscoveryViewerCachePrefix(request.viewerUid);
         const generation = this.readGenerations.get(prefix);
-        return this.publicProfileRead.read$({ uids: requested }, request.preferencesRevision, generation).pipe(
+        const query = context === 'recommendation'
+          ? { uids: requested, mode: 'compatible' as const }
+          : { uids: requested };
+        return this.publicProfileRead.read$(query, request.preferencesRevision, generation).pipe(
           filter(() => this.readGenerations.get(prefix) === generation),
-          // Direct UID hydration is not a discovery listing. Respect both
-          // exposure flags before the public mapper drops them.
+          // A stale server response must not promote an unconfirmed friend.
           map(payload => (payload.items ?? [])
+            .filter(raw => context === 'visited' || raw['viewerCompatibilityAllowed'] === true)
             .filter(raw => raw['hideFromDiscovery'] !== true && raw['hideFromOnline'] !== true)
             .map(raw => mapPublicProfileCard(raw))
             .filter((card): card is PublicProfileCard => card !== null && requestedSet.has(card.uid))),

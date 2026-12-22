@@ -15,9 +15,9 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
     const cache = { get: vi.fn(), set: vi.fn() };
     const backend = { read$: vi.fn(() => of({ items: [
       { uid: 'friend', nickname: 'Amigo', viewerCompatibilityAllowed: true },
-      { uid: 'hidden', nickname: 'Oculto', hideFromDiscovery: true },
-      { uid: 'invisible', nickname: 'Oculto online', hideFromOnline: true },
-      { uid: 'unrequested', nickname: 'Não solicitado' },
+      { uid: 'hidden', nickname: 'Oculto', viewerCompatibilityAllowed: true, hideFromDiscovery: true },
+      { uid: 'invisible', nickname: 'Oculto online', viewerCompatibilityAllowed: true, hideFromOnline: true },
+      { uid: 'unrequested', nickname: 'Não solicitado', viewerCompatibilityAllowed: true },
     ] })) };
     TestBed.configureTestingModule({ providers: [
       DiscoveryPublicProfilesRepository,
@@ -28,12 +28,34 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
     const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
     const output: unknown[] = [];
     repository.readContextualFriends$(request, ['friend', 'hidden', 'invisible', 'friend', 'user-a']).subscribe(items => output.push(items.map(card => card.uid)));
-    expect(backend.read$).toHaveBeenCalledExactlyOnceWith({ uids: ['friend', 'hidden', 'invisible'] }, undefined, undefined);
+    expect(backend.read$).toHaveBeenCalledExactlyOnceWith({ uids: ['friend', 'hidden', 'invisible'], mode: 'compatible' }, undefined, undefined);
     expect(output).toEqual([['friend']]);
     expect(cache.get).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
     repository.readContextualFriends$(request, ['user-a', '', 'bad/uid']).subscribe();
     expect(backend.read$).toHaveBeenCalledTimes(1);
+  });
+
+  it('separa recomendações e visitados para os mesmos UIDs mesmo com resposta antiga', () => {
+    const backend = { read$: vi.fn(() => of({ items: [
+      { uid: 'denied', nickname: 'Visitado', viewerCompatibilityAllowed: false },
+      { uid: 'unknown', nickname: 'Sem decisão' },
+      { uid: 'ok', nickname: 'Permitido', viewerCompatibilityAllowed: true },
+    ] })) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: of(request.viewerUid) } },
+      { provide: CacheService, useValue: {} },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repo = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const uids = ['denied', 'unknown', 'ok'];
+    const output: string[][] = [];
+    repo.readContextualFriends$(request, uids).subscribe(items => output.push(items.map(card => card.uid)));
+    repo.readContextualProfiles$(request, uids).subscribe(items => output.push(items.map(card => card.uid)));
+    expect(backend.read$).toHaveBeenNthCalledWith(1, { uids, mode: 'compatible' }, undefined, undefined);
+    expect(backend.read$).toHaveBeenNthCalledWith(2, { uids }, undefined, undefined);
+    expect(output).toEqual([['ok'], uids]);
   });
 
   it('descarta hidratação de amigos após troca de sessão', () => {
@@ -51,7 +73,7 @@ describe('DiscoveryPublicProfilesRepository / sessão e SWR', () => {
     const sub = repository.readContextualFriends$(request, ['friend']).subscribe(items => output.push(items));
     expect(backend.read$).toHaveBeenCalledTimes(1);
     uid.next('user-b');
-    pending.next({ items: [{ uid: 'friend', nickname: 'Amigo' }] });
+    pending.next({ items: [{ uid: 'friend', nickname: 'Amigo', viewerCompatibilityAllowed: true }] });
     expect(output).toEqual([]);
     repository.readContextualFriends$(request, ['friend']).subscribe();
     expect(backend.read$).toHaveBeenCalledTimes(1);

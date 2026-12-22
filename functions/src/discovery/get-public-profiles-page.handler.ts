@@ -787,7 +787,9 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
     const nowMs = Date.now();
     const requestedUids = normalizeUidList(request.data?.uids);
 
-    if (requestedUids.length) {
+    // A discovery mode only narrows UID reads. It never proves a social link.
+    const uidRecommendation = request.data?.mode !== undefined && request.data?.uids !== undefined;
+    if (requestedUids.length || uidRecommendation) {
       await consumeBackendRateLimitQuota({
         action: 'discovery-public-profile-read',
         subject: viewerUid,
@@ -797,10 +799,16 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         now: nowMs,
       });
 
-      return enforceDiscoveryOwnerLifecycle(
+      const page = await enforceDiscoveryOwnerLifecycle(
         await getProfilesByUids(requestedUids, nowMs),
         viewerUid
       );
+      if (!uidRecommendation) return page;
+      return {
+        ...page,
+        items: filterDiscoveryRecommendations(page.items, viewerUid)
+          .filter(card => card['hideFromDiscovery'] !== true && card['hideFromOnline'] !== true),
+      };
     }
 
     const pageSize = normalizePageSize(request.data?.pageSize);

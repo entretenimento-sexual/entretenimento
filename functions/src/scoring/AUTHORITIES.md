@@ -450,3 +450,27 @@ Rules para preservar perfil visitado, chat e edição pelo titular.
 Nenhuma mudança de acesso, score, booster ou persistência nesta auditoria.
 Não foram removidos adaptadores. Para desfazer, retirar só o inventário de
 UID e os registros desta etapa, mantendo os demais controles de scoring.
+
+## R1.7.12 — Reposição de amigos
+
+A reposição de amigos usa readContextualFriends$ com até 24 IDs e o modo
+compatible. O filtro Visitados mantém readContextualProfiles$ sem modo.
+O método privado readContextualBatch$ compartilha normalização, sessão,
+geração e cancelamento. A chave de requisições em curso já inclui o pedido
+completo, portanto as duas consultas não compartilham uma resposta.
+
+Em getPublicProfilesPage, a combinação de uids com qualquer modo restringe
+a resposta. Depois da validação de exposição e bloqueios, aplicar
+filterDiscoveryRecommendations e excluir hideFromDiscovery e hideFromOnline.
+IDs inválidos nessa combinação não iniciam uma listagem. O cliente também
+exige decisão positiva para recomendações quando recebe uma resposta antiga.
+A seleção dos IDs de amigos continua na fachada. O modo não atesta vínculo.
+A consulta pontual sem modo continua disponível a outros consumidores e
+pode devolver incompatíveis. A leitura direta por Rules permanece inalterada.
+
+O ensaio bilateral usa amigos antes e depois de uma alteração de preferência,
+verifica bloqueio e compara recomendações e Visitados para os mesmos IDs.
+O teste Angular cobre a separação dos pedidos e a troca de sessão.
+Sem nova autoridade, cache, adaptação de legado, fórmula ou peso comercial.
+Para reverter, restaurar o handler, o repositório e seus testes de 73bcd254.
+Isso voltaria a entregar cartões recusados ao Angular na reposição.

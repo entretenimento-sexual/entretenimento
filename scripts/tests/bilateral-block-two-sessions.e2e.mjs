@@ -383,7 +383,13 @@ try {
     await batch.commit();
   }
 
+  const recommendFriend = async (mode = 'compatible') =>
+    (await aDiscovery({ mode, uids: [bUid, bUid, aUid] })).data.items.map(card => card.uid);
+  assert.deepEqual(await recommendFriend(), [bUid]);
   await saveProfileType(b, bUid, 'drag_king');
+  assert.deepEqual(await recommendFriend(), []);
+  assert.deepEqual(await recommendFriend('all'), []);
+  assert.deepEqual((await bDiscovery({ mode: 'compatible', uids: ['invalid/uid'] })).data.items, []);
   const backwards = (await bDiscovery({ uids: [aUid] })).data;
   const rejected = await listWithSuggestions();
   assert.ok(!rejected.items.some(item => item.uid === bUid));
@@ -470,6 +476,7 @@ try {
   );
   assert.deepEqual(await lookup(aDiscovery, bUid), []);
   assert.deepEqual(await lookup(bDiscovery, aUid), []);
+  assert.deepEqual(await recommendFriend(), []);
   await expectDenied(() => bEnsureChat({ otherUserUid: aUid }), 'functions/permission-denied');
   await expectDenied(() => getStarter({ chatId }), 'functions/permission-denied');
   await expectDenied(() => bSend({
@@ -789,6 +796,12 @@ try {
         returnedIncompatible[label] = inspect(response.items, label);
       }
     }
+    // Same two IDs and session, only discovery must suppress the prior visit.
+    const recommendations = (await readPage({ ...requests.historyHydration, mode: 'compatible' })).data;
+    assert.equal(inspect(recommendations.items, 'uidRecommendation'), 0);
+    assert.equal(recommendations.scanned, 2);
+    assert.equal(recommendations.nextCursor, null);
+    console.log('[SCORING-R1.7.12] PASS friend change and separate UID recommendation/visit delivery');
     // Isolate each direction. The real block/unblock commands are exercised above.
     let blockedChecks = 0;
     for (const [from, to] of [[expectedUid, target], [target, expectedUid]]) {

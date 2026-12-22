@@ -60,11 +60,13 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.7.10. [Quality Gate de 439ba8b1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50960723772)
   confirmou zero incompatíveis nas quatro consultas de descoberta, uma
   referência incompatível na hidratação e os dois cursores válidos.
-- [ ] R1.7.11. Conferir o [inventário de consultas por UID](AUTHORITIES.md#r1711--consultas-por-uid)
-  no Quality Gate e separar referências diretas, chamadas e importações.
-- [ ] R1.7.12. Separar a reposição de amigos nas recomendações da consulta
-  de visitados. Exigir compatibilidade na primeira antes da resposta,
-  sem usar um rótulo enviado pelo cliente como autorização.
+- [x] R1.7.11. O [inventário de 73bcd254](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51005457469)
+  encontrou sete importadores da fronteira de leitura. Quatro usam UIDs
+  para consultas de usuários, visibilidade de mídia, amizades e Descoberta.
+- [ ] R1.7.12. Certificar a [reposição de amigos](AUTHORITIES.md#r1712--reposição-de-amigos)
+  com decisão positiva e a consulta de Visitados após troca de preferência.
+- [ ] R1.7.13. Verificar invalidação de cartões já carregados após mudança
+  de preferências ou bloqueio, inclusive em respostas atrasadas e cache.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
