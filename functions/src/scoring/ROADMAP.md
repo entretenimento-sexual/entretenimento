@@ -57,10 +57,14 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R1.7.9. [Quality Gate de 42a3a0e1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50951178974)
   confirmou um incompatível nas cinco consultas, dois cursores válidos,
   dez verificações de bloqueio e duas gravações de visita negadas.
-- [ ] R1.7.10. Certificar [filtragem antes da paginação](AUTHORITIES.md#r1710--compatibilidade-antes-da-paginação)
-  nos quatro modos de descoberta e preservar a hidratação por UID.
-- [ ] R1.7.11. Inventariar consumidores e autorização das consultas por UID,
-  incluindo histórico local, antes de restringir esse contrato compartilhado.
+- [x] R1.7.10. [Quality Gate de 439ba8b1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50960723772)
+  confirmou zero incompatíveis nas quatro consultas de descoberta, uma
+  referência incompatível na hidratação e os dois cursores válidos.
+- [ ] R1.7.11. Conferir o [inventário de consultas por UID](AUTHORITIES.md#r1711--consultas-por-uid)
+  no Quality Gate e separar referências diretas, chamadas e importações.
+- [ ] R1.7.12. Separar a reposição de amigos nas recomendações da consulta
+  de visitados. Exigir compatibilidade na primeira antes da resposta,
+  sem usar um rótulo enviado pelo cliente como autorização.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

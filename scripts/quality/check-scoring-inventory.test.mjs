@@ -271,14 +271,42 @@ test('trace scoring consumers and literal regional collection references', () =>
     .split('\0').filter(path => /\.(?:ts|js|cjs|mjs)$/.test(path) && !path.endsWith('.d.ts'));
   const imports = new Map();
   const regional = [];
+  // Reuse the tracked source pass. A reference is evidence for review, not
+  // proof of a read, a relationship or permission to expose a profile.
+  const uidReferences = new Map();
+  const uidPatterns = {
+    callable: /['"`]getPublicProfilesPage['"`]/,
+    projection: /['"`]\/?public_profiles(?:\/|['"`])/,
+    lookup: /\.getPublicProfileByUid\$\s*\(/,
+    context: /\.readContextual(?:Profiles|Friends)\$\s*\(/,
+    batch: /\.readByUids\$\s*\(/,
+  };
   for (const path of paths) {
     const source = read(path);
     imports.set(path, moduleReferences(source));
+    if (path.startsWith('src/') && !/\.(?:test|spec)\.[cm]?[jt]s$/.test(path)) {
+      const hits = Object.keys(uidPatterns).filter(key => uidPatterns[key].test(source));
+      if (hits.length) uidReferences.set(path, hits);
+    }
     if (path !== 'scripts/quality/check-scoring-inventory.test.mjs' && source.includes('regional_hot_places')) {
       regional.push(path);
     }
   }
   const incoming = checkedDependencyIndex(imports, config.config.compilerOptions.paths);
+  const boundary = 'src/app/core/services/discovery/public-profile-read-boundary.service.ts';
+  const repository = 'src/app/dashboard/discovery/data-access/discovery-public-profiles.repository.ts';
+  const facade = 'src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts';
+  const discovery = 'src/app/core/services/discovery/public-profile-discovery.service.ts';
+  for (const [path, hits] of uidReferences) {
+    console.log('[SCORING-R1.7.11] reference', path, hits.join(','));
+  }
+  for (const path of [boundary, discovery, repository]) {
+    const owners = consumers(incoming, path).direct.filter(p => p.startsWith('src/') && !/\.(?:spec|test)\.ts$/.test(p));
+    console.log('[SCORING-R1.7.11] imports', path, JSON.stringify(owners));
+  }
+  assert.ok(uidReferences.get(boundary)?.includes('callable'), 'Missing profile callable boundary');
+  assert.ok(uidReferences.get(facade)?.includes('context'), 'Review contextual hydration inventory');
+  assert.ok(incoming.get(boundary)?.has(repository), 'Contextual repository must use the shared boundary');
   checkTrendOwners(incoming);
   checkVideoOwners(incoming);
   checkEngagementOwners(incoming);

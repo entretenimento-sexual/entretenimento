@@ -400,3 +400,53 @@ e uma na hidratação após a troca de preferência, salvo bloqueio.
 Não há mudança de fórmula, peso, espelho, adaptador ou política comercial.
 Reverter em conjunto o handler e os testes desta etapa para 42a3a0e1
 restauraria a exposição documentada.
+
+## R1.7.11 — Consultas por UID
+
+O [ensaio de 439ba8b1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50960723772/job/157322218361)
+validou os 16 tipos, a troca de preferência, dois cursores e dez bloqueios.
+A consulta por UID devolveu o cartão incompatível com sinal negativo.
+O cenário usa uma visita legítima. O código da função não exige essa visita.
+
+### Contratos de leitura
+
+- getPublicProfilesPage exige App Check conforme configuração e
+  assertInteractionAccess. Para IDs válidos, normaliza e deduplica até 50,
+  cobra uma unidade por 25 e prioriza a consulta pontual sobre os modos.
+  Serializa a projeção, verifica a conta dona, bloqueios bilaterais e o
+  visitante. Entrega o sinal de compatibilidade sem exigir resultado positivo.
+  Não verifica amizade nem histórico. Sem IDs válidos segue para a listagem
+  filtrada. Revisar a ambiguidade de pedidos mistos antes de alterar o contrato.
+- PublicProfileReadBoundaryService compartilha requisições em andamento por
+  sessão. DiscoveryPublicProfilesRepository limita a resposta aos IDs pedidos,
+  rejeita hideFromDiscovery e hideFromOnline e interrompe a leitura na troca
+  de usuário ou invalidação. Essas verificações locais não autorizam acesso.
+- DiscoveryPublicProfilesFacade repõe até 24 amigos ausentes. A preferência
+  unilateral só ordena cartões já presentes. A seleção Visitados começa vazia
+  e confere sessão, validade e pertinência à lista. O histórico efêmero tem
+  até 24 entradas por 24 horas. A prévia persistente admite consulta de até
+  50 e exige estado pronto. O repositório de visitas revalida exposição e
+  bloqueios na gravação. Uma entrada de histórico não concede acesso.
+- PublicProfileDiscoveryService.getPublicProfileByUid$ observa diretamente
+  o documento. Em firestore-rules/public_profiles_next.rules, list é negado.
+  O get exige acesso social adulto, exposição bilateral e lifecycle. Para
+  terceiros também verifica campos privados, localização e texto. Não há
+  decisão de compatibilidade recíproca nessa regra. A leitura direta do
+  documento não equivale à resposta sanitizada da função.
+
+### Verificação e limites
+
+O inventário de scoring registra no Quality Gate as referências literais
+em src, chamadas de métodos e importadores diretos dos três serviços.
+Os registros SCORING-R1.7.11 contêm caminhos de código, sem dados de usuários.
+Uma referência pode ser escrita, comentário ou outro método de mesmo nome.
+Caminhos dinâmicos e clientes externos exigem revisão separada. Não inferir
+que todo acesso pontual seja recomendação ou que conhecer o UID prove vínculo.
+
+Na próxima etapa, testar separadamente amigos incompatíveis, visitados antes
+da troca de preferência, sessões trocadas e bloqueios. Não aceitar uma origem
+declarada pelo cliente como prova. Revisar as leituras diretas antes de mudar
+Rules para preservar perfil visitado, chat e edição pelo titular.
+Nenhuma mudança de acesso, score, booster ou persistência nesta auditoria.
+Não foram removidos adaptadores. Para desfazer, retirar só o inventário de
+UID e os registros desta etapa, mantendo os demais controles de scoring.
