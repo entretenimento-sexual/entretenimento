@@ -326,3 +326,33 @@ As políticas de promoção continuam separadas. Os testes de cartões exercitam
 a negativa do servidor em all e compatible com papel vip e engajamento máximo.
 Nenhum peso, permissão, índice ou código de execução foi alterado. Reverter
 apenas os testes e registros desta etapa para restaurar a base.
+
+## R1.7.9 — Entrega de cartões antes da filtragem local
+
+O [ensaio bilateral](../../../scripts/tests/bilateral-block-two-sessions.e2e.mjs)
+usa o projeto demo e um cliente autenticado separado para respeitar a cota.
+O alvo inicialmente compatível é visitado antes da troca de preferência.
+O controle continua elegível depois da troca. As respostas são lidas
+diretamente das Functions do emulador, sem passar pelo Angular.
+
+O log SCORING-R1.7.9 registra returnedIncompatible, com 1 quando o cartão
+marcado como incompatível chegou ao cliente e 0 quando não chegou. Avaliar
+separadamente all, compatible, nickname, nearby e historyHydration. O último
+usa uma referência obtida pelo histórico privado de prévia e a consulta por
+UIDs que revalida os cartões. Não implica ativação do histórico em produção.
+A presença de um cartão no histórico não autoriza sua recomendação.
+
+O teste verifica dois cursores com empate no horário, ausência de duplicação,
+controle positivo, motivo resumido e ausência dos campos privados examinados.
+Os dez cenários de bloqueio usam documentos sintéticos em cada sentido.
+As operações reais de bloquear e desbloquear já são exercitadas no mesmo
+ensaio. Verificar ainda duas tentativas de registrar visita sob bloqueio
+e a revalidação após retirar o bloqueio. Não registrar dados dos cartões.
+
+A aprovação do ensaio confirma a execução das verificações. A decisão sobre
+entrega depende dos valores observados. Se um cartão rejeitado chegar nas
+recomendações, revisar o filtro antes de preencher a página e preservar o
+cursor do último candidato examinado. Atualizar as expectativas históricas
+que hoje verificam o marcador de incompatibilidade em cartões devolvidos.
+Separar a política de histórico, busca e recomendação antes de qualquer
+mudança. Para reverter, retirar apenas o cenário e os registros da R1.7.9.

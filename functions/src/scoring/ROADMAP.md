@@ -52,11 +52,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
   confirmou a migração conjunta de audiência e retenção de vídeo.
 - [x] R1.7.7. [Quality Gate de 02d28e0c](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50934820884)
   confirmou os treze vínculos de engajamento e a retirada dos cinco adaptadores de mídia.
-- [ ] R1.7.8. Certificar as sete [políticas de perfil e descoberta](AUTHORITIES.md#r178--perfil-e-descoberta),
-  o efeito de role e a rejeição explícita no cliente em all e compatible.
-- [ ] R1.7.9. Testar a entrega de cartões incompatíveis pela API no emulador.
-  Separar recomendação, busca, proximidade e histórico. Conferir a continuidade
-  do cursor e a preservação dos bloqueios antes de alterar a filtragem.
+- [x] R1.7.8. [Quality Gate de a47c0841](https://github.com/entretenimento-sexual/entretenimento/actions/runs/50939109035)
+  aprovou as sete fronteiras de perfil e os testes da rejeição no cliente.
+- [ ] R1.7.9. Registrar os cinco resultados de [entrega da API](AUTHORITIES.md#r179--entrega-de-cartões-antes-da-filtragem-local),
+  os dois cursores e os bloqueios em ambos os sentidos no emulador.
+- [ ] R1.7.10. Usar os resultados para delimitar a filtragem de recomendações
+  no servidor sem confundir histórico autorizado com descoberta.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

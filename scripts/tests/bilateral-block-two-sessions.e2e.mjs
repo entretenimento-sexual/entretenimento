@@ -680,6 +680,111 @@ try {
     );
   }
   console.log('[bilateral-two-sessions:e2e] PASS all 16 exact profile choices, including three couple compositions.');
+
+  await auditDiscoveryDelivery();
+
+  async function auditDiscoveryDelivery() {
+    // R1.7.9: observe raw callable responses before any Angular filtering.
+    // A separate authenticated viewer keeps the audit within the real burst budget.
+    const audit = makeClient('delivery');
+    const expectedUid = 'delivery-' + id;
+    await adminAuth.createUser({ uid: expectedUid, email: expectedUid + '@example.test', password, emailVerified: true });
+    await seedPublicMediaCompliance(db, [expectedUid]);
+    await db.doc('users/' + expectedUid).set({
+      gender: 'mulher', emailVerified: true, loginAllowed: true,
+    }, { merge: true });
+    await signInWithEmailAndPassword(audit.auth, expectedUid + '@example.test', password);
+    const readPage = httpsCallable(audit.functions, 'getPublicProfilesPage');
+    const visit = httpsCallable(audit.functions, 'recordPrivateProfileVisit');
+    const history = httpsCallable(audit.functions, 'getPrivateVisitHistory');
+    const target = candidates.get('women');
+    const control = candidates.get('men');
+    const prefix = 'audit' + id;
+    const updatedAt = new Date(Date.now() + 60_000);
+    const location = { latitude: -22.9, longitude: -43.2, geohash: '75cm8' };
+    // Same timestamp, descending UID: women precedes men. Exercise the real tie-breaker.
+    await Promise.all([target, control].map((uid, index) =>
+      db.doc('public_profiles/' + uid).update({
+        ...location, nickname: prefix + index, nicknameNormalized: prefix + index,
+        compatibilityReady: true, updatedAt,
+      })));
+    await saveProfileType(audit, expectedUid, 'women');
+    const prior = (await readPage({ uids: [target] })).data.items[0];
+    assert.equal(prior?.viewerCompatibilityAllowed, true);
+    const recorded = (await visit({ expectedUid, targetUid: target, expectedGeneration: 0 })).data;
+    assert.equal(recorded.applied, true);
+    await saveProfileType(audit, expectedUid, 'men');
+    const saved = (await history({ expectedUid })).data.history;
+    assert.deepEqual(saved.entries.map(entry => entry.targetUid), [target]);
+    const requests = {
+      all: { mode: 'all' },
+      compatible: { mode: 'compatible' },
+      nickname: { filters: { nicknamePrefix: prefix } },
+      nearby: { nearby: { latitude: location.latitude, longitude: location.longitude, maxDistanceKm: 5,
+        bounds: [{ start: location.geohash, end: location.geohash }] } },
+      historyHydration: { uids: [saved.entries[0].targetUid, control] },
+    };
+    function inspect(cards, label, blocked = false) {
+      const controls = cards.filter(card => card.uid === control);
+      assert.equal(controls.length, 1, label + ' lost or repeated the compatible control');
+      assert.equal(controls[0].viewerCompatibilityAllowed, true, label);
+      const matches = cards.filter(card => card.uid === target);
+      assert.ok(matches.length <= 1, label + ' repeated target');
+      if (blocked) assert.equal(matches.length, 0, label + ' returned blocked target');
+      if (matches.length) {
+        assert.equal(matches[0].viewerCompatibilityAllowed, false, label);
+        assert.equal(matches[0].viewerCompatibilityReason, 'incompatible', label);
+      }
+      for (const card of [...controls, ...matches]) {
+        for (const field of ['discoveryPreferences', 'interestedInGenders', 'interestedInOrientations', 'email']) {
+          assert.equal(Object.hasOwn(card, field), false, label + ' exposed ' + field);
+        }
+      }
+      // Report delivery without making exposure a required behavior.
+      return matches.length;
+    }
+    const returnedIncompatible = {};
+    let cursorChecks = 0;
+    for (const [label, request] of Object.entries(requests)) {
+      if (request.mode) {
+        const first = (await readPage({ ...request, pageSize: 1 })).data;
+        assert.equal(first.items.length, 1, label);
+        assert.ok(first.nextCursor, label);
+        assert.equal(first.nextCursor.uid, first.items[0].uid, label);
+        const next = (await readPage({ ...request, pageSize: 1, cursor: first.nextCursor })).data;
+        assert.equal(next.items.length, 1, label);
+        assert.notEqual(first.items[0].uid, next.items[0].uid, label);
+        returnedIncompatible[label] = inspect([...first.items, ...next.items], label);
+        cursorChecks++;
+      } else {
+        const response = (await readPage({ ...request, pageSize: 4 })).data;
+        if (label === 'nearby') assert.equal(response.items.find(card => card.uid === control)?.distanciaKm, 0);
+        returnedIncompatible[label] = inspect(response.items, label);
+      }
+    }
+    // Isolate each direction. The real block/unblock commands are exercised above.
+    let blockedChecks = 0;
+    for (const [from, to] of [[expectedUid, target], [target, expectedUid]]) {
+      const block = db.doc('users/' + from + '/blocks/' + to);
+      await block.create({ isBlocked: true });
+      try {
+        for (const [label, request] of Object.entries(requests)) {
+          const { items } = (await readPage({ ...request, pageSize: 2 })).data;
+          inspect(items, label, true);
+          blockedChecks++;
+        }
+        await expectDenied(() => visit({ expectedUid, targetUid: target, expectedGeneration: saved.generation }),
+          'functions/not-found', 'blocked history write');
+      } finally {
+        await block.delete();
+      }
+    }
+    const restored = inspect((await readPage(requests.historyHydration)).data.items, 'unblocked');
+    assert.equal(restored, returnedIncompatible.historyHydration);
+    console.log('[SCORING-R1.7.9] delivery audit', JSON.stringify({
+      returnedIncompatible, cursorChecks, blockedChecks, blockedHistoryWrites: 2, restored,
+    }));
+  }
 } finally {
   for (const stop of unsubscribe) stop();
   await Promise.allSettled(apps.map((app) => deleteApp(app)));
