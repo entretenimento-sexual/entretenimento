@@ -2345,8 +2345,11 @@ async function certifyConcurrency() {
       ]);
       await Promise.all([a.locator('.chat-shell').waitFor(),b.getByRole('heading',{name:'Notificações',exact:true}).waitFor(),c.locator('app-community-discovery-page').waitFor()]);
       // A direct profile link is explicitly counted as a document load, not SPA.
+      const profileStarted = performance.now();
       await b.goto(BASE+'/perfil/'+target);
       await b.locator('#profile-heading').waitFor();
+      concurrencySamples.profileHeadingMs = elapsed(profileStarted);
+      console.log('Concurrent profile heading (ms)', concurrencySamples.profileHeadingMs);
       await Promise.all(tabs.map(requestList));
       await until('profile document directional reads',()=>['inbound','outbound'].every(direction=>
         rows().some(row=>row.context===names[1]&&row.direction===direction&&row.startMs>=begin&&row.httpStatus===200)),Boolean,30_000);

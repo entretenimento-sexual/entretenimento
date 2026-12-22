@@ -44,6 +44,7 @@ import { authRestoreInitializer } from './firebase-auth-session.initializer';
 import {
   firebaseDebugLog,
   getFirebaseEmulatorEndpoint,
+  resolveFirestoreSettings,
   isBrowserRuntime,
   isFirebaseEmulatorSuiteEnabled,
   isFirebaseAppCheckEnabled,
@@ -141,9 +142,8 @@ function provideApplicationAuth(): EnvironmentProviders {
 function provideApplicationFirestore(): EnvironmentProviders {
   return provideFirestore(() => {
     const app = getApp();
-    const firestoreSettings = {
-      ignoreUndefinedProperties: true,
-    } as Parameters<typeof initializeFirestore>[1];
+    const firestoreEmulatorEndpoint = getFirebaseEmulatorEndpoint('firestore');
+    const firestoreSettings = resolveFirestoreSettings(firestoreEmulatorEndpoint);
 
     let firestore;
 
@@ -152,9 +152,6 @@ function provideApplicationFirestore(): EnvironmentProviders {
     } catch {
       firestore = getFirestore(app);
     }
-
-    const firestoreEmulatorEndpoint =
-      getFirebaseEmulatorEndpoint('firestore');
 
     if (firestoreEmulatorEndpoint) {
       connectFirestoreEmulatorSafely(

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 
 import {
+  resolveFirestoreSettings,
   normalizeFirebaseEmulatorEndpoint,
   requireLocalFirebaseEmulatorEndpoint,
   resolveFirebaseAuthEmulatorPersistenceMode,
@@ -11,6 +12,18 @@ import { environment as emulatorEnvironment } from '../../../environments/enviro
 import { environment } from '../../../environments/environment';
 
 describe('firebase-environment.config', () => {
+  it('preserva o transporte padrão fora do emulador', () => {
+    expect(resolveFirestoreSettings(null)).toEqual({ ignoreUndefinedProperties: true });
+  });
+
+  it('limita a espera por resposta ociosa no Firestore local', () => {
+    expect(resolveFirestoreSettings({ host: '127.0.0.1', port: 18080 })).toEqual({
+      ignoreUndefinedProperties: true,
+      experimentalForceLongPolling: true,
+      experimentalLongPollingOptions: { timeoutSeconds: 5 },
+    });
+  });
+
   it('seleciona o ambiente emulado nas entradas padrão de desenvolvimento', () => {
     const { scripts } = JSON.parse(readFileSync('package.json', 'utf8'));
     const { build, serve } = JSON.parse(readFileSync('angular.json', 'utf8'))

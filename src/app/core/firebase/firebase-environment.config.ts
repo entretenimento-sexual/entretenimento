@@ -86,6 +86,20 @@ export function getFirebaseEmulatorEndpoint(
   return requireLocalFirebaseEmulatorEndpoint(kind, environment.emulators);
 }
 
+// Em HTTP local, as abas disputam conexões de Listen e Write. Limitar
+// a retenção de cada resposta ociosa sem interromper o listener do SDK.
+export function resolveFirestoreSettings(
+  endpoint: EmulatorEndpoint | null
+): import('firebase/firestore').FirestoreSettings {
+  const base = { ignoreUndefinedProperties: true };
+  if (!endpoint) return base;
+  return {
+    ...base,
+    experimentalForceLongPolling: true,
+    experimentalLongPollingOptions: { timeoutSeconds: 5 },
+  };
+}
+
 export function isFirebaseAppCheckEnabled(): boolean {
   return (
     environment.appCheck?.enabled === true &&

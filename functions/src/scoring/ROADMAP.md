@@ -106,6 +106,13 @@ produtiva exige decisão explícita e evidência do consumidor real.
   O teste integrado Angular simula o evento e exige uma leitura de página
   por retorno estável. Busca e hidratações contextuais são consultas distintas.
   Para reverter, restaurar fachada, repositório e testes de 0c7f0661.
+- [ ] R1.7.16.1. No [Firefox de d60f33a2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51082465979/job/157730928285)
+  a aba B reconciliou o acesso, mas não chegou a consultar o perfil.
+  Testar a hipótese de contenção HTTP entre três abas com long polling
+  de até 5 s por resposta ociosa apenas no emulador Firestore local.
+  Medir da navegação ao título em concurrency-samples.json. Preservar
+  a confirmação bilateral, os limites de 15/45 s e o teste de 60 s.
+  Para reverter, restaurar configuração, provider, teste e medição de d60f33a2.
 - [ ] R1.7.17. Medir com o navegador e emuladores o retorno à mesma aba
   após bloqueio recebido, incluindo a contagem de chamadas, o perfil de
   controle, a ausência de reaparição e o comportamento sob falha de rede.
