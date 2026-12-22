@@ -3,8 +3,8 @@
 Base examinada em [fb435ba8](https://github.com/entretenimento-sexual/entretenimento/commit/fb435ba8992f5e795f35656997e111aea06d366a).
 Cada linha identifica um módulo e uma entrada representativa. A cobertura
 automática inclui os dois diretórios de scoring, exceto testes e declarações.
-As linhas externas identificam dependências conhecidas. A revisão de chamadas
-fora desses diretórios continua aberta. Sem versão expressa, vale o código
+As linhas externas identificam dependências conhecidas. O fechamento da R1.7 abaixo registra
+o alcance da revisão estática e seus limites. Sem versão expressa, vale o código
 do commit indicado. Os números documentam a política, sem configurar o produto.
 
 | Caminho no repositório | Entrada | Papel | Regra ou limite |
@@ -474,3 +474,55 @@ O teste Angular cobre a separação dos pedidos e a troca de sessão.
 Sem nova autoridade, cache, adaptação de legado, fórmula ou peso comercial.
 Para reverter, restaurar o handler, o repositório e seus testes de 73bcd254.
 Isso voltaria a entregar cartões recusados ao Angular na reposição.
+
+## R1.7.18 — Auditoria de saída
+
+Base [f0788966](https://github.com/entretenimento-sexual/entretenimento/commit/f0788966b9c42beeed82fda2277dcbdae289d4ed).
+O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51115392607/job/157846468751)
+registra 17 módulos do servidor, seis do cliente e quatro entradas externas.
+Os 73 vínculos diretos fora dos testes envolvem 45 arquivos consumidores.
+Outros 48 vínculos vêm de 28 arquivos de teste. Cada par origem e destino
+conta uma vez, inclusive nas referências de tipo. Todos os 27 destinos têm
+consumidor direto fora dos testes. Estes números descrevem esta revisão.
+
+| Domínio | Autoridade e consumo verificado | Limite de interpretação |
+| --- | --- | --- |
+| Perfis | A política global alimenta métricas e registros de visualização. A compatibilidade do servidor decide a entrega nas recomendações. | O enriquecimento local ordena candidatos já recebidos. A prévia usa sua própria finalidade. Nenhum dos dois define o cursor do servidor. |
+| Fotos e vídeos | Os handlers e a anonimização importam as políticas do núcleo. Os cinco adaptadores de mídia retirados na R1.7 continuam ausentes. | Tendência e janelas em observação não autorizam exposição. |
+| Comunidades | O servidor seleciona a versão e a ordem. O adaptador de apresentação com o mesmo nome da política contextual filtra cartões ocultados e anexa a explicação. | Manter o adaptador permanente. Ele consome a fórmula e preserva a ordem dos cartões restantes. |
+| Publicações | A origem e as projeções estão descritas na R1.6.47. | A deduplicação entre mural, mídia, comunidade e autoria precisa de prova integrada na R2. |
+| Comercial | As seleções de comunidade e foto chegam aos respectivos handlers de entrega. A calibração de vídeo é consumida pela política de promoção. | Não se certificam venda, cobrança ou ativação de vídeo por este grafo. |
+| Lugares | As referências literais a regional_hot_places estão no seed e no leitor. O widget consome o leitor. | A origem produtiva da projeção continua sem comprovação no repositório. Revalidar antes de ativar a escrita. |
+
+### Leitura e entrega
+
+A fronteira de perfis tem sete importadores no cliente. São a consulta de
+usuários, os serviços de descoberta e visibilidade, o gateway de proximidade,
+a fachada e o repositório de amizades e o repositório da Descoberta.
+O teste passa a exigir revisão dessa lista quando um importador entra ou sai.
+Os quatro modos de recomendação retornaram zero incompatíveis na massa
+sintética. A hidratação histórica devolveu um incompatível previsto. Os dois
+cursores, dez verificações de bloqueio e duas recusas de gravação passaram.
+Uma leitura por UID não comprova vínculo e não deve abastecer recomendações
+sem a decisão de elegibilidade correspondente.
+
+Nas [três réplicas Chromium](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51115393239),
+a mesma lista permaneceu montada. Cada réplica registrou uma leitura inicial,
+uma no retorno após bloqueio recebido, uma interrompida e uma na nova tentativa.
+O cartão de controle voltou e o bloqueado teve zero reaparições.
+A verificação usa o contexto padrão de um navegador isolado, sem emulação
+de foco. A certificação específica de troca de abas se limita ao Chromium.
+
+### Decisão e reversão
+
+Não foi identificada segunda implementação global nos vínculos revisados.
+O teste de inventário passa a rejeitar reexportações ES diretas dos 27 destinos,
+inclusive por nomes locais importados. Não detecta fórmulas reescritas, cópias
+por atribuição, caminhos dinâmicos ou produtores externos. Revisar esses casos
+ao integrar cada evento. Nenhuma política ou adaptação foi retirada nesta etapa.
+
+Com o Quality Gate desta revisão aprovado, encerrar R1.7 para desenvolvimento
+e iniciar R2 em OBSERVE_ONLY. A pendência do WebKit permanece para lançamento.
+Para reverter a auditoria, restaurar somente as alterações desta etapa no teste
+de inventário, neste documento e no roadmap a partir de f0788966. Preservar
+as proteções de acesso e os ensaios de navegador já existentes.

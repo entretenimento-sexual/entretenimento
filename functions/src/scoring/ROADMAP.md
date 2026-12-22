@@ -97,7 +97,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Uma negativa continua válida e uma confirmação continua sujeita a revogação.
   A espera do navegador e as políticas de acesso permanecem inalteradas.
   Para reverter, restaurar o componente e seu teste de e8e6ea23.
-- [ ] R1.7.16. Certificar a revalidação de uma aba mantida aberta.
+- [x] R1.7.16. [Quality Gate de d60f33a2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51082465988)
+  aprovado para a revalidação de uma aba mantida aberta.
   Ao ocultar o documento, suspender a consulta, cancelar a página em curso e
   esvaziar os cartões. Após 100 ms visíveis, retomar a admissão da primeira
   página com a sessão vigente e bloqueios reconfirmados. A entrada visível
@@ -106,14 +107,16 @@ produtiva exige decisão explícita e evidência do consumidor real.
   O teste integrado Angular simula o evento e exige uma leitura de página
   por retorno estável. Busca e hidratações contextuais são consultas distintas.
   Para reverter, restaurar fachada, repositório e testes de 0c7f0661.
-- [ ] R1.7.16.1. No [Firefox de d60f33a2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51082465979/job/157730928285)
+- [x] R1.7.16.1. [Firefox aprovado em 72d891af](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51090406529/job/157758641244) com título em 2,04 s.
+  No [Firefox de d60f33a2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51082465979/job/157730928285)
   a aba B reconciliou o acesso, mas não chegou a consultar o perfil.
   Testar a hipótese de contenção HTTP entre três abas com long polling
   de até 5 s por resposta ociosa apenas no emulador Firestore local.
   Medir da navegação ao título em concurrency-samples.json. Preservar
   a confirmação bilateral, os limites de 15/45 s e o teste de 60 s.
   Para reverter, restaurar configuração, provider, teste e medição de d60f33a2.
-- [ ] R1.7.17. Medir com o navegador e emuladores o retorno à mesma aba
+- [x] R1.7.17. [Três réplicas Chromium de f0788966](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51115393239)
+  confirmaram com navegador e emuladores o retorno à mesma aba
   após bloqueio recebido, incluindo a contagem de chamadas, o perfil de
   controle, a ausência de reaparição e o comportamento sob falha de rede.
   Nas três réplicas Chromium, abrir um navegador com interface no Xvfb,
@@ -121,8 +124,15 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Registrar em discovery-foreground.json as leituras da primeira página,
   a interrupção seletiva da conexão e a recuperação pelo botão de nova
   tentativa. O bloqueio parte da outra conta via callable no emulador.
-  Para reverter o ensaio, restaurar o script integrado de 72d891af e
-  retirar apenas o módulo de certificação de retorno adicionado nesta etapa.
+  Para reverter, restaurar o script e o workflow de 72d891af em conjunto
+  com a retirada do driver isolado e do módulo do ensaio.
+- [x] R1.7.18. [Auditoria de saída](AUTHORITIES.md#r1718--auditoria-de-saída)
+  sobre f0788966. O aceite para desenvolvimento depende do Quality Gate
+  desta revisão. Preservar a auditoria de reexportações e dos sete leitores.
+- [ ] R2.1. Rastrear em OBSERVE_ONLY um comentário em foto de comunidade.
+  Identificar origem, chave de deduplicação, projeções e consumidores.
+  Exigir o mesmo resultado após reentrega e verificar moderação, bloqueio
+  e restauração antes de propor qualquer alteração de pesos.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -156,7 +166,7 @@ página, retentativas, tempo de recuperação e limites da fonte. Encerrar
 os ensaios que já responderam à hipótese. Abrir nova rodada apenas com
 uma lacuna observável e um critério de decisão.
 
-### R1.7 — Autoridades e saneamento • em andamento
+### R1.7 — Autoridades e saneamento • auditoria de saída na R1.7.18
 
 Completar o inventário por domínio com versão, finalidade, proprietário,
 entradas, unidades, pesos, limites, normalização, janela, produtores,
@@ -259,7 +269,9 @@ Exercitar falhas e reversão por domínio nos consumidores reais.
 
 ## SCORING-GOLD — Registro de aceite final
 
-- [ ] R1.6 e R1.7 certificadas com inventário completo e auditoria automatizada.
+- [x] R1.6 e R1.7 para desenvolvimento, com inventário e auditoria automatizada
+  no escopo da R1.7.18. O emulador confirmou 340 históricos, 207 elegíveis
+  e 233 vínculos em f0788966.
 - [ ] R2 a R4 validadas de ponta a ponta com privacidade, tempo e paginação.
 - [ ] R5 validada para cada modalidade autorizada e demais explicitamente inativas.
 - [ ] R6 e R7 demonstradas com gestão auditável, simulação, expiração e reversão.

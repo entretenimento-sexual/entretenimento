@@ -263,6 +263,82 @@ test('module scanning separates import syntax from comments', () => {
   ].join('\n')), ['./types', './policy', './service']);
 });
 
+// Only inspect direct consumers. Reuse the same resolver for aliases and
+// relative paths, including type-only forwarding and renamed local imports.
+function forwardedModules(path, source) {
+  const { statements } = ts.createSourceFile(path, source, ts.ScriptTarget.Latest);
+  const bindings = new Map();
+  const forwarded = new Set();
+  for (const node of statements) {
+    if (!ts.isImportDeclaration(node) || !node.importClause) continue;
+    const { name, namedBindings } = node.importClause;
+    const origin = node.moduleSpecifier.text;
+    if (name) bindings.set(name.text, origin);
+    if (!namedBindings) continue;
+    if (ts.isNamespaceImport(namedBindings)) bindings.set(namedBindings.name.text, origin);
+    else for (const item of namedBindings.elements) bindings.set(item.name.text, origin);
+  }
+  for (const node of statements) {
+    if (ts.isExportDeclaration(node)) {
+      if (node.moduleSpecifier) forwarded.add(node.moduleSpecifier.text);
+      else if (node.exportClause && ts.isNamedExports(node.exportClause)) {
+        for (const item of node.exportClause.elements) {
+          const origin = bindings.get((item.propertyName ?? item.name).text);
+          if (origin) forwarded.add(origin);
+        }
+      }
+    } else if (ts.isExportAssignment(node) && ts.isIdentifier(node.expression)) {
+      const origin = bindings.get(node.expression.text);
+      if (origin) forwarded.add(origin);
+    }
+  }
+  return [...forwarded];
+}
+
+function checkForwarding(policies, incoming, aliases, sourceFor) {
+  const edges = new Map([...incoming.keys()].map(path => [path, []]));
+  const owners = new Set(policies.flatMap(path => [...incoming.get(path)]));
+  for (const owner of owners) edges.set(owner, forwardedModules(owner, sourceFor(owner)));
+  const forwarded = dependencyIndex(edges, aliases);
+  for (const path of policies) {
+    assert.deepEqual([...forwarded.get(path)], [], 'Scoring re-export: ' + path);
+  }
+}
+
+test('rejects policy forwarding but permits consumers and unrelated exports', () => {
+  const policy = 'src/score.ts', owner = 'src/ui.ts';
+  const graph = new Map([[policy, new Set([owner])], [owner, new Set()]]);
+  const check = source => checkForwarding([policy], graph, { '@app/*': ['src/*'] }, () => source);
+  for (const source of [
+    "export * from './score.js';",
+    "export type { Score } from '@app/score';",
+    "import { score as local } from './score'; export { local as copy };",
+    "import * as api from './score'; export default api;",
+  ]) assert.throws(() => check(source), /Scoring re-export/);
+  check("import { score } from './score'; export const view = () => score(); export * from './ui-kit';");
+});
+
+const profileReaders = [
+  'src/app/core/services/data-handling/queries/user-discovery.query.service.ts',
+  'src/app/core/services/discovery/public-profile-discovery.service.ts',
+  'src/app/core/services/discovery/public-profile-visibility.service.ts',
+  'src/app/core/services/geolocation/nearby-profiles-query.gateway.ts',
+  'src/app/core/services/interactions/friendship/repo/facade.repo.ts',
+  'src/app/core/services/interactions/friendship/repo/friends.repo.ts',
+  'src/app/dashboard/discovery/data-access/discovery-public-profiles.repository.ts'
+];
+
+function checkProfileReaders(actual) {
+  const runtime = [...actual].filter(path => path.startsWith('src/') && !/\.(?:spec|test)\.ts$/.test(path));
+  assert.deepEqual(new Set(runtime), new Set(profileReaders), 'Review profile read purposes');
+}
+
+test('profile reader inventory rejects unreviewed additions and removals', () => {
+  assert.throws(() => checkProfileReaders([...profileReaders, 'src/new.ts']), /Review profile/);
+  assert.throws(() => checkProfileReaders(profileReaders.slice(1)), /Review profile/);
+  checkProfileReaders([...profileReaders, 'src/new.spec.ts']);
+});
+
 test('trace scoring consumers and literal regional collection references', () => {
   const config = ts.parseConfigFileTextToJson('tsconfig.json', read('tsconfig.json'));
   assert.equal(config.error, undefined);
@@ -307,6 +383,9 @@ test('trace scoring consumers and literal regional collection references', () =>
   assert.ok(uidReferences.get(boundary)?.includes('callable'), 'Missing profile callable boundary');
   assert.ok(uidReferences.get(facade)?.includes('context'), 'Review contextual hydration inventory');
   assert.ok(incoming.get(boundary)?.has(repository), 'Contextual repository must use the shared boundary');
+  checkProfileReaders(incoming.get(boundary));
+  checkForwarding(rows.map(([path]) => path), incoming, config.config.compilerOptions.paths, read);
+  console.log('[SCORING-R1.7.18] checked', rows.length, 'entries,', profileReaders.length, 'profile readers');
   checkTrendOwners(incoming);
   checkVideoOwners(incoming);
   checkEngagementOwners(incoming);
