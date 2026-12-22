@@ -381,9 +381,11 @@ viewerCompatibilityAllowed igual a true e excluem o próprio visitante.
 A decisão continua em evaluateProfileCompatibility. Preservar as regras
 atuais para dados insuficientes. Plano, promoção e afinidade não dão acesso.
 
-Na listagem paginada, usar a leitura de conta da entrada para selecionar
-candidatos em cada lote e revalidar o visitante na saída. As duas verificações
-usam assertPlatformAccountAccessData. Reaproveitar os donos já lidos.
+Manter assertInteractionAccess antes da quota. O primeiro lote com cartões
+visíveis lê o visitante após a verificação de bloqueios e valida a conta
+com assertPlatformAccountAccessData. Reutilizar essa leitura na seleção.
+Se houver mais lotes, revalidar uma vez na saída com os donos já lidos.
+Nesse caso há no máximo uma leitura adicional do visitante por chamada.
 Manter o limite de quatro vezes o tamanho da página, até 480. Uma página
 cheia continua do último cartão selecionado. Ao atingir o limite sem
 preencher a página, continuar do último registro examinado. Uma mudança de

@@ -12,6 +12,7 @@ import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { warn } from 'firebase-functions/logger';
 
 import {
+  assertInteractionAccess,
   assertPlatformAccountAccessData,
 } from '../account_lifecycle/interaction-access.policy';
 import { evaluateCanonicalOwnerLifecycle } from '../account_lifecycle/public-owner-exposure.policy';
@@ -781,11 +782,7 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       throw new HttpsError('unauthenticated', 'Usuário não autenticado.');
     }
 
-    // Reuse the authorized snapshot for every scan batch. Finalization still
-    // reads current access and preferences before returning selected cards.
-    const scanViewer = await readDiscoveryViewer(viewerUid);
-    assertPlatformAccountAccessData(scanViewer);
-    if (!scanViewer) throw new HttpsError('not-found', 'Conta não encontrada.');
+    await assertInteractionAccess(viewerUid);
 
     const nowMs = Date.now();
     const requestedUids = normalizeUidList(request.data?.uids);
@@ -877,6 +874,8 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
     const considerIntimateInterests = mode === 'all'
       && request.data?.suggestByIntimateInterests === true
       && Object.values(filters).every((value) => value === null);
+    let scanViewer: Record<string, unknown> | null = null;
+    let revalidateSelection = false;
     const selectedOwners = new Map<string, Record<string, unknown> | null>();
 
     while (
@@ -943,11 +942,19 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
         nextCursor: null, reachedEnd: true,
         fetchedAt: nowMs, scanned,
       }, viewerUid);
-      const eligible = filterDiscoveryRecommendations(
+      // Read the viewer after exposure checks. A single batch already has
+      // the final snapshot. Revalidate once if the scan goes on to read more.
+      if (scanViewer) {
+        revalidateSelection = true;
+      } else if (visibleBatch.page.items.length) {
+        scanViewer = await readDiscoveryViewer(viewerUid);
+        assertPlatformAccountAccessData(scanViewer);
+      }
+      const eligible = scanViewer ? filterDiscoveryRecommendations(
         attachViewerCompatibilityToPublicCards(
           visibleBatch.page.items, viewerUid, scanViewer, visibleBatch.owners
         ), viewerUid
-      );
+      ) : [];
       const visibleByUid = new Map(eligible.map((item) => [item['uid'], item]));
       const selected = selectVisibleDiscoveryBatch(
         candidates, visibleByUid, pageSize - items.length
@@ -964,10 +971,12 @@ export const getPublicProfilesPage = onCall<DiscoveryPageRequest>(
       }
     }
 
-    const finalizedItems = filterDiscoveryRecommendations(
-      await finalizeDiscoveryViewerCompatibility(items, viewerUid, selectedOwners),
-      viewerUid
-    );
+    const finalizedItems = revalidateSelection
+      ? filterDiscoveryRecommendations(
+        await finalizeDiscoveryViewerCompatibility(items, viewerUid, selectedOwners),
+        viewerUid
+      )
+      : items;
     const suggestionCandidates = considerIntimateInterests
       ? finalizedItems.map((item) => cleanUid(item['uid']))
       : [];
