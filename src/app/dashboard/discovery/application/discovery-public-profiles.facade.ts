@@ -819,8 +819,8 @@ export class DiscoveryPublicProfilesFacade {
 
   /**
    * Canonical first-page admission (SCORING-R1.4.15.2.16).
-   * Wait for the first confirmed owner-block snapshot: a normal load must not
-   * compete with the mandatory purge/bypass load on entry with active blocks.
+   * An empty outgoing list cannot confirm the absence of incoming blocks.
+   * On each mount or viewer change, require a fresh backend page.
    * Clear NgRx immediately on revocation; serialize persistence invalidations
    * and admit only the latest still-authorized request after they settle.
    */
@@ -850,9 +850,8 @@ export class DiscoveryPublicProfilesFacade {
         const previous = previousReady;
         previousReady = current;
         const key = this.requestKey(request);
-        const invalidate = previous?.viewerUid === request.viewerUid
-          ? !this.sameStringArray(previous.uids, current.uids)
-          : current.uids.length > 0;
+        const invalidate = previous?.viewerUid !== request.viewerUid
+          || !this.sameStringArray(previous.uids, current.uids);
         const requestChanged = this.requestKey(previous?.request ?? null) !== key;
         const refresh = current.refreshVersion !== (previous?.refreshVersion ?? 0);
         // A purge may finish while a newer snapshot is still loading. Carry

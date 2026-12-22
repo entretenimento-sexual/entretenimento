@@ -657,6 +657,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(observed.at(-1)).toEqual(['profile-1', 'profile-2']);
     expect(friendshipMock.watchBlockedUids).toHaveBeenCalledTimes(1);
 
+    expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
+    repoMock.invalidateViewerCache$.mockClear();
+    storeMock.dispatch.mockClear();
     ownBlockedUids$.next(['profile-2']);
     expect(observed.at(-1)).toEqual(['profile-1']);
     expect(storeMock.dispatch).toHaveBeenCalledWith(DiscoveryActions.clearDiscoveryFeeds());
@@ -673,7 +676,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
 
-  it('esconde cache enquanto aguarda a primeira confirmação do listener', () => {
+  it('só admite a leitura do servidor após a primeira confirmação do listener', () => {
     const delayed = new Subject<readonly string[]>();
     friendshipMock.watchBlockedUids.mockReturnValue(delayed.asObservable());
     storeMock.select.mockReturnValue(of({
@@ -697,9 +700,13 @@ describe('DiscoveryPublicProfilesFacade', () => {
     expect(states.at(-1)).toEqual({ loading: true, visible: 0 });
     expect(storeMock.dispatch).not.toHaveBeenCalled();
     delayed.next([]);
-    expect(storeMock.dispatch).toHaveBeenCalledExactlyOnceWith(
-      DiscoveryActions.loadDiscoveryFirstPage({ request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 } })
-    );
+    expect(storeMock.dispatch.mock.calls.map(([action]) => action)).toEqual([
+      DiscoveryActions.clearDiscoveryFeeds(),
+      DiscoveryActions.loadDiscoveryFirstPage({
+        request: { viewerUid: 'viewer', mode: 'all', pageSize: 24 }, bypassCache: true,
+      }),
+    ]);
+    expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
     expect(states.at(-1)).toEqual({ loading: false, visible: 1 });
     sub.unsubscribe();
   });
@@ -745,7 +752,10 @@ describe('DiscoveryPublicProfilesFacade', () => {
     );
   });
 
-  it('reapresenta perfil autorizado após invalidação assíncrona na entrada com bloqueio ativo', () => {
+  it.each([
+    { direction: 'feito', outgoing: ['blocked'] },
+    { direction: 'recebido durante a ausência', outgoing: [] },
+  ])('revalida a página anterior na entrada com bloqueio $direction', ({ outgoing }) => {
     const invalidation = new Subject<void>();
     const slices = new BehaviorSubject<DiscoveryFeedSlice>({
       ...emptyDiscoveryFeedSlice,
@@ -781,7 +791,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
     cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
       profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
     }));
-    ownBlockedUids$.next(['blocked']);
+    const confirmed = new Subject<readonly string[]>();
+    friendshipMock.watchBlockedUids.mockReturnValue(confirmed.asObservable());
     repoMock.invalidateViewerCache$.mockReturnValue(invalidation.asObservable());
 
     const effectSub = TestBed.inject(DiscoveryFeedEffects).loadFirstOrRefresh$.subscribe(action =>
@@ -791,6 +802,10 @@ describe('DiscoveryPublicProfilesFacade', () => {
     const observed: string[][] = [];
     const sub = facade.state$.subscribe(value => observed.push(value.profiles.map(card => card.uid)));
     try {
+      expect(observed.at(-1)).toEqual([]);
+      expect(state.byQuery[key]?.items).toHaveLength(2);
+      confirmed.next(outgoing);
+      expect(state.byQuery[key]).toBeUndefined();
       expect(loadPage$).not.toHaveBeenCalled();
       expect(stale.observers).toHaveLength(0);
       expect(repoMock.invalidateViewerCache$).toHaveBeenCalledExactlyOnceWith('viewer');
@@ -804,6 +819,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
       invalidation.complete();
       expect(loadPage$).toHaveBeenLastCalledWith(request, null, true);
       expect(loadPage$).toHaveBeenCalledTimes(1);
+      fresh.next({
+        items: [{ uid: 'blocked', nickname: 'Bloqueado' }],
+        nextCursor: null, reachedEnd: true, source: 'cache', fetchedAt: 1,
+      });
+      expect(observed.at(-1)).toEqual([]);
       fresh.next({
         items: [{ uid: 'control', nickname: 'Controle' }],
         nextCursor: null, reachedEnd: true, source: 'server', fetchedAt: 2,
@@ -854,7 +874,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
         .mockReturnValueOnce(ownBlockedUids$.asObservable())
         .mockReturnValueOnce(returnBlocks.asObservable());
       repoMock.invalidateViewerCache$
-        .mockReturnValueOnce(firstPurge.asObservable())
+        .mockReturnValueOnce(of(void 0))
+      .mockReturnValueOnce(firstPurge.asObservable())
         .mockReturnValueOnce(returnPurge.asObservable());
       TestBed.configureTestingModule({ providers: [
         DiscoveryFeedEffects,
@@ -934,7 +955,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         expect(mounted.observed.at(-1), 'facade must emit the authorized fixture').toEqual(['control']);
         expect(mounted.observed.every(uids => !uids.includes('blocked'))).toBe(true);
         expect(friendshipMock.watchBlockedUids).toHaveBeenCalledTimes(2);
-        expect(repoMock.invalidateViewerCache$).toHaveBeenCalledTimes(2);
+        expect(repoMock.invalidateViewerCache$).toHaveBeenCalledTimes(3);
       } finally {
         mounted?.sub.unsubscribe();
         mounted?.injector.destroy();
@@ -974,10 +995,10 @@ describe('DiscoveryPublicProfilesFacade', () => {
   it('serializa bloqueios sucessivos e admite somente a última leitura autorizada', () => {
     const first = new Subject<void>();
     const second = new Subject<void>();
-    repoMock.invalidateViewerCache$
+    TestBed.inject(DiscoveryPublicProfilesFacade);
+    repoMock.invalidateViewerCache$.mockClear()
       .mockReturnValueOnce(first.asObservable())
       .mockReturnValueOnce(second.asObservable());
-    TestBed.inject(DiscoveryPublicProfilesFacade);
     storeMock.dispatch.mockClear();
     ownBlockedUids$.next(['blocked']);
     ownBlockedUids$.next(['blocked', 'other']);

@@ -95,9 +95,10 @@ export const discoveryFeedReducer = createReducer(
     (state, { request, page, append }) => {
       const queryKey = buildDiscoveryFeedQueryKey(request);
       const current = getSlice(state, queryKey);
-      const fromCache = page.source === 'cache';
+      // A persisted page cannot attest bilateral access, even on append.
+      if (page.source !== 'server') return state;
       const previousOrders = append ? current.suggestedOrders : undefined;
-      const suggestedOrders = !fromCache && page.suggestedOrder
+      const suggestedOrders = page.suggestedOrder
         ? [...(previousOrders ?? []), page.suggestedOrder]
         : previousOrders;
 
@@ -113,11 +114,9 @@ export const discoveryFeedReducer = createReducer(
             reachedEnd: page.reachedEnd,
             loadingInitial: false,
             loadingMore: false,
-            refreshing: fromCache,
+            refreshing: false,
             error: null,
-            lastLoadedAt: fromCache
-              ? current.lastLoadedAt
-              : page.fetchedAt,
+            lastLoadedAt: page.fetchedAt,
           },
         },
       };

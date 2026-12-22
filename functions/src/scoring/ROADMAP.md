@@ -65,13 +65,20 @@ produtiva exige decisão explícita e evidência do consumidor real.
   para consultas de usuários, visibilidade de mídia, amizades e Descoberta.
 - [x] R1.7.12. [Quality Gate de b0f438ab](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51018802093)
   aprovado para a separação entre recomendações de amigos e Visitados.
-- [ ] R1.7.13. Certificar a troca de revisão com seletor atrasado, bloqueios
-  e cache. A fachada exige a mesma chave na consulta, página e confirmação
-  de bloqueios antes de enriquecer cartões. Para reverter, restaurar a
-  fachada e seu teste de b0f438ab. Bloqueios recebidos ainda dependem de
-  revalidação no servidor.
-- [ ] R1.7.14. Conferir a revalidação de cartões em cache após bloqueio
-  recebido durante a ausência do visitante.
+- [x] R1.7.13. [Quality Gate de 281b03a5](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51039277090)
+  confirmou a troca de revisão com seletor atrasado e 3.970 testes Angular.
+- [ ] R1.7.14. Confirmar a reentrada após bloqueio recebido durante a ausência.
+  A cada montagem ou troca de conta, após a confirmação dos bloqueios próprios,
+  limpar o feed NgRx e invalidar as páginas do visitante antes da leitura
+  pelo servidor. A lista própria vazia não confirma os bloqueios recebidos.
+  O reducer ignora páginas de cache, inclusive em paginação. A consulta pode
+  demorar mais a aparecer. Preservar a deduplicação e o controle de geração.
+  O ensaio usa fachada, efeito e reducer com respostas controladas. Não cobre
+  uma aba mantida aberta sem remontagem. Restaurar os dois componentes e
+  testes de 281b03a5 reabriria a possibilidade de exibir cartões desatualizados.
+- [ ] R1.7.15. Retirar leituras e gravações persistentes de páginas que o
+  reducer já ignora, após verificar consumidores e limpeza de dados antigos.
+  Preservar a invalidação de requisições e o isolamento de sessão.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

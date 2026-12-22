@@ -38,7 +38,7 @@ describe('discoveryFeedReducer', () => {
     expect(state.byQuery[queryKey]?.items).toEqual([]);
   });
 
-  it('deve exibir cache e manter revalidação ativa', () => {
+  it.each([false, true])('recusa cache sem alterar a consulta pendente, append=%s', append => {
     const loading = discoveryFeedReducer(
       initialDiscoveryFeedState,
       DiscoveryActions.loadDiscoveryFirstPage({ request })
@@ -48,7 +48,7 @@ describe('discoveryFeedReducer', () => {
       loading,
       DiscoveryActions.loadDiscoveryPageSuccess({
         request,
-        append: false,
+        append,
         page: {
           items: [firstProfile],
           nextCursor: {
@@ -62,9 +62,11 @@ describe('discoveryFeedReducer', () => {
       })
     );
 
-    expect(state.byQuery[queryKey]?.items).toEqual([firstProfile]);
-    expect(state.byQuery[queryKey]?.loadingInitial).toBe(false);
-    expect(state.byQuery[queryKey]?.refreshing).toBe(true);
+    expect(state).toBe(loading);
+    expect(state.byQuery[queryKey]?.items).toEqual([]);
+    expect(state.byQuery[queryKey]?.nextCursor).toBeNull();
+    expect(state.byQuery[queryKey]?.loadingInitial).toBe(true);
+    expect(state.byQuery[queryKey]?.refreshing).toBe(false);
     expect(state.byQuery[queryKey]?.lastLoadedAt).toBeNull();
   });
 
