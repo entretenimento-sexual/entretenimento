@@ -15,6 +15,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getAuth, connectAuthEmulator, signInWithEmailAndPassword } from 'firebase/auth';
 import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/functions';
 import { getStorage, connectStorageEmulator, ref, uploadBytes } from 'firebase/storage';
+import { certifyDiscoveryForeground } from './chat-integrated-browser-discovery-foreground.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
 import { summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
@@ -564,8 +565,8 @@ async function certifyWebKitNavigationTransport(browser) {
   return result;
 }
 
-async function newPage(name, viewport={width:1440,height:1000}, existingContext=null) {
-  const context = existingContext ?? await browser.newContext({viewport,serviceWorkers:'block'});
+async function newPage(name, viewport={width:1440,height:1000}, existingContext=null, pageBrowser=browser) {
+  const context = existingContext ?? await pageBrowser.newContext({viewport,serviceWorkers:'block'});
   if(!existingContext) {
   // Browser traffic cannot reach a cloud Firebase service or external provider.
   const isLoopback=url=>['127.0.0.1','localhost'].includes(url.hostname);
@@ -1571,6 +1572,34 @@ async function certifyDiscoveryBlockAcrossTabs() {
       console.log('Discovery return read certification '+JSON.stringify(returnReadEvidence()));
       await Promise.all(tabs.map(page=>page.context().close()));
     }
+  }
+  // Reuse the independent control as viewer. The original pair's block
+  // does not involve this identity. Both must be visible before the test.
+  if(browserEngine==='chromium'&&!browserChannel&&!cssCandidate){
+    const name='discovery-foreground';
+    currentPhase=name;
+    await certifyDiscoveryForeground({
+      browserType, until, firstPage:isDiscoveryFirstPage, targetUid:target, controlUid:viewer,
+      openPage:instance=>newPage(name,undefined,null,instance),
+      login:async page=>{
+        await page.goto(BASE+'/login?redirectTo='+encodeURIComponent('/dashboard/explorar'));
+        await loginFromCurrentPage(page,control);
+      },
+      card:(page,kind)=>card(page,kind==='target'?target:viewer),
+      block:async()=>{
+        await signInWithEmailAndPassword(auth,email(target),password);
+        const result=(await httpsCallable(functions,'blockUser')({targetUid:control})).data;
+        assert.equal(result.status,'blocked');
+        assert.equal(result.changed,true);
+        assert.equal((await db.doc('users/'+control+'/blocks/'+target).get()).exists,false);
+      },
+      drain:()=>reconcilePendingTransportEvidence(row=>row.context===name,15000),
+      record:evidence=>{
+        console.log('Discovery foreground evidence '+JSON.stringify(evidence));
+        writeFileSync(resolve(out,'discovery-foreground.json'),JSON.stringify(evidence,null,2));
+      },
+    });
+    pass('Discovery confirms incoming block and recovers on the same mounted tab');
   }
 }
 

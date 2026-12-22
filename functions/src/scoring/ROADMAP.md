@@ -116,6 +116,13 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [ ] R1.7.17. Medir com o navegador e emuladores o retorno à mesma aba
   após bloqueio recebido, incluindo a contagem de chamadas, o perfil de
   controle, a ausência de reaparição e o comportamento sob falha de rede.
+  Nas três réplicas Chromium, abrir um navegador com interface no Xvfb,
+  alternar abas reais e comprovar que o mesmo componente permanece montado.
+  Registrar em discovery-foreground.json as leituras da primeira página,
+  a interrupção seletiva da conexão e a recuperação pelo botão de nova
+  tentativa. O bloqueio parte da outra conta via callable no emulador.
+  Para reverter o ensaio, restaurar o script integrado de 72d891af e
+  retirar apenas o módulo de certificação de retorno adicionado nesta etapa.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
