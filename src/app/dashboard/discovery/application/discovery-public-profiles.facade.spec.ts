@@ -128,7 +128,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     ownBlockedUids$.next([]);
     visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
-    repoMock.invalidateViewerCache$.mockReturnValue(of(void 0));
+    repoMock.invalidateViewerCache$.mockReset().mockReturnValue(of(void 0));
     repoMock.readContextualFriends$.mockReturnValue(of([]));
     repoMock.readContextualProfiles$.mockReturnValue(of([]));
     storeMock.select.mockReturnValue(of(emptyDiscoveryFeedSlice));
@@ -937,8 +937,10 @@ describe('DiscoveryPublicProfilesFacade', () => {
         .mockReturnValueOnce(returnBlocks.asObservable());
       repoMock.invalidateViewerCache$
         .mockReturnValueOnce(of(void 0))
-        .mockReturnValueOnce(firstPurge.asObservable())
-        .mockReturnValueOnce(returnPurge.asObservable());
+        .mockReturnValueOnce(firstPurge.asObservable());
+      if (arrival !== 'foreground') {
+        repoMock.invalidateViewerCache$.mockReturnValueOnce(returnPurge.asObservable());
+      }
       TestBed.configureTestingModule({ providers: [
         DiscoveryFeedEffects,
         { provide: Actions, useValue: new Actions(actions) },
