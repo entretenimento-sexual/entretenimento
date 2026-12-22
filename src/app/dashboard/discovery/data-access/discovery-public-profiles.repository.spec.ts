@@ -98,13 +98,33 @@ describe('DiscoveryPublicProfilesRepository / sessão e paginação pelo servido
     repository.searchByNickname$('user-a', ' Ana ').subscribe(items => output.push(items.map(item => item.uid)));
     expect(backend.read$).toHaveBeenCalledWith({
       mode: 'all', pageSize: 24, filters: { nicknamePrefix: 'ana' },
-    });
+    }, undefined, undefined);
     expect(output).toEqual([['other']]);
     expect(cache.get).not.toHaveBeenCalled();
     expect(cache.set).not.toHaveBeenCalled();
     uid.next('user-b');
     repository.searchByNickname$('user-a', 'Ana').subscribe();
     expect(backend.read$).toHaveBeenCalledTimes(1);
+  });
+
+  it('não compartilha busca anterior à invalidação com a aba reativada', () => {
+    const pending = new Subject<any>();
+    const backend = { read$: vi.fn().mockReturnValueOnce(pending).mockReturnValue(of({ items: [] })) };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryPublicProfilesRepository,
+      { provide: AccessControlService, useValue: { authUid$: of('user-a') } },
+      { provide: CacheService, useValue: { deleteByPrefix$: () => of(void 0) } },
+      { provide: PublicProfileReadBoundaryService, useValue: backend },
+    ] });
+    const repository = TestBed.inject(DiscoveryPublicProfilesRepository);
+    const results: unknown[] = [];
+    const lookup = repository.searchByNickname$('user-a', 'Ana');
+    lookup.subscribe(items => results.push(items));
+    repository.invalidateViewerCache$('user-a').subscribe();
+    expect(pending.observed).toBe(false);
+    lookup.subscribe(items => results.push(items));
+    expect(backend.read$.mock.calls.map(args => args[2])).toEqual([undefined, 1]);
+    expect(results).toEqual([[]]);
   });
 
   it.each([null, { uid: 'last', updatedAtMs: 1700000000000 }])(

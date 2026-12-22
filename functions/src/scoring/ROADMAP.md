@@ -89,7 +89,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
   v6 e a expiração ou limpeza de todas as páginas antigas. A chave de
   consulta, a deduplicação de requisições e o histórico seguem independentes.
   Reverter o conjunto da R1.7.15 para 8008403d restauraria a persistência.
-- [ ] R1.7.15.1. Certificar o perfil visitado em três abas no Firefox.
+- [x] R1.7.15.1. [Firefox em três abas aprovado em 0c7f0661](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51070574808/job/157689808376).
   [Duas execuções](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51061068315)
   excederam 60 segundos aguardando o título. Na ausência de uma primeira
   decisão de visibilidade, substituir a assinatura uma vez após 15 segundos.
@@ -97,9 +97,18 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Uma negativa continua válida e uma confirmação continua sujeita a revogação.
   A espera do navegador e as políticas de acesso permanecem inalteradas.
   Para reverter, restaurar o componente e seu teste de e8e6ea23.
-- [ ] R1.7.16. Verificar a revalidação ao voltar a uma aba que permaneceu
-  montada durante um bloqueio recebido. Medir chamadas por retorno e impedir
-  duplicação com a primeira carga, troca de sessão e atualização manual.
+- [ ] R1.7.16. Certificar a revalidação de uma aba mantida aberta.
+  Ao ocultar o documento, suspender a consulta, cancelar a página em curso e
+  esvaziar os cartões. Após 100 ms visíveis, retomar a admissão da primeira
+  página com a sessão vigente e bloqueios reconfirmados. A entrada visível
+  inicial continua imediata. Uma busca ativa preserva o termo na mesma sessão
+  e usa a geração atual para rejeitar respostas antigas. Não há polling.
+  O teste integrado Angular simula o evento e exige uma leitura de página
+  por retorno estável. Busca e hidratações contextuais são consultas distintas.
+  Para reverter, restaurar fachada, repositório e testes de 0c7f0661.
+- [ ] R1.7.17. Medir com o navegador e emuladores o retorno à mesma aba
+  após bloqueio recebido, incluindo a contagem de chamadas, o perfil de
+  controle, a ausência de reaparição e o comportamento sob falha de rede.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

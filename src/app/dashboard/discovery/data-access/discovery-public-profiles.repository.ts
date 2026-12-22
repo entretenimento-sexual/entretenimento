@@ -92,6 +92,7 @@ export class DiscoveryPublicProfilesRepository {
 
   /** Explicit nickname search is never persisted or mixed with recommendation pages. */
   searchByNickname$(viewerUid: string, nickname: string): Observable<readonly PublicProfileCard[]> {
+    const prefix = buildDiscoveryViewerCachePrefix(viewerUid);
     const nicknamePrefix = nickname.trim().toLocaleLowerCase('pt-BR');
     if (nicknamePrefix.length < 2 || nicknamePrefix.length > 80) return of([]);
 
@@ -102,7 +103,8 @@ export class DiscoveryPublicProfilesRepository {
         mode: 'all',
         pageSize: 24,
         filters: { nicknamePrefix },
-      }).pipe(
+      }, undefined, this.readGenerations.get(prefix)).pipe(
+        takeUntil(this.invalidatedViewerPrefixes$.pipe(filter(value => value === prefix))),
         map((payload) => (payload.items ?? [])
           .map((raw) => mapPublicProfileCard(raw))
           .filter((card): card is PublicProfileCard => card !== null && card.uid !== viewerUid)),

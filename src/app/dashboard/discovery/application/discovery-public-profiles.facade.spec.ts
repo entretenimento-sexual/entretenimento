@@ -196,6 +196,66 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
 
+  it('adia a entrada oculta e usa só a conta vigente no retorno', () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');
+    const uid = new BehaviorSubject<string | null>('viewer');
+    TestBed.overrideProvider(AccessControlService, {
+      useValue: { authUid$: uid.asObservable(), canRunApp$: of(true) },
+    });
+    try {
+      const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+      const loads = () => storeMock.dispatch.mock.calls.map(([action]) => action)
+        .filter(action => action.type === DiscoveryActions.loadDiscoveryFirstPage.type);
+      uid.next('new-viewer');
+      currentUser$.next({ ...viewer, uid: 'new-viewer', discoveryPreferencesUpdatedAt: 321 });
+      expect(friendshipMock.watchBlockedUids).not.toHaveBeenCalled();
+      expect(loads()).toEqual([]);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      facade.refresh();
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(100);
+      expect(loads()).toEqual([DiscoveryActions.loadDiscoveryFirstPage({
+        request: { viewerUid: 'new-viewer', mode: 'all', pageSize: 24, preferencesRevision: 321 },
+      })]);
+      expect(friendshipMock.watchBlockedUids).toHaveBeenCalledExactlyOnceWith('new-viewer');
+    } finally {
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it('limpa o resultado oculto e revalida o mesmo apelido ao retornar', () => {
+    vi.useFakeTimers();
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const oldRead = new Subject<any[]>();
+    repoMock.searchByNickname$.mockReturnValueOnce(oldRead).mockReturnValueOnce(of([]));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const results: string[][] = [];
+    const sub = facade.searchState$.subscribe(state => results.push(state.profiles.map(card => card.uid)));
+    try {
+      facade.setSearchTerm('Ana');
+      vi.advanceTimersByTime(400);
+      oldRead.next([{ uid: 'old', nickname: 'Ana' }]);
+      expect(results.at(-1)).toEqual(['old']);
+      visibility.mockReturnValue('hidden');
+      document.dispatchEvent(new Event('visibilitychange'));
+      expect(results.at(-1)).toEqual([]);
+      expect(oldRead.observed).toBe(false);
+      visibility.mockReturnValue('visible');
+      document.dispatchEvent(new Event('visibilitychange'));
+      vi.advanceTimersByTime(500);
+      expect(repoMock.searchByNickname$).toHaveBeenCalledTimes(2);
+      expect(repoMock.searchByNickname$).toHaveBeenLastCalledWith('viewer', 'ana');
+      expect(results.at(-1)).toEqual([]);
+    } finally {
+      sub.unsubscribe();
+      visibility.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('pesquisa apenas com termo suficiente e descarta resultados anteriores imediatamente', () => {
     vi.useFakeTimers();
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
@@ -844,7 +904,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   // SCORING-R1.4.15.2.12: exercise the page-scoped lifetime with a shared
   // reducer/effect and real enrichment. HTTP and block delivery are controlled
   // independently; no browser timing, new listener, or production hook.
-  it.each(['before-block-snapshot', 'after-block-snapshot'] as const)(
+  it.each(['before-block-snapshot', 'after-block-snapshot', 'foreground'] as const)(
     'preserva perfil autorizado ao remontar a descoberta: %s', (arrival) => {
       const firstPurge = new Subject<void>();
       const returnPurge = new Subject<void>();
@@ -877,7 +937,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         .mockReturnValueOnce(returnBlocks.asObservable());
       repoMock.invalidateViewerCache$
         .mockReturnValueOnce(of(void 0))
-      .mockReturnValueOnce(firstPurge.asObservable())
+        .mockReturnValueOnce(firstPurge.asObservable())
         .mockReturnValueOnce(returnPurge.asObservable());
       TestBed.configureTestingModule({ providers: [
         DiscoveryFeedEffects,
@@ -918,6 +978,38 @@ describe('DiscoveryPublicProfilesFacade', () => {
         expect(loadPage$).toHaveBeenCalledTimes(1);
         reads[0].next(page([blocked, control], 1));
         expect(mounted.observed.at(-1)).toEqual(expect.arrayContaining(['blocked', 'control']));
+        if (arrival === 'foreground') {
+          vi.useFakeTimers();
+          const visibility = vi.spyOn(document, 'visibilityState', 'get');
+          try {
+            visibility.mockReturnValue('hidden');
+            document.dispatchEvent(new Event('visibilitychange'));
+            expect(mounted.observed.at(-1)).toEqual([]);
+            expect(reads[0].observed).toBe(false);
+            expect(ownBlockedUids$.observed).toBe(false);
+            mounted.observed.length = 0;
+            reads[0].next(page([blocked], 2));
+            visibility.mockReturnValue('visible');
+            document.dispatchEvent(new Event('visibilitychange'));
+            document.dispatchEvent(new Event('visibilitychange'));
+            vi.advanceTimersByTime(100);
+            expect(loadPage$).toHaveBeenCalledTimes(1);
+            // An incoming block never appears in the viewer's own list.
+            returnBlocks.next([]);
+            firstPurge.next();
+            firstPurge.complete();
+            expect(loadPage$).toHaveBeenCalledTimes(2);
+            expect(mounted.observed.at(-1)).toEqual([]);
+            reads[1].next(page([control], 3));
+            expect(mounted.observed.at(-1)).toEqual(['control']);
+            expect(mounted.observed.every(uids => !uids.includes('blocked'))).toBe(true);
+            expect(friendshipMock.watchBlockedUids).toHaveBeenCalledTimes(2);
+          } finally {
+            visibility.mockRestore();
+            vi.useRealTimers();
+          }
+          return;
+        }
         ownBlockedUids$.next(['blocked']);
         firstPurge.next();
         firstPurge.complete();

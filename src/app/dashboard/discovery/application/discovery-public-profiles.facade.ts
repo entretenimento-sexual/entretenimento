@@ -1,7 +1,8 @@
+import { DOCUMENT } from '@angular/common';
 import { DestroyRef, Injectable, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Store } from '@ngrx/store';
-import { BehaviorSubject, Observable, Subject, combineLatest, of, timer } from 'rxjs';
+import { BehaviorSubject, Observable, Subject, combineLatest, fromEvent, of, timer } from 'rxjs';
 import {
   catchError,
   concatMap,
@@ -159,7 +160,7 @@ export class DiscoveryPublicProfilesFacade {
   /**
    * Cada revisão salva recarrega a decisão de compatibilidade do servidor.
    */
-  private readonly request$: Observable<DiscoveryFeedRequest | null> = combineLatest([
+  private readonly sessionRequest$: Observable<DiscoveryFeedRequest | null> = combineLatest([
     this.accessControl.authUid$,
     this.accessControl.canRunApp$,
     this.currentUserStore.user$,
@@ -178,6 +179,24 @@ export class DiscoveryPublicProfilesFacade {
         }
         : null;
     }),
+    distinctUntilChanged((a, b) => this.requestKey(a) === this.requestKey(b)),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+
+  private readonly document = inject(DOCUMENT);
+  // Suspend immediately. Only resume after a short stable foreground interval
+  // so a burst of visibility events and manual refresh share one admission.
+  private readonly visible$ = fromEvent(this.document, 'visibilitychange').pipe(
+    startWith(null),
+    map(() => this.document.visibilityState !== 'hidden'),
+    distinctUntilChanged(),
+    switchMap((visible, index) => visible && index > 0
+      ? timer(100).pipe(map(() => true))
+      : of(visible))
+  );
+
+  private readonly request$ = combineLatest([this.sessionRequest$, this.visible$]).pipe(
+    map(([request, visible]) => visible ? request : null),
     distinctUntilChanged((a, b) => this.requestKey(a) === this.requestKey(b)),
     shareReplay({ bufferSize: 1, refCount: true })
   );
@@ -254,7 +273,9 @@ export class DiscoveryPublicProfilesFacade {
    * the term; a new request/session starts empty. Never reuse recommendation
    * cache or expose old results during a new lookup or block revalidation.
    */
-  readonly searchState$: Observable<DiscoveryNicknameSearchState> = this.request$.pipe(
+  // Keep the term within this session. The inactive block snapshot clears
+  // results and cancels the previous lookup until visibility is confirmed.
+  readonly searchState$: Observable<DiscoveryNicknameSearchState> = this.sessionRequest$.pipe(
     switchMap((request) => !request
       ? of(nicknameSearchState('', 'idle'))
       : this.searchTermSubject.pipe(
@@ -763,7 +784,7 @@ export class DiscoveryPublicProfilesFacade {
 
   constructor() {
     this.observeOwnBlockChanges();
-    combineLatest([this.request$, this.contextualFilter$, this.exploreModeSubject, this.visitHistory.snapshot$]).pipe(
+    combineLatest([this.sessionRequest$, this.contextualFilter$, this.exploreModeSubject, this.visitHistory.snapshot$]).pipe(
       map(([request, selection, exploring, snapshot]) => selection === 'visited' && !exploring &&
         request && snapshot.viewerUid === request.viewerUid && snapshot.persistent
         ? JSON.stringify([request.viewerUid, snapshot.sessionVersion ?? 0]) : null),
@@ -820,7 +841,7 @@ export class DiscoveryPublicProfilesFacade {
   /**
    * Canonical first-page admission (SCORING-R1.4.15.2.16).
    * An empty outgoing list cannot confirm the absence of incoming blocks.
-   * On each mount or viewer change, require a fresh backend page.
+   * On mount, foreground return or viewer change, require a fresh backend page.
    * Clear NgRx immediately on revocation; serialize persistence invalidations
    * and admit only the latest still-authorized request after they settle.
    */
