@@ -184,7 +184,7 @@ export class DiscoveryPublicProfilesFacade {
 
   // combineLatest can retain the previous slice while the next selector
   // starts. Keep its origin alongside the data, including cache emissions.
-  private readonly currentFeedSlice$: Observable<{
+  private readonly feedSlice$: Observable<{
     key: string;
     slice: DiscoveryFeedSlice;
   }> = this.request$.pipe(
@@ -193,7 +193,11 @@ export class DiscoveryPublicProfilesFacade {
       return request
         ? this.store.select(selectDiscoveryFeedSlice(key)).pipe(map(slice => ({ key, slice })))
         : of({ key, slice: emptyDiscoveryFeedSlice });
-    }),
+    })
+  );
+
+  // Share one authorized selector and its revision across all card consumers.
+  private readonly currentFeedSlice$ = this.feedSlice$.pipe(
     shareReplay({ bufferSize: 1, refCount: true })
   );
 

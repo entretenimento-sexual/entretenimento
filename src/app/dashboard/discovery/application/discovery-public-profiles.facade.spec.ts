@@ -30,6 +30,7 @@ import {
 import { DiscoveryCardEnrichmentService, type DiscoveryCardEnrichmentResult } from './discovery-card-enrichment.service';
 import { DiscoveryPublicProfilesFacade } from './discovery-public-profiles.facade';
 import { DistanceCalculationService } from 'src/app/core/services/geolocation/distance-calculation.service';
+import { mapPublicProfileCard } from '../data-access/public-profile-card.mapper';
 import { DiscoveryPublicProfilesRepository } from '../data-access/discovery-public-profiles.repository';
 import * as DiscoveryActions from 'src/app/store/actions/actions.discovery/discovery-feed.actions';
 
@@ -587,8 +588,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
   it('não reapresenta a página anterior enquanto aguarda o seletor da nova revisão', () => {
-    const previous = new BehaviorSubject<any>({
-      ...emptyDiscoveryFeedSlice, items: [{ uid: 'old', nickname: 'Anterior' }],
+    const oldCard = mapPublicProfileCard({ uid: 'old', nickname: 'Anterior' });
+    const newCard = mapPublicProfileCard({ uid: 'new', nickname: 'Atual' });
+    if (!oldCard || !newCard) throw new Error('Cartões de teste inválidos');
+    const previous = new BehaviorSubject<DiscoveryFeedSlice>({
+      ...emptyDiscoveryFeedSlice, items: [oldCard],
     });
     const next = new Subject<DiscoveryFeedSlice>();
     storeMock.select.mockReturnValue(previous.asObservable());
@@ -609,6 +613,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
       }));
       next.next(emptyDiscoveryFeedSlice);
       expect(enrich).toHaveBeenLastCalledWith(expect.objectContaining({ profiles: [] }));
+      next.next({ ...emptyDiscoveryFeedSlice, items: [newCard] });
+      previous.next(previous.value);
+      expect(enrich).toHaveBeenLastCalledWith(expect.objectContaining({
+        profiles: [expect.objectContaining({ uid: 'new' })],
+      }));
     } finally { sub.unsubscribe(); }
   });
 
