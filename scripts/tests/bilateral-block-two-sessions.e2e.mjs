@@ -700,14 +700,23 @@ try {
     const target = candidates.get('women');
     const control = candidates.get('men');
     const prefix = 'audit' + id;
-    const updatedAt = new Date(Date.now() + 60_000);
     const location = { latitude: -22.9, longitude: -43.2, geohash: '75cm8' };
-    // Same timestamp, descending UID: women precedes men. Exercise the real tie-breaker.
-    await Promise.all([target, control].map((uid, index) =>
-      db.doc('public_profiles/' + uid).update({
-        ...location, nickname: prefix + index, nicknameNormalized: prefix + index,
-        compatibilityReady: true, updatedAt,
-      })));
+    const pair = [target, control];
+    const projections = pair.map(uid => db.doc('public_profiles/' + uid));
+    // Let the normal owner trigger publish location and readiness before pinning the tie.
+    // A pending sync would overwrite manually injected fields with the owner's values.
+    await Promise.all(pair.map((uid, index) => db.doc('users/' + uid).update({
+      latitude: location.latitude, longitude: location.longitude,
+      nickname: prefix + index, nicknameNormalized: prefix + index,
+      orientation: 'bissexual', showOrientationPublicly: true,
+    })));
+    await until('delivery projections', async () => {
+      const snapshots = await db.getAll(...projections);
+      return snapshots.map(row => ({
+        ready: row.get('compatibilityReady') === true,
+        located: row.get('geohash') === location.geohash,
+      }));
+    }, rows => rows.every(row => row.ready && row.located));
     await saveProfileType(audit, expectedUid, 'women');
     const prior = (await readPage({ uids: [target] })).data.items[0];
     assert.equal(prior?.viewerCompatibilityAllowed, true);
@@ -716,6 +725,13 @@ try {
     await saveProfileType(audit, expectedUid, 'men');
     const saved = (await history({ expectedUid })).data.history;
     assert.deepEqual(saved.entries.map(entry => entry.targetUid), [target]);
+    // Both records share the same millisecond. Descending UID puts women before men.
+    const updatedAt = new Date(Date.now() + 60_000);
+    const tie = db.batch();
+    projections.forEach((ref, index) => tie.update(ref, {
+      nickname: prefix + index, nicknameNormalized: prefix + index, updatedAt,
+    }));
+    await tie.commit();
     const requests = {
       all: { mode: 'all' },
       compatible: { mode: 'compatible' },
