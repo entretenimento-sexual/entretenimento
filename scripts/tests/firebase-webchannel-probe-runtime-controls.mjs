@@ -11,7 +11,7 @@ assert.equal(process.env.GITHUB_ACTIONS,'true');
 const runner=resolve(process.env.CHAT_BROWSER_PLAYWRIGHT);
 const require=createRequire(runner);
 const packageVersion=require('./package.json').version;
-assert.ok(['1.56.1','1.65.1'].includes(packageVersion));
+assert.ok(['1.56.1','1.65.1','1.66.1'].includes(packageVersion));
 assert.equal(packageVersion,process.env.WEBKIT_COMPARISON_VERSION);
 const {webkit}=await import(pathToFileURL(runner).href);
 const directory=resolve('artifacts/firebase-webchannel-probe');
