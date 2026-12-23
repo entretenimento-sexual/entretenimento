@@ -487,6 +487,45 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('aguarda prazo e conectividade antes de retomar watcher em drenagem', async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const failure = Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 },
+    });
+    callable.mockRejectedValueOnce(failure);
+    callable.mockResolvedValue({ data: { items: [] } });
+    const next = vi.fn();
+    const error = vi.fn();
+    const sub = repo.watchInboundRequests('bob').subscribe({ next, error });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      online$.next(false);
+      clock.mockReturnValue(600);
+      await vi.advanceTimersByTimeAsync(500);
+      online$.next(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      online$.next(false);
+      clock.mockReturnValue(1100);
+      await vi.advanceTimersByTimeAsync(500);
+      expect(callable).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+      online$.next(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(2);
+      expect(next).toHaveBeenCalledTimes(1);
+      expect(next).toHaveBeenCalledWith([]);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      sub.unsubscribe();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('retoma watcher ativo somente após prazo de drenagem informado', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
