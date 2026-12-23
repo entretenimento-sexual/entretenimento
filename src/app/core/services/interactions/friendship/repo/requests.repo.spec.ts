@@ -437,6 +437,31 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('bloqueia novas admissões nas duas direções até o prazo de drenagem', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const admission = vi.spyOn(repo.admission, 'wait$');
+    const failure = Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 },
+    });
+    try {
+      callable.mockRejectedValueOnce(failure);
+      await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'inbound', 0, 'explicit'))).rejects.toBe(failure);
+      clock.mockReturnValue(1099);
+      await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'))).rejects.toBe(failure);
+      expect(admission).toHaveBeenCalledTimes(1);
+      expect(callable).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(1100);
+      callable.mockResolvedValueOnce({ data: { items: [] } });
+      await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'))).resolves.toEqual([]);
+      expect(admission).toHaveBeenCalledTimes(2);
+      expect(callable).toHaveBeenCalledTimes(2);
+    } finally {
+      clock.mockRestore();
+      admission.mockRestore();
+    }
+  });
+
   it('libera leitura quando admissão termina sem emitir e permite nova leitura', async () => {
     const admission = vi.spyOn(repo.admission, 'wait$');
     try {

@@ -96,6 +96,17 @@ export class RequestsRepo extends FirestoreRepoBase {
   // A backend version rejection applies to this loaded build, not an account.
   private admissionUpgradeError: { code: string; details: { reason: string } } | undefined;
   private readonly admissionUpgrade$ = new Subject<never>();
+  // Shared by directions and sessions of this loaded build; never grants server access.
+  private admissionDrain: { until: number; error: unknown } | undefined;
+
+  private activeAdmissionDrain() {
+    const drain = this.admissionDrain;
+    if (drain && performance.now() >= drain.until) {
+      this.admissionDrain = undefined;
+      return undefined;
+    }
+    return drain;
+  }
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
   private nextEpoch = 0;
@@ -321,6 +332,8 @@ export class RequestsRepo extends FirestoreRepoBase {
       const isCurrent = () => this.session.currentAuthUser === user &&
         this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot;
       if (this.admissionUpgradeError) return throwError(() => this.admissionUpgradeError);
+      const drain = this.activeAdmissionDrain();
+      if (drain) return throwError(() => drain.error);
       const operation = ++this.nextAdmissionOperation;
       let terminal = false;
       let lease: PendingReadLease | undefined;
@@ -344,6 +357,8 @@ export class RequestsRepo extends FirestoreRepoBase {
         switchMap(() => defer(() => {
           if (!isCurrent()) return EMPTY;
           if (this.admissionUpgradeError) return throwError(() => this.admissionUpgradeError);
+          const drain = this.activeAdmissionDrain();
+          if (drain) return throwError(() => drain.error);
           markStarted();
           terminal = true;
           this.traceAdmission(operation, direction, 'transport-started');
@@ -354,7 +369,17 @@ export class RequestsRepo extends FirestoreRepoBase {
             lease?.settleSuccess();
             return response;
           }, (error: unknown) => {
-            const candidate = error as { code?: string; details?: { reason?: string } } | null;
+            const candidate = error as { code?: string; details?: { reason?: string; retryAfterMs?: unknown } } | null;
+            if (candidate?.code === 'functions/unavailable' &&
+                candidate.details?.reason === 'pending-read-admission-draining') {
+              const delay = candidate.details.retryAfterMs;
+              // Unknown duration must not trigger automatic probing in this build.
+              const until = typeof delay === 'number' && Number.isSafeInteger(delay) && delay > 0 && delay <= 735_000
+                ? performance.now() + delay : Infinity;
+              if (!this.admissionDrain || until > this.admissionDrain.until) {
+                this.admissionDrain = { until, error };
+              }
+            }
             if (candidate?.code === 'functions/failed-precondition' &&
                 candidate.details?.reason === 'pending-read-admission-upgrade-required') {
               // Record even if the original consumer has already unsubscribed.
