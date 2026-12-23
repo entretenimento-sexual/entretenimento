@@ -1527,7 +1527,40 @@ async function certifyDiscoveryBlockAcrossTabs() {
       await card(page,control).waitFor({state:'visible'});
       assert.equal(mountedDocumentNumbers.get(page),documents[i],'Block must not reload observer document');
       currentPhase=label+': return observer '+i;
-      await enterMountedRoute(page,card(page,control),'/perfil/'+control);
+      try {
+        await enterMountedRoute(page,card(page,control),'/perfil/'+control);
+      } catch (error) {
+        // Diagnostic only: preserve the original navigation failure and strict gate.
+        try {
+          const state=await page.evaluate(()=>{
+            const observation=window.__discoveryBlockCertification;
+            return {
+              pathname:location.pathname,
+              readyState:document.readyState,
+              online:navigator.onLine,
+              discoveryMarker:observation?.marker??null,
+              removed:observation?.removed??null,
+              reappearances:observation?.reappearances??null
+            };
+          });
+          const evidence={
+            phase:currentPhase,
+            observer:i,
+            expectedPath:'/perfil/'+control,
+            actualPath:new URL(page.url()).pathname,
+            expectedDocument:documents[i],
+            actualDocument:mountedDocumentNumbers.get(page),
+            controlCardCount:await card(page,control).count(),
+            controlCardHref:await card(page,control).first().getAttribute('href',{timeout:1000}).catch(()=>null),
+            state
+          };
+          console.log('Discovery observer navigation failure '+JSON.stringify(evidence));
+          writeFileSync(resolve(out,'discovery-observer-'+i+'-navigation-failure.json'),JSON.stringify(evidence,null,2));
+        } catch (diagnosticError) {
+          console.log('Discovery observer navigation evidence unavailable: '+diagnosticError.name);
+        }
+        throw error;
+      }
       await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
       returnReads.set(page,new Map());
       await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
