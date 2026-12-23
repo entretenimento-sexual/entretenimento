@@ -437,6 +437,50 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('cancela admissão concorrente durante drenagem e permite leitura após o prazo', async () => {
+    vi.useFakeTimers();
+    const admission = vi.spyOn(repo.admission, 'wait$');
+    const cancelled = vi.fn();
+    const subscriptions: { unsubscribe(): void }[] = [];
+    try {
+      let reject!: (error: unknown) => void;
+      callable.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+      const errors = vi.fn();
+      subscriptions.push(repo.loadPendingRequests$('bob', 'inbound', 0, 'explicit').subscribe({ error: errors }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      admission.mockReturnValueOnce(new Observable<void>(() => cancelled));
+      subscriptions.push(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit').subscribe({ error: errors }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(admission).toHaveBeenCalledTimes(2);
+      const failure = Object.assign(new Error('draining'), {
+        code: 'functions/unavailable',
+        details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 },
+      });
+      reject(failure);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls).toEqual([[failure], [failure]]);
+      expect(callable).toHaveBeenCalledTimes(1);
+      await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'))).rejects.toBe(failure);
+      expect(admission).toHaveBeenCalledTimes(2);
+      const clock = vi.spyOn(performance, 'now').mockReturnValue(repo.admissionDrain.until);
+      try {
+        callable.mockResolvedValueOnce({ data: { items: [] } });
+        const resumed = firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'));
+        await vi.advanceTimersByTimeAsync(0);
+        await expect(resumed).resolves.toEqual([]);
+        expect(callable).toHaveBeenCalledTimes(2);
+      } finally {
+        clock.mockRestore();
+      }
+    } finally {
+      subscriptions.forEach(sub => sub.unsubscribe());
+      admission.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('bloqueia novas admissões nas duas direções até o prazo de drenagem', async () => {
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
     const admission = vi.spyOn(repo.admission, 'wait$');

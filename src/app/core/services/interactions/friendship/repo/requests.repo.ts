@@ -98,6 +98,7 @@ export class RequestsRepo extends FirestoreRepoBase {
   private readonly admissionUpgrade$ = new Subject<never>();
   // Shared by directions and sessions of this loaded build; never grants server access.
   private admissionDrain: { until: number; error: unknown } | undefined;
+  private readonly admissionDrain$ = new Subject<unknown>();
 
   private activeAdmissionDrain() {
     const drain = this.admissionDrain;
@@ -345,6 +346,7 @@ export class RequestsRepo extends FirestoreRepoBase {
       }, decision => this.traceAdmissionDecision(operation, direction, decision), reservation => { lease = reservation; },
       evidence => this.traceAdmissionLedger(operation, direction, evidence))).pipe(
         takeUntil(this.admissionUpgrade$),
+        takeUntil(this.admissionDrain$.pipe(switchMap(error => throwError(() => error)))),
         take(1),
         tap({
           next: () => this.traceAdmission(operation, direction, 'admitted'),
@@ -379,6 +381,8 @@ export class RequestsRepo extends FirestoreRepoBase {
               if (!this.admissionDrain || until > this.admissionDrain.until) {
                 this.admissionDrain = { until, error };
               }
+              // Cancel only queued admission; the subject remains reusable after the deadline.
+              this.admissionDrain$.next(this.admissionDrain.error);
             }
             if (candidate?.code === 'functions/failed-precondition' &&
                 candidate.details?.reason === 'pending-read-admission-upgrade-required') {
