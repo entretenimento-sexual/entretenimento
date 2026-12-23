@@ -44,7 +44,7 @@ describe('ApplicationErrorService', () => {
     service = TestBed.inject(ApplicationErrorService);
   });
 
-  it('não oferece retry genérico durante a drenagem operacional', () => {
+  it('preserva recuperabilidade operacional e apresentação silenciosa online e offline', () => {
     const options = { feature: 'friendship', operation: 'read', fallbackMessage: 'Falha.' };
     for (const connected of [true, false]) {
       online = connected;
@@ -52,7 +52,7 @@ describe('ApplicationErrorService', () => {
         code: 'functions/unavailable',
         details: { reason: 'pending-read-admission-draining', retryAfterMs: 735000 },
       }, options);
-      expect(descriptor.retryable).toBe(false);
+      expect(descriptor.retryable).toBe(true);
       expect(descriptor.presentation.surface).toBe('none');
     }
   });

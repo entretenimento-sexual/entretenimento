@@ -22,7 +22,6 @@ import { Injectable, Injector, inject } from '@angular/core';
 import type { Observable } from 'rxjs';
 
 import { NetworkStatusService } from '../network/network-status.service';
-import { isOperationalReadFence } from '../network/network-retry.policy';
 import {
   OFFLINE_USER_MESSAGE,
   isOfflineTransportFailure,
@@ -235,8 +234,8 @@ export class ApplicationErrorService {
       reason,
       recommendedAction,
       userMessage,
-      retryable: !isOperationalReadFence(reason) &&
-        (offlineTransport || (code ? RETRYABLE_CODES.has(code) : false)),
+      // Recoverability is not permission for automatic transport retry.
+      retryable: offlineTransport || (code ? RETRYABLE_CODES.has(code) : false),
       presentation,
     };
   }
