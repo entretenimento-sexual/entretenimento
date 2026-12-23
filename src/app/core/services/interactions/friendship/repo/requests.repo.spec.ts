@@ -1,6 +1,6 @@
 // src/app/core/services/interactions/friendship/repo/requests.repo.spec.ts
 import { EnvironmentInjector } from '@angular/core';
-import { BehaviorSubject, Observable, firstValueFrom, take, throwError } from 'rxjs';
+import { BehaviorSubject, EMPTY, Observable, firstValueFrom, take, throwError } from 'rxjs';
 import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 describe('RequestsRepo', () => {
@@ -434,6 +434,33 @@ describe('RequestsRepo', () => {
       subscriptions.forEach(sub => sub.unsubscribe());
       admission.mockRestore();
       vi.useRealTimers();
+    }
+  });
+
+  it('libera leitura quando admissão termina sem emitir e permite nova leitura', async () => {
+    const admission = vi.spyOn(repo.admission, 'wait$');
+    try {
+      admission.mockReturnValueOnce(EMPTY);
+      const completed = vi.fn();
+      const next = vi.fn();
+      const error = vi.fn();
+      const sub = repo.loadPendingRequests$('bob', 'inbound', 0, 'explicit')
+        .subscribe({ next, error, complete: completed });
+      try {
+        expect(completed).toHaveBeenCalledTimes(1);
+        expect(next).not.toHaveBeenCalled();
+        expect(error).not.toHaveBeenCalled();
+        expect(callable).not.toHaveBeenCalled();
+        callable.mockResolvedValueOnce({ data: { items: [{ id: 'fresh' }] } });
+        await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'inbound', 0, 'explicit')))
+          .resolves.toEqual([{ id: 'fresh' }]);
+        expect(admission).toHaveBeenCalledTimes(2);
+        expect(callable).toHaveBeenCalledTimes(1);
+      } finally {
+        sub.unsubscribe();
+      }
+    } finally {
+      admission.mockRestore();
     }
   });
 

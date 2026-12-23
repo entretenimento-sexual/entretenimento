@@ -326,11 +326,12 @@ export class RequestsRepo extends FirestoreRepoBase {
       let lease: PendingReadLease | undefined;
       this.traceAdmission(operation, direction, 'queued');
       // Race only the admission phase; already dispatched promises retain settlement.
-      return merge(this.admissionUpgrade$, defer(() => this.admission.wait$(uid, isCurrent, () => {
+      return defer(() => this.admission.wait$(uid, isCurrent, () => {
         this.trace('signal', direction, 'quota-wait');
         this.traceAdmission(operation, direction, 'waiting');
       }, decision => this.traceAdmissionDecision(operation, direction, decision), reservation => { lease = reservation; },
-      evidence => this.traceAdmissionLedger(operation, direction, evidence)))).pipe(
+      evidence => this.traceAdmissionLedger(operation, direction, evidence))).pipe(
+        takeUntil(this.admissionUpgrade$),
         take(1),
         tap({
           next: () => this.traceAdmission(operation, direction, 'admitted'),
