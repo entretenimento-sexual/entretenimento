@@ -400,186 +400,11 @@ describe('RequestsRepo', () => {
     }
   });
 
-  // RECOVERY-R2.9.5.2: characterization of the current V1 behavior, not
-  // a cutover acceptance criterion. Replace with a no-readmission contract
-  // when the version fence is implemented; never authorize V2 from this test.
+  // Characterization only: replace with the no-readmission contract at cutover.
   it('caracteriza nova admissão após rejeição de versão em uma nova inscrição', async () => {
     vi.useFakeTimers();
     const subscriptions: { unsubscribe(): void }[] = [];
-    const admission = vi.spyOn(repo.admission, 'wait
-    vi.useFakeTimers();
-    const subs: { unsubscribe(): void }[] = [];
-    try {
-      let complete!: (value: unknown) => void;
-      callable.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
-      callable.mockResolvedValue({ data: { items: [{ id: 'fresh' }] } });
-      const outbound: unknown[] = [], inbound: unknown[] = [];
-      subs.push(repo.watchOutboundRequests('bob').subscribe((v: unknown) => outbound.push(v)));
-      await vi.advanceTimersByTimeAsync(0);
-      subs.push(repo.watchInboundRequests('bob').subscribe((v: unknown) => inbound.push(v)));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(onSnapshot).toHaveBeenCalledTimes(1);
-      expect(callable).toHaveBeenCalledTimes(2);
-      revision$.next(revision(0, 1, true));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(2);
-      revision$.next(revision(0, 1));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(3);
-      expect(outbound).toEqual([[{ id: 'fresh' }]]);
-      expect(inbound).toEqual([[{ id: 'fresh' }]]);
-      complete({ data: { items: [{ id: 'stale' }] } });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(outbound).toEqual([[{ id: 'fresh' }]]);
-      revision$.next(revision(0, 1));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(3);
-      subs.forEach(sub => sub.unsubscribe());
-      expect(revision$.observers).toHaveLength(0);
-    } finally {
-      subs.forEach(sub => sub.unsubscribe());
-      vi.useRealTimers();
-    }
-  });
-
-  it('a listagem pontual não emite resposta de geração anterior após mutação', async () => {
-    let complete!: (value: unknown) => void;
-    callable.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
-    callable.mockResolvedValue({ data: { items: [{ id: 'new' }] } });
-    const result = firstValueFrom(repo.listOutboundRequests('bob'));
-    expect(callable).toHaveBeenCalledTimes(1);
-    revision$.next(revision(0, 1));
-    expect(callable).toHaveBeenCalledTimes(2);
-    complete({ data: { items: [{ id: 'old' }] } });
-    expect(await result).toEqual([{ id: 'new' }]);
-  });
-
-  it('adapta relógios direcionais à saúde, visibilidade e conectividade sem reiniciar consumidores', async () => {
-    vi.useFakeTimers();
-    const subs: { unsubscribe(): void }[] = [];
-    const count = (direction: string) => callable.mock.calls.filter(([data]) => data.direction === direction).length;
-    const show = (state: 'visible' | 'hidden') => {
-      visibility = state;
-      visibilityEvents.dispatchEvent(new Event('visibilitychange'));
-    };
-    try {
-      callable.mockResolvedValue({ data: { items: [] } });
-      subs.push(repo.watchInboundRequests('bob', 'session').subscribe());
-      subs.push(repo.watchOutboundRequests('bob', 'session').subscribe());
-      await vi.advanceTimersByTimeAsync(0);
-      expect([count('inbound'), count('outbound')]).toEqual([1, 1]);
-      await vi.advanceTimersByTimeAsync(65_000);
-      expect(callable).toHaveBeenCalledTimes(2);
-      show('hidden');
-      await vi.advanceTimersByTimeAsync(65_000);
-      expect(callable).toHaveBeenCalledTimes(2);
-      await vi.advanceTimersByTimeAsync(50_000);
-      expect(callable).toHaveBeenCalledTimes(4); // maximum hidden deadline
-      await vi.advanceTimersByTimeAsync(60_000);
-      revision$.next(revision(9, 9, true)); // cache cannot advance canonical epochs
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(6); // degraded cadence
-      online$.next(false);
-      await vi.advanceTimersByTimeAsync(181_000);
-      expect(callable).toHaveBeenCalledTimes(6);
-      revision$.next(revision());
-      online$.next(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(8);
-      show('visible');
-      await vi.advanceTimersByTimeAsync(5_000);
-      expect(callable).toHaveBeenCalledTimes(8); // recent healthy reconnection already reconciled
-      revision$.next(revision(0, 1));
-      await vi.advanceTimersByTimeAsync(0);
-      expect([count('inbound'), count('outbound')]).toEqual([4, 5]);
-      expect(onSnapshot).toHaveBeenCalledTimes(1);
-      subs.forEach(sub => sub.unsubscribe());
-      expect(revision$.observers).toHaveLength(0);
-      expect(online$.observers).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(181_000);
-      expect(callable).toHaveBeenCalledTimes(9);
-    } finally {
-      subs.forEach(sub => sub.unsubscribe());
-      vi.useRealTimers();
-    }
-  });
-
-  it('coalesce retornos recentes, mantém reconexão e invalida gerações concorrentes sem replay', async () => {
-    vi.useFakeTimers();
-    const subs: { unsubscribe(): void }[] = [];
-    const show = (state: 'visible' | 'hidden') => {
-      visibility = state;
-      visibilityEvents.dispatchEvent(new Event('visibilitychange'));
-    };
-    try {
-      let resolveOld!: (value: unknown) => void;
-      callable.mockResolvedValue({ data: { items: [{ id: 'fresh' }] } });
-      const inbound = vi.fn(), outbound = vi.fn();
-      for (let i = 0; i < 6; i++) {
-        subs.push(repo.watchInboundRequests('bob', 'other').subscribe(inbound));
-        subs.push(repo.watchOutboundRequests('bob', 'profile').subscribe(outbound));
-      }
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(2);
-      expect(onSnapshot).toHaveBeenCalledTimes(1);
-      for (let i = 0; i < 4; i++) {
-        show('hidden');
-        await vi.advanceTimersByTimeAsync(2_000);
-        show('visible');
-        await vi.advanceTimersByTimeAsync(2_000);
-      }
-      expect(callable).toHaveBeenCalledTimes(2);
-      online$.next(false);
-      await vi.advanceTimersByTimeAsync(1_000);
-      online$.next(true);
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(4);
-      // Burst of two confirmed epochs while first callable is held.
-      callable.mockImplementationOnce(() => new Promise(resolve => { resolveOld = resolve; }));
-      revision$.next(revision(0, 1));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(5);
-      revision$.next(revision(0, 2));
-      await vi.advanceTimersByTimeAsync(0);
-      expect(callable).toHaveBeenCalledTimes(6);
-      resolveOld({ data: { items: [{ id: 'obsolete' }] } });
-      await vi.advanceTimersByTimeAsync(0);
-      expect(outbound.mock.calls.some(([items]) => items.some((item: { id: string }) => item.id === 'obsolete'))).toBe(false);
-      expect(inbound).toHaveBeenCalledTimes(12);
-      // All consumers closed; no clock or canonical listener survives.
-      subs.forEach(sub => sub.unsubscribe());
-      expect(revision$.observers).toHaveLength(0);
-      expect(online$.observers).toHaveLength(0);
-      await vi.advanceTimersByTimeAsync(181_000);
-      expect(callable).toHaveBeenCalledTimes(6);
-    } finally {
-      subs.forEach(sub => sub.unsubscribe());
-      vi.useRealTimers();
-    }
-  });
-
-  it('watch inbound reutiliza a leitura backend-only sem write Firestore', async () => {
-    callable.mockResolvedValue({
-      data: {
-        items: [],
-        fetchedAt: 1,
-        scanned: 0,
-      },
-    });
-
-    const items = await firstValueFrom(
-      repo.watchInboundRequests('bob').pipe(take(1))
-    );
-
-    expect(items).toEqual([]);
-    expect(callable).toHaveBeenCalledWith({
-      direction: 'inbound',
-      limit: 60,
-      admissionVersion: 1,
-    });
-  });
-});
-);
+    const admission = vi.spyOn(repo.admission, 'wait$');
     try {
       const error = Object.assign(new Error('upgrade required'), {
         code: 'functions/failed-precondition',
@@ -592,13 +417,11 @@ describe('RequestsRepo', () => {
       expect(errors.mock.calls).toEqual([[error]]);
       expect(admission).toHaveBeenCalledTimes(1);
       expect(callable).toHaveBeenCalledTimes(1);
-
       online$.next(false);
       online$.next(true);
       revision$.next(revision(1));
       await vi.advanceTimersByTimeAsync(0);
       expect(callable).toHaveBeenCalledTimes(1);
-
       subscriptions.push(repo.watchInboundRequests('bob').subscribe({ error: errors }));
       await vi.advanceTimersByTimeAsync(0);
       expect(admission).toHaveBeenCalledTimes(2);
