@@ -508,6 +508,17 @@ export class RequestsRepo extends FirestoreRepoBase {
                 wakeDeadline = null;
                 pending = true;
                 return this.loadPendingRequests$(uid, direction, epoch.key, readReason).pipe(
+                  // Recover only a live watch with a finite server-provided deadline.
+                  retry({ delay: error => {
+                    const drain = this.activeAdmissionDrain();
+                    if (!drain || drain.error !== error || !Number.isFinite(drain.until)) {
+                      return throwError(() => error);
+                    }
+                    return timer(Math.max(0, Math.ceil(drain.until - performance.now()))).pipe(
+                      switchMap(() => this.pollingPolicy$(user, version, direction).pipe(
+                        filter(policy => policy.online), take(1)))
+                    );
+                  } }),
                   // Clear before forwarding; a late consumer must get a fresh read.
                   tap({ next: () => { lastSucceeded = Date.now(); pending = false; } }),
                   finalize(() => { pending = false; })

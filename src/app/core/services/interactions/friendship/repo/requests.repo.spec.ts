@@ -437,6 +437,36 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('retoma watcher ativo somente após prazo de drenagem informado', async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const failure = Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 },
+    });
+    const next = vi.fn();
+    const error = vi.fn();
+    callable.mockRejectedValueOnce(failure);
+    callable.mockResolvedValue({ data: { items: [] } });
+    const sub = repo.watchInboundRequests('bob').subscribe({ next, error });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(1099);
+      await vi.advanceTimersByTimeAsync(999);
+      expect(callable).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(1100);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(callable).toHaveBeenCalledTimes(2);
+      expect(next).toHaveBeenCalledWith([]);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      sub.unsubscribe();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('cancela admissão concorrente durante drenagem e permite leitura após o prazo', async () => {
     vi.useFakeTimers();
     const admission = vi.spyOn(repo.admission, 'wait$');
