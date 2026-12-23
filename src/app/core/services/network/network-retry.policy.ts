@@ -78,7 +78,15 @@ export function retryIdempotentRead<T>(
   });
 }
 
+// Operational fences are not transport failures; domain recovery owns their timing.
+export function isOperationalReadFence(reason: unknown): boolean {
+  return reason === 'pending-read-admission-draining' ||
+    reason === 'pending-read-admission-upgrade-required';
+}
+
 export function isTransientNetworkError(error: unknown): boolean {
+  const details = (error as { details?: { reason?: unknown } } | null)?.details;
+  if (isOperationalReadFence(details?.reason)) return false;
   if (error instanceof HttpErrorResponse) {
     return TRANSIENT_HTTP_STATUS.has(error.status);
   }

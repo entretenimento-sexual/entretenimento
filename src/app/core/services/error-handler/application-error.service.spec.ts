@@ -44,6 +44,19 @@ describe('ApplicationErrorService', () => {
     service = TestBed.inject(ApplicationErrorService);
   });
 
+  it('não oferece retry genérico durante a drenagem operacional', () => {
+    const options = { feature: 'friendship', operation: 'read', fallbackMessage: 'Falha.' };
+    for (const connected of [true, false]) {
+      online = connected;
+      const descriptor = service.report({
+        code: 'functions/unavailable',
+        details: { reason: 'pending-read-admission-draining', retryAfterMs: 735000 },
+      }, options);
+      expect(descriptor.retryable).toBe(false);
+      expect(descriptor.presentation.surface).toBe('none');
+    }
+  });
+
   it('preserva diagnóstico sem apresentação para origem obsoleta ou ausente', () => {
     const captured = service.captureSessionOrigin();
     scope.isCurrentOrigin.mockReturnValue(false);

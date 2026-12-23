@@ -29,6 +29,20 @@ describe('network-retry.policy', () => {
     expect(isTransientNetworkError(new Error('payload inválido'))).toBe(false);
   });
 
+  it('não repete indisponibilidade operacional mesmo com prazo informado', async () => {
+    for (const details of [
+      { reason: 'pending-read-admission-draining' },
+      { reason: 'pending-read-admission-draining', retryAfterMs: 735000 },
+      { reason: 'pending-read-admission-upgrade-required' },
+    ]) {
+      const failure = { code: 'functions/unavailable', details };
+      const read = vi.fn(() => throwError(() => failure));
+      expect(isTransientNetworkError(failure)).toBe(false);
+      await expect(firstValueFrom(defer(read).pipe(retryIdempotentRead()))).rejects.toBe(failure);
+      expect(read).toHaveBeenCalledTimes(1);
+    }
+  });
+
   it('repete uma leitura transitória até o limite e conclui', async () => {
     let attempts = 0;
     const resultPromise = firstValueFrom(
