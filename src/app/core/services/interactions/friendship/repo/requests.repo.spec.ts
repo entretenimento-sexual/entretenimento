@@ -400,8 +400,7 @@ describe('RequestsRepo', () => {
     }
   });
 
-  // Characterization only: replace with the no-readmission contract at cutover.
-  it('caracteriza nova admissão após rejeição de versão em uma nova inscrição', async () => {
+  it('bloqueia nova admissão após rejeição de versão inclusive em outra sessão', async () => {
     vi.useFakeTimers();
     const subscriptions: { unsubscribe(): void }[] = [];
     const admission = vi.spyOn(repo.admission, 'wait$');
@@ -424,9 +423,13 @@ describe('RequestsRepo', () => {
       expect(callable).toHaveBeenCalledTimes(1);
       subscriptions.push(repo.watchInboundRequests('bob').subscribe({ error: errors }));
       await vi.advanceTimersByTimeAsync(0);
-      expect(admission).toHaveBeenCalledTimes(2);
-      expect(callable).toHaveBeenCalledTimes(2);
+      expect(admission).toHaveBeenCalledTimes(1);
+      expect(callable).toHaveBeenCalledTimes(1);
       expect(errors.mock.calls).toEqual([[error], [error]]);
+      setUser('alice');
+      await expect(firstValueFrom(repo.listOutboundRequests('alice'))).rejects.toBe(error);
+      expect(admission).toHaveBeenCalledTimes(1);
+      expect(callable).toHaveBeenCalledTimes(1);
     } finally {
       subscriptions.forEach(sub => sub.unsubscribe());
       admission.mockRestore();

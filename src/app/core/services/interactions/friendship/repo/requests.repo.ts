@@ -93,6 +93,8 @@ export class RequestsRepo extends FirestoreRepoBase {
   private readonly inFlight: SessionReadInFlight<PendingRequests>;
   private readonly admission: PendingReadAdmissionPort;
   private readonly admissionVersion: 1 | 2;
+  // A backend version rejection applies to this loaded build, not an account.
+  private admissionUpgradeError: { code: string; details: { reason: string } } | undefined;
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
   private nextEpoch = 0;
@@ -317,6 +319,7 @@ export class RequestsRepo extends FirestoreRepoBase {
       const version = this.session.terminationVersionSnapshot;
       const isCurrent = () => this.session.currentAuthUser === user &&
         this.session.terminationVersionSnapshot === version && !this.session.isTerminatingSnapshot;
+      if (this.admissionUpgradeError) return throwError(() => this.admissionUpgradeError);
       const operation = ++this.nextAdmissionOperation;
       let terminal = false;
       let lease: PendingReadLease | undefined;
@@ -336,6 +339,7 @@ export class RequestsRepo extends FirestoreRepoBase {
         }),
         switchMap(() => defer(() => {
           if (!isCurrent()) return EMPTY;
+          if (this.admissionUpgradeError) return throwError(() => this.admissionUpgradeError);
           markStarted();
           terminal = true;
           this.traceAdmission(operation, direction, 'transport-started');
@@ -345,6 +349,14 @@ export class RequestsRepo extends FirestoreRepoBase {
           return from(this.getPendingRequestsCallable()({ direction, limit: 60, admissionVersion: this.admissionVersion }).then(response => {
             lease?.settleSuccess();
             return response;
+          }, (error: unknown) => {
+            const candidate = error as { code?: string; details?: { reason?: string } } | null;
+            if (candidate?.code === 'functions/failed-precondition' &&
+                candidate.details?.reason === 'pending-read-admission-upgrade-required') {
+              // Record even if the original consumer has already unsubscribed.
+              this.admissionUpgradeError = error as { code: string; details: { reason: string } };
+            }
+            throw error;
           }));
         })),
         map(response => response.data.items ?? []),
