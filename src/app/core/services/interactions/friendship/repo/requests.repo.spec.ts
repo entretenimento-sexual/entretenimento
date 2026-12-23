@@ -437,6 +437,56 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('não retoma watcher durante drenagem sem prazo informado', async () => {
+    vi.useFakeTimers();
+    const failure = Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining' },
+    });
+    callable.mockRejectedValueOnce(failure);
+    const error = vi.fn();
+    const sub = repo.watchInboundRequests('bob').subscribe({ error });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(error).toHaveBeenCalledWith(failure);
+      await vi.advanceTimersByTimeAsync(735_000);
+      expect(callable).toHaveBeenCalledTimes(1);
+      await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'))).rejects.toBe(failure);
+      expect(callable).toHaveBeenCalledTimes(1);
+    } finally {
+      sub.unsubscribe();
+      vi.useRealTimers();
+    }
+  });
+
+  it('cancela retomada temporizada quando sessão é substituída', async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    callable.mockRejectedValueOnce(Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs: 1000 },
+    }));
+    const next = vi.fn();
+    const error = vi.fn();
+    const complete = vi.fn();
+    const sub = repo.watchInboundRequests('bob').subscribe({ next, error, complete });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      setUser('alice');
+      clock.mockReturnValue(1100);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(complete).toHaveBeenCalledTimes(1);
+      expect(next).not.toHaveBeenCalled();
+      expect(error).not.toHaveBeenCalled();
+      expect(callable).toHaveBeenCalledTimes(1);
+    } finally {
+      sub.unsubscribe();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('retoma watcher ativo somente após prazo de drenagem informado', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
