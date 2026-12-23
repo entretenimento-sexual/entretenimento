@@ -51,3 +51,28 @@ The documentation revision `ddc31e88b82abe61ea7433a5d0c651f4127619b1` also passe
 **Final disposition: NO-GO for full V2 homologation or activation.** The functional and backend rehearsal evidence is accepted within its tested scope; it does not waive the unexplained WebKit errors. Retain the production V1 factory and all strict criteria. The attribution-probe sequence is closed with a recorded blocker, not a successful release. Do not manufacture progress by repeating identical tests or publishing further status-only commits. Reopen only for a materially different validated approach or an upstream fix; unrelated platform work may proceed independently, preserving the release boundary.
 
 Progress remains 7/11 milestones. B.4.3.69 production activation is not authorized or eligible. This final review is a historical decision at the cited revisions, not an automatically inherited green status for a later commit.
+
+
+## RECOVERY-R2.9.4 — Updated evidence and operational promotion protocol
+
+This section supersedes the historical runner selection and certification disposition above only for the evidence explicitly listed here. Production activation remains NO-GO until the operational conditions below are independently verified and authorized.
+
+### Evidence at application/test revision 05ac39b54643d41a0600376c65ef3b0dbfc1bae4
+
+- [Quality Gate 51234245344](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51234245344): success.
+- [Browser migration 51234245309](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51234245309): success.
+- [Integrated browser 51234245312](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51234245312): three observed successful matrices of eight jobs, including WebKit jobs 158254799624, 158268968049 and 158349928612. Playwright 1.66.1 is used by these certification workflows. The prior Discovery navigation timeout has not been causally resolved; diagnostic instrumentation and repeated passes establish observed repeatability only.
+- [Cutover 51302445302](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51302445302): compatibility, draining, cutover and rollback rehearsal passed on disposable emulators.
+- WPE and the strict synthetic V1 shared-storage ledger remain outstanding. Do not represent these as passed.
+
+### Operational gates (proposed, not deployment authorization)
+
+1. Inventory the actual production project, serving revisions, traffic routes, callable configuration, deployed client versions and cache/service-worker behavior. Record the release SHA and exact evidence. Confirm the final release revision's mandatory certifications, including WPE. No production configuration is inferred from emulator results.
+2. Prepare a V2-compatible client release and recovery artifact without changing the production factory prematurely. Preserve wait$, cancellation, centralized error handling, accessibility, backend quota key/cost/windows and existing authentication and App Check checks. Verify behavior of old clients receiving upgrade-required, and of new clients receiving draining, before rollout.
+3. With separate operational approval and an agreed interruption window, establish a server fence: minimum admission version 2, no legacy-drained timestamp. Verify V1 rejection and V2 draining before quota consumption. Confirm all old serving revisions are retired and outstanding accepted work is drained. A configuration write or elapsed time alone is not evidence of retirement.
+4. Record the actual verified drain timestamp in milliseconds. Maintain the conservative 735000 ms barrier. Never use the CI timestamp 1 in production. Independently establish that any legacy local snapshot used for import is stable: server rejection alone does not stop old browser tabs writing localStorage. If stability cannot be proven, do not import that snapshot or authorize a cutover until a separately certified safe strategy exists.
+5. Only after the gates pass, authorize the V2 release and backend resumption in a coordinated rollout. Verify actual serving revisions, V2 wire version, quota continuity, cross-tab admission, cancellation, navigation, upgrade handling and error telemetry. Do not claim unlimited capacity or zero risk.
+6. On unexplained errors, quota discontinuity, old revision traffic or inconsistent admission, stop rollout and follow [the canonical rollback runbook](pending-read-admission-rollback-runbook.md). Freeze with minimum 2 and no attestation; preserve the ledger and backend quota. Never fall back to V1 after cutover.
+7. Remove V1 only after a separately reviewed evidence record confirms the migration, recovery compatibility and absence of required legacy consumers. Keep historical decisions in documentation, not dormant runtime paths.
+
+Current disposition: operational preparation only. No production settings, factory, deployment or tests changed by this documentation update. Final release certification must be tied to its own revision; documentation does not inherit a green check.
