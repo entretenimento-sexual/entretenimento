@@ -437,6 +437,39 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('encerra admissão concorrente pendente sem iniciar outro transporte após rejeição de versão', async () => {
+    vi.useFakeTimers();
+    const subscriptions: { unsubscribe(): void }[] = [];
+    const admission = vi.spyOn(repo.admission, 'wait$');
+    const cancelled = vi.fn();
+    try {
+      let reject!: (error: unknown) => void;
+      callable.mockImplementationOnce(() => new Promise((_resolve, fail) => { reject = fail; }));
+      const errors = vi.fn();
+      subscriptions.push(repo.watchInboundRequests('bob').subscribe({ error: errors }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(1);
+      admission.mockReturnValueOnce(new Observable<void>(() => cancelled));
+      subscriptions.push(repo.watchOutboundRequests('bob').subscribe({ error: errors }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(admission).toHaveBeenCalledTimes(2);
+      expect(cancelled).not.toHaveBeenCalled();
+      const error = Object.assign(new Error('upgrade required'), {
+        code: 'functions/failed-precondition',
+        details: { reason: 'pending-read-admission-upgrade-required', minimumAdmissionVersion: 2 },
+      });
+      reject(error);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(cancelled).toHaveBeenCalledTimes(1);
+      expect(errors.mock.calls).toEqual([[error], [error]]);
+      expect(callable).toHaveBeenCalledTimes(1);
+    } finally {
+      subscriptions.forEach(sub => sub.unsubscribe());
+      admission.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
   it('invalida imediatamente somente a direção alterada e descarta resposta anterior', async () => {
     vi.useFakeTimers();
     const subs: { unsubscribe(): void }[] = [];

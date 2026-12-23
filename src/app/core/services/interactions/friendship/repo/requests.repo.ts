@@ -95,6 +95,7 @@ export class RequestsRepo extends FirestoreRepoBase {
   private readonly admissionVersion: 1 | 2;
   // A backend version rejection applies to this loaded build, not an account.
   private admissionUpgradeError: { code: string; details: { reason: string } } | undefined;
+  private readonly admissionUpgrade$ = new Subject<never>();
   private readonly watches = new Map<string, PendingWatch>();
   private readonly revisions$: Observable<RevisionScope | null>;
   private nextEpoch = 0;
@@ -324,11 +325,13 @@ export class RequestsRepo extends FirestoreRepoBase {
       let terminal = false;
       let lease: PendingReadLease | undefined;
       this.traceAdmission(operation, direction, 'queued');
-      return defer(() => this.admission.wait$(uid, isCurrent, () => {
+      // Race only the admission phase; already dispatched promises retain settlement.
+      return merge(this.admissionUpgrade$, defer(() => this.admission.wait$(uid, isCurrent, () => {
         this.trace('signal', direction, 'quota-wait');
         this.traceAdmission(operation, direction, 'waiting');
       }, decision => this.traceAdmissionDecision(operation, direction, decision), reservation => { lease = reservation; },
-      evidence => this.traceAdmissionLedger(operation, direction, evidence))).pipe(
+      evidence => this.traceAdmissionLedger(operation, direction, evidence)))).pipe(
+        take(1),
         tap({
           next: () => this.traceAdmission(operation, direction, 'admitted'),
           error: error => {
@@ -354,7 +357,10 @@ export class RequestsRepo extends FirestoreRepoBase {
             if (candidate?.code === 'functions/failed-precondition' &&
                 candidate.details?.reason === 'pending-read-admission-upgrade-required') {
               // Record even if the original consumer has already unsubscribed.
-              this.admissionUpgradeError = error as { code: string; details: { reason: string } };
+              if (!this.admissionUpgradeError) {
+                this.admissionUpgradeError = error as { code: string; details: { reason: string } };
+                this.admissionUpgrade$.error(error);
+              }
             }
             throw error;
           }));
