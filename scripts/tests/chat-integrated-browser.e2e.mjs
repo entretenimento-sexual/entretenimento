@@ -2659,6 +2659,53 @@ async function certifyBrowserMigration() {
   }finally{await a.context().close();}
 }
 
+// Synthetic version fence only; recovery uses the real emulator and UI.
+async function certifyCanonicalApplicationReload() {
+  const name='migration-canonical-reload';
+  const page=await newPage(name,{width:390,height:844});
+  let fenced=true, rejected=0;
+  await page.route('**/getPendingFriendRequests',async route=>{
+    const request=route.request(),url=new URL(request.url());
+    if(!fenced||url.hostname!=='127.0.0.1'||url.port!=='15001'||request.method()!=='POST')return route.fallback();
+    rejected++;
+    await route.fulfill({status:400,contentType:'application/json',
+      headers:{'access-control-allow-origin':BASE},
+      body:JSON.stringify({error:{status:'FAILED_PRECONDITION',message:'Version upgrade required',
+        details:{reason:'pending-read-admission-upgrade-required',minimumAdmissionVersion:2}}})});
+  });
+  try {
+    currentPhase='migration: canonical application reload';
+    await login(page,cUid);
+    const dialog=page.getByRole('dialog').filter({hasText:'Atualização necessária'});
+    await dialog.waitFor({state:'visible',timeout:60_000});
+    assert.ok(rejected>0,'Version fence must reach the application');
+    const previous=mountedDocumentNumbers.get(page);
+    assert.ok(previous>0);
+    await page.evaluate(()=>localStorage.setItem('certification-reload-marker','preserve'));
+    await dialog.getByRole('button',{name:'Agora não',exact:true}).click();
+    await dialog.waitFor({state:'hidden'});
+    assert.equal(mountedDocumentNumbers.get(page),previous,'Cancellation must preserve document');
+    // A fresh document receives the same fence; only the confirmed action
+    // below is counted as the application-driven reload.
+    await page.reload();
+    await dialog.waitFor({state:'visible',timeout:60_000});
+    const beforeConfirmation=mountedDocumentNumbers.get(page);
+    assert.notEqual(beforeConfirmation,previous);
+    fenced=false;
+    await dialog.getByRole('button',{name:'Atualizar agora',exact:true}).click();
+    await until('confirmed canonical reload',()=>mountedDocumentNumbers.get(page),n=>n>beforeConfirmation,30_000);
+    await until('authenticated recovery after confirmed reload',()=>pendingAttempts.some(row=>
+      row.context===name&&row.document>beforeConfirmation&&row.httpStatus===200),Boolean,85_000);
+    assert.notEqual(new URL(page.url()).pathname,'/login');
+    assert.equal(await page.evaluate(()=>localStorage.getItem('certification-reload-marker')),'preserve');
+    assert.equal(mountedDocumentNumbers.get(page),beforeConfirmation+1,'Exactly one confirmed document replacement');
+    await dialog.waitFor({state:'hidden'});
+    const result={status:'FUNCTIONAL_PASS',rejected,cancelPreserved:true,confirmedReload:true,authenticatedRecovery:true,storagePreserved:true};
+    writeFileSync(resolve(out,'canonical-reload-result.json'),JSON.stringify(result,null,2));
+    console.log('Canonical reload evidence '+JSON.stringify(result));
+  }finally{await page.context().close();}
+}
+
 // A separate authenticated document proves cancellation of an imported
 // quota wait, not a directly seeded V2 ledger. No transport may outlive logout.
 async function certifyMigrationCancellation() {
@@ -2757,6 +2804,8 @@ try {
   if(process.env.CHAT_BROWSER_MIGRATION_ONLY==='true'){
     await certifyBrowserMigration();
     await certifyMigrationCancellation();
+    // The native candidate must retain its independent non-intercepted transport contract.
+    if(!nativeLoopbackCandidate)await certifyCanonicalApplicationReload();
     if(nativeLoopbackCandidate){
       assert.ok(migrationRoutePolicy.loopbackRequests>0,'Candidate must exercise real local traffic');
       assert.equal(migrationRoutePolicy.loopbackRouted,0,'Candidate must bypass the explicit loopback route handler');
