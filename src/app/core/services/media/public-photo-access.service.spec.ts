@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { Functions } from '@angular/fire/functions';
-import { BehaviorSubject, of, Subject } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, of, Subject, throwError } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 
 import { IPublicPhotoProjection } from 'src/app/core/interfaces/media/i-public-photo-item';
@@ -61,6 +61,7 @@ describe('PublicPhotoAccessService cache boundary', () => {
           provide: AuthSessionService,
           useValue: {
             uid$,
+            get currentAuthUser() { return uid$.value ? { uid: uid$.value } : null; },
           },
         },
         {
@@ -81,6 +82,57 @@ describe('PublicPhotoAccessService cache boundary', () => {
       internals: service as unknown as PublicPhotoAccessInternals,
     };
   }
+
+  it('preserva cache válido durante cooldown, isola usuários e retoma no vencimento', async () => {
+    const { service, internals, uid$ } = setup();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const cached = projection();
+    const fresh = { ...cached, id: 'photo-fresh' };
+    const error = { code: 'functions/resource-exhausted', details: { retryAfterMs: 5000 } };
+    const response = () => of({ items: [{
+      ownerUid: fresh.ownerUid, photoId: fresh.id,
+      url: 'https://signed.example.test/fresh', expiresAt: Date.now() + 120_000,
+    }] });
+    try {
+      internals.setCachedAccess(internals.buildCacheKey(cached), {
+        url: 'https://signed.example.test/cached', expiresAt: Date.now() + 120_000,
+      });
+      request.mockReturnValueOnce(throwError(() => error));
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([fresh]))).rejects.toBe(error);
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([cached]))).resolves.toEqual([
+        expect.objectContaining({ id: cached.id, url: 'https://signed.example.test/cached' }),
+      ]);
+      service.invalidatePublicPhotoAccess(cached);
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([cached]))).rejects.toBe(error);
+      expect(request).toHaveBeenCalledTimes(1);
+      uid$.next('viewer-b');
+      request.mockReturnValueOnce(response());
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([fresh]))).resolves.toHaveLength(1);
+      uid$.next('viewer-a');
+      clock.mockReturnValue(5099);
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([fresh]))).rejects.toBe(error);
+      expect(request).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(5100);
+      request.mockReturnValueOnce(response());
+      await expect(firstValueFrom(service.hydratePublicPhotoUrls$([fresh]))).resolves.toHaveLength(1);
+      expect(request).toHaveBeenCalledTimes(3);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('não transforma falha de autorização em cooldown de quota', async () => {
+    const { service } = setup();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const candidate = projection();
+    const error = { code: 'functions/permission-denied' };
+    request.mockReturnValueOnce(throwError(() => error));
+    await expect(firstValueFrom(service.hydratePublicPhotoUrls$([candidate]))).rejects.toBe(error);
+    request.mockReturnValueOnce(of({ items: [] }));
+    await expect(firstValueFrom(service.hydratePublicPhotoUrls$([candidate]))).resolves.toEqual([]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
 
   it('limita URLs temporárias por LRU e preserva a entrada recentemente usada', () => {
     const { internals } = setup();
