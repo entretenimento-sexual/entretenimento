@@ -8,12 +8,14 @@ import {
   map,
   shareReplay,
   switchMap,
+  tap,
 } from 'rxjs/operators';
 
 import {
   IPublicPhotoItem,
   IPublicPhotoProjection,
 } from 'src/app/core/interfaces/media/i-public-photo-item';
+import { ReadQuotaCooldown } from '@core/services/network/read-quota-cooldown';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
 import { MediaApplicationErrorService } from './media-application-error.service';
@@ -65,6 +67,7 @@ export class PublicPhotoAccessService {
   private readonly destroyRef = inject(DestroyRef);
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicPhotoOwnerEnrichmentService);
+  private readonly quotaCooldown = new ReadQuotaCooldown();
   private readonly accessCache = new Map<
     string,
     PublicPhotoAccessCacheEntry
@@ -264,19 +267,25 @@ export class PublicPhotoAccessService {
   private requestAccessUrls$(
     projections: readonly IPublicPhotoProjection[]
   ): Observable<PublicPhotoAccessResponse> {
-    return this.firestoreCtx.deferPromise$(async () => {
-      const callable = httpsCallable<
-        PublicPhotoAccessRequest,
-        PublicPhotoAccessResponse
-      >(this.functions, 'getPublicPhotoAccessUrls');
-      const response = await callable({
-        items: projections.map((projection) => ({
-          ownerUid: projection.ownerUid,
-          photoId: projection.id,
-        })),
-      });
+    return defer(() => {
+      const viewerUid = this.authSession.currentAuthUser?.uid?.trim() ?? '';
+      const cooldown = this.quotaCooldown.active(viewerUid);
+      if (cooldown) return throwError(() => cooldown.error);
 
-      return response.data;
+      return this.firestoreCtx.deferPromise$(async () => {
+        const callable = httpsCallable<
+          PublicPhotoAccessRequest,
+          PublicPhotoAccessResponse
+        >(this.functions, 'getPublicPhotoAccessUrls');
+        const response = await callable({
+          items: projections.map((projection) => ({
+            ownerUid: projection.ownerUid,
+            photoId: projection.id,
+          })),
+        });
+
+        return response.data;
+      }).pipe(tap({ error: (error: unknown) => this.quotaCooldown.record(viewerUid, error) }));
     }).pipe(
       catchError((error: unknown) => {
         this.reportError(error, {
