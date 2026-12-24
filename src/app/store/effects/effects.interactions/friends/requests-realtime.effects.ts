@@ -80,6 +80,17 @@ export class FriendsRequestsRealtimeEffects {
   )
 );
 
+  private reportPendingUpgrade(error: unknown, operation: string): boolean {
+    const candidate = error as { code?: string; details?: { reason?: string } } | null;
+    if (candidate?.code !== 'functions/failed-precondition' ||
+        candidate.details?.reason !== 'pending-read-admission-upgrade-required') return false;
+    this.applicationError.report(error, {
+      feature: 'friends', operation,
+      fallbackMessage: 'Atualize a página para continuar consultando solicitações.',
+    });
+    return true;
+  }
+
   listenInboundRequests$ = createEffect(() =>
     this.actions$.pipe(
       ofType(RT.startInboundRequestsListener),
@@ -97,10 +108,14 @@ export class FriendsRequestsRealtimeEffects {
             // Preserve the observable across retries for session-retry accounting.
             const watch$ = this.svc.watchInboundRequests(uid, 'session').pipe(
               map(requests => RT.inboundRequestsChanged({ requests })),
-              catchError((err, source) => concat(
-                of(A.loadInboundRequestsFailure({ error: String(err?.message ?? err) })),
-                timer(pendingRequestsRetryDelay(err)).pipe(switchMap(() => source))
-              ))
+              catchError((err, source) => {
+                const failure = A.loadInboundRequestsFailure({ error: String(err?.message ?? err) });
+                if (this.reportPendingUpgrade(err, 'FriendsRequestsRealtimeEffects.listenInboundRequests$')) {
+                  return of(failure);
+                }
+                return concat(of(failure),
+                  timer(pendingRequestsRetryDelay(err)).pipe(switchMap(() => source)));
+              })
             );
             return reset ? concat(of(RT.inboundRequestsChanged({ requests: [] })), watch$) : watch$;
           }),
@@ -128,10 +143,14 @@ export class FriendsRequestsRealtimeEffects {
             // Preserve the observable across retries for session-retry accounting.
             const watch$ = this.svc.watchOutboundRequests(uid, 'session').pipe(
               map(requests => RT.outboundRequestsChanged({ requests })),
-              catchError((err, source) => concat(
-                of(A.loadOutboundRequestsFailure({ error: String(err?.message ?? err) })),
-                timer(pendingRequestsRetryDelay(err)).pipe(switchMap(() => source))
-              ))
+              catchError((err, source) => {
+                const failure = A.loadOutboundRequestsFailure({ error: String(err?.message ?? err) });
+                if (this.reportPendingUpgrade(err, 'FriendsRequestsRealtimeEffects.listenOutboundRequests$')) {
+                  return of(failure);
+                }
+                return concat(of(failure),
+                  timer(pendingRequestsRetryDelay(err)).pipe(switchMap(() => source)));
+              })
             );
             return reset ? concat(of(RT.outboundRequestsChanged({ requests: [] })), watch$) : watch$;
           }),
