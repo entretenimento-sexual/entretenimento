@@ -67,6 +67,30 @@ describe('ErrorNotificationService', () => {
     vi.useRealTimers();
   });
 
+  it('recarrega somente após confirmação válida e ignora ação de sessão revogada', () => {
+    const reload = vi.spyOn(service as any, 'reloadApplication').mockImplementation(() => undefined);
+    const presentation = { surface: 'modal', severity: 'warning', primaryAction: { label: 'Atualizar agora', reload: true } } as const;
+    const cancelled = new Subject<boolean>();
+    dialog.open.mockReturnValueOnce({ afterClosed: () => cancelled, close: vi.fn() });
+    service.showApplicationError('Atualização necessária.', presentation);
+    expect(dialog.open.mock.calls[0][1].data).toMatchObject({ confirmLabel: 'Atualizar agora', showCancel: true });
+    cancelled.next(false);
+    expect(reload).not.toHaveBeenCalled();
+    const stale = new Subject<boolean>();
+    dialog.open.mockReturnValueOnce({ afterClosed: () => stale, close: vi.fn() });
+    service.showApplicationError('Atualização necessária.', presentation);
+    service.invalidateSessionPresentations();
+    stale.next(true);
+    expect(reload).not.toHaveBeenCalled();
+    const current = new Subject<boolean>();
+    dialog.open.mockReturnValueOnce({ afterClosed: () => current, close: vi.fn() });
+    service.showApplicationError('Atualização necessária.', presentation);
+    current.next(true);
+    current.next(true);
+    expect(reload).toHaveBeenCalledTimes(1);
+    expect(router.navigateByUrl).not.toHaveBeenCalled();
+  });
+
   it('deve ser criado', () => {
     expect(service).toBeTruthy();
   });

@@ -21,6 +21,7 @@
 // - a interface recebe apenas mensagens previamente definidas como seguras.
 // -----------------------------------------------------------------------------
 
+import { DOCUMENT } from '@angular/common';
 import { DestroyRef, ErrorHandler, Injectable, Injector, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { MatDialog } from '@angular/material/dialog';
@@ -48,6 +49,7 @@ export type NotificationType = 'success' | 'error' | 'info' | 'warning';
   providedIn: 'root',
 })
 export class ErrorNotificationService {
+  private readonly document = inject(DOCUMENT);
   private readonly snackBar = inject(MatSnackBar);
   private readonly dialog = inject(MatDialog);
   private readonly router = inject(Router);
@@ -293,7 +295,8 @@ export class ErrorNotificationService {
     const actionRoute = normalizeApplicationErrorInternalRoute(
       presentation.primaryAction?.route
     );
-    const hasNavigableAction = actionRoute !== null;
+    const reload = presentation.primaryAction?.reload === true && presentation.primaryAction?.route === undefined;
+    const hasNavigableAction = actionRoute !== null || reload;
     const detail = this.normalizeOptionalUserMessage(presentation.detail);
     const confirmLabel = this.normalizeUserMessage(
       presentation.primaryAction?.label, 'Entendi'
@@ -303,7 +306,7 @@ export class ErrorNotificationService {
     );
     const modalKey = JSON.stringify([
       presentation.severity, title, message, detail,
-      confirmLabel, cancelLabel, actionRoute,
+      confirmLabel, cancelLabel, actionRoute, reload,
     ]);
 
     if (this.activeModalKeys.has(modalKey)) return;
@@ -346,9 +349,12 @@ export class ErrorNotificationService {
         takeUntilDestroyed(this.destroyRef),
         finalize(release)
       ).subscribe((confirmed) => {
-        if (generation !== this.presentationGeneration || !confirmed || !actionRoute) return;
-
-        this.navigateForPresentation(actionRoute, generation);
+        if (generation !== this.presentationGeneration || !confirmed) return;
+        if (reload) {
+          this.reloadApplication();
+        } else if (actionRoute) {
+          this.navigateForPresentation(actionRoute, generation);
+        }
       });
     } catch {
       release();
@@ -385,6 +391,14 @@ export class ErrorNotificationService {
         this.showError('Não foi possível abrir a próxima etapa. Tente novamente.');
       },
     });
+  }
+
+  private reloadApplication(): void {
+    try {
+      this.document.defaultView?.location.reload();
+    } catch (error) {
+      this.injector.get(ErrorHandler).handleError(error);
+    }
   }
 
   private abortObsoleteActionNavigation(): void {

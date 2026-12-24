@@ -47,6 +47,13 @@ describe('application-error-presentation.policy', () => {
     });
   });
 
+  it('autoriza recarregamento somente em modal sem rota concorrente', () => {
+    const action = { label: 'Atualizar', reload: true as const };
+    expect(normalizeApplicationErrorPresentation({ surface: 'modal', severity: 'warning', primaryAction: action }).primaryAction).toEqual(action);
+    expect(normalizeApplicationErrorPresentation({ surface: 'snackbar', severity: 'warning', primaryAction: action }).primaryAction).toEqual({ label: 'Atualizar' });
+    expect(normalizeApplicationErrorPresentation({ surface: 'modal', severity: 'warning', primaryAction: { ...action, route: '/perfil' } }).primaryAction).toEqual({ label: 'Atualizar', route: '/perfil' });
+  });
+
   it('cai no padrão seguro para apresentação ausente', () => {
     expect(normalizeApplicationErrorPresentation(undefined)).toEqual({
       surface: 'snackbar',

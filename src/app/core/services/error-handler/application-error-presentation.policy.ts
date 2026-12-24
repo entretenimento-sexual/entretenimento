@@ -69,6 +69,7 @@ export function normalizeApplicationErrorPresentation(
   const actionRoute = normalizeApplicationErrorInternalRoute(
     source.primaryAction?.route
   );
+  const reload = source.surface === 'modal' && source.primaryAction?.reload === true && source.primaryAction?.route === undefined;
   const title = safeString(source.title, 100);
   const detail = safeString(source.detail, 360);
   const dismissLabel = safeString(source.dismissLabel, 80);
@@ -83,6 +84,7 @@ export function normalizeApplicationErrorPresentation(
           primaryAction: {
             label: actionLabel,
             ...(actionRoute ? { route: actionRoute } : {}),
+            ...(reload ? { reload: true as const } : {}),
           },
         }
       : {}),

@@ -77,8 +77,11 @@ export const COMMON_APPLICATION_ERROR_REASON_MESSAGES:
 export const COMMON_APPLICATION_ERROR_REASON_PRESENTATIONS:
   ApplicationErrorPresentationMap = Object.freeze({
     'pending-read-admission-upgrade-required': {
-      surface: 'snackbar',
+      surface: 'modal',
       severity: 'warning',
+      title: 'Atualização necessária',
+      primaryAction: { label: 'Atualizar agora', reload: true },
+      dismissLabel: 'Agora não',
     },
     'pending-read-admission-draining': {
       surface: 'none',

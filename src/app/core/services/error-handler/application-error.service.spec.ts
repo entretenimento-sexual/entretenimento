@@ -308,7 +308,7 @@ describe('ApplicationErrorService', () => {
     );
     expect(descriptor).toMatchObject({
       userMessage: 'Atualize a página para continuar consultando solicitações.',
-      retryable: false, presentation: { surface: 'snackbar', severity: 'warning' },
+      retryable: false, presentation: { surface: 'modal', severity: 'warning', primaryAction: { label: 'Atualizar agora', reload: true } },
     });
     expect(notifier.showApplicationError).toHaveBeenCalledTimes(1);
     expect(globalError.handleError).toHaveBeenCalledTimes(1);

@@ -19,6 +19,8 @@ export interface ApplicationErrorAction {
   readonly label: string;
   /** Rota interna Angular. URLs externas não pertencem a este contrato. */
   readonly route?: string;
+  /** Explicit local action, never a transport command. */
+  readonly reload?: true;
 }
 
 export interface ApplicationErrorPresentation {
