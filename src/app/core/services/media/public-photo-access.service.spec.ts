@@ -41,7 +41,7 @@ describe('PublicPhotoAccessService cache boundary', () => {
     TestBed.configureTestingModule({
       providers: [
         PublicPhotoAccessService,
-        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$ } },
+        { provide: ApplicationErrorService, useValue: { observeSessionChanges$: () => sessionChanges$, report: vi.fn() } },
         { provide: Functions, useValue: {} },
         {
           provide: PublicPhotoOwnerEnrichmentService,
