@@ -326,6 +326,8 @@ export class ErrorNotificationService {
         maxWidth: '92vw',
         autoFocus: 'first-tabbable',
         restoreFocus: true,
+        ariaModal: true,
+        ariaDescribedBy: detail ? 'confirmation-dialog-message confirmation-dialog-detail' : 'confirmation-dialog-message',
         data: {
           eyebrow: 'Atenção',
           title,

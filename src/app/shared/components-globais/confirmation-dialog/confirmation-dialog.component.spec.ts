@@ -44,7 +44,8 @@ describe('ConfirmationDialogComponent', () => {
     );
     expect(source).not.toMatch(/\bSharedMaterialModule\b/);
     const dialog = fixture.nativeElement.querySelector('.confirmation-dialog') as HTMLElement;
-    expect(dialog.getAttribute('aria-modal')).toBe('true');
+    expect(dialog.hasAttribute('role')).toBe(false);
+    expect(dialog.hasAttribute('aria-modal')).toBe(false);
     expect(dialog.querySelector('mat-icon')?.getAttribute('data-mat-icon-name') ??
       fixture.componentInstance.icon()).toBe('shield');
     expect(dialog.querySelector('button[cdkFocusInitial]')?.textContent).toContain('Manter conexão');
@@ -61,9 +62,9 @@ describe('ConfirmationDialogComponent', () => {
   it('mantém mensagem e detalhe na descrição acessível', () => {
     const dialog = fixture.nativeElement.querySelector('.confirmation-dialog') as HTMLElement;
 
-    expect(dialog.getAttribute('aria-describedby')).toBe(
-      'confirmation-dialog-message confirmation-dialog-detail'
-    );
+    expect(dialog.hasAttribute('aria-describedby')).toBe(false);
+    expect(dialog.querySelector('#confirmation-dialog-message')).not.toBeNull();
+    expect(dialog.querySelector('#confirmation-dialog-detail')).not.toBeNull();
     expect(fixture.nativeElement.textContent).toContain('Perfil teste');
     expect(fixture.nativeElement.textContent).toContain('O histórico existente será mantido.');
   });
