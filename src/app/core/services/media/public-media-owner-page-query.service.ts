@@ -2,8 +2,9 @@ import { Injectable, inject } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
-import { Observable, of } from 'rxjs';
-import { catchError, map, switchMap } from 'rxjs/operators';
+import { Observable, defer, of, throwError } from 'rxjs';
+import { catchError, map, switchMap, tap } from 'rxjs/operators';
+import { ReadQuotaCooldown } from '@core/services/network/read-quota-cooldown';
 
 import {
   IPublicMediaOwnerCursor,
@@ -76,6 +77,7 @@ export class PublicMediaOwnerPageQueryService {
   private readonly functions = inject(Functions);
   private readonly session = inject(AuthSessionService);
   private readonly inFlight = new SessionReadInFlight<AuthorizedPhotoOwnerPageResponse>(this.session);
+  private readonly quotaCooldown = new ReadQuotaCooldown();
   private readonly firestoreCtx = inject(FirestoreContextService);
   private readonly publicMediaRead = inject(PublicMediaReadBoundaryService);
   private readonly photoAccess = inject(PublicPhotoAccessService);
@@ -168,21 +170,27 @@ export class PublicMediaOwnerPageQueryService {
   private loadAuthorizedPhotoPage$(
     request: AuthorizedPhotoOwnerPageRequest
   ): Observable<AuthorizedPhotoOwnerPageResponse> {
-    return this.inFlight.read$(JSON.stringify(request), () => this.firestoreCtx.deferPromise$(async () => {
-      const callable = httpsCallable<
-        AuthorizedPhotoOwnerPageRequest,
-        AuthorizedPhotoOwnerPageResponse
-      >(this.functions, 'getAuthorizedPhotoOwnerPage');
-      const response = await callable(request);
+    return defer(() => {
+      const viewerUid = this.session.currentAuthUser?.uid?.trim() ?? '';
+      const cooldown = this.quotaCooldown.active(viewerUid);
+      if (cooldown) return throwError(() => cooldown.error);
 
-      return {
-        items: Array.isArray(response.data?.items)
-          ? response.data.items
-          : [],
-        nextCursor: response.data?.nextCursor ?? null,
-        hasMore: response.data?.hasMore === true,
-      };
-    }));
+      return this.inFlight.read$(JSON.stringify(request), () => this.firestoreCtx.deferPromise$(async () => {
+        const callable = httpsCallable<
+          AuthorizedPhotoOwnerPageRequest,
+          AuthorizedPhotoOwnerPageResponse
+        >(this.functions, 'getAuthorizedPhotoOwnerPage');
+        const response = await callable(request);
+
+        return {
+          items: Array.isArray(response.data?.items)
+            ? response.data.items
+            : [],
+          nextCursor: response.data?.nextCursor ?? null,
+          hasMore: response.data?.hasMore === true,
+        };
+      }).pipe(tap({ error: (error: unknown) => this.quotaCooldown.record(viewerUid, error) })));
+    });
   }
 
   private loadRawPage$(
