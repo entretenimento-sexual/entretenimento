@@ -2676,7 +2676,7 @@ async function certifyCanonicalApplicationReload() {
   try {
     currentPhase='migration: canonical application reload';
     await login(page,cUid);
-    const dialog=page.getByRole('dialog').filter({hasText:'Atualização necessária'});
+    const dialog=page.getByRole('dialog',{name:'Atualização necessária',exact:true});
     await dialog.waitFor({state:'visible',timeout:60_000});
     assert.ok(rejected>0,'Version fence must reach the application');
     const previous=mountedDocumentNumbers.get(page);
