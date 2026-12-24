@@ -200,7 +200,7 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
   });
 
   it('revalida no backend após vencimento da quota sem usar resultados antigos', async () => {
-    const clock = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000_000);
     const quotaError = Object.assign(new Error('Muitas consultas'), {
       code: 'functions/resource-exhausted',
       details: { retryAfterMs: 5_000 },

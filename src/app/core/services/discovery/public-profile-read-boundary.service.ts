@@ -12,6 +12,7 @@ import { SessionReadInFlight } from '@core/services/autentication/auth/session-r
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { Observable, defer, from, throwError } from 'rxjs';
 import { map, tap } from 'rxjs/operators';
+import { ReadQuotaCooldown } from '@core/services/network/read-quota-cooldown';
 
 export type PublicProfileReadMode = 'all' | 'compatible';
 
@@ -67,9 +68,7 @@ export class PublicProfileReadBoundaryService {
   // Compartilha apenas solicitações simultâneas. Respostas concluídas NÃO são
   // armazenadas: a autorização e o ciclo de vida seguem no backend.
   private readonly inFlight = new SessionReadInFlight<PublicProfileReadResponse>(this.session);
-  private readonly quotaCooldownByViewer = new Map<
-    string, { until: number; error: unknown }
-  >();
+  private readonly quotaCooldown = new ReadQuotaCooldown();
 
   private readonly getPublicProfilesPageCallable = httpsCallable<
     PublicProfileReadRequest,
@@ -83,19 +82,8 @@ export class PublicProfileReadBoundaryService {
   ): Observable<PublicProfileReadResponse> {
     return defer(() => {
       const viewerUid = this.session.currentAuthUser?.uid?.trim() ?? '';
-      const now = Date.now();
-
-      // O backend fornece retryAfterMs ao bloquear. Evita novos POSTs durante
-      // a janela, sem inventar autorização nem devolver perfis antigos.
-      for (const [uid, state] of this.quotaCooldownByViewer) {
-        if (state.until <= now) this.quotaCooldownByViewer.delete(uid);
-      }
-      const cooldown = viewerUid
-        ? this.quotaCooldownByViewer.get(viewerUid)
-        : undefined;
-      if (cooldown && cooldown.until > now) {
-        return throwError(() => cooldown.error);
-      }
+      const cooldown = this.quotaCooldown.active(viewerUid);
+      if (cooldown) return throwError(() => cooldown.error);
 
       return this.inFlight.read$(
         // A newer Discovery invalidation must not join an obsolete request.
@@ -105,31 +93,12 @@ export class PublicProfileReadBoundaryService {
           map((response) => response.data),
           tap({
             error: (error: unknown) => {
-              if (!viewerUid || !this.isRateLimited(error)) return;
-              this.quotaCooldownByViewer.set(viewerUid, {
-                until: Date.now() + this.retryAfterMs(error),
-                error,
-              });
+              this.quotaCooldown.record(viewerUid, error);
             },
           })
         )
       );
     });
-  }
-
-  private isRateLimited(error: unknown): boolean {
-    const code = (error as { code?: unknown } | null)?.code;
-    return code === 'functions/resource-exhausted'
-      || code === 'resource-exhausted';
-  }
-
-  private retryAfterMs(error: unknown): number {
-    const details = (error as { details?: { retryAfterMs?: unknown } } | null)
-      ?.details;
-    const value = details?.retryAfterMs;
-    return typeof value === 'number' && Number.isFinite(value)
-      ? Math.max(1_000, Math.min(10 * 60_000, Math.ceil(value)))
-      : 60_000;
   }
 
   readByUids$(
