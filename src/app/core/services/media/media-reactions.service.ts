@@ -20,20 +20,8 @@ import {
   type PublicMediaCallableAction,
 } from './public-media-callable-feedback.policy';
 
-export interface PhotoRatingSummary {
-  readonly rating: number | null;
-  readonly ratingsCount: number;
-  readonly ratingAverage: number;
-  readonly assetVersion: number;
-}
-
-export interface PhotoRatingRequest {
-  readonly ownerUid: string;
-  readonly photoId: string;
-  readonly action: 'read' | 'set' | 'remove';
-  readonly assetVersion?: number;
-  readonly rating?: number;
-}
+import type { PhotoRatingRequest, PhotoRatingSummary } from 'src/app/core/interfaces/media/photo-rating.interface';
+export type { PhotoRatingRequest, PhotoRatingSummary } from 'src/app/core/interfaces/media/photo-rating.interface';
 
 interface ToggleReactionRequest {
   ownerUid: string;

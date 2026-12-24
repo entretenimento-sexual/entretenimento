@@ -22,6 +22,9 @@ import type { PublicProfileCard } from 'src/app/dashboard/discovery/models/publi
  * com dados determinísticos, sem alterar backends de dev/prod/emu.
  */
 
+import type { PhotoRatingRequest, PhotoRatingSummary } from 'src/app/core/interfaces/media/photo-rating.interface';
+export type { PhotoRatingRequest, PhotoRatingSummary } from 'src/app/core/interfaces/media/photo-rating.interface';
+
 export interface ExplorePersonalMediaContext {
   readonly friendUids: readonly string[];
   readonly personalPhotos: readonly IPublicPhotoItem[];
@@ -313,6 +316,11 @@ export class VenueService {
 
 @Injectable({ providedIn: 'root' })
 export class MediaReactionsService {
+  // The Explore harness does not exercise rating persistence. No real writes.
+  ratePhoto$(_request: PhotoRatingRequest): Observable<PhotoRatingSummary | null> {
+    return of(null);
+  }
+
   getPhotoLikesCount$(_ownerUid: string, _photoId: string): Observable<number> {
     return of(12);
   }
