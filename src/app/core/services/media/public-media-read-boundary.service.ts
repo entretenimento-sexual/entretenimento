@@ -9,8 +9,9 @@
 
 import { Injectable, inject } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, defer, from } from 'rxjs';
-import { map } from 'rxjs/operators';
+import { Observable, defer, from, throwError } from 'rxjs';
+import { map, tap } from 'rxjs/operators';
+import { ReadQuotaCooldown } from '@core/services/network/read-quota-cooldown';
 import { AuthSessionService } from '@core/services/autentication/auth/auth-session.service';
 import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
 
@@ -52,6 +53,8 @@ export class PublicMediaReadBoundaryService {
   private readonly session = inject(AuthSessionService);
   private readonly inFlight = new SessionReadInFlight<PublicMediaReadResponse>(this.session);
 
+  private readonly quotaCooldown = new ReadQuotaCooldown();
+
   private readonly callable = httpsCallable<
     PublicMediaReadRequest,
     PublicMediaReadResponse
@@ -60,11 +63,18 @@ export class PublicMediaReadBoundaryService {
   read$(
     request: PublicMediaReadRequest
   ): Observable<PublicMediaReadResponse> {
-    return defer(() => this.inFlight.read$(
-      JSON.stringify(request),
-      () => defer(() => from(this.callable(request))).pipe(
-        map((response) => response.data)
-      )
-    ));
+    return defer(() => {
+      const viewerUid = this.session.currentAuthUser?.uid?.trim() ?? '';
+      const cooldown = this.quotaCooldown.active(viewerUid);
+      if (cooldown) return throwError(() => cooldown.error);
+
+      return this.inFlight.read$(
+        JSON.stringify(request),
+        () => defer(() => from(this.callable(request))).pipe(
+          map((response) => response.data),
+          tap({ error: (error: unknown) => this.quotaCooldown.record(viewerUid, error) })
+        )
+      );
+    });
   }
 }
