@@ -1073,7 +1073,7 @@ async function certifyProfileBlockFromUi() {
   let recipient;
   let blockRequests=0;
   page.on('request',request=>{if(isBlockRequest(request)) blockRequests++;});
-  const dialog=page.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
+  const dialog=page.getByRole('dialog',{name:'Bloquear perfil?',exact:true});
   const openConfirmation=async()=>{
     await page.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await page.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
@@ -1187,7 +1187,7 @@ async function certifyProfileBlockFromUi() {
       await action.waitFor({state:'visible'});
       const before=mountedDocumentNumbers.get(browserPage);
       await action.click();
-      const confirmation=browserPage.locator('app-confirmation-dialog').getByRole('dialog',{name:'Desbloquear perfil?',exact:true});
+      const confirmation=browserPage.getByRole('dialog',{name:'Desbloquear perfil?',exact:true});
       await confirmation.waitFor({state:'visible'});
       const [result]=await Promise.all([
         browserPage.waitForResponse(value=>{
@@ -1539,7 +1539,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
     console.log('Visited profile real photo certification '+JSON.stringify({published:true,thumbnailDecoded:true,freshAccess:true,viewerDecoded:true,closed:true}));
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
-    const dialog=actor.locator('app-confirmation-dialog').getByRole('dialog',{name:'Bloquear perfil?',exact:true});
+    const dialog=actor.getByRole('dialog',{name:'Bloquear perfil?',exact:true});
     await dialog.waitFor({state:'visible'});
     currentPhase=label+': block and revalidate';
     const [response]=await Promise.all([
