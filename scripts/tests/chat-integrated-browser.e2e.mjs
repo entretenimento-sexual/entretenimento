@@ -761,6 +761,34 @@ async function newPage(name, viewport={width:1440,height:1000}, existingContext=
   pages.push({name,page});
   return page;
 }
+function writePendingUnsettledEvidence(accepts=()=>true, filename='pending-unsettled-evidence.json') {
+    const unresolved = [...pendingRequestHandles]
+      .filter(([, row]) => accepts(row) && row.httpStatus === null && !row.transportFailure)
+      .map(([request, row]) => {
+        const network = browserNetworkRequests.get(request);
+        const sameDocument = event => (event.context ?? event.name) === row.context &&
+          (event.document === row.document || event.from === row.document);
+        return {
+          attemptIndex: pendingAttempts.indexOf(row),
+          attempt: { ...row },
+          network: network ? {
+            status: network.status, terminal: network.terminal, startMs: network.startMs,
+            endMs: network.endMs, failureCategory: network.failureCategory,
+            resourceKind: network.resourceKind, document: network.document, phase: network.phase
+          } : null,
+          origins: pendingOrigins.filter(sameDocument).slice(-40),
+          admission: pendingAdmission.filter(sameDocument).slice(-40),
+          navigations: provenanceNavigations.filter(sameDocument).slice(-20),
+          nativeXhr: nativeXhrEvents.filter(sameDocument).map(event => ({
+            kind: event.kind, event: event.event, atMs: event.atMs,
+            document: event.document, status: event.status
+          })).slice(-40),
+          pageClosed: pages.find(entry => entry.name === row.context)?.page.isClosed() ?? null
+        };
+      });
+    writeFileSync(resolve(out, filename), JSON.stringify(unresolved, null, 2));
+    console.log('Pending unsettled evidence '+JSON.stringify({filename, unresolved}));
+ }
 async function reconcilePendingTransportEvidence(accepts=()=>true, timeoutMs=1500) {
   await Promise.allSettled([...accountingTasks]);
   const unresolved=[...pendingRequestHandles].filter(([,row])=>accepts(row)&&row.httpStatus===null&&!row.transportFailure);
@@ -1222,6 +1250,14 @@ async function certifyProfileBlockFromUi() {
       readAttempts:()=>pendingAttempts.filter(restoredContexts),
       reconcile:()=>reconcilePendingTransportEvidence(restoredContexts,1000),
       until,label:'bilateral profile transport accounting',timeoutMs:85_000,
+    }).catch(error=>{
+      // Capture before the finally block closes the affected contexts.
+      try {
+        writePendingUnsettledEvidence(restoredContexts,'pending-bilateral-unsettled-evidence.json');
+      } catch (diagnosticError) {
+        console.warn('Bilateral transport diagnostic failed', String(diagnosticError));
+      }
+      throw error;
     });
     assert.equal(restoredAccounting.rateLimited,0);
     assert.equal(restoredAccounting.httpFailures,0);
@@ -3228,35 +3264,8 @@ try {
   assert.equal(pendingOrigins.filter(row=>row.event==='start'&&row.reason==='post-mutation').length,0,'No redundant pending friendship transport after local mutation');
   await reconcilePendingTransportEvidence();
   const terminalAccounting=summarizePendingAttempts(pendingAttempts);
-  // Diagnostic only: preserve the exact request identity and nearby lifecycle
-  // events before the strict assertion, without treating proximity as settlement.
   if (terminalAccounting.unsettled !== 0) {
-    const unresolved = [...pendingRequestHandles]
-      .filter(([, row]) => row.httpStatus === null && !row.transportFailure)
-      .map(([request, row]) => {
-        const network = browserNetworkRequests.get(request);
-        const sameDocument = event => (event.context ?? event.name) === row.context &&
-          (event.document === row.document || event.from === row.document);
-        return {
-          attemptIndex: pendingAttempts.indexOf(row),
-          attempt: { ...row },
-          network: network ? {
-            status: network.status, terminal: network.terminal, startMs: network.startMs,
-            endMs: network.endMs, failureCategory: network.failureCategory,
-            resourceKind: network.resourceKind, document: network.document, phase: network.phase
-          } : null,
-          origins: pendingOrigins.filter(sameDocument).slice(-40),
-          admission: pendingAdmission.filter(sameDocument).slice(-40),
-          navigations: provenanceNavigations.filter(sameDocument).slice(-20),
-          nativeXhr: nativeXhrEvents.filter(sameDocument).map(event => ({
-            kind: event.kind, event: event.event, atMs: event.atMs,
-            document: event.document, status: event.status
-          })).slice(-40),
-          pageClosed: pages.find(entry => entry.name === row.context)?.page.isClosed() ?? null
-        };
-      });
-    writeFileSync(resolve(out, 'pending-unsettled-evidence.json'), JSON.stringify(unresolved, null, 2));
-    console.log('Pending unsettled evidence '+JSON.stringify(unresolved));
+    writePendingUnsettledEvidence();
   }
   assert.equal(terminalAccounting.unsettled,0,'Every pending attempt requires terminal transport evidence');
   assert.equal(terminalAccounting.httpFailures,0,'No pending request HTTP failures');
