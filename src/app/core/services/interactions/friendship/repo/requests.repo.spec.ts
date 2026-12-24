@@ -565,6 +565,71 @@ describe('RequestsRepo', () => {
     }
   });
 
+  it('reavalia espera concorrente quando chega prazo maior posteriormente', async () => {
+    vi.useFakeTimers();
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
+    const draining = (retryAfterMs: number) => Object.assign(new Error('draining'), {
+      code: 'functions/unavailable',
+      details: { reason: 'pending-read-admission-draining', retryAfterMs },
+    });
+    const rejects: ((error: unknown) => void)[] = [];
+    callable.mockImplementationOnce(() => new Promise((_resolve, reject) => rejects.push(reject)));
+    callable.mockImplementationOnce(() => new Promise((_resolve, reject) => rejects.push(reject)));
+    callable.mockResolvedValue({ data: { items: [] } });
+    const next = vi.fn();
+    const error = vi.fn();
+    const inbound = repo.watchInboundRequests('bob').subscribe({ next, error });
+    const outbound = repo.watchOutboundRequests('bob').subscribe({ next, error });
+    try {
+      await vi.advanceTimersByTimeAsync(0);
+      expect(callable).toHaveBeenCalledTimes(2);
+      rejects[0](draining(1000));
+      await vi.advanceTimersByTimeAsync(0);
+      rejects[1](draining(2000));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(error).not.toHaveBeenCalled();
+      clock.mockReturnValue(1100);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(callable).toHaveBeenCalledTimes(2);
+      clock.mockReturnValue(2100);
+      await vi.advanceTimersByTimeAsync(1000);
+      expect(callable).toHaveBeenCalledTimes(4);
+      expect(next.mock.calls).toEqual([[[]], [[]]]);
+      expect(error).not.toHaveBeenCalled();
+    } finally {
+      inbound.unsubscribe();
+      outbound.unsubscribe();
+      clock.mockRestore();
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([0, -1, 1.5, NaN, Infinity, 735_001, '1000', null])(
+    'bloqueia recuperação automática com prazo inválido: %s', async retryAfterMs => {
+      vi.useFakeTimers();
+      const failure = Object.assign(new Error('draining'), {
+        code: 'functions/unavailable',
+        details: { reason: 'pending-read-admission-draining', retryAfterMs },
+      });
+      callable.mockRejectedValueOnce(failure);
+      const error = vi.fn();
+      const next = vi.fn();
+      const sub = repo.watchInboundRequests('bob').subscribe({ next, error });
+      try {
+        await vi.advanceTimersByTimeAsync(0);
+        expect(error).toHaveBeenCalledWith(failure);
+        await vi.advanceTimersByTimeAsync(735_000);
+        expect(callable).toHaveBeenCalledTimes(1);
+        expect(next).not.toHaveBeenCalled();
+        await expect(firstValueFrom(repo.loadPendingRequests$('bob', 'outbound', 0, 'explicit'))).rejects.toBe(failure);
+        expect(callable).toHaveBeenCalledTimes(1);
+      } finally {
+        sub.unsubscribe();
+        vi.useRealTimers();
+      }
+    }
+  );
+
   it('respeita prorrogações sucessivas da drenagem sem antecipar consultas', async () => {
     vi.useFakeTimers();
     const clock = vi.spyOn(performance, 'now').mockReturnValue(100);
