@@ -15,6 +15,7 @@ import {
   IPublicPhotoItem,
   IPublicPhotoProjection,
 } from 'src/app/core/interfaces/media/i-public-photo-item';
+import { SessionReadInFlight } from '@core/services/autentication/auth/session-read-in-flight';
 import { ReadQuotaCooldown } from '@core/services/network/read-quota-cooldown';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
 import { FirestoreContextService } from 'src/app/core/services/data-handling/firestore/core/firestore-context.service';
@@ -67,6 +68,7 @@ export class PublicPhotoAccessService {
   private readonly destroyRef = inject(DestroyRef);
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicPhotoOwnerEnrichmentService);
+  private readonly inFlight: SessionReadInFlight<PublicPhotoAccessResponse>;
   private readonly quotaCooldown = new ReadQuotaCooldown();
   private readonly accessCache = new Map<
     string,
@@ -83,6 +85,7 @@ export class PublicPhotoAccessService {
     private readonly authSession: AuthSessionService,
     private readonly errorHandler: MediaApplicationErrorService
   ) {
+    this.inFlight = new SessionReadInFlight(this.authSession);
     this.authSession.uid$
       .pipe(
         distinctUntilChanged(),
@@ -223,7 +226,7 @@ export class PublicPhotoAccessService {
     }
 
     const requests = this.chunkItems(pending, MAX_ITEMS_PER_REQUEST).map(
-      (chunk) => this.requestAccessUrls$(chunk)
+      (chunk) => this.requestAccessUrls$(chunk, sessionScope, revisions)
     );
 
     return forkJoin(requests).pipe(
@@ -265,14 +268,24 @@ export class PublicPhotoAccessService {
   }
 
   private requestAccessUrls$(
-    projections: readonly IPublicPhotoProjection[]
+    projections: readonly IPublicPhotoProjection[],
+    sessionScope: string,
+    revisions: ReadonlyMap<string, number>
   ): Observable<PublicPhotoAccessResponse> {
     return defer(() => {
       const viewerUid = this.authSession.currentAuthUser?.uid?.trim() ?? '';
       const cooldown = this.quotaCooldown.active(viewerUid);
       if (cooldown) return throwError(() => cooldown.error);
 
-      return this.firestoreCtx.deferPromise$(async () => {
+      if (sessionScope !== this.currentSessionScope() ||
+          projections.some(photo => !this.isCurrentPhotoRevision(photo, revisions))) {
+        return of({ items: [] });
+      }
+      const requestKey = JSON.stringify([sessionScope, projections.map(photo => [
+        this.buildCacheKey(photo, sessionScope),
+        revisions.get(this.buildIdentityKey(photo.ownerUid, photo.id)),
+      ])]);
+      return this.inFlight.read$(requestKey, () => this.firestoreCtx.deferPromise$(async () => {
         const callable = httpsCallable<
           PublicPhotoAccessRequest,
           PublicPhotoAccessResponse
@@ -285,7 +298,7 @@ export class PublicPhotoAccessService {
         });
 
         return response.data;
-      }).pipe(tap({ error: (error: unknown) => this.quotaCooldown.record(viewerUid, error) }));
+      }).pipe(tap({ error: (error: unknown) => this.quotaCooldown.record(viewerUid, error) })), viewerUid);
     }).pipe(
       catchError((error: unknown) => {
         this.reportError(error, {
