@@ -1339,6 +1339,8 @@ async function certifyDiscoveryBlockAcrossTabs() {
     return url.hostname==='127.0.0.1'&&url.port==='15001'&&url.pathname.split('/').at(-1)===name&&request.method()==='POST';
   };
   let blockRequests=0,rateLimited=0;
+  const quotaEvidence=[];
+  const quotaAttempts=new Map();
   // Permanent regression contract (SCORING-R1.4.15.2.18): each observer
   // returning to Discovery with active blocks admits exactly one canonical
   // first-page transport. Observe only Playwright network events, without
@@ -1374,13 +1376,22 @@ async function certifyDiscoveryBlockAcrossTabs() {
       tabs.push(page);
       page.on('request',request=>{
         if(endpoint(request,'blockUser'))blockRequests++;
+        const operation=['getPublicProfilesPage',...timelineEndpoints].find(name=>endpoint(request,name));
+        if(operation)quotaAttempts.set(request,{operation,context,phase:currentPhase,document:mountedDocumentNumbers.get(page),firstPage:isDiscoveryFirstPage(request),status:null});
         const reads=returnReads.get(page);
         if(reads&&isDiscoveryFirstPage(request))reads.set(request,null);
       });
       page.on('response',response=>{
         const request=response.request(),reads=returnReads.get(page);
         if(reads?.has(request))reads.set(request,response.status());
-        if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(request,name)))rateLimited++;
+        const attempt=quotaAttempts.get(request);
+        if(attempt)attempt.status=response.status();
+        if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(request,name))){
+          rateLimited++;
+          const evidence={operation:new URL(request.url()).pathname.split('/').at(-1),context,phase:currentPhase,document:mountedDocumentNumbers.get(page),attempt:attempt??null};
+          quotaEvidence.push(evidence);
+          console.log('Discovery quota rejection '+JSON.stringify(evidence));
+        }
       });
       // Use the real post-auth redirect, not a second document navigation
       // immediately after login. Independent contexts still share the backend
@@ -1639,6 +1650,9 @@ async function certifyDiscoveryBlockAcrossTabs() {
     try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);}
     finally{
       console.log('Discovery return read certification '+JSON.stringify(returnReadEvidence()));
+      const quotaReport={rateLimited,rejections:quotaEvidence,attempts:[...quotaAttempts.values()]};
+      writeFileSync(resolve(out,'discovery-quota-evidence.json'),JSON.stringify(quotaReport,null,2));
+      if(rateLimited)console.log('Discovery quota accounting '+JSON.stringify(quotaReport));
       await Promise.all(tabs.map(page=>page.context().close()));
     }
   }
