@@ -6,6 +6,7 @@ import {
   catchError,
   distinctUntilChanged,
   map,
+  finalize,
   shareReplay,
   switchMap,
   tap,
@@ -69,6 +70,8 @@ export class PublicPhotoAccessService {
   private readonly functions = inject(Functions);
   private readonly ownerEnrichment = inject(PublicPhotoOwnerEnrichmentService);
   private readonly inFlight: SessionReadInFlight<PublicPhotoAccessResponse>;
+  // Index only pending batch members; authorization remains in SessionReadInFlight.
+  private readonly pendingAccessByItem = new Map<string, Observable<PublicPhotoAccessResponse>>();
   private readonly quotaCooldown = new ReadQuotaCooldown();
   private readonly accessCache = new Map<
     string,
@@ -110,6 +113,7 @@ export class PublicPhotoAccessService {
   private invalidateSessionAccess(): void {
     this.sessionEpoch += 1;
     this.accessCache.clear();
+    this.pendingAccessByItem.clear();
     this.invalidationRevisionByPhoto.clear();
     this.invalidationSequence = 0;
   }
@@ -226,7 +230,7 @@ export class PublicPhotoAccessService {
     }
 
     const requests = this.chunkItems(pending, MAX_ITEMS_PER_REQUEST).map(
-      (chunk) => this.requestAccessUrls$(chunk, sessionScope, revisions)
+      (chunk) => this.sharePendingAccess$(chunk, sessionScope, revisions)
     );
 
     return forkJoin(requests).pipe(
@@ -265,6 +269,58 @@ export class PublicPhotoAccessService {
       }),
       shareReplay({ bufferSize: 1, refCount: true })
     );
+  }
+
+  private sharePendingAccess$(
+    projections: readonly IPublicPhotoProjection[],
+    sessionScope: string,
+    revisions: ReadonlyMap<string, number>
+  ): Observable<PublicPhotoAccessResponse> {
+    return defer(() => {
+      if (sessionScope !== this.currentSessionScope()) return of({ items: [] });
+      const current = projections.filter(photo => this.isCurrentPhotoRevision(photo, revisions));
+      const keyFor = (photo: IPublicPhotoProjection) => JSON.stringify([
+        this.buildCacheKey(photo, sessionScope),
+        revisions.get(this.buildIdentityKey(photo.ownerUid, photo.id)),
+      ]);
+      const requested = new Map<Observable<PublicPhotoAccessResponse>, Set<string>>();
+      const missing = new Map<string, IPublicPhotoProjection>();
+      const include = (stream: Observable<PublicPhotoAccessResponse>, photo: IPublicPhotoProjection) => {
+        const identities = requested.get(stream) ?? new Set<string>();
+        identities.add(this.buildIdentityKey(photo.ownerUid, photo.id));
+        requested.set(stream, identities);
+      };
+      for (const photo of current) {
+        const key = keyFor(photo);
+        const existing = this.pendingAccessByItem.get(key);
+        if (existing) include(existing, photo);
+        else missing.set(key, photo);
+      }
+      if (missing.size) {
+        const photos = [...missing.values()];
+        const release = () => {
+          for (const key of missing.keys()) {
+            if (this.pendingAccessByItem.get(key) === stream$) this.pendingAccessByItem.delete(key);
+          }
+        };
+        const stream$ = this.requestAccessUrls$(photos, sessionScope, revisions).pipe(
+          tap({ next: release, error: release, complete: release }),
+          finalize(release),
+          // Keep the pending index alive until the canonical read settles.
+          shareReplay({ bufferSize: 1, refCount: false })
+        );
+        for (const [key, photo] of missing) {
+          this.pendingAccessByItem.set(key, stream$);
+          include(stream$, photo);
+        }
+      }
+      if (!requested.size) return of({ items: [] });
+      return forkJoin([...requested].map(([stream, identities]) => stream.pipe(
+        map(response => ({ items: response.items.filter(item =>
+          identities.has(this.buildIdentityKey(item.ownerUid, item.photoId))
+        ) }))
+      ))).pipe(map(responses => ({ items: responses.flatMap(response => response.items) })));
+    });
   }
 
   private requestAccessUrls$(
