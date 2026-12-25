@@ -138,6 +138,59 @@ describe('PublicPhotoAccessService cache boundary', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it('compartilha autorização pendente idêntica sem reutilizar resposta após revogação', () => {
+    const { service } = setup();
+    const candidate = projection();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const response = (marker: string) => ({ items: [{
+      ownerUid: candidate.ownerUid, photoId: candidate.id,
+      url: 'https://signed.example.test/' + marker, expiresAt: Date.now() + 120_000,
+    }] });
+    const old = new Subject<ReturnType<typeof response>>();
+    const fresh = new Subject<ReturnType<typeof response>>();
+    request.mockReturnValueOnce(old).mockReturnValueOnce(fresh);
+    const first: unknown[][] = [];
+    const second: unknown[][] = [];
+    const third: unknown[][] = [];
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => first.push(items));
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => second.push(items));
+    expect(request).toHaveBeenCalledTimes(1);
+    service.invalidatePublicPhotoAccess(candidate);
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => third.push(items));
+    expect(request).toHaveBeenCalledTimes(2);
+    old.next(response('old'));
+    old.complete();
+    expect(first).toEqual([[]]);
+    expect(second).toEqual([[]]);
+    expect(third).toEqual([]);
+    fresh.next(response('fresh'));
+    fresh.complete();
+    expect(third).toEqual([[expect.objectContaining({
+      id: candidate.id, url: 'https://signed.example.test/fresh',
+    })]]);
+  });
+
+  it('entrega uma única autorização simultânea a consumidores independentes', () => {
+    const { service } = setup();
+    const candidate = projection();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const response = { items: [{
+      ownerUid: candidate.ownerUid, photoId: candidate.id,
+      url: 'https://signed.example.test/shared', expiresAt: Date.now() + 120_000,
+    }] };
+    const pending = new Subject<typeof response>();
+    request.mockReturnValueOnce(pending);
+    const received: unknown[][] = [];
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => received.push(items));
+    service.hydratePublicPhotoUrls$([candidate]).subscribe(items => received.push(items));
+    expect(request).toHaveBeenCalledTimes(1);
+    pending.next(response);
+    pending.complete();
+    expect(received).toEqual(Array.from({ length: 2 }, () => [
+      expect.objectContaining({ id: candidate.id, url: response.items[0].url }),
+    ]));
+  });
+
   it('limita URLs temporárias por LRU e preserva a entrada recentemente usada', () => {
     const { internals } = setup();
     const now = 1_000;
