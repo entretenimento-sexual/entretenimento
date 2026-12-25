@@ -150,6 +150,11 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [ ] R2.3. Relacionar comentários distintos à projeção, inclusive em
   entregas atrasadas e fora de ordem. Conferir cada origem após moderação,
   sem deduzir identidade do saldo agregado.
+  - [ ] R2.3.1. [Identidade de comentários distintos](README.md#r231--identidade-de-comentários-distintos):
+    três origens reais do mesmo participante, replay da segunda após a
+    terceira, sem quarto comentário; aguardar Quality Gate.
+  - [ ] R2.3.2. Correlação de entregas fora de ordem e em lote, deduplicação
+    concorrente e revogação individual, sem promover o experimento.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

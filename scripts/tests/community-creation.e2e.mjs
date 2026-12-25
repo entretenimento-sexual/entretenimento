@@ -155,6 +155,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const blocks = buildBilateralBlockPaths(owner, peer).map(path => db.doc(path));
   const [postId, answerId, commentId, citationId, nestedId, removeId, deleteId] =
     Array.from({ length: 7 }, () => randomUUID());
+  const distinctPostId = randomUUID();
+  const distinctCommentIds = Array.from({ length: 3 }, () => randomUUID());
   const posts = db.collection(`community_feed_posts/${communityId}/items`);
   const feed = db.collection(`community_public_feed/${communityId}/items`);
   const comments = posts.doc(postId).collection('comments');
@@ -696,6 +698,85 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
   }
 
+  // R2.3.1. Establish identity from real callable receipts and operational
+  // documents, not from a shared author or the aggregate projection counter.
+  async function certifyDistinctCommentOrigins() {
+    const origin = posts.doc(distinctPostId);
+    const projection = feed.doc(distinctPostId);
+    const commentCollection = origin.collection('comments');
+    const commentRefs = distinctCommentIds.map(id => commentCollection.doc(id));
+    const indexRefs = distinctCommentIds.map(id => db.doc(
+      'community_feed_user_comments/' + peer + '/items/' + [communityId, distinctPostId, id].join(':')));
+    const requestRefs = distinctCommentIds.map(id => db.doc('community_feed_requests/' + id));
+    const commands = distinctCommentIds.map((requestId, index) => ({
+      requestId, postId: distinctPostId,
+      text: ['Uma primeira pergunta.', 'Outra contribuição ao debate.', 'Um complemento independente.'][index],
+    }));
+    await call(creator, 'createCommunityFeedPost', {
+      requestId: distinctPostId, text: 'Ensaio de origens distintas.', audience: 'public_preview',
+    });
+    const transitions = new Map();
+    let before = await projection.get();
+    assert.equal(before.get('metrics.commentCount'), 0);
+    for (const [index, command] of commands.entries()) {
+      const { data } = await call(participant, 'createCommunityFeedComment', command);
+      const [post, after, comment] = await db.runTransaction(tx =>
+        tx.getAll(origin, projection, commentRefs[index]), { readOnly: true });
+      assert.equal(data.created, true);
+      assert.equal(data.deduplicated, false);
+      assert.equal(data.commentId, command.requestId);
+      assert.equal(data.postId, distinctPostId);
+      assert.equal(comment.get('commentId'), data.commentId);
+      assert.equal(comment.get('actorUid'), peer);
+      assert.equal(comment.get('communityId'), communityId);
+      assert.equal(comment.get('postId'), distinctPostId);
+      assert.equal(comment.get('status'), 'active');
+      assert.equal(data.commentCount, index + 1);
+      assert.equal(post.get('metrics.commentCount'), index + 1);
+      assert.equal(after.get('metrics.commentCount'), index + 1);
+      const delta = resolveCommunityFeedInteractionDelta(before.data(), after.data());
+      assert.equal(delta, 1);
+      assert.ok(!transitions.has(comment.ref.path));
+      transitions.set(comment.ref.path, delta);
+      before = after;
+    }
+    // Replay an earlier receipt after another legitimate comment has advanced
+    // the projection. The receipt's historical count is not the current count.
+    const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);
+    assert.equal(replay.deduplicated, true);
+    assert.equal(replay.created, false);
+    assert.equal(replay.commentId, distinctCommentIds[1]);
+    assert.equal(replay.commentCount, 2);
+    const [post, after, ...evidence] = await db.runTransaction(tx =>
+      tx.getAll(origin, projection, ...commentRefs, ...indexRefs, ...requestRefs), { readOnly: true });
+    assert.equal(post.get('metrics.commentCount'), 3);
+    assert.equal(after.get('metrics.commentCount'), 3);
+    assert.equal(resolveCommunityFeedInteractionDelta(before.data(), after.data()), 0);
+    assert.equal(transitions.size, 3);
+    assert.equal(transitions.get(commentRefs[1].path), 1);
+    assert.deepEqual([...transitions.keys()].sort(), commentRefs.map(ref => ref.path).sort());
+    for (const [index, id] of distinctCommentIds.entries()) {
+      const comment = evidence[index];
+      const userIndex = evidence[index + distinctCommentIds.length];
+      const request = evidence[index + 2 * distinctCommentIds.length];
+      for (const snapshot of [comment, userIndex, request]) {
+        assert.equal(snapshot.get('commentId'), id);
+        assert.equal(snapshot.get('actorUid'), peer);
+        assert.equal(snapshot.get('communityId'), communityId);
+        assert.equal(snapshot.get('postId'), distinctPostId);
+      }
+      assert.equal(request.get('kind'), 'comment_create');
+      assert.equal(request.get('commentCount'), index + 1);
+    }
+    const allComments = await commentCollection.get();
+    assert.deepEqual(allComments.docs.map(doc => doc.id).sort(), [...distinctCommentIds].sort());
+    console.log('[SCORING-R2.3.1] distinct comment origins', JSON.stringify({
+      mode: 'OBSERVE_ONLY', origins: transitions.size, actors: 1, replay: 1,
+      operationalCount: post.get('metrics.commentCount'), projectedCount: after.get('metrics.commentCount'),
+      historicalReplayCount: replay.commentCount,
+    }));
+  }
+
   async function traceRootComment() {
     const origin = posts.doc(postId), projection = feed.doc(postId);
     const [initial, before] = await db.getAll(group, projection);
@@ -875,6 +956,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R1.6.12] PASS operational ratings and community responses', JSON.stringify(cost));
     await certifyDurableCredit();
     await replayActivityTrigger();
+    await certifyDistinctCommentOrigins();
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
@@ -883,6 +965,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const requests = [
       ['post', postId], ['post', answerId], ['comment', commentId], ['comment', citationId],
       ['comment-reply', nestedId], ['comment-action', removeId], ['action', deleteId],
+      ['post', distinctPostId], ...distinctCommentIds.map(id => ['comment', id]),
     ];
     const notices = await db.collection('notifications').where('communityId', '==', communityId).get();
     const key = `${communityId}:${postId}`;
@@ -891,13 +974,18 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       receipt, shadow, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
       photo.collection('ratings').doc(peer), videoVote, photoPub, videoPub, photo, video, contributor, summary,
       ...[owner, peer].map(uid => db.doc('age_eligibility_records/' + uid)),
-      ...notices.docs.filter(doc => [postId, answerId].includes(doc.get('postId'))).map(doc => doc.ref),
-      ...[postId, answerId].flatMap(id => [
+      ...notices.docs.filter(doc => [postId, answerId, distinctPostId].includes(doc.get('postId'))).map(doc => doc.ref),
+      ...[postId, answerId, distinctPostId].flatMap(id => [
         posts.doc(id), feed.doc(id), db.doc(`community_explore_content_index/${communityId}:${id}`),
       ]),
       ...requests.flatMap(([type, id]) => [
         db.doc(`community_feed_requests/${id}`), db.doc(`community_feed_audit/${type}-${id}`),
       ]),
+      ...distinctCommentIds.flatMap(id => [
+        posts.doc(distinctPostId).collection('comments').doc(id),
+        db.doc(`community_feed_user_comments/${peer}/items/${communityId}:${distinctPostId}:${id}`),
+      ]),
+      db.doc(`community_feed_user_posts/${owner}/items/${communityId}:${distinctPostId}`),
       db.doc(`community_feed_user_posts/${owner}/items/${key}`),
       db.doc(`community_feed_user_posts/${peer}/items/${communityId}:${answerId}`),
       db.doc(`community_feed_user_comments/${peer}/items/${key}:${commentId}`),

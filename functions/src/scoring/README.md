@@ -3181,3 +3181,33 @@ teste de carga, alteração de ranking ou autorização para deploy.
 Preservar a política atual até provar a ligação entre a origem e o evento
 de projeção em lotes e fora de ordem. Nenhum adaptador foi retirado.
 Reverter apenas o recorte R2.2 do ensaio e dos documentos a partir de 4fd77e0f.
+
+## R2.3.1 — Identidade de comentários distintos
+
+Primeira intervenção da R2.3, em OBSERVE_ONLY: o mesmo
+[ensaio de comunidade](../../../scripts/tests/community-creation.e2e.mjs)
+cria uma publicação textual independente no grupo descartável, depois dos
+controles R2.1/R2.2, sem reutilizar suas origens ou modificar seus contadores
+de publicação. O callable real recebe três IDs de requisição distintos do
+mesmo participante. A cada criação, o documento operacional, a resposta e
+a transição unitária da projeção devem corresponder à origem identificada.
+Os três caminhos de comentários, os índices do autor e os recibos são
+conferidos; reentregar a segunda requisição após a terceira deve manter
+três origens e os dois contadores em três, mesmo com o recibo histórico
+informando dois. A limpeza inclui todas as novas origens, índices, recibos,
+auditorias, notificações e a publicação de teste.
+
+O registro SCORING-R2.3.1 documenta a distinção entre identidade de origem,
+histórico e saldo corrente. O mapa de transições é apenas uma observação em
+memória de operações sequenciais identificadas; não correlaciona eventos
+assíncronos do gatilho nem prova reconciliação em lote. Não implica somar
+três créditos autorais: a política atual de elegibilidade e limitação de
+crédito permanece intacta. Não há nova autoridade, peso, ativação, deploy
+ou retirada de legado.
+
+Critério de saída: evidência do Quality Gate e dos três comentários únicos,
+um replay sem incremento e contadores operacional/projetado iguais a três.
+Depois da certificação, testar a correlação fora de ordem, em lote,
+reentregas concorrentes e revogação individual por moderação. Reversão:
+restaurar somente o recorte R2.3.1 do ensaio e da documentação a partir de
+d7c83add. R2.3 permanece aberta até completar esses controles.
