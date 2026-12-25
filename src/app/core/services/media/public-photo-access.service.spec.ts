@@ -37,6 +37,8 @@ describe('PublicPhotoAccessService cache boundary', () => {
   function setup(initialUid: string | null = 'viewer-a') {
     const uid$ = new BehaviorSubject<string | null>(initialUid);
     const sessionChanges$ = new Subject<void>();
+    let authUser = initialUid ? { uid: initialUid } : null;
+    uid$.subscribe(uid => { authUser = uid ? { uid } : null; });
 
     TestBed.configureTestingModule({
       providers: [
@@ -61,7 +63,9 @@ describe('PublicPhotoAccessService cache boundary', () => {
           provide: AuthSessionService,
           useValue: {
             uid$,
-            get currentAuthUser() { return uid$.value ? { uid: uid$.value } : null; },
+            get currentAuthUser() { return authUser; },
+            terminationVersionSnapshot: 0,
+            isTerminatingSnapshot: false,
           },
         },
         {
