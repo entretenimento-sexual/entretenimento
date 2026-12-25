@@ -254,7 +254,7 @@ describe('UserDiscoveryQueryService', () => {
     expect(globalErrorHandlerMock.handleError).not.toHaveBeenCalled();
   });
 
-  it('persiste somente uma projeção com elegibilidade temporal ainda válida', async () => {
+  it('não autoriza hidratação por cache mesmo com projeção etária válida', async () => {
     publicProfileReadMock.readByUids$.mockReturnValue(of({
       items: [{
         uid: 'owner-valid',
@@ -269,12 +269,8 @@ describe('UserDiscoveryQueryService', () => {
     }));
 
     await firstValueFrom(service.getProfilesByUids$(['owner-valid']));
-    expect(cacheMock.set).toHaveBeenCalledWith(
-      'discovery:public_profiles:uids:v5:owner-valid:viewer=viewer-1',
-      expect.any(Array),
-      30_000,
-      { persist: true }
-    );
+    expect(cacheMock.get).not.toHaveBeenCalled();
+    expect(cacheMock.set).not.toHaveBeenCalled();
   });
 
   it('forceRefresh ignora cache local mesmo quando havia snapshot persistido', async () => {
@@ -304,7 +300,7 @@ describe('UserDiscoveryQueryService', () => {
     expect(publicProfileReadMock.readByUids$).toHaveBeenCalledWith(['owner-a']);
   });
 
-  it('deve hidratar somente os UIDs pedidos com chave determinística', async () => {
+  it('deve hidratar somente os UIDs pedidos em ordem determinística', async () => {
     publicProfileReadMock.readByUids$.mockReturnValue(
       of({
         items: [
@@ -332,9 +328,6 @@ describe('UserDiscoveryQueryService', () => {
       ])
     );
 
-    const expectedCacheKey =
-      'discovery:public_profiles:uids:v5:profile-a,profile-b:viewer=viewer-1';
-
     expect(profiles.map((profile) => profile.uid)).toEqual([
       'profile-a',
       'profile-b',
@@ -343,9 +336,7 @@ describe('UserDiscoveryQueryService', () => {
       'profile-a',
       'profile-b',
     ]);
-    expect(cacheMock.get).toHaveBeenCalledWith(expectedCacheKey);
-    // A projeção pública não transporta prova de validade temporal; o
-    // cache não deve persistir dados que recusaria na próxima leitura.
+    expect(cacheMock.get).not.toHaveBeenCalled();
     expect(cacheMock.set).not.toHaveBeenCalled();
   });
 });

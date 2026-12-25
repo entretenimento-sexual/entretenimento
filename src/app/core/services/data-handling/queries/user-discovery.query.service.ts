@@ -173,93 +173,33 @@ export class UserDiscoveryQueryService {
       return of([]);
     }
 
-    const cacheTTL = options?.cacheTTL ?? 30_000;
-    const baseCacheKey =
-      `${UserDiscoveryQueryService.SENSITIVE_CACHE_PREFIX}${normalizedUids.join(',')}`;
-
+    // Account Lifecycle is enforced by the backend. Until revocation-aware
+    // reuse is certified, never authorize hydration from a completed cache.
     return this.uid$.pipe(
       take(1),
       switchMap((authUid) => {
         if (!authUid) return of([]);
 
-        const cacheKey = this.scopeCacheKey(baseCacheKey, authUid);
-
-        // A revalidação obrigatória não lê snapshots persistidos.
-        const cacheRead$ = options?.forceRefresh === true
-          ? of<IUserDados[] | null>(null)
-          : this.cache.get<IUserDados[]>(cacheKey);
-
-        return cacheRead$.pipe(
-          take(1),
-          switchMap((cachedProfiles) => {
-            const cachedSelection = this.pickProfilesByRequestedUids(
-              cachedProfiles,
-              normalizedUids
-            );
-
-            if (
-              options?.forceRefresh !== true
-              && cachedProfiles !== null
-              && cachedSelection.length === normalizedUids.length
-              && cachedSelection.every((profile) =>
-                this.hasCurrentAgeEligibilityProjection(profile)
-              )
-            ) {
-              return of(cachedSelection);
-            }
-
-            const batches = this.chunk(
-              normalizedUids,
-              UserDiscoveryQueryService.UID_BATCH_SIZE
-            );
-            const reads$ = batches.map((batch) =>
-              this.publicProfileRead.readByUids$(batch).pipe(
-                map((response) =>
-                  (response.items ?? [])
-                    .map((document) =>
-                      this.toUserDadosFromPublicProfile(document)
-                    )
-                    .filter(
-                      (profile): profile is IUserDados => profile !== null
-                    )
-                )
-              )
-            );
-
-            return forkJoin(reads$).pipe(
-              map((parts) => parts.flat()),
-              map((profiles) =>
-                this.pickProfilesByRequestedUids(
-                  profiles,
-                  normalizedUids
-                )
-              ),
-              tap((profiles) => {
-                // O backend atual omite os campos privados/temporais de
-                // elegibilidade. Sem prova de validade, o próprio cache
-                // rejeitaria esses dados na próxima leitura; não persisti-los
-                // evita escrita inútil e retenção sensível desnecessária.
-                if (
-                  options?.forceRefresh !== true &&
-                  profiles.length === normalizedUids.length &&
-                  profiles.every((profile) =>
-                    this.hasCurrentAgeEligibilityProjection(profile)
-                  )
-                ) {
-                  this.cache.set(cacheKey, profiles, cacheTTL, {
-                    persist: true,
-                  });
-                }
-              })
-            );
-          }),
+        const batches = this.chunk(
+          normalizedUids,
+          UserDiscoveryQueryService.UID_BATCH_SIZE
+        );
+        return forkJoin(batches.map((batch) =>
+          this.publicProfileRead.readByUids$(batch).pipe(
+            map((response) =>
+              (response.items ?? [])
+                .map((document) => this.toUserDadosFromPublicProfile(document))
+                .filter((profile): profile is IUserDados => profile !== null)
+            )
+          )
+        )).pipe(
+          map((parts) => this.pickProfilesByRequestedUids(
+            parts.flat(), normalizedUids
+          )),
           catchError((error) =>
             options?.propagateErrors === true
               ? throwError(() => error)
-              : this.handleError(
-                  error,
-                  'user-discovery.getProfilesByUids$'
-                )
+              : this.handleError(error, 'user-discovery.getProfilesByUids$')
           )
         );
       }),
@@ -506,20 +446,6 @@ export class UserDiscoveryQueryService {
       lastOnlineAt: null,
       lastOfflineAt: null,
     } as unknown as IUserDados;
-  }
-
-  private hasCurrentAgeEligibilityProjection(
-    profile: IUserDados
-  ): boolean {
-    const source = profile as IUserDados & Record<string, unknown>;
-    const validUntilMs = this.firstNumber(
-      source,
-      ['ageEligibilityValidUntil']
-    );
-
-    return source['ageEligibilityVerifiedAdult'] === true
-      && validUntilMs !== null
-      && validUntilMs > Date.now();
   }
 
   private pickProfilesByRequestedUids(
