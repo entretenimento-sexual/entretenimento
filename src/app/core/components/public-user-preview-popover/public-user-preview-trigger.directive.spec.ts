@@ -120,6 +120,25 @@ describe('PublicUserPreviewTriggerDirective', () => {
     }
   });
 
+  it('cancela abertura pendente ao destruir o gatilho e impede reabertura tardia', () => {
+    vi.useFakeTimers();
+    const directive = fixture.debugElement.query(
+      By.directive(PublicUserPreviewTriggerDirective)
+    ).injector.get(PublicUserPreviewTriggerDirective);
+    try {
+      directive.onPointerEnter({ pointerType: 'mouse' } as PointerEvent);
+      fixture.destroy();
+      vi.advanceTimersByTime(500);
+      directive.open();
+      expect(directive.isOpen()).toBe(false);
+      expect(overlayContainer.getContainerElement().querySelector(
+        'app-public-user-preview-popover'
+      )).toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('permite abertura explícita sem hover e sem fechar pela saída do gatilho', () => {
     vi.useFakeTimers();
     fixture.componentInstance.openOnHover = false;

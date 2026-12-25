@@ -59,13 +59,17 @@ export class PublicUserPreviewTriggerDirective {
   private readonly destroyRef = inject(DestroyRef);
   private readonly document = inject(DOCUMENT);
 
+  private destroyed = false;
   private overlayRef: OverlayRef | null = null;
   private openTimer: ReturnType<typeof setTimeout> | null = null;
   private closeTimer: ReturnType<typeof setTimeout> | null = null;
   private returnFocusTarget: HTMLElement | null = null;
 
   constructor() {
-    this.destroyRef.onDestroy(() => this.disposeOverlay());
+    this.destroyRef.onDestroy(() => {
+      this.destroyed = true;
+      this.close();
+    });
   }
 
   onPointerEnter(event: PointerEvent): void {
@@ -83,6 +87,7 @@ export class PublicUserPreviewTriggerDirective {
   }
 
   open(): void {
+    if (this.destroyed) return;
     this.clearOpenTimer();
     this.clearCloseTimer();
 
@@ -188,6 +193,7 @@ export class PublicUserPreviewTriggerDirective {
   }
 
   private scheduleOpen(): void {
+    if (this.destroyed) return;
     this.clearCloseTimer();
     if (this.overlayRef?.hasAttached() || this.openTimer) return;
 
@@ -198,6 +204,7 @@ export class PublicUserPreviewTriggerDirective {
   }
 
   private scheduleClose(): void {
+    if (this.destroyed) return;
     this.clearOpenTimer();
     this.clearCloseTimer();
     if (!this.overlayRef?.hasAttached()) return;
