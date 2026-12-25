@@ -297,7 +297,7 @@ describe('UserDiscoveryQueryService', () => {
     expect(profiles[0]?.nickname).toBe('Atualizado no backend');
     expect(cacheMock.get).not.toHaveBeenCalled();
     expect(cacheMock.set).not.toHaveBeenCalled();
-    expect(publicProfileReadMock.readByUids$).toHaveBeenCalledWith(['owner-a']);
+    expect(publicProfileReadMock.readByUids$).toHaveBeenCalledWith(['owner-a'], true);
   });
 
   it('deve hidratar somente os UIDs pedidos em ordem determinística', async () => {
