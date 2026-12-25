@@ -160,6 +160,47 @@ Mudanças de organização, fórmula, pesos e ativação devem ser rastreáveis
 separadamente. Manter uma autoridade de escrita por decisão. A gestão
 administrativa usa os mesmos comandos e validações do produto.
 
+## Decisões de produto aprovadas em 25/12/2026
+
+Diretrizes para desenvolvimento, não autorização de ativação produtiva.
+Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
+
+- R2: separar mérito orgânico global, relevância contextual individual e
+  distribuição de exposição. Fotos, vídeos e contribuições comunitárias
+  devem influenciar o perfil por composição normalizada, sem crédito
+  duplicado, autointeração ou bônus permanente por pagamento.
+- R3: preservar contadores históricos, esfriar contribuições estagnadas e
+  permitir recuperação por atividade legítima; limitar saturação.
+- R4: avaliar a fonte canônica de visitas privadas já existente como sinal
+  complementar de interesse por gênero entre candidatos elegíveis.
+  Preferências declaradas e compatibilidade bilateral prevalecem. Não
+  inferir orientação sexual nem alterar preferências automaticamente.
+  Exigir consentimento apropriado, minimização, retenção e descarte,
+  isolamento por usuário, desativação e redefinição da personalização.
+  Limitar visitas repetidas, exigir evidência suficiente, aplicar decaimento,
+  preservar diversidade e medir ciclos de autorreforço da exposição.
+  Não criar histórico concorrente nem expor sinais íntimos a terceiros.
+  Outros atributos comportamentais dependem de avaliação específica.
+- R5: impulsionamento compra exposição identificada, não reputação,
+  compatibilidade ou mérito orgânico; preservar elegibilidade.
+- R6: consolidar catálogo canônico e versionado de critérios, finalidade,
+  autoridade, consumidores, pesos, habilitação, limites, meia-vida,
+  evidência mínima, antifraude, vigência, simulação e reversão. Novas
+  fórmulas exigem revisão de código; parâmetros exigem validação no backend.
+  Percentuais ilustrativos de personalização não são padrões aprovados.
+- Governança transversal: documentar decisões e intervenções junto ao código
+  no mesmo commit, com justificativa, contratos, privacidade, segurança,
+  custo, testes, evidências de CI, riscos residuais e reversão. Atualizar
+  documentação existente, sem duplicar autoridades. Registrar resultados
+  de CI após execução, sem antecipar aprovação.
+
+Próxima prioridade permanece R2.2. Antes de R4, inventariar produtores,
+consumidores, autorização e ciclo de vida da fonte de visitas; testar
+isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
+diversidade e paginação. Esta decisão documental não altera fórmulas,
+pesos, persistência, Rules, testes ou comportamento produtivo. Reversão
+documental: retirar somente esta seção mediante decisão registrada.
+
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador
