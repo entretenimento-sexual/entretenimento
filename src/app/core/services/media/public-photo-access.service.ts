@@ -296,6 +296,7 @@ export class PublicPhotoAccessService {
         if (existing) include(existing, photo);
         else missing.set(key, photo);
       }
+      let releaseUnstarted = () => {};
       if (missing.size) {
         const photos = [...missing.values()];
         const release = () => {
@@ -303,12 +304,18 @@ export class PublicPhotoAccessService {
             if (this.pendingAccessByItem.get(key) === stream$) this.pendingAccessByItem.delete(key);
           }
         };
-        const stream$ = this.requestAccessUrls$(photos, sessionScope, revisions).pipe(
+        let started = false;
+        const stream$ = new Observable<PublicPhotoAccessResponse>(subscriber => {
+          if (subscriber.closed) return;
+          started = true;
+          return this.requestAccessUrls$(photos, sessionScope, revisions).subscribe(subscriber);
+        }).pipe(
           tap({ next: release, error: release, complete: release }),
           finalize(release),
           // Keep the pending index alive until the canonical read settles.
           shareReplay({ bufferSize: 1, refCount: false })
         );
+        releaseUnstarted = () => { if (!started) release(); };
         for (const [key, photo] of missing) {
           this.pendingAccessByItem.set(key, stream$);
           include(stream$, photo);
@@ -319,7 +326,10 @@ export class PublicPhotoAccessService {
         map(response => ({ items: response.items.filter(item =>
           identities.has(this.buildIdentityKey(item.ownerUid, item.photoId))
         ) }))
-      ))).pipe(map(responses => ({ items: responses.flatMap(response => response.items) })));
+      ))).pipe(
+        map(responses => ({ items: responses.flatMap(response => response.items) })),
+        finalize(releaseUnstarted)
+      );
     });
   }
 

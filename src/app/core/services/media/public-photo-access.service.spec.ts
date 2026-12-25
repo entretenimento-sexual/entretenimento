@@ -220,6 +220,25 @@ describe('PublicPhotoAccessService cache boundary', () => {
     expect(request).toHaveBeenCalledTimes(2);
   });
 
+  it('não retém lote novo quando lote compartilhado encerra sincronamente com erro', async () => {
+    const { service, internals } = setup();
+    const a = projection();
+    const b = { ...a, id: 'photo-b' };
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const error = { code: 'functions/permission-denied' };
+    const index = internals.pendingAccessByItem as Map<string, unknown>;
+    const key = JSON.stringify([internals.buildCacheKey(a), 0]);
+    // Simulate a shared batch that terminates during forkJoin subscription.
+    index.set(key, throwError(() => error));
+    await expect(firstValueFrom(service.hydratePublicPhotoUrls$([a, b]))).rejects.toBe(error);
+    expect(index.has(JSON.stringify([internals.buildCacheKey(b), 0]))).toBe(false);
+    expect(request).not.toHaveBeenCalled();
+    index.delete(key);
+    request.mockReturnValueOnce(of({ items: [] }));
+    await expect(firstValueFrom(service.hydratePublicPhotoUrls$([b]))).resolves.toEqual([]);
+    expect(request).toHaveBeenCalledTimes(1);
+  });
+
   it('libera índice pendente após erro e permite nova autorização', async () => {
     const { service } = setup();
     const a = projection();
