@@ -1341,6 +1341,26 @@ async function certifyDiscoveryBlockAcrossTabs() {
   let blockRequests=0,rateLimited=0;
   const quotaEvidence=[];
   const quotaAttempts=new Map();
+  const quotaClockStart=performance.now();
+  // Diagnostic estimate only; the backend remains authoritative.
+  const profileQuotaShape=request=>{
+    try{
+      const data=request.postDataJSON()?.data??{};
+      const uidCount=Array.isArray(data.uids)
+        ? Math.min(50,new Set(data.uids.filter(uid=>typeof uid==='string').map(uid=>uid.trim()).filter(Boolean)).size):0;
+      const parsed=Number(data.pageSize);
+      const pageSize=Math.min(120,Math.max(1,Number.isFinite(parsed)?Math.trunc(parsed):24));
+      const uidRecommendation=data.mode!==undefined&&data.uids!==undefined;
+      const byUids=uidCount>0||uidRecommendation;
+      return {
+        modality:byUids?(uidRecommendation?'uid-recommendation':'uid-hydration'):
+          data.nearby?'nearby':data.filters?.nicknamePrefix?'nickname-search':
+          data.cursor?'pagination':data.filters?'filtered-list':'list',
+        uidCount,pageSize:byUids?null:pageSize,
+        estimatedCost:byUids?Math.max(1,Math.ceil(uidCount/25)):Math.ceil(pageSize/24)
+      };
+    }catch{return {modality:'unknown',estimatedCost:null};}
+  };
   // Permanent regression contract (SCORING-R1.4.15.2.18): each observer
   // returning to Discovery with active blocks admits exactly one canonical
   // first-page transport. Observe only Playwright network events, without
@@ -1377,7 +1397,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
       page.on('request',request=>{
         if(endpoint(request,'blockUser'))blockRequests++;
         const operation=['getPublicProfilesPage',...timelineEndpoints].find(name=>endpoint(request,name));
-        if(operation)quotaAttempts.set(request,{operation,context,phase:currentPhase,document:mountedDocumentNumbers.get(page),firstPage:isDiscoveryFirstPage(request),status:null});
+        if(operation)quotaAttempts.set(request,{operation,context,phase:currentPhase,document:mountedDocumentNumbers.get(page),firstPage:isDiscoveryFirstPage(request),status:null,startedMs:Math.round(performance.now()-quotaClockStart),settledMs:null,failed:false,...(operation==='getPublicProfilesPage'?profileQuotaShape(request):{})});
         const reads=returnReads.get(page);
         if(reads&&isDiscoveryFirstPage(request))reads.set(request,null);
       });
@@ -1385,13 +1405,17 @@ async function certifyDiscoveryBlockAcrossTabs() {
         const request=response.request(),reads=returnReads.get(page);
         if(reads?.has(request))reads.set(request,response.status());
         const attempt=quotaAttempts.get(request);
-        if(attempt)attempt.status=response.status();
+        if(attempt){attempt.status=response.status();attempt.settledMs=Math.round(performance.now()-quotaClockStart);}
         if(response.status()===429&&['getPublicProfilesPage',...timelineEndpoints].some(name=>endpoint(request,name))){
           rateLimited++;
           const evidence={operation:new URL(request.url()).pathname.split('/').at(-1),context,phase:currentPhase,document:mountedDocumentNumbers.get(page),attempt:attempt??null};
           quotaEvidence.push(evidence);
           console.log('Discovery quota rejection '+JSON.stringify(evidence));
         }
+      });
+      page.on('requestfailed',request=>{
+        const attempt=quotaAttempts.get(request);
+        if(attempt){attempt.failed=true;attempt.settledMs=Math.round(performance.now()-quotaClockStart);}
       });
       // Use the real post-auth redirect, not a second document navigation
       // immediately after login. Independent contexts still share the backend
