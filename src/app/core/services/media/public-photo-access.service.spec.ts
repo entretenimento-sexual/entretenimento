@@ -191,6 +191,53 @@ describe('PublicPhotoAccessService cache boundary', () => {
     ]));
   });
 
+  it('compartilha lotes parcialmente coincidentes sem entregar itens de outro consumidor', () => {
+    const { service } = setup();
+    const a = projection();
+    const b = { ...a, id: 'photo-b' };
+    const c = { ...a, id: 'photo-c' };
+    const response = (photos: IPublicPhotoProjection[]) => ({ items: photos.map(photo => ({
+      ownerUid: photo.ownerUid, photoId: photo.id,
+      url: 'https://signed.example.test/' + photo.id, expiresAt: Date.now() + 120_000,
+    })) });
+    const first = new Subject<ReturnType<typeof response>>();
+    const second = new Subject<ReturnType<typeof response>>();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    request.mockReturnValueOnce(first).mockReturnValueOnce(second);
+    const left: string[][] = [];
+    const right: string[][] = [];
+    service.hydratePublicPhotoUrls$([a, b]).subscribe(items => left.push(items.map(item => item.id)));
+    service.hydratePublicPhotoUrls$([b, c]).subscribe(items => right.push(items.map(item => item.id)));
+    expect(request).toHaveBeenCalledTimes(2);
+    second.next(response([c]));
+    second.complete();
+    expect(right).toEqual([]);
+    first.next(response([a, b]));
+    first.complete();
+    expect(left).toEqual([[a.id, b.id]]);
+    expect(right).toEqual([[b.id, c.id]]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('libera índice pendente após erro e permite nova autorização', async () => {
+    const { service } = setup();
+    const a = projection();
+    const b = { ...a, id: 'photo-b' };
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    const pending = new Subject<{ items: [] }>();
+    const error = { code: 'functions/permission-denied' };
+    request.mockReturnValueOnce(pending);
+    const first = firstValueFrom(service.hydratePublicPhotoUrls$([a, b]));
+    const second = firstValueFrom(service.hydratePublicPhotoUrls$([b]));
+    const checks = Promise.all([expect(first).rejects.toBe(error), expect(second).rejects.toBe(error)]);
+    expect(request).toHaveBeenCalledTimes(1);
+    pending.error(error);
+    await checks;
+    request.mockReturnValueOnce(of({ items: [] }));
+    await expect(firstValueFrom(service.hydratePublicPhotoUrls$([b]))).resolves.toEqual([]);
+    expect(request).toHaveBeenCalledTimes(2);
+  });
+
   it('limita URLs temporárias por LRU e preserva a entrada recentemente usada', () => {
     const { internals } = setup();
     const now = 1_000;
