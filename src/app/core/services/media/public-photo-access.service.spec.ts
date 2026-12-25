@@ -21,6 +21,7 @@ interface TestAccessEntry {
 }
 
 interface PublicPhotoAccessInternals {
+  pendingAccessByItem: ReadonlyMap<string, unknown>;
   accessCache: Map<string, TestAccessEntry>;
   buildCacheKey(projection: IPublicPhotoProjection): string;
   getCachedAccess(
@@ -236,6 +237,62 @@ describe('PublicPhotoAccessService cache boundary', () => {
     request.mockReturnValueOnce(of({ items: [] }));
     await expect(firstValueFrom(service.hydratePublicPhotoUrls$([b]))).resolves.toEqual([]);
     expect(request).toHaveBeenCalledTimes(2);
+  });
+
+  it('retém autorização em voo após saída do consumidor e libera índice ao concluir', () => {
+    const { service, internals } = setup();
+    const a = projection();
+    const b = { ...a, id: 'photo-b' };
+    const response = { items: [a, b].map(photo => ({
+      ownerUid: photo.ownerUid, photoId: photo.id,
+      url: 'https://signed.example.test/' + photo.id, expiresAt: Date.now() + 120_000,
+    })) };
+    const pending = new Subject<typeof response>();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    request.mockReturnValueOnce(pending);
+    const abandoned = vi.fn();
+    const subscription = service.hydratePublicPhotoUrls$([a, b]).subscribe(abandoned);
+    expect(internals.pendingAccessByItem.size).toBe(2);
+    subscription.unsubscribe();
+    expect(internals.pendingAccessByItem.size).toBe(2);
+    const received: string[][] = [];
+    service.hydratePublicPhotoUrls$([b]).subscribe(items => received.push(items.map(item => item.id)));
+    expect(request).toHaveBeenCalledTimes(1);
+    pending.next(response);
+    pending.complete();
+    expect(abandoned).not.toHaveBeenCalled();
+    expect(received).toEqual([[b.id]]);
+    expect(internals.pendingAccessByItem.size).toBe(0);
+  });
+
+  it('libera índice pendente na troca de conta sem entregar autorização antiga', () => {
+    const { service, internals, uid$ } = setup();
+    const a = projection();
+    const response = { items: [{
+      ownerUid: a.ownerUid, photoId: a.id,
+      url: 'https://signed.example.test/old', expiresAt: Date.now() + 120_000,
+    }] };
+    const pending = new Subject<typeof response>();
+    const fresh = new Subject<typeof response>();
+    const request = vi.mocked(TestBed.inject(FirestoreContextService).deferPromise$);
+    request.mockReturnValueOnce(pending).mockReturnValueOnce(fresh);
+    const old = vi.fn();
+    service.hydratePublicPhotoUrls$([a]).subscribe(old);
+    expect(internals.pendingAccessByItem.size).toBe(1);
+    uid$.next('viewer-b');
+    expect(internals.pendingAccessByItem.size).toBe(0);
+    const received = vi.fn();
+    service.hydratePublicPhotoUrls$([a]).subscribe(received);
+    expect(request).toHaveBeenCalledTimes(2);
+    pending.next(response);
+    pending.complete();
+    expect(old).not.toHaveBeenCalled();
+    expect(received).not.toHaveBeenCalled();
+    expect(internals.pendingAccessByItem.size).toBe(1);
+    fresh.next({ items: [{ ...response.items[0], url: 'https://signed.example.test/new' }] });
+    fresh.complete();
+    expect(received).toHaveBeenCalledWith([expect.objectContaining({ url: 'https://signed.example.test/new' })]);
+    expect(internals.pendingAccessByItem.size).toBe(0);
   });
 
   it('limita URLs temporárias por LRU e preserva a entrada recentemente usada', () => {
