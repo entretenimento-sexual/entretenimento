@@ -69,6 +69,7 @@ export class PublicProfileReadBoundaryService {
   // armazenadas: a autorização e o ciclo de vida seguem no backend.
   private readonly inFlight = new SessionReadInFlight<PublicProfileReadResponse>(this.session);
   private readonly quotaCooldown = new ReadQuotaCooldown();
+  private forcedReadSequence = 0;
 
   private readonly getPublicProfilesPageCallable = httpsCallable<
     PublicProfileReadRequest,
@@ -102,8 +103,12 @@ export class PublicProfileReadBoundaryService {
   }
 
   readByUids$(
-    uids: readonly string[]
+    uids: readonly string[],
+    forceRefresh = false
   ): Observable<PublicProfileReadResponse> {
-    return this.read$({ uids });
+    // Explicit revalidation must not join an older authorization request.
+    return forceRefresh
+      ? defer(() => this.read$({ uids }, undefined, --this.forcedReadSequence))
+      : this.read$({ uids });
   }
 }

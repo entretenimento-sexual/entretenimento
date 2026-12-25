@@ -185,7 +185,9 @@ export class UserDiscoveryQueryService {
           UserDiscoveryQueryService.UID_BATCH_SIZE
         );
         return forkJoin(batches.map((batch) =>
-          this.publicProfileRead.readByUids$(batch).pipe(
+          (options?.forceRefresh === true
+            ? this.publicProfileRead.readByUids$(batch, true)
+            : this.publicProfileRead.readByUids$(batch)).pipe(
             map((response) =>
               (response.items ?? [])
                 .map((document) => this.toUserDadosFromPublicProfile(document))

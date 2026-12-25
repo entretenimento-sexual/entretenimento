@@ -79,6 +79,18 @@ describe('PublicProfileReadBoundaryService: proteção de quota por sessão', ()
     expect(callable).toHaveBeenCalledTimes(2);
   });
 
+  it('revalidação explícita não compartilha autorização pendente', async () => {
+    const complete: Array<(value: { data: PublicProfileReadResponse }) => void> = [];
+    callable.mockImplementation(() => new Promise(resolve => complete.push(resolve)));
+    const old = firstValueFrom(service.readByUids$(['owner-1']));
+    const fresh = firstValueFrom(service.readByUids$(['owner-1'], true));
+    expect(callable).toHaveBeenCalledTimes(2);
+    complete[1]({ data: page('fresh') });
+    await expect(fresh).resolves.toEqual(page('fresh'));
+    complete[0]({ data: page('old') });
+    await expect(old).resolves.toEqual(page('old'));
+  });
+
   it('faz nova consulta quando as preferências mudam com uma leitura em andamento', async () => {
     let completePrevious!: (value: { data: PublicProfileReadResponse }) => void;
     callable.mockImplementationOnce(() => new Promise((resolve) => {
