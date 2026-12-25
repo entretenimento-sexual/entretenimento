@@ -135,10 +135,18 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Identificar origem, chave de deduplicação, projeções e consumidores.
   Exigir o mesmo resultado após reentrega e verificar moderação, bloqueio
   e restauração antes de propor qualquer alteração de pesos.
-- [ ] R2.2. [Reentrega concorrente no emulador](README.md#r22--reentrega-concorrente-no-emulador).
+- [x] R2.2. [Reentrega concorrente no emulador](README.md#r22--reentrega-concorrente-no-emulador).
   Medir quatro invocações do gatilho sobre a mesma transição
   e comparar com contabilização idempotente em observação. Separar
   atividade histórica de crédito elegível após moderação.
+  Certificação em 25/12/2026: Quality Gate do commit 5053ad54, execução
+  51833359894, job 160247071046, etapa Community and notification E2E.
+  SCORING-R2.2: concurrent=4, triggerExtra=4, historical=1; dez checkpoints
+  de elegibilidade aprovados, sem alteração nos replays. O controle expõe
+  duplicação potencial do gatilho atual, não sua frequência em produção.
+  Recibo experimental isolado; manter OBSERVE_ONLY, sem promoção produtiva.
+  Evidência: https://github.com/entretenimento-sexual/entretenimento/actions/runs/51833359894/job/160247071046
+  Reversão documental: restaurar este recorte e a prioridade anterior.
 - [ ] R2.3. Relacionar comentários distintos à projeção, inclusive em
   entregas atrasadas e fora de ordem. Conferir cada origem após moderação,
   sem deduzir identidade do saldo agregado.
@@ -194,7 +202,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade permanece R2.2. Antes de R4, inventariar produtores,
+Próxima prioridade: R2.3, após certificação experimental de R2.2. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
