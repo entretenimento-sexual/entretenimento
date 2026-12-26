@@ -3704,3 +3704,29 @@ projeto demo. Sem garantia de limpeza automática dos recibos de eventos
 normais. A ativação real continua condicionada aos critérios de R2.4.13.
 Reversão pelos trechos do gatilho, ensaio e documentação em d82866fe,
 reiniciando o ambiente descartável sem reaproveitar seus agregados.
+
+### SCORING-R2.6 — Rastreabilidade de comentário na foto do mural
+
+Os quatro workflows de d325c657 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52021148776/job/160845581472)
+registrou triggerExtra=0 e três contribuições com três recibos no emulador.
+
+O cenário R2.1 vincula o comentário criado à versão observada em uma
+publicação isolada. R2.6 cruza em uma leitura transacional por etapa o
+recibo do gatilho, a origem operacional, o histórico experimental, as
+condições de acesso e os caminhos de mídia do perfil. Exigir uma unidade
+de crescimento inicial e recibo de versão intacto nas dez etapas. Outras
+interações legítimas podem alterar o total comunitário depois dessa versão.
+
+O crédito comunitário calculado para o autor começa em zero sem consentimento,
+passa a 0,2 quando elegível, zera sob bloqueio em cada sentido, volta após
+cada desbloqueio e permanece zero após moderação e exclusão. A origem já
+creditada deve contribuir zero adicional. Os valores são do cenário de
+teste. O histórico continua em um mesmo com elegibilidade zero.
+
+A foto pertence ao mural. Nos IDs do ensaio, exigir ausência de ativo e
+comentário espelhados em public_photos e public_videos. Isso não certifica
+interações em vídeos ou fotos independentes, afinidade pessoal, ordenação
+das telas ou pontuação publicada no perfil. A correlação controlada não
+reconstrói a identidade a partir de contadores agregados em produção.
+Sem alteração de pesos ou deploy. Reversão pelos trechos do ensaio,
+desta seção e do roteiro em d325c657.

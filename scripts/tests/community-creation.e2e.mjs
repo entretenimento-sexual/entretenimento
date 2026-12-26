@@ -675,10 +675,37 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     return outcomes.map(result => result.value);
   }
 
+  // R2.6. Join the original projection version to the operational origin
+  // only in this controlled fixture. Later comments may change the aggregate.
+  const { communityActivityVersionKey: versionKey } =
+    await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
+  const mediaCopies = ['public_photos', 'public_videos'].flatMap(collection => {
+    const asset = profile.collection(collection).doc(postId);
+    return [asset, asset.collection('comments').doc(commentId)];
+  });
+  let appliedAt;
+  const domainTrace = [];
   async function checkpoint(phase, eligible, expectedChanges, concurrent = false) {
     const results = concurrent ? await parallelDeliveries(() => deliverComment()) : [await deliverComment()];
     assert.equal(results.filter(Boolean).length, expectedChanges, phase);
-    const [state, origin] = await db.getAll(shadow, receipt);
+    const versionReceipt = group.collection('versions').doc(versionKey(transition.after));
+    const [state, origin, activity, ...rows] = await db.runTransaction(tx => tx.getAll(
+      shadow, receipt, versionReceipt, ...directRefs, comments.doc(citationId), nestedRef, ...mediaCopies
+    ), { readOnly: true });
+    const sources = rows.slice(0, directRefs.length + 2);
+    assert.ok(rows.slice(sources.length).every(doc => !doc.exists), phase);
+    assert.equal(activity.get('applied'), true, phase);
+    assert.ok(activity.get('versionAt').isEqual(transition.after.updateTime), phase);
+    appliedAt ??= activity.updateTime;
+    assert.ok(appliedAt.isEqual(activity.updateTime), phase);
+    const now = Date.now();
+    const events = communityEvidence(sources, now).toRoot;
+    assert.deepEqual(events.map(event => event.eventId), eligible ? [parentRef.path] : [], phase);
+    const score = prior => summarizeAuthorship(owner, events, now, prior).community;
+    const credit = score(new Set());
+    assert.equal(credit, eligible ? active.comment : 0, phase);
+    assert.equal(score(new Set([parentRef.path])), 0, phase);
+    domainTrace.push({ phase, credit });
     assert.deepEqual(state.data(), { historical: 1, eligible }, phase);
     assert.equal(origin.get('eligible'), eligible, phase);
     observed.checkpoints.push({ phase, eligible, changes: results.filter(Boolean).length });
@@ -705,6 +732,15 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     observed.triggerExtra = extra;
     await checkpoint('late-after-delete', 0, 0, true);
     observed.historical = (await shadow.get()).get('historical');
+    assert.deepEqual(domainTrace.map(row => row.phase), [
+      'initial-without-consent', 'consent', 'replay', 'blocked', 'restored',
+      'blocked', 'restored', 'moderated', 'late-after-removal', 'late-after-delete',
+    ]);
+    assert.equal(trace.uniqueGrowth, 1);
+    console.log('[SCORING-R2.6] OBSERVE_ONLY', JSON.stringify({
+      stages: domainTrace.length, growth: trace.uniqueGrowth, replayExtra: extra,
+      authorCredits: domainTrace.map(row => row.credit), mediaCopies: 0,
+    }));
     console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
   }
 
