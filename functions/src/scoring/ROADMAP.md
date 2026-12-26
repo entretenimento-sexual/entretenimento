@@ -175,7 +175,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
     ledger experimental. [Quality Gate de e88060c6](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51929519903/job/160555121918)
     confirmou três origens recuperadas, duas elegíveis e nenhuma reescrita.
     Quatro workflows aprovados.
-  - [ ] R2.3.5. Reconstrução paginada por publicação em OBSERVE_ONLY.
+  - [x] R2.3.5. Reconstrução paginada por publicação em OBSERVE_ONLY.
     No emulador, um único processo percorre três comentários conhecidos
     por ID em páginas de dois. O cursor só avança após a transação.
     Interromper entre a gravação e o cursor exige repetir a página sem
@@ -188,6 +188,18 @@ produtiva exige decisão explícita e evidência do consumidor real.
     Reutiliza o processamento da R2.3.4 e guarda o cursor apenas no emulador.
     Reverter o recorte R2.3.5 do ensaio e deste roteiro para e88060c6,
     preservando o registro de certificação anterior.
+    [Quality Gate de 5edda69b](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51932737841/job/160565235295)
+    confirmou leituras [19,19,15], alterações [2,0,1] e totais 3/2.
+  - [ ] R2.3.6. No emulador, entre duas páginas, criar um comentário
+    e moderar outro em paralelo, ambos antes ou no cursor. O saldo de
+    dois elegíveis encobre duas identidades desatualizadas na primeira
+    passagem. Reconciliar por auditoria em nova leitura paginada da mesma
+    publicação já estável. Exigir quatro históricos, dois elegíveis,
+    duas correções individuais e zero alterações na repetição.
+    Cada nova passagem lê duas páginas de dois e uma vazia. O custo
+    cresce com a publicação. Ensaio em OBSERVE_ONLY, sem varredura
+    produtiva ou garantia sob escrita contínua. Aguardar Quality Gate.
+    Reverter só R2.3.6 no ensaio e roteiro para 5edda69b.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -240,7 +252,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: certificar a reconstrução paginada R2.3.5. Antes de R4, inventariar produtores,
+Próxima prioridade: certificar a reconciliação R2.3.6. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

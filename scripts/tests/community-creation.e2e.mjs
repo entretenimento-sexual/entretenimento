@@ -158,6 +158,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const distinctPostId = randomUUID();
   const distinctCommentIds = Array.from({ length: 3 }, () => randomUUID());
   const distinctRemoveId = randomUUID();
+  const concurrentRemoveId = randomUUID();
   const posts = db.collection(`community_feed_posts/${communityId}/items`);
   const feed = db.collection(`community_public_feed/${communityId}/items`);
   const comments = posts.doc(postId).collection('comments');
@@ -631,9 +632,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const receipt = shadow.collection('comments').doc(receiptKey);
   const distinctShadow = db.collection('scoring_emulator_tests').doc(randomUUID());
   const progressRef = distinctShadow.collection('recovery').doc('cursor');
-  const distinctReceipts = distinctCommentIds.map(id => distinctShadow.collection('comments').doc(
+  const receiptFor = id => distinctShadow.collection('comments').doc(
     createHash('sha256').update(posts.doc(distinctPostId).collection('comments').doc(id).path).digest('hex')
-  ));
+  );
+  const distinctReceipts = distinctCommentIds.map(receiptFor);
   const observed = { mode: 'OBSERVE_ONLY', concurrent: 4, checkpoints: [] };
   let transition;
   async function deliverComment(injectFailure = false) {
@@ -830,7 +832,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       origins.set(resolved.sourcePath, resolved);
     }
     assert.deepEqual([...origins.keys()].sort(), commentRefs.map(ref => ref.path).sort());
-    await certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins);
+    const runConcurrentRecovery = await certifyDistinctDeliveries(
+      origin, projection, commentRefs, requestRefs, transitions, origins);
     await waitForOriginObservation(() => removals.has(commentRefs[1].path), 'real moderation');
     assert.equal(additions, 3);
     assert.deepEqual([...removals], [commentRefs[1].path]);
@@ -840,6 +843,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       mode: 'OBSERVE_ONLY', observed: additions, resolved: origins.size, modifiedByModeration: removals.size,
       anonymousProjectionRequiredForIdentity: false,
     }));
+    await runConcurrentRecovery();
   }
 
   // R2.3.2. Deliver identified origins, not anonymous projection increments.
@@ -1028,6 +1032,59 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.3.5] paged recovery', JSON.stringify({
       mode: 'OBSERVE_ONLY', pageSize, measurements, historical: 3, eligible: 2,
     }));
+
+    // R2.3.6. Run after the three-origin observer has closed. Both writes
+    // land behind the cursor, where a forward-only scan cannot see them.
+    return async function runConcurrentRecovery() {
+      const clear = db.batch();
+      for (const ref of [progressRef, distinctShadow, ...distinctReceipts]) clear.delete(ref);
+      await clear.commit();
+      assert.equal(await recoverPage(), 2);
+      const cursor = (await progressRef.get()).get('lastId');
+      const target = distinctCommentIds.findIndex((id, i) => i !== 1 && id <= cursor);
+      assert.ok(target >= 0);
+      const newId = '00000000-0000-0000-' + randomUUID().slice(19);
+      assert.ok(newId < cursor);
+      distinctCommentIds.push(newId);
+      distinctReceipts.push(receiptFor(newId));
+      commentRefs.push(origin.collection('comments').doc(newId));
+      auditRefs.push(db.collection('community_feed_audit').doc('comment-' + newId));
+      const writes = await Promise.allSettled([
+        call(participant, 'createCommunityFeedComment', {
+          requestId: newId, postId: distinctPostId, text: 'Contribuição durante a reconstrução.',
+        }),
+        call(creator, 'moderateCommunityFeedComment', {
+          requestId: concurrentRemoveId, postId: distinctPostId, commentId: distinctCommentIds[target],
+          action: 'remove', reason: 'Viola as regras da Comunidade.',
+        }),
+      ]);
+      for (const result of writes) if (result.status === 'rejected') throw result.reason;
+      assert.equal(await recoverPage(), 1);
+      await assertDistinctLedger([1, 0, 1, null]);
+      const [post, projected, ...current] = await db.getAll(origin, projection, ...commentRefs);
+      for (const row of [post, projected]) assert.equal(row.get('metrics.commentCount'), 2);
+      const expected = [1, 0, 1, 1];
+      expected[target] = 0;
+      assert.deepEqual(current.map(row => Number(row.get('status') === 'active')), expected);
+
+      // A bounded second pass over the now stable partition reconciles both
+      // identities even though the eligible total did not move.
+      async function rescan() {
+        await progressRef.delete();
+        let changes = 0;
+        for (let page = 0; page < 3; page++) changes += await recoverPage();
+        assert.equal(await recoverPage(), null);
+        await assertDistinctLedger(expected);
+        return changes;
+      }
+      const repaired = await rescan();
+      assert.equal(repaired, 2);
+      const replayChanges = await rescan();
+      assert.equal(replayChanges, 0);
+      console.log('[SCORING-R2.3.6] concurrent recovery', JSON.stringify({
+        mode: 'OBSERVE_ONLY', repaired, replayChanges, historical: 4, eligible: 2,
+      }));
+    };
   }
 
   async function traceRootComment() {
@@ -1220,7 +1277,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       ['post', postId], ['post', answerId], ['comment', commentId], ['comment', citationId],
       ['comment-reply', nestedId], ['comment-action', removeId], ['action', deleteId],
       ['post', distinctPostId], ...distinctCommentIds.map(id => ['comment', id]),
-      ['comment-action', distinctRemoveId],
+      ['comment-action', distinctRemoveId], ['comment-action', concurrentRemoveId],
     ];
     const notices = await db.collection('notifications').where('communityId', '==', communityId).get();
     const key = `${communityId}:${postId}`;
