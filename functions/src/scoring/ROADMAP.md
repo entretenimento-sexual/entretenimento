@@ -238,9 +238,9 @@ produtiva exige decisão explícita e evidência do consumidor real.
   OBSERVE_ONLY. Ver [auditoria de prontidão](README.md#r2413).
   O gatilho registrado ainda duplica incrementos no controle.
 - [x] R2.5 — Gatilho integrado no emulador em d325c657, sem ativação real.
-- [ ] R2.6 — Conferir no Quality Gate as dez etapas da foto do mural,
-  o recibo preservado, zero duplicações e a elegibilidade do autor.
-  Manter separada a validação positiva de fotos e vídeos independentes.
+- [x] R2.6 — Dez etapas da foto do mural em 283a7af5, sem duplicações.
+- [ ] R2.6.1 — Comparar as oito combinações de avaliações independentes
+  de foto e vídeo e participação comunitária no crédito de autoria.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -299,7 +299,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.6, rastreabilidade entre domínios. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.6.1, combinações de fontes de autoria. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

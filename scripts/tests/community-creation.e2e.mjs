@@ -256,8 +256,34 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await Promise.all([incoming, reverse].map(observer => observer.expect(new Map(), count, score)));
   }
 
+  // R2.6.1. Hold actor, clock and operational snapshots fixed across all subsets.
+  function certifyCreditSubsets(items, events, context) {
+    const scores = {};
+    for (let mask = 0; mask < 8; mask++) {
+      const votes = new Map();
+      for (const [bit, key] of [[1, 'photo/' + photoId], [2, 'video/' + videoId]]) {
+        if (mask & bit) votes.set(key, items.get(key));
+      }
+      const replies = mask & 4 ? events : [];
+      const ratings = new Map([[peer, votes]]);
+      const score = bestCurrentCredit({ ratings, events: replies }, new Set(), true, context);
+      const state = incrementalCredit(undefined, context);
+      assert.equal(state.refresh(peer, votes, replies), score);
+      assert.equal(state.refresh(peer, votes, [...replies, ...replies]), score);
+      scores[mask] = score;
+    }
+    assert.equal(scores[0], 0);
+    assert.ok(scores[1] > 0 && scores[2] > 0);
+    assert.equal(scores[3], 0.153);
+    assert.equal(scores[4], 0.14);
+    assert.equal(scores[5], 0.152);
+    assert.equal(scores[6], 0.152);
+    assert.equal(scores[7], 0.156);
+    return Object.values(scores);
+  }
+
   async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
-    const writes = await db.runTransaction(async tx => {
+    const { writes, subsets } = await db.runTransaction(async tx => {
       const docs = await tx.getAll(...refs.values());
       cost.attempts++;
       cost.reads += docs.length;
@@ -292,8 +318,11 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         changes++;
       }
       if (replay) assert.equal(changes, 0, 'no duplicate credit');
-      return changes;
+      const subsets = replay && replies === 2 && photoRating === 5 && videoRating === 5
+        ? certifyCreditSubsets(items, events, context) : null;
+      return { writes: changes, subsets };
     });
+    if (subsets) console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets }));
     cost.writes += writes;
     const votes = new Map();
     if (photoRating != null) votes.set('photo/' + photoId, photoRating);

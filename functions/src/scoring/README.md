@@ -3730,3 +3730,24 @@ das telas ou pontuação publicada no perfil. A correlação controlada não
 reconstrói a identidade a partir de contadores agregados em produção.
 Sem alteração de pesos ou deploy. Reversão pelos trechos do ensaio,
 desta seção e do roteiro em d325c657.
+
+### SCORING-R2.6.1 — Crédito de autoria por combinação de fontes
+
+Os quatro workflows de 283a7af5 passaram. O Quality Gate 52024459534
+registrou dez etapas da foto do mural, crescimento um, zero incremento
+extra e zero cópias nos caminhos de mídia verificados.
+
+No ensaio de avaliações independentes, a mesma pessoa atribui nota cinco
+à foto e ao vídeo e participa da comunidade. Na repetição sem escrita,
+usar a mesma leitura transacional e o mesmo horário para oito combinações.
+O vetor subsets segue a ordem sem fontes, foto, vídeo, foto e vídeo,
+comunidade, foto e comunidade, vídeo e comunidade, todas. Exigir crédito
+positivo de cada mídia isolada. Para os pares e o conjunto completo,
+comparar com os resultados do cenário operacional. Em cada combinação,
+conferir equivalência entre cálculo integral e incremental e repetir
+os eventos comunitários sem alterar o resultado.
+
+Sem leituras adicionais ou alteração dos pesos. As funções de autoria
+são modelos de teste em OBSERVE_ONLY. O resultado não certifica score
+publicado, engajamento por curtidas ou comentários de mídias independentes.
+Reversão pelos trechos do ensaio, desta seção e do roteiro em 283a7af5.
