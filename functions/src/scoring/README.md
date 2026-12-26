@@ -3598,3 +3598,19 @@ contador três e recibo posterior intacto.
 Somente no emulador, uma janela por alvo e até 32 versões. O manifesto
 adiciona armazenamento ao alvo descartável. Não define retenção em
 produção. Reversão nos dois scripts de teste e nesta seção em 046bba00.
+
+### R2.4.11 — Fechamento concorrente no emulador
+
+Em 46bd1c86 os quatro workflows passaram. O Quality Gate 52005181849
+confirmou reconhecimento da janela encerrada sem nova escrita.
+
+O ensaio agora usa quatro processos Node. O primeiro recupera a lacuna.
+Dois são iniciados em paralelo para o mesmo alvo, sem ordem imposta.
+Exigir exatamente um fechamento e um reconhecimento de janela encerrada,
+ambos sem recuperações adicionais. Aguardar ambos mesmo em caso de erro.
+O quarto processo verifica novamente a janela após a conclusão dos dois.
+Manter os controles de contador, horário, recibo posterior e reentrega.
+
+O lançamento paralelo não garante sobreposição das transações no servidor
+nem mede capacidade de produção. Sem mudanças no gatilho ou em dados reais.
+Reversão pelos trechos do ensaio e desta nota em 46bd1c86.
