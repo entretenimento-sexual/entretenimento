@@ -707,14 +707,14 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   }
 
   // R2.4.1. Emulator-only candidate. Never write the live community here.
-  async function certifyActivityReplay([first, second], mode = 'sequential') {
+  async function certifyActivityReplay([first, second, third], mode = 'sequential') {
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
     // Use the same Firestore SDK instance as the backend FieldValue transforms.
     const { db: activityDb } = await import('../../functions/lib/firebaseApp.js');
     assert.equal(activityDb.projectId, PROJECT_ID);
     const target = activityDb.collection('scoring_emulator_tests').doc(randomUUID());
-    const { applyCommunityFeedActivityOnce } =
+    const { applyCommunityFeedActivityOnce, communityActivityVersionKey } =
       await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
     const receipts = target.collection('versions');
     const apply = ({ before, after }) => applyCommunityFeedActivityOnce(target, before, after);
@@ -738,6 +738,39 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return clock;
     }
     try {
+      if (mode === 'gap') {
+        // Closed fixture manifest only. A later receipt cannot fill an earlier gap.
+        await target.set({ communityId, source: { type: 'community' }, status: 'active' });
+        const [a, b, c] = [first, second, third].map(v =>
+          receipts.doc(communityActivityVersionKey(v.after)));
+        const closeWindow = () => activityDb.runTransaction(async tx => {
+          const [state, left, right] = await tx.getAll(target, a, b);
+          if (state.get('activityClosedThrough') || !left.exists || !right.exists) return false;
+          tx.update(target, { activityClosedThrough: right.get('versionAt') });
+          tx.delete(a);
+          tx.delete(b);
+          return true;
+        });
+        assert.equal(await apply(second), true);
+        assert.equal(await apply(third), true);
+        const open = await target.get();
+        const later = await c.get();
+        assert.ok(later.exists);
+        assert.equal(await closeWindow(), false);
+        assert.ok(open.updateTime.isEqual((await target.get()).updateTime));
+        assert.ok((await b.get()).exists);
+        assert.equal(await apply(first), true);
+        assert.equal(await closeWindow(), true);
+        const closed = await target.get();
+        assertActivityTime(closed, third);
+        assert.equal(closed.get('metrics.interactionCount'), 3);
+        for (const version of [first, second, third]) assert.equal(await apply(version), false);
+        assert.ok(closed.updateTime.isEqual((await target.get()).updateTime));
+        assert.equal((await receipts.get()).size, 1);
+        assert.ok(later.updateTime.isEqual((await c.get()).updateTime));
+        console.log('[SCORING-R2.4.7] OBSERVE_ONLY gapBlocked=true count=3 receipts=1');
+        return;
+      }
       if (mode === 'retention') {
         await target.set({ communityId, source: { type: 'community' }, status: 'active' });
         assert.equal(await apply(first), true);
@@ -924,6 +957,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await certifyActivityReplay(activityVersions, 'mixed');
     await certifyActivityReplay(activityVersions, 'reverse');
     await certifyActivityReplay(activityVersions, 'retention');
+    await certifyActivityReplay(activityVersions, 'gap');
     // Replay an earlier receipt after another legitimate comment has advanced
     // the projection. The receipt's historical count is not the current count.
     const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);

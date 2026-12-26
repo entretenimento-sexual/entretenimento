@@ -35,6 +35,14 @@ function activityPatch(interactionDelta: number) {
   return patch;
 }
 
+export function communityActivityVersionKey(after: DocumentSnapshot): string {
+  if (!after.updateTime) throw new Error('Missing activity version');
+  const { seconds, nanoseconds } = after.updateTime;
+  return createHash('sha256').update(JSON.stringify(
+    [after.ref.path, seconds, nanoseconds]
+  )).digest('hex');
+}
+
 // R2.4.2. Somente o ensaio isolado chama esta transação.
 // O gatilho registrado continua como controle até definir retenção e custo.
 export async function applyCommunityFeedActivityOnce(
@@ -56,10 +64,7 @@ export async function applyCommunityFeedActivityOnce(
 
   const delta = resolveCommunityFeedInteractionDelta(previous, current);
   const { seconds, nanoseconds } = after.updateTime;
-  const key = createHash('sha256').update(JSON.stringify(
-    [after.ref.path, seconds, nanoseconds]
-  )).digest('hex');
-  const receipt = target.collection('versions').doc(key);
+  const receipt = target.collection('versions').doc(communityActivityVersionKey(after));
   return target.firestore.runTransaction(async tx => {
     if ((await tx.get(receipt)).exists) return false;
     const community = await tx.get(target);

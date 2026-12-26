@@ -3522,3 +3522,19 @@ comprovar completude e conciliação de todas as origens da comunidade,
 sem retrocesso. O horário social não comprova completude. Nenhum TTL,
 prazo comercial, coletor ou mudança em produção. Reversão pelos trechos
 do ensaio, módulo e nota desta etapa em fc6a5416.
+
+### R2.4.7 — Lacuna na janela de retenção
+
+Os quatro workflows de 20266143 passaram após reexecução do Chromium R2
+(job 160717122457). A causa dos dois HTTP 429 anteriores continua aberta.
+
+No emulador, a janela conhecida contém as versões 1 e 2 da mesma
+publicação. Com recibos 2 e 3 disponíveis, a transação deve recusar
+o fechamento. A contagem isolada daria um falso positivo. Usar a mesma
+chave do backend para conferir cada recibo esperado. Após receber 1,
+fechar até 2 e retirar ambos os recibos atomicamente. Exigir contador
+três, relógio da versão 3, recibo 3 intacto e reentregas sem incremento.
+
+O conjunto esperado é fornecido pelo ensaio. A descoberta completa de
+origens em produção permanece pendente. Sem coletor ou ativação real.
+Reversão pelos trechos do ensaio, módulo e nota em 20266143.
