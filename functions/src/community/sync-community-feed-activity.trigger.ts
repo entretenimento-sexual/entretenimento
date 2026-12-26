@@ -47,6 +47,9 @@ export async function applyCommunityFeedActivityOnce(
     throw new Error('Community activity replay requires an isolated emulator target');
   }
   if (before.ref.path !== after.ref.path || !after.updateTime) return false;
+  const [root, communityId, collection, itemId, extra] = after.ref.path.split('/');
+  if (root !== 'community_public_feed' || !communityId ||
+      collection !== 'items' || !itemId || extra !== undefined) return false;
   const previous = before.data() ?? null;
   const current = after.data() ?? null;
   if (!isCommunityFeedTransitionMeaningful(previous, current)) return false;
@@ -60,7 +63,9 @@ export async function applyCommunityFeedActivityOnce(
   return target.firestore.runTransaction(async tx => {
     if ((await tx.get(receipt)).exists) return false;
     const community = await tx.get(target);
-    if (!community.exists || !canSyncCommunityActivity(community.data())) return false;
+    // O alvo isolado tem ID aleatório. Validar o vínculo na mesma transação.
+    if (!community.exists || community.get('communityId') !== communityId ||
+        !canSyncCommunityActivity(community.data())) return false;
     tx.create(receipt, { applied: true });
     // O agregado muda agora, mas a relevância segue a versão mais recente.
     const patch = activityPatch(delta);

@@ -3485,3 +3485,21 @@ reescrita na repetição da primeira. Os cenários sequencial e concorrente
 também verificam o horário exato da projeção. O gatilho registrado mantém
 o comportamento anterior. Sem implantação. Reversão pelos trechos desta
 etapa no módulo, ensaio e documentação em 79ce1930.
+
+### R2.4.5 — Isolamento por comunidade no emulador
+
+Os quatro workflows de 1766c611 passaram. O Quality Gate 51971371321
+confirmou reverse=2 e clockPreserved=true.
+
+O destino de teste usa ID aleatório. Por isso o ensaio grava communityId
+no próprio agregado. A transação candidata exige o caminho exato
+community_public_feed/{communityId}/items/{itemId} e confere a comunidade
+do caminho com o vínculo lido dentro da transação. O controle registrado
+já deriva o destino do caminho e permanece inalterado.
+
+Exigir zero escritas e zero recibos para destino ativo sem vínculo ou
+vinculado a outra comunidade. Depois de testar também o estado arquivado,
+reativar com o vínculo correto e exigir um único incremento para a mesma
+versão. O marcador R2.4.5 confirma esses controles. Campo exclusivo da
+fixture, sem migração, ativação ou mudança de esquema em produção.
+Reversão pelos trechos do módulo, ensaio e desta nota em 1766c611.

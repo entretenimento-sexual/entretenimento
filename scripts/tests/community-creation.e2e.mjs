@@ -739,7 +739,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
     try {
       if (mode === 'reverse') {
-        await target.set({ source: { type: 'community' }, status: 'active' });
+        await target.set({ communityId, source: { type: 'community' }, status: 'active' });
         assert.equal(await apply(second), true);
         const latest = await target.get();
         assertActivityTime(latest, second);
@@ -756,7 +756,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       }
       if (mode === 'mixed') {
         // R2.4.3. Two competing versions on a fresh aggregate, newest submitted first.
-        await target.set({ source: { type: 'community' }, status: 'active' });
+        await target.set({ communityId, source: { type: 'community' }, status: 'active' });
         const batch = [second, first, second, first];
         const deliverBatch = () => parallelDeliveries(i => apply(batch[i]), batch.length);
         const changes = await deliverBatch();
@@ -781,13 +781,23 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         console.log('[SCORING-R2.4.3] OBSERVE_ONLY mixed=4 applied=2 replayWrites=0');
         return;
       }
-      await target.set({ source: { type: 'community' }, status: 'archived' });
+      // An active but unbound or unrelated aggregate must consume no receipt.
+      await target.set({ source: { type: 'community' }, status: 'active' });
+      for (const binding of [undefined, randomUUID()]) {
+        if (binding) await target.update({ communityId: binding });
+        const unrelated = await target.get();
+        assert.equal(await apply(first), false);
+        assert.ok((await target.get()).updateTime.isEqual(unrelated.updateTime));
+        assert.ok((await receipts.get()).empty);
+      }
+      await target.update({ communityId, status: 'archived' });
       const frozen = await target.get();
       assert.equal(await apply(first), false);
       assert.ok((await target.get()).updateTime.isEqual(frozen.updateTime));
       assert.ok((await receipts.get()).empty);
       await target.update({ status: 'active' });
       const initial = await verify(first, 1);
+      console.log('[SCORING-R2.4.5] OBSERVE_ONLY rejected=2 unrelatedWrites=0 boundCount=1');
       const next = await verify(second, 2);
       assert.ok(next.seconds > initial.seconds ||
         (next.seconds === initial.seconds && next.nanoseconds > initial.nanoseconds));
