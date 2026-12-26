@@ -52,3 +52,38 @@ export function isCommunityFeedTransitionMeaningful(
 
   return resolveCommunityFeedInteractionDelta(rawBefore, rawAfter) > 0;
 }
+
+/**
+ * R2.3.3 OBSERVE_ONLY: correlaciona a origem operacional de um comentário
+ * raiz com o recibo existente do callable. Não deduz identidade da projeção,
+ * não concede elegibilidade e não altera o gatilho produtivo.
+ */
+export function resolveCommunityRootCommentOrigin(
+  sourcePath: string,
+  rawSource: unknown,
+  receiptPath: string,
+  rawReceipt: unknown
+): { sourcePath: string; projectionPath: string } | null {
+  const match = /^community_feed_posts\/([A-Za-z0-9:_-]{1,128})\/items\/([A-Za-z0-9:_-]{1,128})\/comments\/([A-Za-z0-9:_-]{1,128})$/.exec(sourcePath);
+  if (!match) return null;
+  const [, communityId, postId, commentId] = match;
+  const source = (rawSource ?? {}) as Record<string, unknown>;
+  const receipt = (rawReceipt ?? {}) as Record<string, unknown>;
+  const actorUid = source['actorUid'];
+  if (
+    typeof actorUid !== 'string' || !actorUid.trim() || actorUid !== actorUid.trim()
+    || actorUid.length > 128 || actorUid.includes('/')
+    || receiptPath !== 'community_feed_requests/' + commentId
+    || receipt['kind'] !== 'comment_create' || receipt['requestId'] !== commentId
+  ) return null;
+  for (const row of [source, receipt]) {
+    if (
+      row['communityId'] !== communityId || row['postId'] !== postId
+      || row['commentId'] !== commentId || row['actorUid'] !== actorUid
+      || row['replyToCommentId'] !== null
+    ) return null;
+  }
+  // A identidade histórica permanece após moderação. Crédito e visibilidade
+  // dependem separadamente da situação operacional corrente.
+  return { sourcePath, projectionPath: 'community_public_feed/' + communityId + '/items/' + postId };
+}

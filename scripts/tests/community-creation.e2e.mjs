@@ -610,7 +610,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   // comment into the owner's separate public photo collection.
   const draft = bucket.file('users/' + owner + '/uploads/images/' + postId + '.png');
   let publishedPath;
-  const { resolveCommunityFeedInteractionDelta } =
+  const { resolveCommunityFeedInteractionDelta, resolveCommunityRootCommentOrigin } =
     await import('../../functions/lib/community/community-feed-activity.policy.js');
   const { buildCommunityDiscoveryRankingCandidateV3: candidate } =
     await import('../../functions/lib/scoring/community/community-ranking-candidate-v3.policy.js');
@@ -703,6 +703,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
   }
 
+  let stopDistinctOriginWatch;
+
   // R2.3.1. Establish identity from real callable receipts and operational
   // documents, not from a shared author or the aggregate projection counter.
   async function certifyDistinctCommentOrigins() {
@@ -720,6 +722,41 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await call(creator, 'createCommunityFeedPost', {
       requestId: distinctPostId, text: 'Ensaio de origens distintas.', audience: 'public_preview',
     });
+    // R2.3.3. A test-only subscription, before any creation. Derive every
+    // origin and receipt reference from actual Firestore document changes.
+    const creations = new Map(), removals = new Set();
+    let initial = false, additions = 0, observationError;
+    stopDistinctOriginWatch = commentCollection.onSnapshot(snapshot => {
+      try {
+        if (!initial) {
+          assert.equal(snapshot.size, 0);
+          initial = true;
+          return;
+        }
+        for (const change of snapshot.docChanges()) {
+          const path = change.doc.ref.path;
+          if (change.type === 'added') {
+            additions++;
+            assert.ok(!creations.has(path));
+            creations.set(path, change.doc);
+          } else if (change.type === 'modified' && change.doc.get('status') === 'removed') {
+            removals.add(path);
+          }
+        }
+      } catch (error) {
+        observationError = error;
+      }
+    }, error => { observationError = error; });
+    async function waitForOriginObservation(predicate, label) {
+      const deadline = Date.now() + 60_000;
+      do {
+        if (observationError) throw observationError;
+        if (predicate()) return;
+        await delay(50);
+      } while (Date.now() < deadline);
+      assert.fail('R2.3.3 observation did not converge: ' + label);
+    }
+    await waitForOriginObservation(() => initial, 'empty baseline');
     const transitions = new Map();
     let before = await projection.get();
     assert.equal(before.get('metrics.commentCount'), 0);
@@ -780,12 +817,33 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       operationalCount: post.get('metrics.commentCount'), projectedCount: after.get('metrics.commentCount'),
       historicalReplayCount: replay.commentCount,
     }));
-    await certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions);
+    await waitForOriginObservation(() => creations.size >= 3, 'real comment creations');
+    const origins = new Map();
+    for (const created of creations.values()) {
+      const receipt = await db.collection('community_feed_requests').doc(created.id).get();
+      const resolved = resolveCommunityRootCommentOrigin(
+        created.ref.path, created.data(), receipt.ref.path, receipt.data()
+      );
+      assert.ok(resolved);
+      assert.equal(resolved.projectionPath, projection.path);
+      origins.set(resolved.sourcePath, resolved);
+    }
+    assert.deepEqual([...origins.keys()].sort(), commentRefs.map(ref => ref.path).sort());
+    await certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins);
+    await waitForOriginObservation(() => removals.has(commentRefs[1].path), 'real moderation');
+    assert.equal(additions, 3);
+    assert.deepEqual([...removals], [commentRefs[1].path]);
+    stopDistinctOriginWatch();
+    stopDistinctOriginWatch = undefined;
+    console.log('[SCORING-R2.3.3] observed operational origins', JSON.stringify({
+      mode: 'OBSERVE_ONLY', observed: additions, resolved: origins.size, modifiedByModeration: removals.size,
+      anonymousProjectionRequiredForIdentity: false,
+    }));
   }
 
   // R2.3.2. Deliver identified origins, not anonymous projection increments.
   // This intentionally isolated ledger never authorizes production credit.
-  async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions) {
+  async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins) {
     assert.equal(db.projectId, PROJECT_ID);
     async function deliverBatch(indices) {
       const unique = [...new Set(indices)].sort((a, b) => a - b);
@@ -805,6 +863,12 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
           // The unit transition was established by the real callable in R2.3.1.
           // Its current aggregate count does not identify this origin.
           assert.equal(transitions.get(path), 1);
+          // Compare the independently observed immutable identity against the
+          // current operational documents, including after moderation.
+          assert.ok(origins.has(path));
+          assert.deepEqual(resolveCommunityRootCommentOrigin(
+            source.ref.path, source.data(), request.ref.path, request.data()
+          ), origins.get(path));
           for (const record of [source, request]) {
             assert.equal(record.get('commentId'), distinctCommentIds[index]);
             assert.equal(record.get('postId'), distinctPostId);
@@ -1066,6 +1130,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
+    stopDistinctOriginWatch?.();
     await stopProducers();
     const observers = await Promise.allSettled([incoming, reverse].filter(Boolean).map(observer => observer.close()));
     const requests = [

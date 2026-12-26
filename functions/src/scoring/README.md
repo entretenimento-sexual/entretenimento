@@ -3244,6 +3244,46 @@ expiração de recibos. Não há mudança de fórmula, autoridade, consumidor
 real, infraestrutura ou deploy. Nenhum legado foi removido.
 Critério de saída: Quality Gate registrar SCORING-R2.3.2 com uma
 alteração nos quatro lotes concorrentes, histórico 3, elegíveis 2 e
-estados individuais [1, 0, 1]. R2.3 permanece em OBSERVE_ONLY.
+estados individuais [1, 0, 1]. Certificado no commit fe1f7d18:
+[Quality Gate 51890669141](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51890669141/job/160431124610),
+SCORING-R2.3.2: initialOrder=[2,0,1], concurrent=4, concurrentChanges=1,
+historical=3, eligible=2, perOrigin=[1,0,1], projectedCount=2.
+Quatro workflows aprovados. R2.3 permanece em OBSERVE_ONLY.
 Reversão: restaurar só o recorte R2.3.2 e seus registros documentais,
 preservando a certificação R2.3.1.
+
+## R2.3.3 — Identificação a partir da origem operacional
+
+A R2.2 expôs a possibilidade de duplicação no gatilho
+syncCommunityFeedActivity, cujo evento em community_public_feed não
+carrega a identidade individual do comentário. Evitar inferir a origem
+pelo saldo e evitar um novo cadastro de interações. O callable existente
+grava atomicamente o comentário raiz, seu recibo em
+community_feed_requests e os contadores. A política de atividade do
+mural ganha um resolvedor puro, ainda sem consumidor produtivo:
+resolveCommunityRootCommentOrigin exige caminho operacional, IDs,
+ator, tipo e correspondência exata com o recibo do callable. Respostas
+com citação, subcoleções legadas, recibo ausente, ação de moderação e
+origem cruzada são rejeitados neste recorte de comentário raiz.
+A associação retorna somente caminhos internos, não dados de ator.
+Identidade histórica após remoção não concede crédito.
+
+O ensaio registra uma assinatura isolada na coleção de comentários da
+publicação descartável antes das criações; os eventos reais do listener
+Firestore no emulador fornecem os caminhos e IDs, a partir dos quais são
+lidos os recibos. O conjunto de origens é comparado ao das operações
+certificadas, e o ledger R2.3.2 revalida cada identidade durante os
+lotes e após moderação. A assinatura é encerrada também em falha.
+Não há listener produtivo, novo índice, escrita de autoridade,
+alteração de peso ou correção ativa do gatilho agregado. A escolha
+da origem canônica evita dependência do contador para identificar
+comentários, mas não substitui a futura definição de entrega,
+retenção dos recibos e recuperação de origem após expiração.
+
+Critério de saída: testes unitários de associação e rejeição, registro
+SCORING-R2.3.3 no Quality Gate com observed=3, resolved=3,
+modifiedByModeration=1 e anonymousProjectionRequiredForIdentity=false,
+sem regressão nos ensaios anteriores. A entrega de criação observada
+por listener do emulador não certifica um gatilho Cloud Functions.
+Reversão: restaurar o recorte R2.3.3 do resolvedor, testes e documentação
+a partir de fe1f7d18; preservar evidências R2.3.2.

@@ -156,10 +156,15 @@ produtiva exige decisão explícita e evidência do consumidor real.
     [Quality Gate 51860639899](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51860639899/job/160334563947).
     Registro: origins=3, actors=1, replay=1, operationalCount=3,
     projectedCount=3, historicalReplayCount=2; quatro workflows aprovados.
-  - [ ] R2.3.2. [Entregas distintas, concorrência e moderação](README.md#r232--entregas-distintas-concorrência-e-moderação).
-    Lotes experimentais sobre origens conhecidas fora de ordem e com
-    duplicações, revogação individual, sem promover o experimento.
-    Aguarda Quality Gate; não correlaciona automaticamente eventos anônimos.
+  - [x] R2.3.2. [Entregas distintas, concorrência e moderação](README.md#r232--entregas-distintas-concorrência-e-moderação).
+    Certificado no commit fe1f7d18, [Quality Gate 51890669141](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51890669141/job/160431124610).
+    Quatro lotes concorrentes, uma alteração, histórico 3, elegíveis 2,
+    indicadores [1,0,1], contador projetado 2; quatro workflows aprovados.
+    Não correlaciona automaticamente eventos anônimos.
+  - [ ] R2.3.3. [Identificação a partir da origem operacional](README.md#r233--identificação-a-partir-da-origem-operacional).
+    Resolver identidade pelos caminhos e recibos existentes, observados
+    no emulador antes das criações. Não ativar consumidor produtivo.
+    Aguardar Quality Gate.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -212,7 +217,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: certificar R2.3.2, após aprovação de R2.3.1. Antes de R4, inventariar produtores,
+Próxima prioridade: certificar R2.3.3, após aprovação de R2.3.2. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
