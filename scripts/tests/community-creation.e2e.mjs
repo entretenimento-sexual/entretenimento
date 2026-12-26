@@ -31,7 +31,7 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 
 const PROJECT_ID = 'demo-entretenimento-media-e2e';
@@ -711,26 +711,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
     const target = db.collection('scoring_emulator_tests').doc(randomUUID());
-    const receipts = new Map();
-    async function apply({ before, after }) {
-      const delta = resolveCommunityFeedInteractionDelta(before.data(), after.data());
-      assert.equal(delta, 1);
-      const { seconds, nanoseconds } = after.updateTime;
-      const key = createHash('sha256').update(JSON.stringify(
-        [after.ref.path, seconds, nanoseconds])).digest('hex');
-      const ref = target.collection('versions').doc(key);
-      receipts.set(key, ref);
-      return db.runTransaction(async tx => {
-        if ((await tx.get(ref)).exists) return false;
-        tx.create(ref, { applied: true });
-        tx.set(target, {
-          metrics: { interactionCount: FieldValue.increment(delta) },
-          lifecycle: { lastMeaningfulActivityAt: FieldValue.serverTimestamp() },
-          updatedAt: FieldValue.serverTimestamp(),
-        }, { merge: true });
-        return true;
-      });
-    }
+    const { applyCommunityFeedActivityOnce } =
+      await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
+    const receipts = target.collection('versions');
+    const apply = ({ before, after }) => applyCommunityFeedActivityOnce(target, before, after);
     async function verify(version, count) {
       const results = await parallelDeliveries(() => apply(version));
       assert.equal(results.filter(Boolean).length, 1);
@@ -745,17 +729,25 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return clock;
     }
     try {
+      await target.set({ source: { type: 'community' }, status: 'archived' });
+      const frozen = await target.get();
+      assert.equal(await apply(first), false);
+      assert.ok((await target.get()).updateTime.isEqual(frozen.updateTime));
+      assert.ok((await receipts.get()).empty);
+      await target.update({ status: 'active' });
       const initial = await verify(first, 1);
       await delay(20);
       const next = await verify(second, 2);
       assert.ok(next.toMillis() > initial.toMillis());
-      assert.equal(receipts.size, 2);
+      const versions = (await receipts.get()).size;
+      assert.equal(versions, 2);
+      console.log('[SCORING-R2.4.2] backend OBSERVE_ONLY archivedWrites=0');
       console.log('[SCORING-R2.4.1] OBSERVE_ONLY', JSON.stringify({
-        versions: receipts.size, concurrent: observed.concurrent, lateReplayWrites: 0,
+        versions, concurrent: observed.concurrent, lateReplayWrites: 0,
       }));
     } finally {
       const cleanup = db.batch();
-      for (const ref of receipts.values()) cleanup.delete(ref);
+      for (const doc of (await receipts.get()).docs) cleanup.delete(doc.ref);
       await cleanup.delete(target).commit();
     }
   }

@@ -3410,3 +3410,26 @@ duram apenas o ensaio e a limpeza em lote remove também o agregado.
 Sem retenção definida para produção, expirar recibos reabriria a
 janela de duplicação. Nenhuma ativação no gatilho ou mudança de pesos.
 Reversão limitada ao ensaio e a esta seção.
+
+## SCORING-R2.4.2 — Transação de atividade no backend
+
+Os quatro workflows de 142038a6 passaram. No Quality Gate 51951341162,
+o controle registrou quatro incrementos extras e o candidato processou
+duas versões com quatro entregas por versão e zero escritas tardias.
+
+O ensaio agora importa applyCommunityFeedActivityOnce do módulo do
+gatilho. A montagem do incremento e dos horários é compartilhada com
+syncCommunityFeedActivity. A transação só aceita destino na coleção
+raiz scoring_emulator_tests com FIRESTORE_EMULATOR_HOST definido.
+O gatilho registrado mantém o comportamento anterior e o controle R2.2.
+Não há ativação em produção, implantação ou mudança de pesos.
+
+Por tentativa, uma repetição lê o recibo. Uma versão inédita também
+lê a comunidade na transação para validar origem e estado. Uma comunidade
+arquivada deve manter seu horário sem consumir recibo. Após reativação
+da fixture, a mesma versão deve ser aceita uma vez. A gravação do recibo
+e a atualização do agregado são atômicas. Mantêm-se a chave, a limpeza
+e as limitações de R2.4.1. Definir retenção e avaliar contenção antes
+de ativar. Verificar os marcadores R2.4.1 e R2.4.2 no Quality Gate.
+Para reverter, restaurar os trechos do gatilho, do ensaio e desta
+documentação à versão 142038a6.

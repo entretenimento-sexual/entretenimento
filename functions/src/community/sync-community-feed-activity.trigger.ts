@@ -8,6 +8,8 @@
 // identidade individual dos participantes.
 // -----------------------------------------------------------------------------
 
+import { createHash } from 'node:crypto';
+import type { DocumentReference, DocumentSnapshot } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
 
@@ -18,6 +20,51 @@ import {
   isCommunityFeedTransitionMeaningful,
   resolveCommunityFeedInteractionDelta,
 } from './community-feed-activity.policy';
+
+function activityPatch(interactionDelta: number) {
+  const now = FieldValue.serverTimestamp();
+  const patch: Record<string, unknown> = {
+    'lifecycle.lastMeaningfulActivityAt': now,
+    updatedAt: now,
+  };
+
+  if (interactionDelta > 0) {
+    patch['metrics.interactionCount'] = FieldValue.increment(interactionDelta);
+  }
+  return patch;
+}
+
+// R2.4.2. Somente o ensaio isolado chama esta transação.
+// O gatilho registrado continua como controle até definir retenção e custo.
+export async function applyCommunityFeedActivityOnce(
+  target: DocumentReference,
+  before: DocumentSnapshot,
+  after: DocumentSnapshot
+): Promise<boolean> {
+  if (!process.env.FIRESTORE_EMULATOR_HOST ||
+      target.parent.path !== 'scoring_emulator_tests') {
+    throw new Error('Community activity replay requires an isolated emulator target');
+  }
+  if (before.ref.path !== after.ref.path || !after.updateTime) return false;
+  const previous = before.data() ?? null;
+  const current = after.data() ?? null;
+  if (!isCommunityFeedTransitionMeaningful(previous, current)) return false;
+
+  const delta = resolveCommunityFeedInteractionDelta(previous, current);
+  const { seconds, nanoseconds } = after.updateTime;
+  const key = createHash('sha256').update(JSON.stringify(
+    [after.ref.path, seconds, nanoseconds]
+  )).digest('hex');
+  const receipt = target.collection('versions').doc(key);
+  return target.firestore.runTransaction(async tx => {
+    if ((await tx.get(receipt)).exists) return false;
+    const community = await tx.get(target);
+    if (!community.exists || !canSyncCommunityActivity(community.data())) return false;
+    tx.create(receipt, { applied: true });
+    tx.update(target, activityPatch(delta));
+    return true;
+  });
+}
 
 export const syncCommunityFeedActivity = onDocumentWritten(
   {
@@ -48,17 +95,7 @@ export const syncCommunityFeedActivity = onDocumentWritten(
       before,
       after
     );
-    const now = FieldValue.serverTimestamp();
-    const patch: Record<string, unknown> = {
-      'lifecycle.lastMeaningfulActivityAt': now,
-      updatedAt: now,
-    };
-
-    if (interactionDelta > 0) {
-      patch['metrics.interactionCount'] = FieldValue.increment(interactionDelta);
-    }
-
-    await communityRef.update(patch);
+    await communityRef.update(activityPatch(interactionDelta));
 
     logger.debug('community_feed_activity_synced', {
       communityId,
