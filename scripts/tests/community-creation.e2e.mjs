@@ -157,6 +157,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     Array.from({ length: 7 }, () => randomUUID());
   const distinctPostId = randomUUID();
   const distinctCommentIds = Array.from({ length: 3 }, () => randomUUID());
+  const distinctRemoveId = randomUUID();
   const posts = db.collection(`community_feed_posts/${communityId}/items`);
   const feed = db.collection(`community_public_feed/${communityId}/items`);
   const comments = posts.doc(postId).collection('comments');
@@ -628,6 +629,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const receiptKey = createHash('sha256').update(parentRef.path).digest('hex');
   const shadow = db.collection('scoring_emulator_tests').doc(randomUUID());
   const receipt = shadow.collection('comments').doc(receiptKey);
+  const distinctShadow = db.collection('scoring_emulator_tests').doc(randomUUID());
+  const distinctReceipts = distinctCommentIds.map(id => distinctShadow.collection('comments').doc(
+    createHash('sha256').update(posts.doc(distinctPostId).collection('comments').doc(id).path).digest('hex')
+  ));
   const observed = { mode: 'OBSERVE_ONLY', concurrent: 4, checkpoints: [] };
   let transition;
   async function deliverComment(injectFailure = false) {
@@ -774,6 +779,107 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       mode: 'OBSERVE_ONLY', origins: transitions.size, actors: 1, replay: 1,
       operationalCount: post.get('metrics.commentCount'), projectedCount: after.get('metrics.commentCount'),
       historicalReplayCount: replay.commentCount,
+    }));
+    await certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions);
+  }
+
+  // R2.3.2. Deliver identified origins, not anonymous projection increments.
+  // This intentionally isolated ledger never authorizes production credit.
+  async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions) {
+    assert.equal(db.projectId, PROJECT_ID);
+    async function deliverBatch(indices) {
+      const unique = [...new Set(indices)].sort((a, b) => a - b);
+      return db.runTransaction(async tx => {
+        const [totals, community, first, second, author, actor, actorBlock, targetBlock,
+          post, projected, ...rows] = await tx.getAll(distinctShadow, group, ...members, ...users,
+          ...blocks, origin, projection, ...unique.flatMap(index => [
+            distinctReceipts[index], commentRefs[index], requestRefs[index],
+          ]));
+        const accountsEligible = eligible(author.data(), owner) && eligible(actor.data(), peer);
+        const blocked = isBilateralBlockActive({ actorBlock: actorBlock.data(), targetBlock: targetBlock.data() });
+        const now = Date.now();
+        let historicalDelta = 0, eligibleDelta = 0, changed = 0;
+        for (const [offset, index] of unique.entries()) {
+          const [prior, source, request] = rows.slice(3 * offset, 3 * offset + 3);
+          const path = commentRefs[index].path;
+          // The unit transition was established by the real callable in R2.3.1.
+          // Its current aggregate count does not identify this origin.
+          assert.equal(transitions.get(path), 1);
+          for (const record of [source, request]) {
+            assert.equal(record.get('commentId'), distinctCommentIds[index]);
+            assert.equal(record.get('postId'), distinctPostId);
+            assert.equal(record.get('communityId'), communityId);
+            assert.equal(record.get('actorUid'), peer);
+          }
+          assert.equal(request.get('kind'), 'comment_create');
+          assert.equal(source.get('replyToCommentId'), null);
+          if (prior.exists) assert.equal(prior.get('sourcePath'), path);
+          const events = responseEvidence({
+            community: community.data(), communityId, post: post.data(), projection: projected.data(),
+            parent: source.data(), reply: source.data(), kind: 'comment',
+            authorMember: first.data(), actorMember: second.data(), accountsEligible, blocked,
+          }, owner, now);
+          const current = Number(events.some(event => event.eventId === path));
+          const initial = Number(!prior.exists);
+          const difference = current - (prior.get('eligible') ?? 0);
+          if (!initial && !difference) continue;
+          tx.set(distinctReceipts[index], { sourcePath: path, eligible: current });
+          historicalDelta += initial;
+          eligibleDelta += difference;
+          changed++;
+        }
+        if (changed) tx.set(distinctShadow, {
+          historical: (totals.get('historical') ?? 0) + historicalDelta,
+          eligible: (totals.get('eligible') ?? 0) + eligibleDelta,
+        });
+        return changed;
+      }, { maxAttempts: 8 });
+    }
+
+    async function assertDistinctLedger(expected) {
+      const [total, ...rows] = await db.getAll(distinctShadow, ...distinctReceipts);
+      assert.deepEqual(rows.map(row => row.exists ? row.get('eligible') : null), expected);
+      assert.deepEqual(total.data(), {
+        historical: expected.filter(value => value !== null).length,
+        eligible: expected.reduce((sum, value) => sum + (value ?? 0), 0),
+      });
+      for (const [index, row] of rows.entries()) {
+        if (row.exists) assert.equal(row.get('sourcePath'), commentRefs[index].path);
+      }
+    }
+
+    // Oldest origin arrives in the same batch as a duplicate of the newest.
+    // Across all concurrent overlapping batches, the missing middle origin
+    // may be admitted only once.
+    assert.equal(await deliverBatch([2]), 1);
+    await assertDistinctLedger([null, null, 1]);
+    assert.equal(await deliverBatch([2, 0, 2]), 1);
+    await assertDistinctLedger([1, null, 1]);
+    const outcomes = await Promise.allSettled([
+      [1, 2], [0, 1], [1], [2, 1, 0],
+    ].map(deliverBatch));
+    const failure = outcomes.find(result => result.status === 'rejected');
+    if (failure) throw failure.reason;
+    const concurrentChanges = outcomes.reduce((sum, result) => sum + result.value, 0);
+    assert.equal(concurrentChanges, 1);
+    await assertDistinctLedger([1, 1, 1]);
+    assert.equal(await deliverBatch([2, 1, 0, 0]), 0);
+
+    await call(creator, 'moderateCommunityFeedComment', {
+      requestId: distinctRemoveId, postId: distinctPostId, commentId: distinctCommentIds[1],
+      action: 'remove', reason: 'Viola as regras da Comunidade.',
+    });
+    const [operational, visible, ...sources] = await db.getAll(origin, projection, ...commentRefs);
+    assert.equal(operational.get('metrics.commentCount'), 2);
+    assert.equal(visible.get('metrics.commentCount'), 2);
+    assert.deepEqual(sources.map(source => source.get('status')), ['active', 'removed', 'active']);
+    assert.equal(await deliverBatch([2, 1, 0, 1]), 1);
+    await assertDistinctLedger([1, 0, 1]);
+    assert.equal(await deliverBatch([1, 1]), 0, 'late positive delivery cannot restore eligibility');
+    await assertDistinctLedger([1, 0, 1]);
+    console.log('[SCORING-R2.3.2] distinct deliveries', JSON.stringify({
+      mode: 'OBSERVE_ONLY', initialOrder: [2, 0, 1], concurrent: outcomes.length,
+      concurrentChanges, historical: 3, eligible: 2, perOrigin: [1, 0, 1], projectedCount: 2,
     }));
   }
 
@@ -966,12 +1072,13 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       ['post', postId], ['post', answerId], ['comment', commentId], ['comment', citationId],
       ['comment-reply', nestedId], ['comment-action', removeId], ['action', deleteId],
       ['post', distinctPostId], ...distinctCommentIds.map(id => ['comment', id]),
+      ['comment-action', distinctRemoveId],
     ];
     const notices = await db.collection('notifications').where('communityId', '==', communityId).get();
     const key = `${communityId}:${postId}`;
     const batch = db.batch();
     for (const ref of [
-      receipt, shadow, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
+      receipt, shadow, distinctShadow, ...distinctReceipts, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
       photo.collection('ratings').doc(peer), videoVote, photoPub, videoPub, photo, video, contributor, summary,
       ...[owner, peer].map(uid => db.doc('age_eligibility_records/' + uid)),
       ...notices.docs.filter(doc => [postId, answerId, distinctPostId].includes(doc.get('postId'))).map(doc => doc.ref),

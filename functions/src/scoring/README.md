@@ -3207,7 +3207,43 @@ ou retirada de legado.
 
 Critério de saída: evidência do Quality Gate e dos três comentários únicos,
 um replay sem incremento e contadores operacional/projetado iguais a três.
+Certificado no commit 98e3221c, Quality Gate 51860639899, job 160334563947
+([evidência](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51860639899/job/160334563947)),
+com o registro SCORING-R2.3.1: origins=3, actors=1, replay=1,
+operationalCount=3, projectedCount=3 e historicalReplayCount=2.
+Os quatro workflows aplicáveis passaram.
 Depois da certificação, testar a correlação fora de ordem, em lote,
 reentregas concorrentes e revogação individual por moderação. Reversão:
 restaurar somente o recorte R2.3.1 do ensaio e da documentação a partir de
 d7c83add. R2.3 permanece aberta até completar esses controles.
+
+## R2.3.2 — Entregas distintas, concorrência e moderação
+
+O ensaio reaproveita exclusivamente as três origens operacionais e os
+incrementos unitários correlacionados pelo callable da R2.3.1. A ordem
+de entrega experimental começa pela terceira origem, seguida da primeira
+em um lote com duplicação e, depois, da segunda em quatro lotes
+concorrentes e sobrepostos. Cada transação deduplica seus próprios
+insumos e lê recibos por hash do caminho operacional, documentos,
+recibos do callable e as dependências correntes usadas por
+responseEvidence. Registra uma unidade histórica por origem e somente
+a diferença da elegibilidade individual. Recibos e totais de teste
+ficam em scoring_emulator_tests e entram na limpeza mesmo em falha.
+
+Após a contabilização das três origens, o callable real de moderação
+remove somente o comentário intermediário. Os contadores operacional e
+projetado devem cair para dois; o histórico deve permanecer em três,
+com indicadores individuais [1, 0, 1]. Reenvio tardio da origem
+moderada não pode restabelecer elegibilidade. Esses indicadores não
+representam três créditos de autor nem alteram a política de limites.
+
+A ordem e os lotes são simulados a partir de origens explicitamente
+identificadas; o ensaio não liga eventos anônimos do gatilho à sua
+origem automaticamente, nem estabelece recuperação produtiva após
+expiração de recibos. Não há mudança de fórmula, autoridade, consumidor
+real, infraestrutura ou deploy. Nenhum legado foi removido.
+Critério de saída: Quality Gate registrar SCORING-R2.3.2 com uma
+alteração nos quatro lotes concorrentes, histórico 3, elegíveis 2 e
+estados individuais [1, 0, 1]. R2.3 permanece em OBSERVE_ONLY.
+Reversão: restaurar só o recorte R2.3.2 e seus registros documentais,
+preservando a certificação R2.3.1.
