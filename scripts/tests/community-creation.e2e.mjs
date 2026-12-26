@@ -31,7 +31,7 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import { FieldPath, getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, FieldValue, getFirestore } from 'firebase-admin/firestore';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 
 const PROJECT_ID = 'demo-entretenimento-media-e2e';
@@ -706,6 +706,60 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
   }
 
+  // R2.4.1. Emulator-only candidate. Never write the live community here.
+  async function certifyActivityReplay([first, second]) {
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+    assert.equal(db.projectId, PROJECT_ID);
+    const target = db.collection('scoring_emulator_tests').doc(randomUUID());
+    const receipts = new Map();
+    async function apply({ before, after }) {
+      const delta = resolveCommunityFeedInteractionDelta(before.data(), after.data());
+      assert.equal(delta, 1);
+      const { seconds, nanoseconds } = after.updateTime;
+      const key = createHash('sha256').update(JSON.stringify(
+        [after.ref.path, seconds, nanoseconds])).digest('hex');
+      const ref = target.collection('versions').doc(key);
+      receipts.set(key, ref);
+      return db.runTransaction(async tx => {
+        if ((await tx.get(ref)).exists) return false;
+        tx.create(ref, { applied: true });
+        tx.set(target, {
+          metrics: { interactionCount: FieldValue.increment(delta) },
+          lifecycle: { lastMeaningfulActivityAt: FieldValue.serverTimestamp() },
+          updatedAt: FieldValue.serverTimestamp(),
+        }, { merge: true });
+        return true;
+      });
+    }
+    async function verify(version, count) {
+      const results = await parallelDeliveries(() => apply(version));
+      assert.equal(results.filter(Boolean).length, 1);
+      const snapshot = await target.get();
+      assert.equal(snapshot.get('metrics.interactionCount'), count);
+      const clock = snapshot.get('lifecycle.lastMeaningfulActivityAt');
+      assert.ok(clock.isEqual(snapshot.get('updatedAt')));
+      assert.equal(await apply(first), false);
+      const replay = await target.get();
+      assert.ok(snapshot.updateTime.isEqual(replay.updateTime));
+      assert.deepEqual(snapshot.data(), replay.data());
+      return clock;
+    }
+    try {
+      const initial = await verify(first, 1);
+      await delay(20);
+      const next = await verify(second, 2);
+      assert.ok(next.toMillis() > initial.toMillis());
+      assert.equal(receipts.size, 2);
+      console.log('[SCORING-R2.4.1] OBSERVE_ONLY', JSON.stringify({
+        versions: receipts.size, concurrent: observed.concurrent, lateReplayWrites: 0,
+      }));
+    } finally {
+      const cleanup = db.batch();
+      for (const ref of receipts.values()) cleanup.delete(ref);
+      await cleanup.delete(target).commit();
+    }
+  }
+
   let stopDistinctOriginWatch;
 
   // R2.3.1. Establish identity from real callable receipts and operational
@@ -761,6 +815,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
     await waitForOriginObservation(() => initial, 'empty baseline');
     const transitions = new Map();
+    const activityVersions = [];
     let before = await projection.get();
     assert.equal(before.get('metrics.commentCount'), 0);
     for (const [index, command] of commands.entries()) {
@@ -783,8 +838,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       assert.equal(delta, 1);
       assert.ok(!transitions.has(comment.ref.path));
       transitions.set(comment.ref.path, delta);
+      activityVersions.push({ before, after });
       before = after;
     }
+    await certifyActivityReplay(activityVersions);
     // Replay an earlier receipt after another legitimate comment has advanced
     // the projection. The receipt's historical count is not the current count.
     const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);

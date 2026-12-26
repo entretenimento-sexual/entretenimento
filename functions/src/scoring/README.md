@@ -3388,3 +3388,25 @@ deduplicação, retenção, custo e reversão antes de propor ativação.
 Preservar os testes de controle. Nenhuma alteração de código, peso,
 autoridade, dado real ou infraestrutura nesta auditoria. Para reverter
 o aceite, restaurar os trechos desta revisão documental em 812ba1d4.
+
+## SCORING-R2.4.1 — Reentrega por versão no emulador
+
+Após aprovação dos três workflows de 12bf8a22, o ensaio de criação
+de comunidade preserva o controle R2.2 e testa separadamente uma
+transação candidata em scoring_emulator_tests. OBSERVE_ONLY.
+A chave é SHA-256 do caminho da projeção e do updateTime em segundos
+e nanossegundos. Identifica uma versão gravada, sem provar unicidade
+do comentário entre versões ou corrigir entregas fora de ordem.
+
+Para cada uma das duas primeiras versões de comentários distintos,
+quatro chamadas concorrentes devem produzir um único incremento.
+Repetir a primeira versão após cada rodada deve preservar o documento
+inteiro e seu updateTime. A segunda versão deve avançar o relógio
+e elevar o contador de um para dois. Procurar SCORING-R2.4.1 no CI.
+
+Cada tentativa lê um recibo. Uma versão inédita grava recibo e
+agregado atomicamente. Contenção pode repetir leituras. Os recibos
+duram apenas o ensaio e a limpeza em lote remove também o agregado.
+Sem retenção definida para produção, expirar recibos reabriria a
+janela de duplicação. Nenhuma ativação no gatilho ou mudança de pesos.
+Reversão limitada ao ensaio e a esta seção.
