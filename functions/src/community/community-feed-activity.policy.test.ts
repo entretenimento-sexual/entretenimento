@@ -144,3 +144,30 @@ test('rejeita origem cruzada, recibo ausente, moderação e resposta não raiz',
     assert.equal(resolveCommunityRootCommentOrigin(path, doc, receiptRef, rawReceipt), null);
   }
 });
+
+test('reconcilia origem pela auditoria durável sem depender do recibo operacional', () => {
+  const sourcePath = 'community_feed_posts/group/items/post/comments/comment';
+  const auditPath = 'community_feed_audit/comment-comment';
+  const createdAt = 1_700_000_000_000;
+  const source = {
+    communityId: 'group', postId: 'post', commentId: 'comment', actorUid: 'peer',
+    replyToCommentId: null, status: 'removed', createdAt: { toMillis: () => createdAt },
+  };
+  const audit = { ...source, action: 'community-feed-comment-created', createdAt };
+  assert.deepEqual(resolveCommunityRootCommentOrigin(sourcePath, source, auditPath, audit), {
+    sourcePath, projectionPath: 'community_public_feed/group/items/post',
+  });
+  for (const [path, doc, evidence] of [
+    [auditPath, source, { ...audit, action: 'community-feed-comment-removed' }],
+    [auditPath, source, { ...audit, createdAt: createdAt + 1 }],
+    [auditPath, source, { ...audit, actorUid: 'other' }],
+    [auditPath, source, { ...audit, communityId: 'other' }],
+    ['community_feed_audit/comment-other', source, audit],
+    ['community_feed_requests/comment', source, audit],
+    [auditPath, { ...source, createdAt: null }, audit],
+    [auditPath, null, audit],
+    [auditPath, source, null],
+  ] as const) {
+    assert.equal(resolveCommunityRootCommentOrigin(sourcePath, doc, path, evidence), null);
+  }
+});

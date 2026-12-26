@@ -60,28 +60,40 @@ export function isCommunityFeedTransitionMeaningful(
 
 /**
  * R2.3.3 OBSERVE_ONLY: correlaciona a origem operacional de um comentário
- * raiz com o recibo existente do callable. Não deduz identidade da projeção,
- * não concede elegibilidade e não altera o gatilho produtivo.
+ * raiz com o recibo existente do callable ou, na R2.3.4, com a auditoria
+ * de criação existente após expiração do recibo. Não deduz identidade da
+ * projeção, não concede elegibilidade e não altera o gatilho produtivo.
  */
 export function resolveCommunityRootCommentOrigin(
   sourcePath: string,
   rawSource: unknown,
-  receiptPath: string,
-  rawReceipt: unknown
+  evidencePath: string,
+  rawEvidence: unknown
 ): { sourcePath: string; projectionPath: string } | null {
   const match = ROOT_COMMENT_ORIGIN_PATH.exec(sourcePath);
   if (!match) return null;
   const [, communityId, postId, commentId] = match;
   const source = (rawSource ?? {}) as Record<string, unknown>;
-  const receipt = (rawReceipt ?? {}) as Record<string, unknown>;
+  const evidence = (rawEvidence ?? {}) as Record<string, unknown>;
   const actorUid = source['actorUid'];
   if (
     typeof actorUid !== 'string' || !actorUid.trim() || actorUid !== actorUid.trim()
     || actorUid.length > 128 || actorUid.includes('/')
-    || receiptPath !== 'community_feed_requests/' + commentId
-    || receipt['kind'] !== 'comment_create' || receipt['requestId'] !== commentId
   ) return null;
-  for (const row of [source, receipt]) {
+  if (evidencePath === 'community_feed_requests/' + commentId) {
+    if (evidence['kind'] !== 'comment_create' || evidence['requestId'] !== commentId) return null;
+  } else if (evidencePath === 'community_feed_audit/comment-' + commentId) {
+    const createdAt = source['createdAt'] as { toMillis?: () => number } | undefined;
+    const auditedAt = evidence['createdAt'];
+    if (
+      evidence['action'] !== 'community-feed-comment-created'
+      || typeof auditedAt !== 'number' || !Number.isSafeInteger(auditedAt) || auditedAt <= 0
+      || typeof createdAt?.toMillis !== 'function' || createdAt.toMillis() !== auditedAt
+    ) return null;
+  } else {
+    return null;
+  }
+  for (const row of [source, evidence]) {
     if (
       row['communityId'] !== communityId || row['postId'] !== postId
       || row['commentId'] !== commentId || row['actorUid'] !== actorUid

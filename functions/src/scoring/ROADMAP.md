@@ -161,14 +161,18 @@ produtiva exige decisão explícita e evidência do consumidor real.
     Quatro lotes concorrentes, uma alteração, histórico 3, elegíveis 2,
     indicadores [1,0,1], contador projetado 2; quatro workflows aprovados.
     Não correlaciona automaticamente eventos anônimos.
-  - [ ] R2.3.3. [Identificação a partir da origem operacional](README.md#r233--identificação-a-partir-da-origem-operacional).
+  - [x] R2.3.3. [Identificação a partir da origem operacional](README.md#r233--identificação-a-partir-da-origem-operacional).
     Resolver identidade pelos caminhos e recibos existentes, observados
     no emulador antes das criações. Não ativar consumidor produtivo.
     Ensaio aprovado em bfaf1a19 (observed=3, resolved=3, modifiedByModeration=1;
     identidade independente da projeção), mas o
     [Quality Gate 51922880242](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51922880242/job/160534084031)
-    reprovou em max-len de Functions. R2.3.3.1 corrige exclusivamente
-    a formatação da expressão regular; aguardar certificação integral.
+    reprovou em max-len de Functions. R2.3.3.1 certificada no commit 35be7ba5,
+    [Quality Gate 51925855576](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51925855576/job/160543549579):
+    lint e ensaio recuperados, três workflows aplicáveis aprovados.
+  - [ ] R2.3.4. [Recuperação pela auditoria após expiração do recibo](README.md#r234--recuperação-pela-auditoria-após-expiração-do-recibo).
+    Preservar histórico e revogação após perda simulada do recibo e do
+    ledger experimental. Aguardar Quality Gate.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -221,7 +225,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: recuperar a certificação de R2.3.3 (R2.3.3.1). Antes de R4, inventariar produtores,
+Próxima prioridade: certificar R2.3.4 após recuperação da R2.3.3.1. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

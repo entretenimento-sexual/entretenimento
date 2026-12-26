@@ -3304,5 +3304,44 @@ na mesma política, sem alterar a expressão, a associação histórica,
 a elegibilidade, a configuração de lint ou o gatilho produtivo.
 Manter os testes anteriores e OBSERVE_ONLY. Certificação integral ainda
 pendente no novo commit; não declarar R2.3.3 concluída antes do gate.
+Certificado no commit 35be7ba5, [Quality Gate 51925855576](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51925855576/job/160543549579):
+lint, E2E de comunidade e os três workflows aplicáveis aprovados;
+SCORING-R2.3.3 reproduziu observed=3, resolved=3, modifiedByModeration=1,
+anonymousProjectionRequiredForIdentity=false. R2.3.3 aprovada no emulador.
 Reversão: restaurar apenas a apresentação da expressão e este registro
 a partir de bfaf1a19, o que reabriria a falha de lint.
+
+## R2.3.4 — Recuperação pela auditoria após expiração do recibo
+
+A política community-operational-retention define sete dias para
+community_feed_requests; esses recibos são cercas de idempotência,
+não evidência durável. O callable de criação grava atomicamente a
+origem, recibo, índice e auditoria existente em
+community_feed_audit/comment-ID. A auditoria fica fora dessa política
+de retenção. O mesmo resolvedor da R2.3.3 passa a aceitar explicitamente
+a prova de criação da auditoria: ação, caminho, IDs, ator, vínculo raiz
+e instante original de criação exatamente correspondente ao documento.
+Não aceitar moderação, outra origem ou instante divergente. A prova
+não é autorização e não substitui a elegibilidade corrente.
+
+O ensaio confirma o prazo real dos recibos, simula exclusivamente
+sua exclusão física no emulador, reentrega as três origens pela
+auditoria e exige zero gravações no ledger experimental. Depois simula
+perda do ledger derivado e o reconstrói com as mesmas três origens
+por leitura transacional dos documentos e auditorias, sem usar os
+mapas em memória da criação para determinar identidade. Exigir
+histórico 3, elegíveis 2, estados [1,0,1] após a moderação
+anterior e zero reescritas na repetição. Não se simula a passagem real
+de sete dias nem se testa o serviço TTL hospedado.
+
+Sem alteração de retenção, novos documentos de autoridade, gatilhos
+produtivos, consumidores ou política de pontuação. O resolvedor exige
+a origem operacional existente; exclusão física ou expurgo da
+auditoria impedem reconstrução por este caminho. A recuperação
+de toda uma partição, paginação e custo em escala exigem solução
+delimitada antes de qualquer ativação. Preservar OBSERVE_ONLY.
+
+Critério de saída: testes de prova durável e rejeições, além do
+registro SCORING-R2.3.4 no Quality Gate. Reversão: restaurar apenas
+o recorte R2.3.4 do resolvedor, ensaio e documentação a partir de
+35be7ba5, preservando as evidências da R2.3.3.

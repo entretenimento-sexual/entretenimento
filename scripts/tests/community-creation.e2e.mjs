@@ -845,37 +845,44 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   // This intentionally isolated ledger never authorizes production credit.
   async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins) {
     assert.equal(db.projectId, PROJECT_ID);
-    async function deliverBatch(indices) {
+    const auditRefs = distinctCommentIds.map(id => db.collection('community_feed_audit').doc('comment-' + id));
+    async function deliverBatch(indices, useAudit = false) {
       const unique = [...new Set(indices)].sort((a, b) => a - b);
+      const proofRefs = useAudit ? auditRefs : requestRefs;
       return db.runTransaction(async tx => {
         const [totals, community, first, second, author, actor, actorBlock, targetBlock,
           post, projected, ...rows] = await tx.getAll(distinctShadow, group, ...members, ...users,
           ...blocks, origin, projection, ...unique.flatMap(index => [
-            distinctReceipts[index], commentRefs[index], requestRefs[index],
+            distinctReceipts[index], commentRefs[index], proofRefs[index],
           ]));
         const accountsEligible = eligible(author.data(), owner) && eligible(actor.data(), peer);
         const blocked = isBilateralBlockActive({ actorBlock: actorBlock.data(), targetBlock: targetBlock.data() });
         const now = Date.now();
         let historicalDelta = 0, eligibleDelta = 0, changed = 0;
         for (const [offset, index] of unique.entries()) {
-          const [prior, source, request] = rows.slice(3 * offset, 3 * offset + 3);
+          const [prior, source, proof] = rows.slice(3 * offset, 3 * offset + 3);
           const path = commentRefs[index].path;
-          // The unit transition was established by the real callable in R2.3.1.
-          // Its current aggregate count does not identify this origin.
-          assert.equal(transitions.get(path), 1);
-          // Compare the independently observed immutable identity against the
-          // current operational documents, including after moderation.
-          assert.ok(origins.has(path));
-          assert.deepEqual(resolveCommunityRootCommentOrigin(
-            source.ref.path, source.data(), request.ref.path, request.data()
-          ), origins.get(path));
-          for (const record of [source, request]) {
+          const resolved = resolveCommunityRootCommentOrigin(
+            source.ref.path, source.data(), proof.ref.path, proof.data()
+          );
+          if (useAudit) {
+            // Recovery does not depend on the listener's in-memory maps or
+            // the expired operational request. Validate the durable evidence.
+            assert.deepEqual(resolved, { sourcePath: path, projectionPath: projection.path });
+          } else {
+            // R2.3.1/R2.3.3: resolve identity independently of aggregate growth.
+            assert.equal(transitions.get(path), 1);
+            assert.ok(origins.has(path));
+            assert.deepEqual(resolved, origins.get(path));
+          }
+          for (const record of [source, proof]) {
             assert.equal(record.get('commentId'), distinctCommentIds[index]);
             assert.equal(record.get('postId'), distinctPostId);
             assert.equal(record.get('communityId'), communityId);
             assert.equal(record.get('actorUid'), peer);
           }
-          assert.equal(request.get('kind'), 'comment_create');
+          assert.equal(proof.get(useAudit ? 'action' : 'kind'),
+            useAudit ? 'community-feed-comment-created' : 'comment_create');
           assert.equal(source.get('replyToCommentId'), null);
           if (prior.exists) assert.equal(prior.get('sourcePath'), path);
           const events = responseEvidence({
@@ -921,7 +928,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await assertDistinctLedger([1, null, 1]);
     const outcomes = await Promise.allSettled([
       [1, 2], [0, 1], [1], [2, 1, 0],
-    ].map(deliverBatch));
+    ].map(indices => deliverBatch(indices)));
     const failure = outcomes.find(result => result.status === 'rejected');
     if (failure) throw failure.reason;
     const concurrentChanges = outcomes.reduce((sum, result) => sum + result.value, 0);
@@ -944,6 +951,37 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.3.2] distinct deliveries', JSON.stringify({
       mode: 'OBSERVE_ONLY', initialOrder: [2, 0, 1], concurrent: outcomes.length,
       concurrentChanges, historical: 3, eligible: 2, perOrigin: [1, 0, 1], projectedCount: 2,
+    }));
+
+    // R2.3.4. The operational requests are expirable, not durable evidence.
+    // Simulate physical TTL deletion only inside this disposable fixture.
+    const { COMMUNITY_OPERATIONAL_REQUEST_RETENTION_DAYS } =
+      await import('../../functions/lib/community/community-operational-retention.policy.js');
+    const retentionDays = COMMUNITY_OPERATIONAL_REQUEST_RETENTION_DAYS.high_volume_idempotency;
+    const requests = await db.getAll(...requestRefs);
+    for (const request of requests) {
+      assert.equal(request.get('retentionClass'), 'high_volume_idempotency');
+      assert.equal(request.get('expiresAt').toMillis() - request.get('createdAt'), retentionDays * 86_400_000);
+    }
+    const expiration = db.batch();
+    for (const ref of requestRefs) expiration.delete(ref);
+    await expiration.commit();
+    assert.ok((await db.getAll(...requestRefs)).every(doc => !doc.exists));
+    assert.equal(await deliverBatch([2, 1, 0, 1], true), 0);
+    await assertDistinctLedger([1, 0, 1]);
+
+    // Lose only the experimental derived state, not operational origins.
+    const lost = db.batch();
+    for (const ref of [distinctShadow, ...distinctReceipts]) lost.delete(ref);
+    await lost.commit();
+    assert.ok((await db.getAll(distinctShadow, ...distinctReceipts)).every(doc => !doc.exists));
+    assert.equal(await deliverBatch([2, 0, 1, 0], true), 3);
+    await assertDistinctLedger([1, 0, 1]);
+    assert.equal(await deliverBatch([1, 2, 0], true), 0);
+    await assertDistinctLedger([1, 0, 1]);
+    console.log('[SCORING-R2.3.4] audit recovery', JSON.stringify({
+      mode: 'OBSERVE_ONLY', retentionDays, expiredReceipts: requests.length,
+      recovered: 3, historical: 3, eligible: 2, perOrigin: [1, 0, 1], replayWrites: 0,
     }));
   }
 
