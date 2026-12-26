@@ -190,7 +190,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
     preservando o registro de certificação anterior.
     [Quality Gate de 5edda69b](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51932737841/job/160565235295)
     confirmou leituras [19,19,15], alterações [2,0,1] e totais 3/2.
-  - [ ] R2.3.6. No emulador, entre duas páginas, criar um comentário
+  - [x] R2.3.6. No emulador, entre duas páginas, criar um comentário
     e moderar outro em paralelo, ambos antes ou no cursor. O saldo de
     dois elegíveis encobre duas identidades desatualizadas na primeira
     passagem. Reconciliar por auditoria em nova leitura paginada da mesma
@@ -200,6 +200,24 @@ produtiva exige decisão explícita e evidência do consumidor real.
     cresce com a publicação. Ensaio em OBSERVE_ONLY, sem varredura
     produtiva ou garantia sob escrita contínua. Aguardar Quality Gate.
     Reverter só R2.3.6 no ensaio e roteiro para 5edda69b.
+    [Quality Gate de 09bb6fbd](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51935857200)
+    confirmou duas correções, zero na repetição e totais 4/2. Quatro
+    workflows aprovados após [reexecução do Firefox](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51935857185/job/160583923253).
+    A causa do timeout de navegação permanece inconclusiva.
+  - [ ] R2.3.7. Reconstrução limitada durante alternância de bloqueio.
+    Em OBSERVE_ONLY no emulador, variar um bloqueio após cada página
+    e comparar a versão com a leitura anterior. Mesmo quando o estado
+    inicial retorna, qualquer mudança observada invalida a passagem.
+    Limitar cada chamada a duas passagens de três páginas, duas tentativas
+    por transação e 218 leituras lógicas estimadas no máximo, incluindo
+    sondagens e cursor. Excluir verificações externas e custos de cobrança.
+    Exigir pendência após seis mudanças, retomada desde o início com
+    zero elegíveis sob bloqueio estável, dois após liberação e nenhuma
+    alteração na repetição. Aguardar SCORING-R2.3.7 no Quality Gate.
+    O ensaio usa quatro origens fixas e uma dependência monitorada.
+    Alterações entre sondagens podem escapar. Sem garantia de consistência
+    global, carga real, ativação produtiva ou mudança de pesos.
+    Reverter o recorte R2.3.7 para 09bb6fbd e manter o aceite anterior.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -252,7 +270,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: certificar a reconciliação R2.3.6. Antes de R4, inventariar produtores,
+Próxima prioridade: certificar a reconstrução limitada R2.3.7. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

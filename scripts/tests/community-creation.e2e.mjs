@@ -851,7 +851,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins) {
     assert.equal(db.projectId, PROJECT_ID);
     const auditRefs = distinctCommentIds.map(id => db.collection('community_feed_audit').doc('comment-' + id));
-    async function deliverBatch(indices, useAudit = false, measurement = null) {
+    async function deliverBatch(indices, useAudit = false, measurement = null, maxAttempts = 8) {
       const unique = [...new Set(indices)].sort((a, b) => a - b);
       const proofRefs = useAudit ? auditRefs : requestRefs;
       return db.runTransaction(async tx => {
@@ -912,7 +912,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
           eligible: (totals.get('eligible') ?? 0) + eligibleDelta,
         });
         return changed;
-      }, { maxAttempts: 8 });
+      }, { maxAttempts });
     }
 
     async function assertDistinctLedger(expected) {
@@ -999,7 +999,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await reset.commit();
     const pageSize = 2;
     const measurements = [];
-    async function recoverPage(interrupt = false) {
+    async function recoverPage(interrupt = false, maxAttempts = 8) {
       const progress = await progressRef.get();
       if (progress.get('done')) return null;
       const cursor = progress.get('lastId');
@@ -1009,7 +1009,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       const indices = page.docs.map(doc => distinctCommentIds.indexOf(doc.id));
       assert.ok(indices.every(index => index >= 0), 'unexpected origin in isolated fixture');
       const cost = { size: page.size, attempts: 0, reads: 1 + page.size };
-      const changes = page.empty ? 0 : await deliverBatch(indices, true, cost);
+      const changes = page.empty ? 0 : await deliverBatch(indices, true, cost, maxAttempts);
       assert.ok(page.size <= pageSize);
       assert.ok(cost.reads <= 1 + pageSize + cost.attempts * (10 + 3 * pageSize));
       measurements.push({ ...cost, changes });
@@ -1083,6 +1083,65 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       assert.equal(replayChanges, 0);
       console.log('[SCORING-R2.3.6] concurrent recovery', JSON.stringify({
         mode: 'OBSERVE_ONLY', repaired, replayChanges, historical: 4, eligible: 2,
+      }));
+
+      // R2.3.7. Fixed four-origin fixture, one changing eligibility dependency.
+      // Only a complete quiet pass can validate the experimental result.
+      const passLimit = 2, pagesPerPass = 3, attemptLimit = 2;
+      const maxReads = passLimit * (1 + pagesPerPass * (2 + pageSize + attemptLimit * 16));
+      async function boundedRecovery(afterPage) {
+        const start = measurements.length;
+        let probes = 0, pending = true;
+        async function revision() {
+          probes++;
+          const snapshot = await blocks[0].get();
+          return snapshot.exists ? snapshot.updateTime : null;
+        }
+        for (let pass = 0; pass < passLimit && pending; pass++) {
+          await progressRef.delete();
+          let previous = await revision();
+          let dirty = false;
+          for (let page = 0; page < pagesPerPass; page++) {
+            const changes = await recoverPage(false, attemptLimit);
+            assert.notEqual(changes, null);
+            if (afterPage) await afterPage();
+            const current = await revision();
+            if (previous === null ? current !== null : !previous.isEqual(current)) dirty = true;
+            previous = current;
+          }
+          const last = measurements.at(-1);
+          pending = dirty || last.size === pageSize;
+        }
+        const pages = measurements.slice(start);
+        const reads = probes + pages.reduce((sum, row) => sum + row.reads, 0);
+        assert.ok(reads <= maxReads);
+        assert.ok(pages.every(row => row.attempts <= attemptLimit));
+        return { pending, pages: pages.length, reads, changes: pages.reduce((sum, row) => sum + row.changes, 0) };
+      }
+      let mutations = 0;
+      const busy = await boundedRecovery(async () => {
+        if (++mutations % 2) await blocks[0].set({ isBlocked: true });
+        else await blocks[0].delete();
+      });
+      assert.equal(mutations, 6);
+      assert.equal(busy.pending, true);
+      assert.equal(busy.pages, 6);
+      await blocks[0].set({ isBlocked: true });
+      const blocked = await boundedRecovery();
+      assert.equal(blocked.pending, false);
+      assert.equal(blocked.pages, 3);
+      await assertDistinctLedger([0, 0, 0, 0]);
+      await blocks[0].delete();
+      const restored = await boundedRecovery();
+      assert.equal(restored.pending, false);
+      assert.equal(restored.changes, 2);
+      await assertDistinctLedger(expected);
+      const replay = await boundedRecovery();
+      assert.equal(replay.pending, false);
+      assert.equal(replay.changes, 0);
+      await assertDistinctLedger(expected);
+      console.log('[SCORING-R2.3.7] bounded recovery', JSON.stringify({
+        mode: 'OBSERVE_ONLY', maxReads, mutations, busy, blocked, restored, replay,
       }));
     };
   }
