@@ -38,11 +38,21 @@ export function summarizePendingAttempts(rows) {
 // Observe the same aggregate at the decision boundary, not two independent
 // document snapshots. A new read can begin after either document has settled.
 // The caller still asserts rate limits and HTTP failures on the final snapshot.
-export async function settlePendingAttemptAccounting({readAttempts,reconcile,until,label,timeoutMs}) {
+export async function settlePendingAttemptAccounting({
+  readAttempts,reconcile,until,label,timeoutMs,quietMs=0,now=()=>performance.now(),
+}) {
+  let lastCount=-1, stableSince;
   return until(label,async()=>{
     await reconcile();
-    return summarizePendingAttempts(readAttempts());
-  },accounting=>accounting.unsettled===0,timeoutMs);
+    const rows=readAttempts();
+    const accounting=summarizePendingAttempts(rows);
+    // Attempts are append-only. Even a new already-completed request resets the window.
+    if (rows.length!==lastCount || accounting.unsettled) stableSince=undefined;
+    lastCount=rows.length;
+    if (!accounting.unsettled) stableSince ??= now();
+    return accounting;
+  },accounting=>accounting.unsettled===0 && now()-stableSince>=quietMs,timeoutMs);
+
 }
 
 // Read only terminal evidence associated with the original request handle.

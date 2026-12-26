@@ -322,3 +322,26 @@ test('bilateral aggregate cannot treat missing terminal evidence as settled',asy
     },label:'bilateral',timeoutMs:85000,
   }),/Timeout: bilateral/);
 });
+
+test('bilateral teardown restarts quiet period for late and already completed attempts', async()=>{
+  const rows=[{httpStatus:200}];
+  let clock=0;
+  await settlePendingAttemptAccounting({
+    readAttempts:()=>rows, reconcile:async()=>{}, quietMs:1000, now:()=>clock,
+    until:async(_,read,accepts)=>{
+      const check=async(ms,expected)=>{
+        clock=ms;
+        assert.equal(accepts(await read()),expected);
+      };
+      await check(0,false);
+      rows.push({httpStatus:null});
+      await check(1000,false);
+      rows[1].httpStatus=200;
+      await check(1200,false);
+      rows.push({httpStatus:200});
+      await check(2100,false);
+      await check(3099,false);
+      await check(3100,true);
+    },
+  });
+});

@@ -1044,6 +1044,7 @@ async function certifyFriendshipPair(label,keys,actions) {
 // A1.1: exercise the actual visited-profile action, independently of the
 // existing SDK-triggered Chat revocation and original performance workload.
 async function certifyProfileBlockFromUi() {
+  let transportSettled=false;
   const context='profile-block-ui';
   const viewer=uid('profile-block-owner'), peer=uid('profile-block-peer');
   const peerName='Browser UI Block Peer '+id;
@@ -1249,7 +1250,9 @@ async function certifyProfileBlockFromUi() {
     const restoredAccounting=await settlePendingAttemptAccounting({
       readAttempts:()=>pendingAttempts.filter(restoredContexts),
       reconcile:()=>reconcilePendingTransportEvidence(restoredContexts,1000),
-      until,label:'bilateral profile transport accounting',timeoutMs:85_000,
+      // Edge job 160762605975 recorded a new attempt after PASS. Require
+      // one second of stable accounting within the existing deadline.
+      until,label:'bilateral profile transport accounting',timeoutMs:85_000,quietMs:1000,
     }).catch(error=>{
       // Capture before the finally block closes the affected contexts.
       try {
@@ -1262,9 +1265,10 @@ async function certifyProfileBlockFromUi() {
     assert.equal(restoredAccounting.rateLimited,0);
     assert.equal(restoredAccounting.httpFailures,0);
     assert.equal(restoredAccounting.unsettled,0);
+    transportSettled=true;
     pass('bilateral UI unblock restores eligible profiles without creating friendship or chat permission');
   } finally {
-    try { await reconcilePendingTransportEvidence(row=>row.context===context||row.context===recipientContext); }
+    try { if (!transportSettled) await reconcilePendingTransportEvidence(row=>row.context===context||row.context===recipientContext); }
     finally {
       await Promise.all([page.context().close(),...(recipient?[recipient.context().close()]:[])]);
     }
