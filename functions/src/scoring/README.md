@@ -3559,3 +3559,25 @@ inválida interrompem o teste. O vínculo histórico ainda depende de snapshots
 capturados no processo. Sem reconstrução após reinício, varredura global,
 limpeza real ou mudança no gatilho. Reversão pelos trechos do ensaio e
 desta seção em 39bdc448.
+
+### R2.4.9 — Recuperação em processos independentes
+
+Em 2a92ae60, os quatro workflows passaram. O Quality Gate 51991598394
+registrou três origens e uma recuperação com snapshots em memória.
+
+No cenário de lacuna, um lote grava o alvo e um diário descartável
+por versão no emulador. Guarda caminhos, instante, tipo, estado,
+moderação e contagem anterior e posterior, sem corpo de comentário.
+O processo pai aplica as versões 2 e 3. O primeiro processo novo recebe
+apenas o ID do alvo, lê o diário e cruza os comentários e comprovantes
+canônicos. Deve recuperar 1 sem fechar a janela. Outro processo novo
+repete a leitura e só então pode retirar os recibos 1 e 2. O pai confere
+contador, horário, recibo posterior e reentregas e remove o diário.
+
+Limite de 32 versões de uma publicação. O diário é imutável durante
+o ensaio e acrescenta uma escrita por versão e leitura a cada retomada.
+O teste cobre reinício do processo de reconciliação com Firestore
+disponível. A captura inicial ainda é feita pelo ensaio. Não cobre
+falha antes de gravar o diário nem reinício do emulador. Sem implantação.
+Reversão em 2a92ae60 pelos trechos do ensaio e desta nota, retirando
+a chamada ao auxiliar community-activity-recovery.mjs.

@@ -740,66 +740,40 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
     try {
       if (mode === 'gap') {
-        // R2.4.8. Discover the expected set from a bounded operational read.
-        await target.set({ communityId, source: { type: 'community' }, status: 'active' });
-        const bySource = new Map(versionsSeen.map(v => [v.sourcePath, v]));
-        const comments = activityDb.collection(posts.doc(distinctPostId).collection('comments').path);
-        const through = second.after.updateTime;
+        // Save only policy inputs. Fresh processes discover the gap and close it.
+        const seed = activityDb.batch();
+        seed.create(target, { communityId, postId: distinctPostId, source: { type: 'community' },
+          status: 'active', boundaryKey: communityActivityVersionKey(second.after) });
+        const project = snapshot => {
+          const { kind, status, moderationState, metrics } = snapshot.data();
+          return { kind, status, moderationState, metrics: { commentCount: metrics.commentCount } };
+        };
+        for (const { sourcePath, before, after } of versionsSeen) {
+          const key = communityActivityVersionKey(after);
+          seed.create(target.collection('journal').doc(key), {
+            sourcePath, path: after.ref.path,
+            time: { seconds: after.updateTime.seconds, nanoseconds: after.updateTime.nanoseconds },
+            previous: project(before), current: project(after),
+          });
+        }
+        await seed.commit();
         const c = receipts.doc(communityActivityVersionKey(third.after));
-        const closeWindow = () => activityDb.runTransaction(async tx => {
-          const state = await tx.get(target);
-          const sources = await tx.get(comments.limit(33));
-          if (state.get('activityClosedThrough') || sources.empty || sources.size > 32 ||
-              sources.size !== bySource.size || bySource.size !== versionsSeen.length) {
-            throw new Error('Incomplete activity source coverage');
-          }
-          const proofs = await tx.getAll(...sources.docs.map(doc =>
-            activityDb.collection('community_feed_requests').doc(doc.id)));
-          const expected = new Map();
-          for (const [index, doc] of sources.docs.entries()) {
-            const proof = proofs[index];
-            const resolved = resolveCommunityRootCommentOrigin(
-              doc.ref.path, doc.data(), proof.ref.path, proof.data());
-            const version = resolved && bySource.get(resolved.sourcePath);
-            if (!version || version.after.ref.path !== resolved.projectionPath) {
-              throw new Error('Unverified activity source');
-            }
-            const time = version.after.updateTime;
-            if (time.seconds > through.seconds ||
-                (time.seconds === through.seconds && time.nanoseconds > through.nanoseconds)) continue;
-            const key = communityActivityVersionKey(version.after);
-            if (expected.has(key)) throw new Error('Ambiguous activity version');
-            expected.set(key, version);
-          }
-          if (!expected.size) throw new Error('Empty activity window');
-          const rows = await tx.getAll(...Array.from(expected.keys(), key => receipts.doc(key)));
-          const missing = rows.filter(row => !row.exists).map(row => expected.get(row.id));
-          if (missing.length) return missing;
-          for (const row of rows) {
-            const stamp = row.get('versionAt');
-            const time = expected.get(row.id).after.updateTime;
-            assert.equal(row.get('applied'), true);
-            assert.equal(stamp.seconds, time.seconds);
-            assert.equal(stamp.nanoseconds, time.nanoseconds);
-          }
-          const boundary = rows.find(row => row.id === communityActivityVersionKey(second.after));
-          assert.ok(boundary);
-          tx.update(target, { activityClosedThrough: boundary.get('versionAt') });
-          for (const row of rows) tx.delete(row.ref);
-          return [];
-        });
         assert.equal(await apply(second), true);
         assert.equal(await apply(third), true);
-        const open = await target.get();
         const later = await c.get();
         assert.ok(later.exists);
-        const pending = await closeWindow();
-        assert.equal(pending.length, 1);
-        assert.equal(pending[0].sourcePath, first.sourcePath);
-        assert.ok(open.updateTime.isEqual((await target.get()).updateTime));
-        assert.equal((await receipts.get()).size, 2);
-        for (const version of pending) assert.equal(await apply(version), true);
-        assert.deepEqual(await closeWindow(), []);
+        const script = fileURLToPath(new URL('./community-activity-recovery.mjs', import.meta.url));
+        const restart = () => {
+          const output = execFileSync(process.execPath, [script, target.id],
+            { encoding: 'utf8', timeout: 60000 });
+          return JSON.parse(output.split('\n').find(line => line.startsWith('RECOVERY=')).slice(9));
+        };
+        const recovery = restart();
+        assert.deepEqual(recovery, { sources: 3, recovered: 1, closed: false });
+        assert.equal((await target.get()).get('activityClosedThrough'), undefined);
+        assert.equal((await receipts.get()).size, 3);
+        assert.ok((await receipts.doc(communityActivityVersionKey(first.after)).get()).exists);
+        assert.deepEqual(restart(), { sources: 3, recovered: 0, closed: true });
         const closed = await target.get();
         assertActivityTime(closed, third);
         assert.equal(closed.get('metrics.interactionCount'), 3);
@@ -807,7 +781,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.ok(closed.updateTime.isEqual((await target.get()).updateTime));
         assert.equal((await receipts.get()).size, 1);
         assert.ok(later.updateTime.isEqual((await c.get()).updateTime));
-        console.log('[SCORING-R2.4.8] OBSERVE_ONLY sources=' + bySource.size + ' recovered=' + pending.length);
+        console.log('[SCORING-R2.4.8] OBSERVE_ONLY sources=' + recovery.sources + ' recovered=' + recovery.recovered);
+        console.log('[SCORING-R2.4.9] OBSERVE_ONLY processes=2 recovered=1 closed=true');
         console.log('[SCORING-R2.4.7] OBSERVE_ONLY gapBlocked=true count=3 receipts=1');
         return;
       }
@@ -908,6 +883,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     } finally {
       const cleanup = activityDb.batch();
       for (const doc of (await receipts.get()).docs) cleanup.delete(doc.ref);
+      if (mode === 'gap') {
+        for (const doc of (await target.collection('journal').get()).docs) cleanup.delete(doc.ref);
+      }
       await cleanup.delete(target).commit();
     }
   }
