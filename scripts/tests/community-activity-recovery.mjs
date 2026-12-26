@@ -94,11 +94,43 @@ try {
 
   const result = await closeWindow();
   const pending = result ?? [];
+  // Force both recovery workers to observe the same gap before either writes.
+  const slot = process.argv[3];
+  if (slot !== undefined) {
+    assert.match(slot, /^[01]$/);
+    assert.equal(pending.length, 1);
+    const ready = target.collection('ready');
+    const key = communityActivityVersionKey(pending[0].after);
+    await ready.doc(slot).create({ key });
+    const peer = ready.doc(slot === '0' ? '1' : '0');
+    const deadline = Date.now() + 20000;
+    while (true) {
+      const signal = await peer.get();
+      if (signal.exists) {
+        assert.equal(signal.get('key'), key);
+        break;
+      }
+      assert.ok(Date.now() < deadline, 'Recovery peer did not observe the gap');
+      await new Promise(resolve => setTimeout(resolve, 100));
+    }
+  }
+  let recovered = 0;
   for (const version of pending) {
-    assert.equal(await applyCommunityFeedActivityOnce(target, version.before, version.after), true);
+    if (await applyCommunityFeedActivityOnce(target, version.before, version.after)) {
+      recovered++;
+      continue;
+    }
+    // A false return can also mean ineligibility. Require the exact committed receipt.
+    assert.ok(slot !== undefined);
+    const row = await receipts.doc(communityActivityVersionKey(version.after)).get();
+    assert.equal(row.get('applied'), true);
+    const stamp = row.get('versionAt');
+    assert.equal(stamp.seconds, version.after.updateTime.seconds);
+    assert.equal(stamp.nanoseconds, version.after.updateTime.nanoseconds);
   }
   process.stdout.write('RECOVERY=' + JSON.stringify({
-    sources: bySource.size, recovered: pending.length, closed: pending.length === 0,
+    sources: bySource.size, recovered, closed: pending.length === 0,
+    ...(pending.length > recovered ? { confirmed: pending.length - recovered } : {}),
     ...(result === null ? { alreadyClosed: true } : {}),
   }) + '\n');
 } finally {

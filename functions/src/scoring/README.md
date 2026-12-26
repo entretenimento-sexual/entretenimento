@@ -3614,3 +3614,21 @@ Manter os controles de contador, horário, recibo posterior e reentrega.
 O lançamento paralelo não garante sobreposição das transações no servidor
 nem mede capacidade de produção. Sem mudanças no gatilho ou em dados reais.
 Reversão pelos trechos do ensaio e desta nota em 46bd1c86.
+
+### R2.4.12 — Recuperação concorrente da mesma lacuna
+
+Os quatro workflows de cabbea72 passaram. O Quality Gate 52009692241
+confirmou um fechamento e um reconhecimento entre dois processos.
+
+O ensaio passa a iniciar cinco processos. Os dois primeiros gravam
+sinais temporários em ready e precisam confirmar a mesma chave pendente
+antes de aplicar a versão. Exigir uma recuperação e uma confirmação
+do recibo pelo outro processo. Um retorno falso isolado é insuficiente.
+Conferir applied e o instante exato da versão. A espera pelo outro
+processo é limitada a 20 segundos. O encerramento continua separado
+em dois processos e o quinto verifica a retomada sem escritas.
+A limpeza inclui os sinais de sincronização e o diário.
+
+Somente no emulador. A barreira garante que os dois observaram a lacuna,
+sem garantir execução simultânea das transações. Não cobre fechamento
+durante a confirmação. Reversão pelos dois scripts e esta nota em cabbea72.

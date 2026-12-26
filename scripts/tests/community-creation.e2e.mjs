@@ -764,18 +764,21 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.ok(later.exists);
         const script = fileURLToPath(new URL('./community-activity-recovery.mjs', import.meta.url));
         const runWorker = promisify(execFile);
-        const restart = async () => {
-          const { stdout: output } = await runWorker(process.execPath, [script, target.id],
+        const restart = async (...args) => {
+          const { stdout: output } = await runWorker(process.execPath, [script, target.id, ...args],
             { encoding: 'utf8', timeout: 60000 });
           return JSON.parse(output.split('\n').find(line => line.startsWith('RECOVERY=')).slice(9));
         };
-        const recovery = await restart();
+        const workers = await parallelDeliveries(index => restart(String(index)), 2);
+        const recovery = workers.find(row => row.recovered === 1);
         assert.deepEqual(recovery, { sources: 3, recovered: 1, closed: false });
+        assert.deepEqual(workers.find(row => row !== recovery),
+          { sources: 3, recovered: 0, confirmed: 1, closed: false });
         assert.equal((await target.get()).get('activityClosedThrough'), undefined);
         assert.equal((await receipts.get()).size, 3);
         assert.ok((await receipts.doc(communityActivityVersionKey(first.after)).get()).exists);
         // Both processes use the same persisted target. Either may commit first.
-        const closers = await parallelDeliveries(restart, 2);
+        const closers = await parallelDeliveries(() => restart(), 2);
         const committed = { sources: 3, recovered: 0, closed: true };
         const observedClose = { ...committed, alreadyClosed: true };
         assert.equal(closers.filter(row => isDeepStrictEqual(row, committed)).length, 1);
@@ -790,7 +793,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.equal((await receipts.get()).size, 1);
         assert.ok(later.updateTime.isEqual((await c.get()).updateTime));
         console.log('[SCORING-R2.4.8] OBSERVE_ONLY sources=' + recovery.sources + ' recovered=' + recovery.recovered);
-        console.log('[SCORING-R2.4.9] OBSERVE_ONLY processes=4 recovered=1 closed=true');
+        console.log('[SCORING-R2.4.9] OBSERVE_ONLY processes=5 recovered=1 closed=true');
+        console.log('[SCORING-R2.4.12] OBSERVE_ONLY workers=2 recovered=1 confirmed=1');
         console.log('[SCORING-R2.4.11] OBSERVE_ONLY closers=2 committed=1 alreadyClosed=1');
         console.log('[SCORING-R2.4.10] OBSERVE_ONLY alreadyClosed=true replayWrites=0');
         console.log('[SCORING-R2.4.7] OBSERVE_ONLY gapBlocked=true count=3 receipts=1');
@@ -894,7 +898,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       const cleanup = activityDb.batch();
       for (const doc of (await receipts.get()).docs) cleanup.delete(doc.ref);
       if (mode === 'gap') {
-        for (const doc of (await target.collection('journal').get()).docs) cleanup.delete(doc.ref);
+        for (const name of ['journal', 'ready']) {
+          for (const doc of (await target.collection(name).get()).docs) cleanup.delete(doc.ref);
+        }
       }
       await cleanup.delete(target).commit();
     }
