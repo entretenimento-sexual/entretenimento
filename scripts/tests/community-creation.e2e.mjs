@@ -738,6 +738,31 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return clock;
     }
     try {
+      if (mode === 'retention') {
+        await target.set({ communityId, source: { type: 'community' }, status: 'active' });
+        assert.equal(await apply(first), true);
+        const ledger = await receipts.get();
+        assert.equal(ledger.size, 1);
+        const receipt = ledger.docs[0];
+        const cutoff = receipt.get('versionAt');
+        assert.equal(cutoff.seconds, first.after.updateTime.seconds);
+        assert.equal(cutoff.nanoseconds, first.after.updateTime.nanoseconds);
+        // Simulate a certified closed window on this disposable target only.
+        const compact = activityDb.batch();
+        compact.update(target, { activityClosedThrough: cutoff });
+        compact.delete(receipt.ref);
+        await compact.commit();
+        const closed = await target.get();
+        assert.ok((await receipts.get()).empty);
+        const repeated = await parallelDeliveries(() => apply(first));
+        assert.ok(repeated.every(result => result === false));
+        assert.ok(closed.updateTime.isEqual((await target.get()).updateTime));
+        assert.ok((await receipts.get()).empty);
+        await verify(second, 2);
+        assert.equal((await receipts.get()).size, 1);
+        console.log('[SCORING-R2.4.6] OBSERVE_ONLY compacted=1 replayWrites=0 count=2');
+        return;
+      }
       if (mode === 'reverse') {
         await target.set({ communityId, source: { type: 'community' }, status: 'active' });
         assert.equal(await apply(second), true);
@@ -898,6 +923,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await certifyActivityReplay(activityVersions);
     await certifyActivityReplay(activityVersions, 'mixed');
     await certifyActivityReplay(activityVersions, 'reverse');
+    await certifyActivityReplay(activityVersions, 'retention');
     // Replay an earlier receipt after another legitimate comment has advanced
     // the projection. The receipt's historical count is not the current count.
     const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);

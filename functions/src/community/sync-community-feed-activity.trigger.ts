@@ -66,7 +66,15 @@ export async function applyCommunityFeedActivityOnce(
     // O alvo isolado tem ID aleatório. Validar o vínculo na mesma transação.
     if (!community.exists || community.get('communityId') !== communityId ||
         !canSyncCommunityActivity(community.data())) return false;
-    tx.create(receipt, { applied: true });
+    // Fronteira inclusiva de versões encerradas, independente do relógio social.
+    const closed = community.get('activityClosedThrough');
+    if (closed !== undefined && !(closed instanceof Timestamp)) {
+      throw new Error('Invalid activity retention boundary');
+    }
+    if (closed && (closed.seconds > seconds ||
+        (closed.seconds === seconds && closed.nanoseconds >= nanoseconds))) return false;
+    const versionAt = new Timestamp(seconds, nanoseconds);
+    tx.create(receipt, { applied: true, versionAt });
     // O agregado muda agora, mas a relevância segue a versão mais recente.
     const patch = activityPatch(delta);
     const field = 'lifecycle.lastMeaningfulActivityAt';
@@ -75,7 +83,7 @@ export async function applyCommunityFeedActivityOnce(
         (prior.seconds === seconds && prior.nanoseconds >= nanoseconds))) {
       delete patch[field];
     } else {
-      patch[field] = new Timestamp(seconds, nanoseconds);
+      patch[field] = versionAt;
     }
     tx.update(target, patch);
     return true;

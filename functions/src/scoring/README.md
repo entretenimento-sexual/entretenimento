@@ -3503,3 +3503,22 @@ reativar com o vínculo correto e exigir um único incremento para a mesma
 versão. O marcador R2.4.5 confirma esses controles. Campo exclusivo da
 fixture, sem migração, ativação ou mudança de esquema em produção.
 Reversão pelos trechos do módulo, ensaio e desta nota em 1766c611.
+
+### R2.4.6 — Retenção de recibos no emulador
+
+Os quatro workflows de fc6a5416 passaram. O Quality Gate 51974701637
+confirmou dois vínculos rejeitados, zero escritas indevidas e um crédito.
+
+O recibo experimental registra versionAt da projeção. Para simular uma
+janela já conciliada, o teste grava activityClosedThrough e exclui um
+recibo no mesmo lote no alvo descartável. A transação rejeita versões
+até esse instante inclusive, mesmo sem recibo. Exigir quatro reentregas
+sem escrita, nova versão aceita uma vez, contador dois e um recibo final.
+Sem fronteira, continua valendo o ensaio de ordem inversa.
+
+Limite crítico para ativação futura — a fronteira também exclui uma
+primeira entrega atrasada dentro da janela encerrada. Só avançar após
+comprovar completude e conciliação de todas as origens da comunidade,
+sem retrocesso. O horário social não comprova completude. Nenhum TTL,
+prazo comercial, coletor ou mudança em produção. Reversão pelos trechos
+do ensaio, módulo e nota desta etapa em fc6a5416.
