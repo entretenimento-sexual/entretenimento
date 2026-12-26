@@ -775,6 +775,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.ok((await receipts.doc(communityActivityVersionKey(first.after)).get()).exists);
         assert.deepEqual(restart(), { sources: 3, recovered: 0, closed: true });
         const closed = await target.get();
+        assert.deepEqual(restart(), { sources: 3, recovered: 0, closed: true, alreadyClosed: true });
+        assert.ok(closed.updateTime.isEqual((await target.get()).updateTime));
         assertActivityTime(closed, third);
         assert.equal(closed.get('metrics.interactionCount'), 3);
         for (const version of [first, second, third]) assert.equal(await apply(version), false);
@@ -783,6 +785,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.ok(later.updateTime.isEqual((await c.get()).updateTime));
         console.log('[SCORING-R2.4.8] OBSERVE_ONLY sources=' + recovery.sources + ' recovered=' + recovery.recovered);
         console.log('[SCORING-R2.4.9] OBSERVE_ONLY processes=2 recovered=1 closed=true');
+        console.log('[SCORING-R2.4.10] OBSERVE_ONLY alreadyClosed=true replayWrites=0');
         console.log('[SCORING-R2.4.7] OBSERVE_ONLY gapBlocked=true count=3 receipts=1');
         return;
       }

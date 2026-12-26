@@ -37,7 +37,10 @@ try {
   const closeWindow = () => activityDb.runTransaction(async tx => {
     const state = await tx.get(target);
     const sources = await tx.get(comments.limit(33));
-    if (state.get('activityClosedThrough') || sources.empty || sources.size > 32 ||
+    assert.equal(state.get('communityId'), communityId);
+    assert.equal(state.get('postId'), postId);
+    assert.equal(state.get('boundaryKey'), boundaryKey);
+    if (sources.empty || sources.size > 32 ||
         sources.size !== bySource.size || bySource.size !== journal.size) {
       throw new Error('Incomplete activity source coverage');
     }
@@ -61,6 +64,18 @@ try {
     }
     if (!expected.size) throw new Error('Empty activity window');
     const rows = await tx.getAll(...Array.from(expected.keys(), key => receipts.doc(key)));
+    // A lost acknowledgement can restart the worker after the atomic close.
+    // Only accept the identical window and verify that its receipts are gone.
+    const closed = state.get('activityClosedThrough');
+    const keys = [...expected.keys()].sort();
+    if (closed !== undefined) {
+      assert.equal(closed.seconds, through.seconds);
+      assert.equal(closed.nanoseconds, through.nanoseconds);
+      assert.deepEqual(state.get('closedVersionKeys'), keys);
+      assert.ok(rows.every(row => !row.exists));
+      return null;
+    }
+    assert.equal(state.get('closedVersionKeys'), undefined);
     const missing = rows.filter(row => !row.exists).map(row => expected.get(row.id));
     if (missing.length) return missing;
     for (const row of rows) {
@@ -72,17 +87,19 @@ try {
     }
     const boundary = rows.find(row => row.id === boundaryKey);
     assert.ok(boundary);
-    tx.update(target, { activityClosedThrough: boundary.get('versionAt') });
+    tx.update(target, { activityClosedThrough: boundary.get('versionAt'), closedVersionKeys: keys });
     for (const row of rows) tx.delete(row.ref);
     return [];
   });
 
-  const pending = await closeWindow();
+  const result = await closeWindow();
+  const pending = result ?? [];
   for (const version of pending) {
     assert.equal(await applyCommunityFeedActivityOnce(target, version.before, version.after), true);
   }
   process.stdout.write('RECOVERY=' + JSON.stringify({
     sources: bySource.size, recovered: pending.length, closed: pending.length === 0,
+    ...(result === null ? { alreadyClosed: true } : {}),
   }) + '\n');
 } finally {
   await activityDb.terminate();

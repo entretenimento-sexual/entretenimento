@@ -3581,3 +3581,20 @@ disponível. A captura inicial ainda é feita pelo ensaio. Não cobre
 falha antes de gravar o diário nem reinício do emulador. Sem implantação.
 Reversão em 2a92ae60 pelos trechos do ensaio e desta nota, retirando
 a chamada ao auxiliar community-activity-recovery.mjs.
+
+### R2.4.10 — Retomada após fechamento confirmado no Firestore
+
+Em 046bba00 os quatro workflows passaram, incluindo 8/8 no chat.
+O ensaio anterior encerrava com erro se a confirmação do fechamento
+se perdesse e o processo fosse executado novamente.
+
+O fechamento grava na mesma transação o instante e as chaves ordenadas
+das versões encerradas e remove os recibos correspondentes. Um terceiro
+processo valida comunidade, publicação, limite, conjunto exato de versões
+e ausência dos recibos encerrados. Divergências interrompem a execução.
+Exigir alreadyClosed, zero recuperações, mesmo updateTime do agregado,
+contador três e recibo posterior intacto.
+
+Somente no emulador, uma janela por alvo e até 32 versões. O manifesto
+adiciona armazenamento ao alvo descartável. Não define retenção em
+produção. Reversão nos dois scripts de teste e nesta seção em 046bba00.
