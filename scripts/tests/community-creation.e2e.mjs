@@ -850,6 +850,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   // This intentionally isolated ledger never authorizes production credit.
   async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins) {
     assert.equal(db.projectId, PROJECT_ID);
+    function blockRevision(snapshot) {
+      return snapshot.exists ? [snapshot.updateTime.seconds, snapshot.updateTime.nanoseconds].join(':') : null;
+    }
     const auditRefs = distinctCommentIds.map(id => db.collection('community_feed_audit').doc('comment-' + id));
     async function deliverBatch(indices, useAudit = false, measurement = null, maxAttempts = 8) {
       const unique = [...new Set(indices)].sort((a, b) => a - b);
@@ -863,6 +866,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         }
         const [totals, community, first, second, author, actor, actorBlock, targetBlock,
           post, projected, ...rows] = await tx.getAll(...refs);
+        // On retry the final attempt replaces the previous observation.
+        if (measurement) measurement.blockRevision = blockRevision(actorBlock);
         const accountsEligible = eligible(author.data(), owner) && eligible(actor.data(), peer);
         const blocked = isBilateralBlockActive({ actorBlock: actorBlock.data(), targetBlock: targetBlock.data() });
         const now = Date.now();
@@ -1089,24 +1094,26 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       // Only a complete quiet pass can validate the experimental result.
       const passLimit = 2, pagesPerPass = 3, attemptLimit = 2;
       const maxReads = passLimit * (1 + pagesPerPass * (2 + pageSize + attemptLimit * 16));
-      async function boundedRecovery(afterPage) {
+      async function boundedRecovery(afterPage, beforePage) {
         const start = measurements.length;
         let probes = 0, pending = true;
         async function revision() {
           probes++;
           const snapshot = await blocks[0].get();
-          return snapshot.exists ? snapshot.updateTime : null;
+          return blockRevision(snapshot);
         }
         for (let pass = 0; pass < passLimit && pending; pass++) {
           await progressRef.delete();
           let previous = await revision();
           let dirty = false;
           for (let page = 0; page < pagesPerPass; page++) {
+            if (beforePage) await beforePage(pass, page);
             const changes = await recoverPage(false, attemptLimit);
             assert.notEqual(changes, null);
-            if (afterPage) await afterPage();
+            if (afterPage) await afterPage(pass, page);
             const current = await revision();
-            if (previous === null ? current !== null : !previous.isEqual(current)) dirty = true;
+            const row = measurements.at(-1);
+            if (previous !== current || (row.size && row.blockRevision !== previous)) dirty = true;
             previous = current;
           }
           const last = measurements.at(-1);
@@ -1142,6 +1149,31 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       await assertDistinctLedger(expected);
       console.log('[SCORING-R2.3.7] bounded recovery', JSON.stringify({
         mode: 'OBSERVE_ONLY', maxReads, mutations, busy, blocked, restored, replay,
+      }));
+
+      // R2.3.8. Both external probes see absence. Only the transaction
+      // processing the first page sees the temporary restriction.
+      const transient = await boundedRecovery(
+        async (pass, page) => {
+          if (pass || page) return;
+          assert.equal((await distinctReceipts[3].get()).get('eligible'), 0);
+          await blocks[0].delete();
+        },
+        async (pass, page) => {
+          if (!pass && !page) await blocks[0].set({ isBlocked: true });
+        }
+      );
+      assert.equal(transient.pages, 6);
+      assert.equal(transient.pending, false);
+      assert.ok(transient.changes >= 2);
+      await assertDistinctLedger(expected);
+      const stable = await boundedRecovery();
+      assert.equal(stable.pages, 3);
+      assert.equal(stable.pending, false);
+      assert.equal(stable.changes, 0);
+      await assertDistinctLedger(expected);
+      console.log('[SCORING-R2.3.8] transient block', JSON.stringify({
+        mode: 'OBSERVE_ONLY', transient, stable, historical: 4, eligible: 2,
       }));
     };
   }
