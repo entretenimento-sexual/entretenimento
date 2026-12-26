@@ -707,7 +707,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   }
 
   // R2.4.1. Emulator-only candidate. Never write the live community here.
-  async function certifyActivityReplay([first, second], mixed = false) {
+  async function certifyActivityReplay([first, second], mode = 'sequential') {
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
     // Use the same Firestore SDK instance as the backend FieldValue transforms.
@@ -718,13 +718,19 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
     const receipts = target.collection('versions');
     const apply = ({ before, after }) => applyCommunityFeedActivityOnce(target, before, after);
+    function assertActivityTime(snapshot, version) {
+      const clock = snapshot.get('lifecycle.lastMeaningfulActivityAt');
+      assert.equal(clock.seconds, version.after.updateTime.seconds);
+      assert.equal(clock.nanoseconds, version.after.updateTime.nanoseconds);
+      assert.ok(snapshot.get('updatedAt').toMillis() >= clock.toMillis());
+      return clock;
+    }
     async function verify(version, count) {
       const results = await parallelDeliveries(() => apply(version));
       assert.equal(results.filter(Boolean).length, 1);
       const snapshot = await target.get();
       assert.equal(snapshot.get('metrics.interactionCount'), count);
-      const clock = snapshot.get('lifecycle.lastMeaningfulActivityAt');
-      assert.ok(clock.isEqual(snapshot.get('updatedAt')));
+      const clock = assertActivityTime(snapshot, version);
       assert.equal(await apply(first), false);
       const replay = await target.get();
       assert.ok(snapshot.updateTime.isEqual(replay.updateTime));
@@ -732,7 +738,23 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return clock;
     }
     try {
-      if (mixed) {
+      if (mode === 'reverse') {
+        await target.set({ source: { type: 'community' }, status: 'active' });
+        assert.equal(await apply(second), true);
+        const latest = await target.get();
+        assertActivityTime(latest, second);
+        assert.equal(latest.get('metrics.interactionCount'), 1);
+        assert.equal(await apply(first), true);
+        const late = await target.get();
+        assertActivityTime(late, second);
+        assert.equal(late.get('metrics.interactionCount'), 2);
+        assert.equal((await receipts.get()).size, 2);
+        assert.equal(await apply(first), false);
+        assert.ok((await target.get()).updateTime.isEqual(late.updateTime));
+        console.log('[SCORING-R2.4.4] OBSERVE_ONLY reverse=2 clockPreserved=true');
+        return;
+      }
+      if (mode === 'mixed') {
         // R2.4.3. Two competing versions on a fresh aggregate, newest submitted first.
         await target.set({ source: { type: 'community' }, status: 'active' });
         const batch = [second, first, second, first];
@@ -743,7 +765,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         }
         const saved = await target.get();
         assert.equal(saved.get('metrics.interactionCount'), 2);
-        assert.ok(saved.get('lifecycle.lastMeaningfulActivityAt').isEqual(saved.get('updatedAt')));
+        assertActivityTime(saved, second);
         const ledger = await receipts.get();
         assert.equal(ledger.size, 2);
         assert.deepEqual(await deliverBatch(), batch.map(() => false));
@@ -766,9 +788,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       assert.ok((await receipts.get()).empty);
       await target.update({ status: 'active' });
       const initial = await verify(first, 1);
-      await delay(20);
       const next = await verify(second, 2);
-      assert.ok(next.toMillis() > initial.toMillis());
+      assert.ok(next.seconds > initial.seconds ||
+        (next.seconds === initial.seconds && next.nanoseconds > initial.nanoseconds));
       const versions = (await receipts.get()).size;
       assert.equal(versions, 2);
       console.log('[SCORING-R2.4.2] backend OBSERVE_ONLY archivedWrites=0');
@@ -864,7 +886,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       before = after;
     }
     await certifyActivityReplay(activityVersions);
-    await certifyActivityReplay(activityVersions, true);
+    await certifyActivityReplay(activityVersions, 'mixed');
+    await certifyActivityReplay(activityVersions, 'reverse');
     // Replay an earlier receipt after another legitimate comment has advanced
     // the projection. The receipt's historical count is not the current count.
     const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);

@@ -3467,3 +3467,21 @@ A ordem de submissão não garante ordem de confirmação. O ensaio não
 mede capacidade em escala nem resolve o tratamento de eventos antigos
 inéditos. OBSERVE_ONLY, sem ativação ou alteração de retenção.
 Reversão limitada a esta seção e ao cenário misto em community-creation.e2e.mjs.
+
+### R2.4.4 — Primeira entrega fora de ordem
+
+Os quatro workflows de 79ce1930 passaram após reexecução do Firefox
+(job 160671088232). A causa do timeout inicial continua indeterminada.
+
+No candidato isolado, updatedAt marca a escrita no agregado. O relógio
+de relevância mantém o maior horário entre o valor Timestamp existente
+e updateTime da projeção, comparando segundos e nanossegundos dentro da
+transação. Esse horário representa a gravação da projeção e pode diferir
+da ação original. A repetição de uma versão continua sem escritas.
+
+O cenário inverso confirma a segunda versão antes de entregar a primeira.
+Exige dois incrementos, dois recibos, relógio da segunda versão e nenhuma
+reescrita na repetição da primeira. Os cenários sequencial e concorrente
+também verificam o horário exato da projeção. O gatilho registrado mantém
+o comportamento anterior. Sem implantação. Reversão pelos trechos desta
+etapa no módulo, ensaio e documentação em 79ce1930.

@@ -9,6 +9,7 @@
 // -----------------------------------------------------------------------------
 
 import { createHash } from 'node:crypto';
+import { Timestamp } from 'firebase-admin/firestore';
 import type { DocumentReference, DocumentSnapshot } from 'firebase-admin/firestore';
 import { logger } from 'firebase-functions';
 import { onDocumentWritten } from 'firebase-functions/v2/firestore';
@@ -61,7 +62,17 @@ export async function applyCommunityFeedActivityOnce(
     const community = await tx.get(target);
     if (!community.exists || !canSyncCommunityActivity(community.data())) return false;
     tx.create(receipt, { applied: true });
-    tx.update(target, activityPatch(delta));
+    // O agregado muda agora, mas a relevância segue a versão mais recente.
+    const patch = activityPatch(delta);
+    const field = 'lifecycle.lastMeaningfulActivityAt';
+    const prior = community.get(field);
+    if (prior instanceof Timestamp && (prior.seconds > seconds ||
+        (prior.seconds === seconds && prior.nanoseconds >= nanoseconds))) {
+      delete patch[field];
+    } else {
+      patch[field] = new Timestamp(seconds, nanoseconds);
+    }
+    tx.update(target, patch);
     return true;
   });
 }
