@@ -668,8 +668,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }, { maxAttempts: 8 });
   }
 
-  async function parallelDeliveries(work) {
-    const outcomes = await Promise.allSettled(Array.from({ length: observed.concurrent }, () => work()));
+  async function parallelDeliveries(work, count = observed.concurrent) {
+    const outcomes = await Promise.allSettled(Array.from({ length: count }, (_, index) => work(index)));
     const failed = outcomes.find(result => result.status === 'rejected');
     if (failed) throw failed.reason;
     return outcomes.map(result => result.value);
@@ -707,7 +707,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   }
 
   // R2.4.1. Emulator-only candidate. Never write the live community here.
-  async function certifyActivityReplay([first, second]) {
+  async function certifyActivityReplay([first, second], mixed = false) {
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
     // Use the same Firestore SDK instance as the backend FieldValue transforms.
@@ -732,6 +732,33 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return clock;
     }
     try {
+      if (mixed) {
+        // R2.4.3. Two competing versions on a fresh aggregate, newest submitted first.
+        await target.set({ source: { type: 'community' }, status: 'active' });
+        const batch = [second, first, second, first];
+        const deliverBatch = () => parallelDeliveries(i => apply(batch[i]), batch.length);
+        const changes = await deliverBatch();
+        for (const version of [first, second]) {
+          assert.equal(changes.filter((changed, i) => batch[i] === version && changed).length, 1);
+        }
+        const saved = await target.get();
+        assert.equal(saved.get('metrics.interactionCount'), 2);
+        assert.ok(saved.get('lifecycle.lastMeaningfulActivityAt').isEqual(saved.get('updatedAt')));
+        const ledger = await receipts.get();
+        assert.equal(ledger.size, 2);
+        assert.deepEqual(await deliverBatch(), batch.map(() => false));
+        const replayed = await target.get();
+        assert.ok(saved.updateTime.isEqual(replayed.updateTime));
+        assert.deepEqual(saved.data(), replayed.data());
+        const stable = await receipts.get();
+        assert.equal(stable.size, ledger.size);
+        for (const [i, doc] of ledger.docs.entries()) {
+          assert.equal(stable.docs[i].id, doc.id);
+          assert.ok(doc.updateTime.isEqual(stable.docs[i].updateTime));
+        }
+        console.log('[SCORING-R2.4.3] OBSERVE_ONLY mixed=4 applied=2 replayWrites=0');
+        return;
+      }
       await target.set({ source: { type: 'community' }, status: 'archived' });
       const frozen = await target.get();
       assert.equal(await apply(first), false);
@@ -837,6 +864,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       before = after;
     }
     await certifyActivityReplay(activityVersions);
+    await certifyActivityReplay(activityVersions, true);
     // Replay an earlier receipt after another legitimate comment has advanced
     // the projection. The receipt's historical count is not the current count.
     const { data: replay } = await call(participant, 'createCommunityFeedComment', commands[1]);

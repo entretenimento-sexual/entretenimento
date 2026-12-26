@@ -3448,3 +3448,22 @@ Somente nessa preparação positiva, waitFor admite functions/not-found
 por até 25 segundos e exige token na primeira resposta bem-sucedida.
 Demais erros e verificações de revogação continuam imediatos.
 Reversão restrita aos dois ensaios e a esta nota em 84dcee82.
+
+### R2.4.3 — Versões concorrentes no mesmo agregado
+
+Os quatro workflows de d16f1816 passaram. No Quality Gate 51958234628,
+a mídia concluiu as verificações de revogação. O ensaio do backend
+registrou zero gravações em comunidade arquivada e em repetição tardia.
+
+Em um novo agregado isolado, submeter duas versões de comentários
+distintos duas vezes cada, alternadas, começando pela mais recente.
+Cada versão deve produzir um único efeito. Exigir contador dois e
+dois recibos. Repetir o lote e conferir conteúdo e horário do agregado,
+identidade e horário de ambos os recibos. Aguardar todas as respostas
+antes da limpeza, inclusive em falha. Manter o controle sequencial.
+O marcador SCORING-R2.4.3 depende de todas essas verificações.
+
+A ordem de submissão não garante ordem de confirmação. O ensaio não
+mede capacidade em escala nem resolve o tratamento de eventos antigos
+inéditos. OBSERVE_ONLY, sem ativação ou alteração de retenção.
+Reversão limitada a esta seção e ao cenário misto em community-creation.e2e.mjs.
