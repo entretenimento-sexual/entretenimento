@@ -9,6 +9,11 @@
 // -----------------------------------------------------------------------------
 
 const MAX_INTERACTION_DELTA_PER_WRITE = 1_000;
+const ROOT_COMMENT_ORIGIN_PATH = new RegExp([
+  '^community_feed_posts/([A-Za-z0-9:_-]{1,128})/items/',
+  '([A-Za-z0-9:_-]{1,128})/comments/',
+  '([A-Za-z0-9:_-]{1,128})$',
+].join(''));
 
 function normalizeCount(value: unknown): number {
   const parsed = Math.trunc(Number(value));
@@ -64,7 +69,7 @@ export function resolveCommunityRootCommentOrigin(
   receiptPath: string,
   rawReceipt: unknown
 ): { sourcePath: string; projectionPath: string } | null {
-  const match = /^community_feed_posts\/([A-Za-z0-9:_-]{1,128})\/items\/([A-Za-z0-9:_-]{1,128})\/comments\/([A-Za-z0-9:_-]{1,128})$/.exec(sourcePath);
+  const match = ROOT_COMMENT_ORIGIN_PATH.exec(sourcePath);
   if (!match) return null;
   const [, communityId, postId, commentId] = match;
   const source = (rawSource ?? {}) as Record<string, unknown>;

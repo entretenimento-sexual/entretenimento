@@ -3287,3 +3287,22 @@ sem regressão nos ensaios anteriores. A entrega de criação observada
 por listener do emulador não certifica um gatilho Cloud Functions.
 Reversão: restaurar o recorte R2.3.3 do resolvedor, testes e documentação
 a partir de fe1f7d18; preservar evidências R2.3.2.
+
+### R2.3.3.1 — Recuperação da certificação
+
+O commit bfaf1a19 produziu o registro esperado SCORING-R2.3.3:
+observed=3, resolved=3, modifiedByModeration=1,
+anonymousProjectionRequiredForIdentity=false. Media E2E, Chat Integrated
+Browser e Pending Read Migration aprovados. O
+[Quality Gate 51922880242](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51922880242/job/160534084031)
+reprovou unicamente em functions_lint: max-len na linha 67 de
+community-feed-activity.policy.ts (150 caracteres; limite 120).
+O build/test de Functions, as Rules e o E2E de comunidade passaram.
+
+A correção divide a expressão regular em segmentos, compilados uma vez
+na mesma política, sem alterar a expressão, a associação histórica,
+a elegibilidade, a configuração de lint ou o gatilho produtivo.
+Manter os testes anteriores e OBSERVE_ONLY. Certificação integral ainda
+pendente no novo commit; não declarar R2.3.3 concluída antes do gate.
+Reversão: restaurar apenas a apresentação da expressão e este registro
+a partir de bfaf1a19, o que reabriria a falha de lint.
