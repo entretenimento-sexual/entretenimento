@@ -707,7 +707,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   }
 
   // R2.4.1. Emulator-only candidate. Never write the live community here.
-  async function certifyActivityReplay([first, second, third], mode = 'sequential') {
+  async function certifyActivityReplay(versionsSeen, mode = 'sequential') {
+    const [first, second, third] = versionsSeen;
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
     // Use the same Firestore SDK instance as the backend FieldValue transforms.
@@ -739,28 +740,66 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     }
     try {
       if (mode === 'gap') {
-        // Closed fixture manifest only. A later receipt cannot fill an earlier gap.
+        // R2.4.8. Discover the expected set from a bounded operational read.
         await target.set({ communityId, source: { type: 'community' }, status: 'active' });
-        const [a, b, c] = [first, second, third].map(v =>
-          receipts.doc(communityActivityVersionKey(v.after)));
+        const bySource = new Map(versionsSeen.map(v => [v.sourcePath, v]));
+        const comments = activityDb.collection(posts.doc(distinctPostId).collection('comments').path);
+        const through = second.after.updateTime;
+        const c = receipts.doc(communityActivityVersionKey(third.after));
         const closeWindow = () => activityDb.runTransaction(async tx => {
-          const [state, left, right] = await tx.getAll(target, a, b);
-          if (state.get('activityClosedThrough') || !left.exists || !right.exists) return false;
-          tx.update(target, { activityClosedThrough: right.get('versionAt') });
-          tx.delete(a);
-          tx.delete(b);
-          return true;
+          const state = await tx.get(target);
+          const sources = await tx.get(comments.limit(33));
+          if (state.get('activityClosedThrough') || sources.empty || sources.size > 32 ||
+              sources.size !== bySource.size || bySource.size !== versionsSeen.length) {
+            throw new Error('Incomplete activity source coverage');
+          }
+          const proofs = await tx.getAll(...sources.docs.map(doc =>
+            activityDb.collection('community_feed_requests').doc(doc.id)));
+          const expected = new Map();
+          for (const [index, doc] of sources.docs.entries()) {
+            const proof = proofs[index];
+            const resolved = resolveCommunityRootCommentOrigin(
+              doc.ref.path, doc.data(), proof.ref.path, proof.data());
+            const version = resolved && bySource.get(resolved.sourcePath);
+            if (!version || version.after.ref.path !== resolved.projectionPath) {
+              throw new Error('Unverified activity source');
+            }
+            const time = version.after.updateTime;
+            if (time.seconds > through.seconds ||
+                (time.seconds === through.seconds && time.nanoseconds > through.nanoseconds)) continue;
+            const key = communityActivityVersionKey(version.after);
+            if (expected.has(key)) throw new Error('Ambiguous activity version');
+            expected.set(key, version);
+          }
+          if (!expected.size) throw new Error('Empty activity window');
+          const rows = await tx.getAll(...Array.from(expected.keys(), key => receipts.doc(key)));
+          const missing = rows.filter(row => !row.exists).map(row => expected.get(row.id));
+          if (missing.length) return missing;
+          for (const row of rows) {
+            const stamp = row.get('versionAt');
+            const time = expected.get(row.id).after.updateTime;
+            assert.equal(row.get('applied'), true);
+            assert.equal(stamp.seconds, time.seconds);
+            assert.equal(stamp.nanoseconds, time.nanoseconds);
+          }
+          const boundary = rows.find(row => row.id === communityActivityVersionKey(second.after));
+          assert.ok(boundary);
+          tx.update(target, { activityClosedThrough: boundary.get('versionAt') });
+          for (const row of rows) tx.delete(row.ref);
+          return [];
         });
         assert.equal(await apply(second), true);
         assert.equal(await apply(third), true);
         const open = await target.get();
         const later = await c.get();
         assert.ok(later.exists);
-        assert.equal(await closeWindow(), false);
+        const pending = await closeWindow();
+        assert.equal(pending.length, 1);
+        assert.equal(pending[0].sourcePath, first.sourcePath);
         assert.ok(open.updateTime.isEqual((await target.get()).updateTime));
-        assert.ok((await b.get()).exists);
-        assert.equal(await apply(first), true);
-        assert.equal(await closeWindow(), true);
+        assert.equal((await receipts.get()).size, 2);
+        for (const version of pending) assert.equal(await apply(version), true);
+        assert.deepEqual(await closeWindow(), []);
         const closed = await target.get();
         assertActivityTime(closed, third);
         assert.equal(closed.get('metrics.interactionCount'), 3);
@@ -768,6 +807,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         assert.ok(closed.updateTime.isEqual((await target.get()).updateTime));
         assert.equal((await receipts.get()).size, 1);
         assert.ok(later.updateTime.isEqual((await c.get()).updateTime));
+        console.log('[SCORING-R2.4.8] OBSERVE_ONLY sources=' + bySource.size + ' recovered=' + pending.length);
         console.log('[SCORING-R2.4.7] OBSERVE_ONLY gapBlocked=true count=3 receipts=1');
         return;
       }
@@ -950,7 +990,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       assert.equal(delta, 1);
       assert.ok(!transitions.has(comment.ref.path));
       transitions.set(comment.ref.path, delta);
-      activityVersions.push({ before, after });
+      activityVersions.push({ before, after, sourcePath: comment.ref.path });
       before = after;
     }
     await certifyActivityReplay(activityVersions);

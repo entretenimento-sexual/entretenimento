@@ -3538,3 +3538,24 @@ três, relógio da versão 3, recibo 3 intacto e reentregas sem incremento.
 O conjunto esperado é fornecido pelo ensaio. A descoberta completa de
 origens em produção permanece pendente. Sem coletor ou ativação real.
 Reversão pelos trechos do ensaio, módulo e nota em 20266143.
+
+### R2.4.8 — Reconciliação de comentários de primeiro nível no emulador
+
+Os quatro workflows de 39bdc448 passaram. No Quality Gate 51987598559
+a lacuna bloqueou o fechamento, com três créditos e um recibo final.
+
+O cenário de lacuna consulta os comentários da publicação e valida
+cada origem com community_feed_requests e resolveCommunityRootCommentOrigin.
+A transação cruza o caminho operacional com a versão capturada após cada
+comando sequencial. Para a janela até a segunda versão, descobre os recibos
+ausentes e retorna sem escrever. Fora da transação, reaplica só as versões
+pendentes pela rotina idempotente. Uma nova leitura transacional verifica
+os recibos antes de fechar e limpar a janela. O teste exige recuperar uma
+origem e preservar o terceiro recibo. Marcador SCORING-R2.4.8.
+
+Limite do ensaio por publicação de 32 comentários com leitura de um extra
+para detectar excesso. Conjunto vazio, cobertura incompleta ou evidência
+inválida interrompem o teste. O vínculo histórico ainda depende de snapshots
+capturados no processo. Sem reconstrução após reinício, varredura global,
+limpeza real ou mudança no gatilho. Reversão pelos trechos do ensaio e
+desta seção em 39bdc448.
