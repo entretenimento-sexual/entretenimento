@@ -710,7 +710,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   async function certifyActivityReplay([first, second]) {
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(db.projectId, PROJECT_ID);
-    const target = db.collection('scoring_emulator_tests').doc(randomUUID());
+    // Use the same Firestore SDK instance as the backend FieldValue transforms.
+    const { db: activityDb } = await import('../../functions/lib/firebaseApp.js');
+    assert.equal(activityDb.projectId, PROJECT_ID);
+    const target = activityDb.collection('scoring_emulator_tests').doc(randomUUID());
     const { applyCommunityFeedActivityOnce } =
       await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
     const receipts = target.collection('versions');
@@ -746,7 +749,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         versions, concurrent: observed.concurrent, lateReplayWrites: 0,
       }));
     } finally {
-      const cleanup = db.batch();
+      const cleanup = activityDb.batch();
       for (const doc of (await receipts.get()).docs) cleanup.delete(doc.ref);
       await cleanup.delete(target).commit();
     }

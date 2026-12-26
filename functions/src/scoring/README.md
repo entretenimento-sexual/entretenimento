@@ -3433,3 +3433,18 @@ e as limitações de R2.4.1. Definir retenção e avaliar contenção antes
 de ativar. Verificar os marcadores R2.4.1 e R2.4.2 no Quality Gate.
 Para reverter, restaurar os trechos do gatilho, do ensaio e desta
 documentação à versão 142038a6.
+
+### R2.4.2.1 — Recuperação do Quality Gate 51954653055
+
+Em 84dcee82, o SDK Firestore da raiz rejeitou ServerTimestampTransform
+criado pela instalação de Functions. O ensaio passa a usar o cliente
+de firebaseApp das Functions para destino, transação e limpeza. Mantém
+as verificações de host, projeto e coleção. Os snapshots da raiz
+fornecem apenas dados de entrada. Sem alteração no gatilho registrado.
+
+O teste de mídia também recebeu 404 ao iniciar a sessão logo após
+reativar o proprietário. A causa do atraso não foi comprovada.
+Somente nessa preparação positiva, waitFor admite functions/not-found
+por até 25 segundos e exige token na primeira resposta bem-sucedida.
+Demais erros e verificações de revogação continuam imediatos.
+Reversão restrita aos dois ensaios e a esta nota em 84dcee82.

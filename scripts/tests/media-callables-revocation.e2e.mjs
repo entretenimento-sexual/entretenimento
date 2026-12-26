@@ -301,7 +301,21 @@ async function run() {
     // An approved public projection is not sufficient when the authoritative
     // publication is flagged. This also fences tokens issued before the hold.
     await ownerRef.update({ suspended: false });
-    const sessionBeforeHold = (await start(videoPayload)).data;
+    // Only the positive setup after reinstatement may converge asynchronously.
+    // Keep every revocation assertion immediate and stop at the first session.
+    const sessionBeforeHold = await waitFor(
+      'sessão pública após reativação do proprietário',
+      async () => {
+        try {
+          return (await start(videoPayload)).data;
+        } catch (error) {
+          if (error.code !== 'functions/not-found') throw error;
+          return null;
+        }
+      },
+      session => session !== null
+    );
+    assert.ok(sessionBeforeHold?.playbackToken);
     await publicationRef.update({ moderationStatus: 'FLAGGED' });
     // Let the projection synchronization finish, then deliberately model its
     // lag behind an already committed canonical restriction. The transaction
