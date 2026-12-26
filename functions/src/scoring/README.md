@@ -3632,3 +3632,51 @@ A limpeza inclui os sinais de sincronização e o diário.
 Somente no emulador. A barreira garante que os dois observaram a lacuna,
 sem garantir execução simultânea das transações. Não cobre fechamento
 durante a confirmação. Reversão pelos dois scripts e esta nota em cabbea72.
+
+<a id="r2413"></a>
+### R2.4.13 — Auditoria de prontidão para integração
+
+**Decisão.** Encerrar a demonstração isolada por versão em OBSERVE_ONLY.
+A integração efetiva e o aceite de R2 permanecem abertos. Sem implantação.
+
+No commit 38b48bf4 os quatro workflows passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52012946101/job/160819331795)
+registrou os doze cenários R2.4.1 a R2.4.12. Dois processos observaram a
+mesma lacuna, um recuperou a contribuição e o outro confirmou o recibo.
+Um dos dois processos seguintes fechou a janela. O outro reconheceu o
+fechamento. A retomada final preservou três créditos e um recibo posterior.
+
+**Limite da prova.** No mesmo job, o controle R2.2 registrou triggerExtra=4
+em quatro chamadas diretas repetidas. Isso demonstra duplicação possível,
+sem estimar frequência real. Em [syncCommunityFeedActivity](../community/sync-community-feed-activity.trigger.ts)
+o caminho registrado ainda chama update com incremento e horário do servidor.
+A transação candidata só aceita scoring_emulator_tests no emulador.
+A chave identifica uma versão da projeção. Duas versões distintas podem
+representar a mesma interação.
+
+**Próxima entrega R2.5.** Executar o caminho registrado no emulador com
+destino descartável e uma única rotina de escrita por evento. Derivar o
+destino do caminho canônico. Preservar a verificação de elegibilidade na
+transação. Repetir uma transição válida quatro vezes, exigir apenas um
+incremento e nenhuma renovação posterior do relógio. Entregar outra origem
+válida e exigir novo incremento. Incluir evento atrasado, comunidade
+arquivada e falha antes do commit. Comparar resultados com o controle
+histórico sem manter dois escritores ativos. Não alterar produção nessa etapa.
+
+**Condições para ativação posterior**
+
+- O [ensaio](../../../scripts/tests/community-creation.e2e.mjs) monta o diário
+  após observar os comandos. Definir captura durável na origem e provar
+  recuperação após interrupção antes da gravação desse diário.
+- A [reconciliação](../../../scripts/tests/community-activity-recovery.mjs)
+  cobre uma publicação e até 32 versões. Antes de descartar recibos, provar
+  cobertura de toda a comunidade com paginação, alterações concorrentes e
+  entrega tardia. Sem essa prova, manter a limpeza desativada.
+- Medir leituras, escritas, tentativas repetidas e latência por comunidade
+  sob carga. A versão inédita elegível lê recibo e agregado e grava ambos.
+  Essa conta exclui diário, reconciliação e novas tentativas.
+- Testar transição e reversão sem reaplicar eventos já reconhecidos.
+  Preservar recibos e comparar contadores antes de qualquer implantação.
+
+O [roadmap](ROADMAP.md) registra separadamente o teto experimental de
+visitas da R4. Esta revisão altera apenas documentação. Para desfazer,
+restaurar os trechos desta revisão em 38b48bf4.

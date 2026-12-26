@@ -234,10 +234,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
     confirmou duas alterações em seis páginas e zero na repetição estável.
   - [x] R2.3.9. [Auditoria de encerramento](README.md#r239--auditoria-de-encerramento).
     Aceite experimental restrito às origens e cenários verificados.
-- [ ] R2.4 proposta. Validar em isolamento a contabilização do gatilho
-  syncCommunityFeedActivity sob reentrega. Preservar o relógio de
-  atividade em repetições e distinguir novas origens legítimas.
-  Manter OBSERVE_ONLY e separar qualquer decisão de ativação.
+- [x] R2.4.13 — Validação isolada da deduplicação por versão em
+  OBSERVE_ONLY. Ver [auditoria de prontidão](README.md#r2413).
+  O gatilho registrado ainda duplica incrementos no controle.
+- [ ] R2.5 — Integrar o processamento por versão ao caminho do gatilho
+  no emulador. Exigir efeito único, horário preservado e contribuição
+  posterior válida. Manter implantação e ativação separadas.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -269,6 +271,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   permitir recuperação por atividade legítima; limitar saturação.
 - R4: avaliar a fonte canônica de visitas privadas já existente como sinal
   complementar de interesse por gênero entre candidatos elegíveis.
+  Reservar na simulação até 5% do peso total da ordenação personalizada
+  para o conjunto de sinais de visitas. Começar pela redescoberta ocasional
+  de perfis visitados e avaliar afinidade por características depois.
+  Usar peso zero sem autorização ou evidência suficiente. Centralizar
+  o teto em política versionada e reversível. Oferecer controle único
+  nas configurações, sem perguntas por visita. Manter o score interno.
   Preferências declaradas e compatibilidade bilateral prevalecem. Não
   inferir orientação sexual nem alterar preferências automaticamente.
   Exigir consentimento apropriado, minimização, retenção e descarte,
@@ -290,7 +298,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: R2.4, idempotência do gatilho de atividade. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.5, integração do gatilho no emulador. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
