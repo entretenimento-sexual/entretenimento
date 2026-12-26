@@ -170,9 +170,24 @@ produtiva exige decisão explícita e evidência do consumidor real.
     reprovou em max-len de Functions. R2.3.3.1 certificada no commit 35be7ba5,
     [Quality Gate 51925855576](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51925855576/job/160543549579):
     lint e ensaio recuperados, três workflows aplicáveis aprovados.
-  - [ ] R2.3.4. [Recuperação pela auditoria após expiração do recibo](README.md#r234--recuperação-pela-auditoria-após-expiração-do-recibo).
+  - [x] R2.3.4. [Recuperação pela auditoria após expiração do recibo](README.md#r234--recuperação-pela-auditoria-após-expiração-do-recibo).
     Preservar histórico e revogação após perda simulada do recibo e do
-    ledger experimental. Aguardar Quality Gate.
+    ledger experimental. [Quality Gate de e88060c6](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51929519903/job/160555121918)
+    confirmou três origens recuperadas, duas elegíveis e nenhuma reescrita.
+    Quatro workflows aprovados.
+  - [ ] R2.3.5. Reconstrução paginada por publicação em OBSERVE_ONLY.
+    No emulador, um único processo percorre três comentários conhecidos
+    por ID em páginas de dois. O cursor só avança após a transação.
+    Interromper entre a gravação e o cursor exige repetir a página sem
+    recreditar origens. Esperar páginas [2,2,1], alterações [2,0,1],
+    histórico 3 e elegíveis 2 no registro SCORING-R2.3.5 do Quality Gate.
+    Medir documentos solicitados por página, incluindo cursor e tentativas
+    transacionais (até 16 por tentativa mais cursor e até dois resultados).
+    O teste exclui leituras de verificação e a consulta final do cursor.
+    Não mede cobrança, carga real ou alterações concorrentes na partição.
+    Reutiliza o processamento da R2.3.4 e guarda o cursor apenas no emulador.
+    Reverter o recorte R2.3.5 do ensaio e deste roteiro para e88060c6,
+    preservando o registro de certificação anterior.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -225,7 +240,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: certificar R2.3.4 após recuperação da R2.3.3.1. Antes de R4, inventariar produtores,
+Próxima prioridade: certificar a reconstrução paginada R2.3.5. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

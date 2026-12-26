@@ -31,7 +31,7 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 
 const PROJECT_ID = 'demo-entretenimento-media-e2e';
@@ -630,6 +630,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const shadow = db.collection('scoring_emulator_tests').doc(randomUUID());
   const receipt = shadow.collection('comments').doc(receiptKey);
   const distinctShadow = db.collection('scoring_emulator_tests').doc(randomUUID());
+  const progressRef = distinctShadow.collection('recovery').doc('cursor');
   const distinctReceipts = distinctCommentIds.map(id => distinctShadow.collection('comments').doc(
     createHash('sha256').update(posts.doc(distinctPostId).collection('comments').doc(id).path).digest('hex')
   ));
@@ -846,15 +847,18 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   async function certifyDistinctDeliveries(origin, projection, commentRefs, requestRefs, transitions, origins) {
     assert.equal(db.projectId, PROJECT_ID);
     const auditRefs = distinctCommentIds.map(id => db.collection('community_feed_audit').doc('comment-' + id));
-    async function deliverBatch(indices, useAudit = false) {
+    async function deliverBatch(indices, useAudit = false, measurement = null) {
       const unique = [...new Set(indices)].sort((a, b) => a - b);
       const proofRefs = useAudit ? auditRefs : requestRefs;
       return db.runTransaction(async tx => {
+        const refs = [distinctShadow, group, ...members, ...users, ...blocks, origin, projection,
+          ...unique.flatMap(index => [distinctReceipts[index], commentRefs[index], proofRefs[index]])];
+        if (measurement) {
+          measurement.attempts++;
+          measurement.reads += refs.length;
+        }
         const [totals, community, first, second, author, actor, actorBlock, targetBlock,
-          post, projected, ...rows] = await tx.getAll(distinctShadow, group, ...members, ...users,
-          ...blocks, origin, projection, ...unique.flatMap(index => [
-            distinctReceipts[index], commentRefs[index], proofRefs[index],
-          ]));
+          post, projected, ...rows] = await tx.getAll(...refs);
         const accountsEligible = eligible(author.data(), owner) && eligible(actor.data(), peer);
         const blocked = isBilateralBlockActive({ actorBlock: actorBlock.data(), targetBlock: targetBlock.data() });
         const now = Date.now();
@@ -982,6 +986,47 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.3.4] audit recovery', JSON.stringify({
       mode: 'OBSERVE_ONLY', retentionDays, expiredReceipts: requests.length,
       recovered: 3, historical: 3, eligible: 2, perOrigin: [1, 0, 1], replayWrites: 0,
+    }));
+
+    // R2.3.5. A single worker scans this fixed partition. A crash after
+    // ledger commit must leave the page safe to repeat before advancing.
+    const reset = db.batch();
+    for (const ref of [distinctShadow, ...distinctReceipts]) reset.delete(ref);
+    await reset.commit();
+    const pageSize = 2;
+    const measurements = [];
+    async function recoverPage(interrupt = false) {
+      const progress = await progressRef.get();
+      if (progress.get('done')) return null;
+      const cursor = progress.get('lastId');
+      let query = origin.collection('comments').orderBy(FieldPath.documentId()).limit(pageSize);
+      if (cursor) query = query.startAfter(cursor);
+      const page = await query.get();
+      const indices = page.docs.map(doc => distinctCommentIds.indexOf(doc.id));
+      assert.ok(indices.every(index => index >= 0), 'unexpected origin in isolated fixture');
+      const cost = { size: page.size, attempts: 0, reads: 1 + page.size };
+      const changes = page.empty ? 0 : await deliverBatch(indices, true, cost);
+      assert.ok(page.size <= pageSize);
+      assert.ok(cost.reads <= 1 + pageSize + cost.attempts * (10 + 3 * pageSize));
+      measurements.push({ ...cost, changes });
+      if (interrupt) throw Error('R2.3.5 after ledger commit');
+      await progressRef.set({ lastId: page.docs.at(-1)?.id ?? cursor ?? null, done: page.size < pageSize });
+      return changes;
+    }
+    await assert.rejects(recoverPage(true), /R2.3.5 after ledger commit/);
+    assert.equal((await progressRef.get()).exists, false);
+    assert.equal((await distinctShadow.get()).get('historical'), 2);
+    assert.equal(await recoverPage(), 0);
+    const checkpoint = await progressRef.get();
+    assert.equal(checkpoint.get('lastId'), [...distinctCommentIds].sort()[1]);
+    assert.equal(checkpoint.get('done'), false);
+    assert.equal(await recoverPage(), 1);
+    assert.equal(await recoverPage(), null);
+    assert.deepEqual(measurements.map(row => row.size), [2, 2, 1]);
+    assert.deepEqual(measurements.map(row => row.changes), [2, 0, 1]);
+    await assertDistinctLedger([1, 0, 1]);
+    console.log('[SCORING-R2.3.5] paged recovery', JSON.stringify({
+      mode: 'OBSERVE_ONLY', pageSize, measurements, historical: 3, eligible: 2,
     }));
   }
 
@@ -1181,7 +1226,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const key = `${communityId}:${postId}`;
     const batch = db.batch();
     for (const ref of [
-      receipt, shadow, distinctShadow, ...distinctReceipts, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
+      receipt, shadow, progressRef, distinctShadow, ...distinctReceipts, ...blocks, members[1], nestedRef, parentRef, comments.doc(citationId),
       photo.collection('ratings').doc(peer), videoVote, photoPub, videoPub, photo, video, contributor, summary,
       ...[owner, peer].map(uid => db.doc('age_eligibility_records/' + uid)),
       ...notices.docs.filter(doc => [postId, answerId, distinctPostId].includes(doc.get('postId'))).map(doc => doc.ref),
