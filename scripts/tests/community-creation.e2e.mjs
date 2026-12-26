@@ -689,21 +689,70 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     // all ordinary assertions. These are direct invocations, not broker retries.
     assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
     assert.equal(process.env.GCLOUD_PROJECT, PROJECT_ID);
-    const { syncCommunityFeedActivity } =
+    const { syncCommunityFeedActivity, communityActivityVersionKey } =
       await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
     const { db: handlerDb } = await import('../../functions/lib/firebaseApp.js');
     assert.equal(handlerDb.projectId, PROJECT_ID);
     assert.equal(transition.after.ref.path, feed.doc(postId).path);
+    // The emulator itself must have delivered this version before direct replay.
+    const receipt = group.collection('versions').doc(communityActivityVersionKey(transition.after));
+    assert.equal((await receipt.get()).get('applied'), true);
     const before = interactionCount(await readData(group));
     const event = { id: randomUUID(), params: { communityId, itemId: postId }, data: transition };
     await parallelDeliveries(() => syncCommunityFeedActivity.run(event));
     const extra = interactionCount(await readData(group)) - before;
-    // Measure the control without making overcounting a requirement for success.
-    assert.ok(extra >= 0 && extra <= observed.concurrent);
+    assert.equal(extra, 0);
     observed.triggerExtra = extra;
     await checkpoint('late-after-delete', 0, 0, true);
     observed.historical = (await shadow.get()).get('historical');
     console.log('[SCORING-R2.2] concurrent deliveries', JSON.stringify(observed));
+  }
+
+  // R2.5. Direct handler calls reuse projection data and times on an isolated path.
+  async function certifyRegisteredActivity([early, middle, latest]) {
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+    assert.equal(process.env.GCLOUD_PROJECT, PROJECT_ID);
+    const { syncCommunityFeedActivity } =
+      await import('../../functions/lib/community/sync-community-feed-activity.trigger.js');
+    const target = db.collection('communities').doc(randomUUID());
+    const ref = db.doc('community_public_feed/' + target.id + '/items/' + distinctPostId);
+    const receipts = target.collection('versions');
+    const snapshot = doc => ({ exists: true, ref, updateTime: doc.updateTime, data: () => doc.data() });
+    const deliver = version => syncCommunityFeedActivity.run({
+      id: randomUUID(), params: { communityId: target.id, itemId: ref.id },
+      data: { before: snapshot(version.before), after: snapshot(version.after) },
+    });
+    try {
+      await target.create({ source: { type: 'community' }, status: 'archived' });
+      await deliver(middle);
+      assert.ok((await receipts.get()).empty);
+      assert.equal((await target.get()).get('metrics.interactionCount'), undefined);
+      await target.update({ status: 'active', activityClosedThrough: 'invalid' });
+      await assert.rejects(deliver(middle), /Invalid activity retention boundary/);
+      assert.ok((await receipts.get()).empty);
+      assert.equal((await target.get()).get('metrics.interactionCount'), undefined);
+      await target.set({ source: { type: 'community' }, status: 'active' });
+      await parallelDeliveries(() => deliver(middle));
+      const saved = await target.get();
+      assert.equal(saved.get('metrics.interactionCount'), 1);
+      assert.ok(saved.get('lifecycle.lastMeaningfulActivityAt').isEqual(middle.after.updateTime));
+      await deliver(middle);
+      assert.ok(saved.updateTime.isEqual((await target.get()).updateTime));
+      await deliver(early);
+      const late = await target.get();
+      assert.equal(late.get('metrics.interactionCount'), 2);
+      assert.ok(late.get('lifecycle.lastMeaningfulActivityAt').isEqual(middle.after.updateTime));
+      await deliver(latest);
+      const final = await target.get();
+      assert.equal(final.get('metrics.interactionCount'), 3);
+      assert.ok(final.get('lifecycle.lastMeaningfulActivityAt').isEqual(latest.after.updateTime));
+      assert.equal((await receipts.get()).size, 3);
+      console.log('[SCORING-R2.5] registered concurrent=4 first=1 total=3 receipts=3');
+    } finally {
+      const cleanup = db.batch();
+      for (const doc of (await receipts.get()).docs) cleanup.delete(doc.ref);
+      await cleanup.delete(target).commit();
+    }
   }
 
   // R2.4.1. Emulator-only candidate. Never write the live community here.
@@ -987,6 +1036,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       activityVersions.push({ before, after, sourcePath: comment.ref.path });
       before = after;
     }
+    await certifyRegisteredActivity(activityVersions);
     await certifyActivityReplay(activityVersions);
     await certifyActivityReplay(activityVersions, 'mixed');
     await certifyActivityReplay(activityVersions, 'reverse');

@@ -43,21 +43,27 @@ export function communityActivityVersionKey(after: DocumentSnapshot): string {
   )).digest('hex');
 }
 
-// R2.4.2. Somente o ensaio isolado chama esta transação.
-// O gatilho registrado continua como controle até definir retenção e custo.
+// R2.5. Restrição adicional para o caminho registrado no projeto descartável.
+function demoActivityEnabled(): boolean {
+  return process.env.FIRESTORE_EMULATOR_HOST === '127.0.0.1:18080' &&
+    process.env.GCLOUD_PROJECT === 'demo-entretenimento-media-e2e';
+}
+
 export async function applyCommunityFeedActivityOnce(
   target: DocumentReference,
   before: DocumentSnapshot,
   after: DocumentSnapshot
 ): Promise<boolean> {
+  const isolated = target.parent.path === 'scoring_emulator_tests';
   if (!process.env.FIRESTORE_EMULATOR_HOST ||
-      target.parent.path !== 'scoring_emulator_tests') {
+      (!isolated && !(demoActivityEnabled() && target.parent.path === 'communities'))) {
     throw new Error('Community activity replay requires an isolated emulator target');
   }
   if (before.ref.path !== after.ref.path || !after.updateTime) return false;
   const [root, communityId, collection, itemId, extra] = after.ref.path.split('/');
   if (root !== 'community_public_feed' || !communityId ||
       collection !== 'items' || !itemId || extra !== undefined) return false;
+  if (!isolated && target.id !== communityId) return false;
   const previous = before.data() ?? null;
   const current = after.data() ?? null;
   if (!isCommunityFeedTransitionMeaningful(previous, current)) return false;
@@ -69,7 +75,7 @@ export async function applyCommunityFeedActivityOnce(
     if ((await tx.get(receipt)).exists) return false;
     const community = await tx.get(target);
     // O alvo isolado tem ID aleatório. Validar o vínculo na mesma transação.
-    if (!community.exists || community.get('communityId') !== communityId ||
+    if (!community.exists || (isolated && community.get('communityId') !== communityId) ||
         !canSyncCommunityActivity(community.data())) return false;
     // Fronteira inclusiva de versões encerradas, independente do relógio social.
     const closed = community.get('activityClosedThrough');
@@ -114,6 +120,11 @@ export const syncCommunityFeedActivity = onDocumentWritten(
     if (!communityId) return;
 
     const communityRef = db.collection('communities').doc(communityId);
+    if (demoActivityEnabled()) {
+      if (!event.data || event.data.after.ref.id !== event.params['itemId']) return;
+      await applyCommunityFeedActivityOnce(communityRef, event.data.before, event.data.after);
+      return;
+    }
     const communitySnapshot = await communityRef.get();
     if (!communitySnapshot.exists) return;
 

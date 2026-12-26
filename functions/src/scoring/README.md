@@ -3680,3 +3680,27 @@ histórico sem manter dois escritores ativos. Não alterar produção nessa etap
 O [roadmap](ROADMAP.md) registra separadamente o teto experimental de
 visitas da R4. Esta revisão altera apenas documentação. Para desfazer,
 restaurar os trechos desta revisão em 38b48bf4.
+
+### SCORING-R2.5 — Gatilho registrado no emulador
+
+Os três workflows da auditoria d82866fe passaram. No projeto
+demo-entretenimento-media-e2e com FIRESTORE_EMULATOR_HOST igual a
+127.0.0.1:18080, syncCommunityFeedActivity agora usa a transação
+applyCommunityFeedActivityOnce e retorna antes da atualização anterior.
+O ID da comunidade deve coincidir com o caminho da projeção e o item
+com o parâmetro do evento. As demais configurações mantêm a escrita
+anterior. Sem deploy, alteração de pesos, Rules ou coleta automática.
+
+O controle R2.2 passa a exigir recibo da entrega pelo emulador e zero
+incrementos extras contra quatro em 38b48bf4. Em outro destino descartável,
+o ensaio R2.5 chama o handler diretamente com snapshots adaptados.
+Exigir recusa de comunidade arquivada, erro antes da escrita por limite
+inválido, uma contribuição em quatro entregas simultâneas, repetição
+sem escrita, preservação do relógio com atraso e avanço na versão nova.
+A falha de validação não simula indisponibilidade durante o commit.
+
+Recibos em communities/{id}/versions são restritos a este ensaio no
+projeto demo. Sem garantia de limpeza automática dos recibos de eventos
+normais. A ativação real continua condicionada aos critérios de R2.4.13.
+Reversão pelos trechos do gatilho, ensaio e documentação em d82866fe,
+reiniciando o ambiente descartável sem reaproveitar seus agregados.
