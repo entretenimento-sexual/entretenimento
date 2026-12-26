@@ -147,7 +147,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
   Recibo experimental isolado; manter OBSERVE_ONLY, sem promoção produtiva.
   Evidência: https://github.com/entretenimento-sexual/entretenimento/actions/runs/51833359894/job/160247071046
   Reversão documental: restaurar este recorte e a prioridade anterior.
-- [ ] R2.3. Relacionar comentários distintos à projeção, inclusive em
+- [x] R2.3. No emulador, em OBSERVE_ONLY. Relacionar comentários distintos à projeção, inclusive em
   entregas atrasadas e fora de ordem. Conferir cada origem após moderação,
   sem deduzir identidade do saldo agregado.
   - [x] R2.3.1. [Identidade de comentários distintos](README.md#r231--identidade-de-comentários-distintos):
@@ -198,7 +198,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
     duas correções individuais e zero alterações na repetição.
     Cada nova passagem lê duas páginas de dois e uma vazia. O custo
     cresce com a publicação. Ensaio em OBSERVE_ONLY, sem varredura
-    produtiva ou garantia sob escrita contínua. Aguardar Quality Gate.
+    produtiva ou garantia sob escrita contínua.
     Reverter só R2.3.6 no ensaio e roteiro para 5edda69b.
     [Quality Gate de 09bb6fbd](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51935857200)
     confirmou duas correções, zero na repetição e totais 4/2. Quatro
@@ -220,7 +220,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
     Alterações entre sondagens podem escapar. Sem garantia de consistência
     global, carga real, ativação produtiva ou mudança de pesos.
     Reverter o recorte R2.3.7 para 09bb6fbd e manter o aceite anterior.
-  - [ ] R2.3.8. Bloqueio transitório entre leituras externas no emulador.
+  - [x] R2.3.8. Bloqueio transitório entre leituras externas no emulador.
     A transação pode ver o bloqueio e retirar crédito mesmo com ausência
     nas duas sondagens. Comparar a versão já lida na tentativa efetivada
     com as sondagens e repetir a passagem se houver divergência.
@@ -228,8 +228,16 @@ produtiva exige decisão explícita e evidência do consumidor real.
     na repetição de três páginas. Sem leitura adicional no processamento.
     A verificação direta do recibo é exclusiva do teste. Escopo limitado
     a um sentido de bloqueio, quatro origens fixas e OBSERVE_ONLY.
-    Não detecta eventos ausentes de todas as leituras. Aguardar Quality Gate.
+    Não detecta eventos ausentes de todas as leituras.
     Reverter apenas R2.3.8 para ed153e78 e preservar a certificação anterior.
+    [Quality Gate de 812ba1d4](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51944968260/job/160603753579)
+    confirmou duas alterações em seis páginas e zero na repetição estável.
+  - [x] R2.3.9. [Auditoria de encerramento](README.md#r239--auditoria-de-encerramento).
+    Aceite experimental restrito às origens e cenários verificados.
+- [ ] R2.4 proposta. Validar em isolamento a contabilização do gatilho
+  syncCommunityFeedActivity sob reentrega. Preservar o relógio de
+  atividade em repetições e distinguir novas origens legítimas.
+  Manter OBSERVE_ONLY e separar qualquer decisão de ativação.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -282,7 +290,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade: certificar o bloqueio transitório R2.3.8. Antes de R4, inventariar produtores,
+Próxima prioridade: R2.4, idempotência do gatilho de atividade. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

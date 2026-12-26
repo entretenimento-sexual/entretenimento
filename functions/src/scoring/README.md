@@ -3345,3 +3345,46 @@ Critério de saída: testes de prova durável e rejeições, além do
 registro SCORING-R2.3.4 no Quality Gate. Reversão: restaurar apenas
 o recorte R2.3.4 do resolvedor, ensaio e documentação a partir de
 35be7ba5, preservando as evidências da R2.3.3.
+
+## R2.3.9 — Auditoria de encerramento
+
+O [Quality Gate de 812ba1d4](https://github.com/entretenimento-sexual/entretenimento/actions/runs/51944968260/job/160603753579)
+registrou os oito ensaios no mesmo job. Os quatro workflows passaram.
+Encerrar a R2.3 para desenvolvimento em OBSERVE_ONLY. A R2 continua
+aberta para integração com os consumidores reais.
+
+| Ensaio | Evidência observada |
+| --- | --- |
+| R2.3.1 | Três comentários de um participante, uma repetição e ambos os contadores em três. |
+| R2.3.2 | Quatro lotes concorrentes produziram uma mudança. Após moderação, elegibilidade individual [1,0,1]. |
+| R2.3.3 | Três origens observadas e identificadas, uma modificação por moderação. |
+| R2.3.4 | Após remoção simulada dos três recibos, a auditoria recuperou três históricos e dois elegíveis, sem reescrita na repetição. |
+| R2.3.5 | Páginas de 2, 2 e 1 documentos produziram 2, 0 e 1 alterações após interrupção. |
+| R2.3.6 | Criação e moderação entre páginas exigiram duas correções individuais apesar do saldo estável. |
+| R2.3.7 | Seis alternâncias deixaram a recuperação pendente com 86 leituras estimadas. A retomada estável usou 43 por chamada. |
+| R2.3.8 | A versão lida na transação revelou o bloqueio transitório. Duas mudanças em seis páginas, zero em três páginas estáveis. |
+
+O ensaio paginado cobre quatro origens conhecidas em uma publicação.
+A comparação de revisões monitora um sentido de bloqueio. Mudanças
+invisíveis a todas as leituras, perda da própria origem ou auditoria,
+custo em escala e consistência global continuam fora do aceite.
+As leituras são estimativas lógicas do ensaio. Os indicadores de
+elegibilidade não determinam pesos autorais.
+
+### Pendência de integração
+
+Na mesma execução, o controle R2.2 invocou quatro vezes a mesma
+transição no [gatilho atual](../community/sync-community-feed-activity.trigger.ts).
+O contador recebeu quatro incrementos adicionais (triggerExtra=4).
+O registro experimental manteve uma origem histórica (historical=1).
+O gatilho aplica incremento e horário do servidor sobre a projeção
+agregada. A medição comprova o risco de repetição no emulador.
+A frequência em produção permanece desconhecida.
+
+Para R2.4, comparar em isolamento o contador e o relógio antes e
+depois de repetir a mesma transição. Exigir efeito único e preservar
+o efeito de uma segunda origem legítima. Documentar a chave de
+deduplicação, retenção, custo e reversão antes de propor ativação.
+Preservar os testes de controle. Nenhuma alteração de código, peso,
+autoridade, dado real ou infraestrutura nesta auditoria. Para reverter
+o aceite, restaurar os trechos desta revisão documental em 812ba1d4.
