@@ -365,6 +365,53 @@ export async function verifyStoredShares(store, limit) {
       assert.equal(await recover(votes, limit + 15 * day, start + 2), null);
       await row.delete();
     }
+    // R2.24. Every retry reads the committed allocation. A revocation
+    // removes only its own revision. A delayed writer must match both versions.
+    const source = head.collection('eligibility').doc('actor');
+    const at = 15 * day;
+    const votes = new Map([['photo/a', { rating: 5, createdAt: at, revision: 1 }],
+      ['video/b', { rating: 5, createdAt: at, revision: 2 }]]);
+    const initial = snapshotShares(votes, at, limit);
+    const seed = generation => store.runTransaction(async tx => {
+      tx.set(source, { version: generation });
+      save(tx, generation, initial);
+    });
+    const restore = (expected, version) => store.runTransaction(async tx => {
+      const marker = (await tx.get(head)).data();
+      const eligibility = (await tx.get(source)).data();
+      if (marker?.generation !== expected || eligibility?.version !== version) return false;
+      save(tx, expected + 1, initial);
+      return true;
+    });
+    const revoke = (key, revision) => store.runTransaction(async tx => {
+      const marker = (await tx.get(head)).data();
+      const eligibility = (await tx.get(source)).data();
+      const allocation = (await tx.get(row)).data();
+      if (!allocation || allocation.generation !== marker.generation ||
+          allocation.shares.length !== marker.count) return false;
+      const shares = allocation.shares.filter(s => s.key !== key || s.revision !== revision);
+      if (shares.length === marker.count) return false;
+      tx.set(source, { version: eligibility.version + 1 });
+      save(tx, marker.generation + 1, { at, windowMs: limit, shares });
+      return true;
+    });
+    await seed(6);
+    assert.equal(await restore(6, 6), true);
+    await source.set({ version: 7 });
+    const duplicate = await Promise.all([revoke('photo/a', 1), revoke('photo/a', 1)]);
+    assert.equal(duplicate.filter(Boolean).length, 1);
+    assert.equal(await restore(7, 7), false);
+    assert.equal(await restore(8, 7), false);
+    assert.equal(await restore(7, 8), false);
+    assert.equal(await revoke('video/b', 1), false);
+    assert.deepEqual((await row.get()).data().shares, initial.shares.filter(s => s.key === 'video/b'));
+    await seed(9);
+    assert.deepEqual(await Promise.all([revoke('photo/a', 1), revoke('video/b', 2)]), [true, true]);
+    assert.equal(await restore(9, 9), false);
+    assert.deepEqual((await head.get()).data(), { generation: 11, count: 0 });
+    assert.deepEqual((await source.get()).data(), { version: 11 });
+    assert.equal((await row.get()).exists, false);
+    console.log('[SCORING-R2.24] OBSERVE_ONLY duplicate=1 distinct=2 stale=4 remaining=0');
   } finally {
     await store.recursiveDelete(head);
   }

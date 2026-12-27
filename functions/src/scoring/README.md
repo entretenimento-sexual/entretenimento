@@ -4443,3 +4443,27 @@ atualizações concorrentes e a versão da fonte de elegibilidade.
 Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.23 e Media E2E
 aprovado. Para reverter, retirar verifyStoredShares, sua importação,
 a chamada no ensaio de foto e esta seção.
+
+### R2.24 — Revogações concorrentes e gravação atrasada
+
+Base 5c7a243b aprovada nos quatro workflows. Media E2E 52187133944
+confirmou 0,040 após a remoção e zero na expiração nas duas ordens.
+No projeto descartável da R2.23, simular uma versão de elegibilidade
+em eligibility/actor, separada da geração da distribuição. O ensaio
+aceita uma gravação de controle com ambas as versões atuais. Rejeita
+uma geração antiga, uma versão de elegibilidade antiga ou ambas.
+
+Na transação de revogação, reler a lista e retirar somente a chave e
+revisão indicadas. Atualizar as duas versões junto com as parcelas.
+Duas chamadas simultâneas para a mesma revisão devem produzir uma
+remoção. Uma revisão errada preserva a parcela restante. Reiniciar com
+duas parcelas sintéticas e revogar foto e vídeo em paralelo. Exigir
+duas remoções, geração e versão 11, contagem zero e documento ausente
+após nova tentativa atrasada. Limpar a árvore ao terminar.
+
+OBSERVE_ONLY. A versão é sintética e o controle usa uma cópia conhecida.
+O teste não comprova que todos os caminhos de produção atualizam a versão
+nem que houve contenção no servidor. Antes de integrar, mapear as escritas
+de elegibilidade e como invalidar parcelas em bloqueio e despublicação.
+Aceite pelo marcador SCORING-R2.24 e Media E2E aprovado. Reverter retirando
+o bloco R2.24 em verifyStoredShares e esta seção.
