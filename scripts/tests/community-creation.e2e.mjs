@@ -349,10 +349,17 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const refs = actors.map(uid => root.collection('fixed').doc(uid));
     const ratings = new Map(actors.map(uid => [uid, items]));
     const replies = uid => uid === peer ? events : [];
-    async function update(index, blocked) {
+    // Canonical path suffixes in a disposable namespace. Re-read both directions
+    // on each transaction attempt, including delivery of stale notifications.
+    const edges = actors.map(uid => buildBilateralBlockPaths(owner, uid)
+      .map(path => db.doc(root.path + '/' + path)));
+    async function update(index) {
       const uid = actors[index];
       return db.runTransaction(async tx => {
-        const [total, actor] = await tx.getAll(root, refs[index]);
+        const [total, actor, forward, reverse] = await tx.getAll(root, refs[index], ...edges[index]);
+        const blocked = isBilateralBlockActive({
+          actorBlock: forward.data(), targetBlock: reverse.data(),
+        });
         const state = incrementalCredit(total.exists
           ? { summary: total.data(), uid, previous: actor.data() } : undefined, context);
         state.refresh(uid, items, replies(uid), blocked);
@@ -378,7 +385,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       return [total, ...fixed];
     }
     try {
-      const both = () => parallelDeliveries(i => update(i, false), 2);
+      const both = () => parallelDeliveries(i => update(i), 2);
       await both();
       const initial = await verify(new Set());
       await both();
@@ -387,17 +394,28 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       let previous = replay;
       for (const [i, uid] of actors.entries()) {
         const survivor = 1 + (1 - i);
-        await update(i, true);
+        const [first, last] = i === 0 ? edges[i] : [...edges[i]].reverse();
+        await first.set({ isBlocked: true });
+        await update(i);
         const remaining = await verify(new Set([uid]));
         assert.ok(previous[survivor].updateTime.isEqual(remaining[survivor].updateTime));
-        await update(i, false);
+        await last.set({ isBlocked: true });
+        await update(i);
+        await first.delete();
+        await parallelDeliveries(() => update(i), 2);
+        const partial = await verify(new Set([uid]));
+        assert.ok(remaining[0].updateTime.isEqual(partial[0].updateTime));
+        assert.ok(remaining[survivor].updateTime.isEqual(partial[survivor].updateTime));
+        await last.delete();
+        await update(i);
         previous = await verify(new Set());
         assert.ok(previous[survivor].updateTime.isEqual(remaining[survivor].updateTime));
       }
+      console.log('[SCORING-R2.6.5] OBSERVE_ONLY partialUnblocks=2 prematureCredits=0');
       console.log('[SCORING-R2.6.4] OBSERVE_ONLY contributors=2 replayWrites=0 restored=2');
     } finally {
       const cleanup = db.batch();
-      for (const ref of refs) cleanup.delete(ref);
+      for (const ref of [...refs, ...edges.flat()]) cleanup.delete(ref);
       await cleanup.delete(root).commit();
     }
   }

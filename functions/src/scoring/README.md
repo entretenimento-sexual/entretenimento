@@ -3805,3 +3805,22 @@ A submissão paralela não garante sobreposição no servidor. Os sinais
 de bloqueio são simulados e o modelo de autoria permanece experimental.
 Sem mudança em pesos, perfil publicado ou produção. Reversão pelos
 trechos do ensaio, desta nota e do roteiro em a973c2f0.
+
+### SCORING-R2.6.5 — Desbloqueio parcial e crédito do autor
+
+Os quatro workflows de 312135e7 passaram. O Quality Gate 52038737043
+confirmou duas restaurações e zero regravações na repetição.
+
+No ensaio de dois participantes, substituir o parâmetro de bloqueio pela
+leitura transacional das duas direções. Usar buildBilateralBlockPaths
+sob o alvo descartável e isBilateralBlockActive para a decisão. Cada
+tentativa lê quatro documentos em vez de dois. Manter as avaliações e
+eventos disponíveis para simular uma notificação atrasada.
+
+Inverter a ordem dos bloqueios entre os participantes. Depois de remover
+só o primeiro bloqueio, repetir duas atualizações em paralelo. Exigir
+crédito individual ausente, resumo e registro do outro participante sem
+reescrita. Restaurar somente após retirar o último bloqueio. A limpeza
+inclui as duas direções de cada par. O teste usa documentos sintéticos
+no emulador e não certifica a interface ou a publicação do score.
+Reversão pelos trechos do ensaio, desta nota e do roteiro em 312135e7.
