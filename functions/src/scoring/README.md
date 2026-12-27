@@ -3824,3 +3824,21 @@ reescrita. Restaurar somente após retirar o último bloqueio. A limpeza
 inclui as duas direções de cada par. O teste usa documentos sintéticos
 no emulador e não certifica a interface ou a publicação do score.
 Reversão pelos trechos do ensaio, desta nota e do roteiro em 312135e7.
+
+### SCORING-R2.6.6 — Bloqueio bilateral no processamento automático
+
+Os quatro workflows de 76ac2094 passaram. O Quality Gate 52041580306
+confirmou duas liberações parciais sem crédito prematuro no alvo isolado.
+
+No emulador, usar os caminhos operacionais de bloqueio entre autor e
+participante com notas cinco em foto e vídeo e duas respostas comunitárias.
+Ativar os dois sentidos e desativar um por vez, reativando o primeiro
+antes de desativar o segundo. Para cada mudança, exigir recibo da revisão
+e conclusão do processamento automático com crédito zero. Conferir também
+que o resumo de referência não foi regravado e a contribuição segue ausente.
+Remover o último bloqueio ativo deve restaurar 0,156 neste cenário.
+Excluir o documento inativo restante não deve somar novo crédito.
+
+Sem mudança de política, pesos ou produção. O ensaio observa o crédito
+calculado no emulador e não cobre a interface. Reversão pelos trechos
+do ensaio, desta nota e do roteiro em 76ac2094.

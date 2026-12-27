@@ -581,14 +581,33 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await members[1].update({ profileVisibility: 'visible' });
     await checkCredit(5, 5, 2, 0.156);
     await waitForDelivery(members[1], 0.156);
-    for (const block of blocks) {
-      await block.set({ isBlocked: true });
-      await checkCredit(null, null, 0, 0);
-      await waitForDelivery(block, 0);
-      await block.delete();
-      await checkCredit(5, 5, 2, 0.156);
-      await waitForDelivery(block, 0.156);
+    // R2.6.6. Follow both operational block paths through the automatic worker.
+    // Keep one direction active while the other is revoked, then reverse roles.
+    assert.equal(blocks.length, 2);
+    const [forward, reverseBlock] = blocks;
+    await forward.set({ isBlocked: true });
+    await checkCredit(null, null, 0, 0);
+    await waitForDelivery(forward, 0);
+    const suspended = await summary.get();
+    async function stillBlocked(ref, isBlocked) {
+      await ref.set({ isBlocked });
+      await checkCredit(null, null, 0, 0, true);
+      await waitForDelivery(ref, 0);
+      const [total, individual] = await db.getAll(summary, contributor);
+      assert.ok(suspended.updateTime.isEqual(total.updateTime));
+      assert.equal(individual.exists, false);
     }
+    await stillBlocked(reverseBlock, true);
+    await stillBlocked(forward, false);
+    await stillBlocked(forward, true);
+    await stillBlocked(reverseBlock, false);
+    await forward.delete();
+    await checkCredit(5, 5, 2, 0.156);
+    await waitForDelivery(forward, 0.156);
+    await reverseBlock.delete();
+    await checkCredit(5, 5, 2, 0.156, true);
+    await waitForDelivery(reverseBlock, 0.156);
+    console.log('[SCORING-R2.6.6] OBSERVE_ONLY partialUnblocks=2 blockedCredit=0 restored=0.156');
     await ratePhoto({ ...photoRequest, rating: 1 });
     await checkCredit(1, 5, 2, 0.14);
     await waitForDelivery(photoVote, 0.14);
