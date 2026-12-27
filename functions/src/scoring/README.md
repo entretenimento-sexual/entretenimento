@@ -3769,3 +3769,20 @@ permanências. Usar a leitura existente e o mesmo relógio.
 Ensaio em memória com um participante, sem reinício do processo ou
 persistência adicional. Não altera pesos ou produção. Reversão pelos
 trechos do ensaio, desta nota e do roteiro em c2af2dda.
+
+### SCORING-R2.6.3 — Isolamento do crédito entre participantes
+
+Os quatro workflows de eaef8213 passaram. O Quality Gate 52030967527
+registrou 64 transições de um participante. O novo ensaio mantém essas
+verificações e combina cada uma das oito configurações com um segundo
+avaliador sintético das mesmas mídias, sem participação comunitária.
+
+Bloquear cada participante duas vezes e conferir o total recalculado,
+a remoção da contribuição individual e a preservação do outro registro.
+Restaurar e comparar com o estado inicial. Em cada combinação, bloquear
+também ambos, exigir zero e restaurar em ordem inversa. O marcador
+isolation conta os 16 casos individuais, incluindo ausência de crédito.
+
+Simulação de autoria em memória com sinal de bloqueio explícito. Não
+exercita acesso real de outra conta nem altera pesos ou gravações.
+Reversão pelos trechos do ensaio, desta nota e do roteiro em eaef8213.

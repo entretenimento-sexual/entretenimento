@@ -299,7 +299,44 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       }
     }
     assert.equal(transitions, 64);
-    return { scores: Object.values(scores), transitions };
+    // R2.6.3. Synthetic second voter, same media, no community replies.
+    const voter = 'r263-independent-voter';
+    assert.ok(voter !== peer && voter !== owner);
+    const media = cases[3].votes;
+    let isolation = 0;
+    for (const sample of cases) {
+      const ratings = new Map([[peer, sample.votes], [voter, media]]);
+      const full = blocked => bestCurrentCredit(
+        { ratings, events: sample.replies }, new Set(blocked), true, context);
+      const state = incrementalCredit(undefined, context);
+      const refresh = (uid, blocked = false) => uid === peer
+        ? state.refresh(peer, sample.votes, sample.replies, blocked)
+        : state.refresh(voter, media, [], blocked);
+      refresh(peer);
+      assert.equal(refresh(voter), full([]));
+      const initial = state.snapshot(peer);
+      for (const [removed, retained] of [[peer, voter], [voter, peer]]) {
+        const survivor = state.snapshot(retained).fixed;
+        const expected = removed === peer ? cases[3] : sample;
+        assert.equal(full([removed]), expected.score);
+        assert.equal(refresh(removed, true), expected.score);
+        assert.equal(refresh(removed, true), expected.score);
+        assert.deepEqual(state.snapshot(retained).fixed, survivor);
+        assert.deepEqual(state.snapshot(retained).summary, expected.snapshot.summary);
+        assert.equal(state.snapshot(removed).fixed, undefined);
+        assert.equal(refresh(removed), full([]));
+        assert.deepEqual(state.snapshot(peer), initial);
+        isolation++;
+      }
+      assert.equal(refresh(peer, true), cases[3].score);
+      assert.equal(refresh(voter, true), 0);
+      assert.equal(state.size(), 0);
+      refresh(voter);
+      assert.equal(refresh(peer), full([]));
+      assert.deepEqual(state.snapshot(peer), initial);
+    }
+    assert.equal(isolation, 16);
+    return { scores: Object.values(scores), transitions, isolation };
   }
 
   async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
@@ -344,6 +381,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     });
     if (subsets) {
       console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets: subsets.scores }));
+      console.log('[SCORING-R2.6.3] OBSERVE_ONLY', JSON.stringify({ isolation: subsets.isolation }));
       console.log('[SCORING-R2.6.2] OBSERVE_ONLY', JSON.stringify({ transitions: subsets.transitions }));
     }
     cost.writes += writes;
