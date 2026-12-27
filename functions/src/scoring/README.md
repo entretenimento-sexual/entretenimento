@@ -3948,3 +3948,19 @@ O adaptador incremental com relógio sintético permanece para ensaios
 que omitem o contexto. Preservar a verificação de inventário e a proibição
 de reexportações. Sem alteração de cálculo ou publicação. Reverter os
 trechos desta correção em conjunto com a extração da R2.7 se necessário.
+
+### R2.7.2 — Validação compartilhada no observador
+
+Em f3ddd2d8, o inventário reconheceu a política, mas o Quality Gate
+52100886393 apontou author-credit.policy.ts fora do grafo de produção.
+O serviço author-rating-observation usa validUid com o nome local validId
+para os identificadores de autor, participante e mídia. A regra continua
+aceitando de 1 a 128 caracteres ASCII alfanuméricos, hífen e sublinhado.
+Valores fora do tipo string agora são rejeitados sem coerção pela regex.
+Somente a validação é compartilhada. O serviço não chama incrementalCredit.
+Manter OBSERVE_ONLY, sem alteração de pesos, perfil ou ranking.
+
+Verificação local sem emulador e com tipos removidos em Node 24.
+Paridade em 136 entradas de texto e rejeição de cinco entradas de outros
+tipos. A certificação integrada depende do Quality Gate. Para reverter,
+restaurar o validador local junto com a reversão da extração R2.7.

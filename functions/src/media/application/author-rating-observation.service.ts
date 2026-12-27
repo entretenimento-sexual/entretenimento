@@ -9,6 +9,7 @@ import {
 import {
   authorRatingPoints, authorRatingUnits, calculateAuthorRatingCredit,
 } from '../../scoring/profile/author-rating-credit.policy';
+import { validUid as validId } from '../../scoring/profile/author-credit.policy';
 import { assertPublicMediaConsumptionAccessData } from './public-media-consumption-access.policy';
 import { evaluatePublicMediaOwnerExposure, isCurrentPublicMediaAssetExposure } from './public-media-exposure.policy';
 import { normalizeVideoPublicationSettings } from './video-publication-settings';
@@ -17,7 +18,6 @@ import { normalizeVideoRating } from './video-rating-aggregate';
 const MAX_ITEMS_PER_KIND = 5;
 const MAX_VOTES = 20;
 export const AUTHOR_RATING_WINDOW_MS = 30 * 24 * 60 * 60 * 1000;
-const validId = (id: string) => /^[A-Za-z0-9_-]{1,128}$/.test(id);
 
 type Data = DocumentData;
 type Kind = 'photo' | 'video';
