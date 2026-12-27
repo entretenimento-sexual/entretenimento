@@ -244,7 +244,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6.3 — 16 casos de isolamento certificados em a973c2f0.
 - [x] R2.6.4 — Concorrência e isolamento certificados no emulador em 312135e7.
 - [x] R2.6.5 — Isolamento sob desbloqueio parcial certificado em 76ac2094.
-- [ ] R2.6.6 — Verificar os dois sentidos no processamento automático de crédito.
+- [x] R2.6.6 — Bloqueio bilateral automático certificado em 1b77ce7e.
+- [ ] R2.6.7 — Revalidar foto, vídeo e comunidade após desbloqueio completo.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -303,7 +304,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.6.6, bloqueio bilateral no processamento automático. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.6.7, revalidação das fontes após desbloqueio. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

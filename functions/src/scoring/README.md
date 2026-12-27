@@ -3842,3 +3842,22 @@ Excluir o documento inativo restante não deve somar novo crédito.
 Sem mudança de política, pesos ou produção. O ensaio observa o crédito
 calculado no emulador e não cobre a interface. Reversão pelos trechos
 do ensaio, desta nota e do roteiro em 76ac2094.
+
+### SCORING-R2.6.7 — Revalidar fontes após desbloqueio
+
+Os quatro workflows de 1b77ce7e passaram. O Quality Gate 52079657700
+confirmou dois desbloqueios parciais com crédito zero e restauração
+de 0,156 quando todas as fontes permaneceram elegíveis.
+
+O cenário agora altera duas fontes durante o último bloqueio. Desativar
+reações na publicação da foto e ocultar a participação na comunidade.
+Exigir zero e resumo sem reescrita. Após o desbloqueio, somente o vídeo
+contribui (0,14). Excluir o bloqueio já inativo deve preservar esse valor.
+Reativar reações da foto eleva o total a 0,153. Só após restaurar a
+visibilidade da participação o total volta a 0,156. O marcador R2.6.6
+registra o estado final após essas restaurações.
+
+Em cada etapa conferir o cálculo de referência, a observação do autor e
+a entrega automática da revisão no emulador. Valores específicos do ensaio,
+sem alteração de pesos ou publicação no perfil. Para reverter, restaurar
+os trechos do ensaio, desta nota e do roteiro em 1b77ce7e.
