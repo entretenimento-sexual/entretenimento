@@ -4235,3 +4235,34 @@ upload nem mede tempo de limpeza. Manter OBSERVE_ONLY e registrar somente
 contagens. Aceite pelo marcador SCORING-R2.17, Media E2E e Quality Gate
 aprovados. Para reverter, remover o bloco R2.17 e restaurar o cálculo de
 scanned na função check da R2.16, além de excluir esta seção.
+
+### R2.18 — Efeito do vencimento das avaliações
+
+Base f93be7b8 com [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52163138253)
+e [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52163138242)
+aprovados. Em photo-social.e2e.mjs, ler a amostra isolada da R2.17
+uma vez. Variar o relógio passado a resolveAuthorRatingItems e as cópias
+dos votos em memória. Usar calculateAuthorRatingCredit sem alterar dados
+persistidos ou a hora global. Alternar foto e vídeo como voto mais antigo.
+
+| Um avaliador | 1 ms antes de 30 dias | Aos 30 dias | Variação |
+| --- | ---: | ---: | ---: |
+| Nota 5 isolada | 0,140 | 0 | −0,140 |
+| Duas notas 5, intervalo de um dia | 0,153 | 0,140 | −0,013 |
+| Nota 4, depois 5 no dia seguinte | 0,116 | 0,140 | +0,024 |
+| Duas notas 5 simultâneas | 0,153 | 0 | −0,153 |
+
+São 13 amostras em cada direção. A nota isolada mantém o mesmo valor
+na criação, aos 7, 15 e 29 dias e até o último milissegundo elegível.
+A janela usa createdAt. Atualizar updatedAt não renova a contribuição.
+Quando a nota menor sai da média, a maior passa a representar sozinha
+o avaliador. Esse aumento sem interação deve ser medido na comparação
+de curvas. O teste descreve a regra vigente e não define a curva futura.
+
+Manter OBSERVE_ONLY. A simulação não mede a latência da manutenção nem
+altera o ranking. Para avaliar um decaimento gradual, comparar também
+a continuidade na borda, o aumento sem interação, a recuperação com
+novos votos e o limite por avaliador. Preservar as exclusões imediatas por
+bloqueio ou perda de elegibilidade. Registrar somente totais sintéticos.
+Aceite pelo marcador SCORING-R2.18, Media E2E e Quality Gate aprovados.
+Para reverter, remover auditAuthorRatingAge, sua chamada e esta seção.

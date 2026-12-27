@@ -236,6 +236,52 @@ function createClientApp(name) {
 }
 
 
+// R2.18. Use an explicit clock and copies of the isolated votes. Never
+// change persisted ratings or advance the emulator's global clock.
+async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
+  const { AUTHOR_RATING_WINDOW_MS: limit, buildAuthorRatingPlan, resolveAuthorRatingItems } =
+    await import('../../functions/lib/media/application/author-rating-observation.service.js');
+  const { calculateAuthorRatingCredit } =
+    await import('../../functions/lib/scoring/profile/author-rating-credit.policy.js');
+  const day = 86_400_000;
+  assert.equal(limit, 30 * day);
+  const refs = new Map();
+  const keys = new Set(changes.map(c => c.kind + '/' + c.itemId));
+  const plan = buildAuthorRatingPlan(store, ownerUid, visitorUid, keys, refs);
+  const docs = await store.getAll(...refs.values());
+  const base = new Map(docs.map(doc => [doc.ref.path, doc.data()]));
+  const start = Math.max(...plan.entries.map(entry => base.get(entry.vote).createdAt));
+  let samples = 0;
+  for (const older of plan.entries) {
+    const other = plan.entries.find(entry => entry.kind !== older.kind);
+    function sample(age, rating, offset, expected) {
+      const now = start + age;
+      const data = new Map(base);
+      data.set(older.vote, { ...base.get(older.vote), rating, createdAt: start, updatedAt: now });
+      if (offset === null) data.delete(other.vote);
+      else data.set(other.vote, { ...base.get(other.vote), rating: 5, createdAt: start + offset });
+      const { items, retained } = resolveAuthorRatingItems(ownerUid, visitorUid, plan, data, now);
+      const label = [older.kind, age, rating, offset].join('/');
+      assert.equal(items.has(older.key), age < limit, label);
+      assert.equal(items.has(other.key), offset !== null && age - offset < limit, label);
+      assert.equal(retained.length, items.size, label);
+      assert.equal(calculateAuthorRatingCredit(new Map([[visitorUid, items]])), expected, label);
+      samples++;
+    }
+    for (const age of [0, 7 * day, 15 * day, 29 * day, limit - 1]) sample(age, 5, null, 0.14);
+    sample(limit, 5, null, 0);
+    sample(limit + 1, 5, null, 0);
+    for (const age of [limit - 1, limit]) {
+      sample(age, 5, day, age < limit ? 0.153 : 0.14);
+      sample(age, 4, day, age < limit ? 0.116 : 0.14);
+      sample(age, 5, 0, age < limit ? 0.153 : 0);
+    }
+  }
+  assert.equal(samples, 26);
+  console.log('[SCORING-R2.18] OBSERVE_ONLY samples=' + samples +
+    ' solo=0.140->0 paired=0.153->0.140 rebound=0.116->0.140 simultaneous=0.153->0');
+}
+
 // R2.16. Keep votes intact in a disposable project without cleanup triggers.
 // Test each side of the publication/projection boundary independently.
 async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitorUid, changes) {
@@ -335,6 +381,7 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     }
     assert.equal(checkpoints - beforeReplacement, 10);
     console.log('[SCORING-R2.17] OBSERVE_ONLY replacement checkpoints=10 split=2 actors=1');
+    await auditAuthorRatingAge(store, ownerUid, visitorUid, changes);
   } finally {
     await deleteAdminApp(app);
   }
