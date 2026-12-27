@@ -988,13 +988,38 @@ async function run() {
       kind: 'rating', value: videoVote.rating, createdAt: videoVote.createdAt,
     }]);
     const videoChange = { actorUid: visitorUid, kind: 'video', itemId: videoId };
-    assert.equal((await update(videoChange)).sampleCredit, 0.14);
-    assert.equal((await observe()).credit, 0.14);
+    // R2.10. Same voter across two assets, before injecting legacy votes.
+    async function checkMixed(label, photoRating, videoRating, credit, change) {
+      // Exercise the delta before a full refresh can repair the observation.
+      const incremental = await update(change);
+      assert.equal(incremental.sampleCredit, credit, label);
+      await refreshPublicProfileMediaMetrics(ownerUid);
+      const [profile, photo, video, vote, full] = await Promise.all([
+        readDocumentData(profileRef), readDocumentData(publicPhotoRef), readDocumentData(videoRef),
+        readDocumentData(videoRef.collection('ratings').doc(visitorUid)), observe(),
+      ]);
+      assert.deepEqual(
+        [profile.photosCount, profile.videosCount, profile.viewsCount, profile.uniqueViewersCount,
+          profile.reactionsCount, profile.engagementScore], [1, 1, 0, 0, 0, 6], label
+      );
+      assert.deepEqual([photo.ratingsCount, photo.ratingTotal, photo.commentsCount],
+        [Number(photoRating > 0), photoRating, 1], label);
+      assert.deepEqual([video.ratingsCount, video.ratingTotal, vote.rating],
+        [1, videoRating, videoRating], label);
+      assert.deepEqual([full.status, full.eligibleActors, full.credit], ['observed', 1, credit], label);
+      return incremental;
+    }
+    await checkMixed('video only', 0, 5, 0.14, videoChange);
     await ratePhoto(request);
-    assert.equal((await observe()).credit, 0.153);
-    const mixed = await update();
-    assert.equal(mixed.sampleCredit, 0.153);
+    const mixed = await checkMixed('same voter', 5, 5, 0.153, photoChange);
     assert.equal(mixed.reads, 13);
+    for (const [label, rating, credit] of [
+      ['edit video', 4, 0.116], ['replay video', 4, 0.116], ['restore video', 5, 0.153],
+    ]) {
+      await rateVideo({ ownerUid, videoId, rating });
+      await checkMixed(label, 5, rating, credit, videoChange);
+    }
+    console.log('[SCORING-R2.10] OBSERVE_ONLY mixed checkpoints=5 actors=1 historical=6');
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });

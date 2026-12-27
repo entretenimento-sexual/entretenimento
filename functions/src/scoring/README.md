@@ -4020,3 +4020,27 @@ Aceite pelo marcador SCORING-R2.9 e conclusão de Media E2E. A linha de
 base é uma foto, diferente do inventário misto da R2.8. Não extrapolar
 para vídeo ou comunidade. Manter OBSERVE_ONLY e os pesos vigentes.
 Reversão pela retirada de checkOverlap, chamadas, marcador e desta seção.
+
+### R2.10 — Foto e vídeo avaliados pela mesma pessoa
+
+Base 2ccb4146 aprovada nos quatro workflows. Media E2E 52113856158
+confirmou os sete controles da R2.9. Em photo-social.e2e.mjs, manter o
+comentário raiz e incluir um vídeo do mesmo autor, sem visualizações ou
+reações. Conferir primeiro o crédito incremental e depois recalcular o
+perfil e consultar a observação completa. Exigir um avaliador elegível,
+uma nota vigente no vídeo e histórico 6 em todas as etapas.
+
+| Operação | Foto | Vídeo | Crédito esperado |
+| --- | ---: | ---: | ---: |
+| Nota apenas no vídeo | sem nota | 5 | 0,140 |
+| Mesmo participante nas duas mídias | 5 | 5 | 0,153 |
+| Edição no vídeo | 5 | 4 | 0,116 |
+| Repetição da edição | 5 | 4 | 0,116 |
+| Restauração | 5 | 5 | 0,153 |
+
+O cálculo usa a média dos dois domínios por participante, distribui as
+unidades e aplica a curva por domínio. Somar dois créditos de 0,140
+duplicaria a contribuição do participante. O histórico sobe de 2 para 6
+pelo inventário. A autoria continua em OBSERVE_ONLY. Aceite pelo marcador
+SCORING-R2.10 e Media E2E aprovado. Reverter o bloco entre videoChange e
+a injeção de voto legado para 2ccb4146 e remover esta seção.
