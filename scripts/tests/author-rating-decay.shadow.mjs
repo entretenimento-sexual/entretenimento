@@ -68,6 +68,7 @@ function projectRatingDecay(allocations, eligible, now, curve) {
 
 // R2.19. Compare the same synthetic inputs for each curve. No wall clock.
 export function compareAuthorRatingDecay(limit) {
+  verifyCubicRecovery(limit);
   const vote = (rating, createdAt) => ({ rating, createdAt });
   const allocate = (rows, at) => allocateRatingShares(new Map(rows), at, limit);
   const solo = allocate([['photo/a', vote(5, 0)]], 0);
@@ -123,4 +124,98 @@ export function compareAuthorRatingDecay(limit) {
       curve, series, boundary: read(pair, limit).credit, recovery: recovery.credit,
     }));
   }
+}
+
+// R2.20. Synthetic checkpoint for ONE author/voter pair. An interaction
+// changes the allocation. A restart, expiry or duplicate delivery must not.
+function snapshotShares(votes, at, limit) {
+  const allocation = allocateRatingShares(votes, at, limit);
+  return {
+    at, windowMs: limit,
+    shares: allocation.shares.map(share => ({ ...share, revision: votes.get(share.key).revision })),
+  };
+}
+
+function recoverShares(snapshot, eligibleVotes, now, limit) {
+  // A missing allocation cannot be inferred from the surviving votes.
+  if (!Number.isSafeInteger(now) || !Number.isSafeInteger(limit) || limit <= 0 ||
+      !snapshot || snapshot.windowMs !== limit || !Number.isSafeInteger(snapshot.at) ||
+      snapshot.at < 0 || snapshot.at > now || !Array.isArray(snapshot.shares)) return null;
+  const keys = new Set();
+  let sum = 0;
+  const shares = [];
+  for (const share of snapshot.shares) {
+    if (!share || typeof share.key !== 'string' || keys.has(share.key) ||
+        !Number.isSafeInteger(share.createdAt) || share.createdAt < 0 || share.createdAt > snapshot.at ||
+        !Number.isSafeInteger(share.revision) || share.revision < 1 ||
+        !Number.isFinite(share.units) || share.units <= 0) return null;
+    keys.add(share.key);
+    sum += share.units;
+    if (sum > 1 + 1e-12) return null;
+    const current = eligibleVotes.get(share.key);
+    if (now - share.createdAt < limit && current?.createdAt === share.createdAt &&
+        current.revision === share.revision) shares.push(share);
+  }
+  return { at: snapshot.at, windowMs: limit, shares };
+}
+
+function verifyCubicRecovery(limit) {
+  const roundTrip = value => JSON.parse(JSON.stringify(value));
+  const vote = (rating, createdAt, revision) => ({ rating, createdAt, revision });
+  const read = (row, votes, now) => projectRatingDecay(
+    new Map([['actor', row]]), new Map([['actor', new Set(votes.keys())]]), now, 'smoothstep');
+  let comparisons = 0;
+  for (const [first, second] of [['photo/a', 'video/b'], ['video/b', 'photo/a']]) {
+    const votes = new Map([[first, vote(4, 0, 1)], [second, vote(5, 15 * day, 2)]]);
+    const original = snapshotShares(votes, 15 * day, limit);
+    const remaining = new Map([[second, votes.get(second)]]);
+    const continuous = read(original, remaining, limit);
+    const naive = read(snapshotShares(remaining, limit, limit), remaining, limit);
+    assert.deepEqual([continuous.credit, naive.credit], [0.04, 0.076]);
+    assert.equal(recoverShares(null, remaining, limit, limit), null);
+    assert.equal(recoverShares(original, remaining, limit, limit + 1), null);
+    const invalid = roundTrip(original);
+    invalid.shares[0].units = 1.1;
+    assert.equal(recoverShares(invalid, remaining, limit, limit), null);
+    assert.equal(recoverShares({ ...original, shares: [...original.shares, original.shares[0]] },
+      remaining, limit, limit), null);
+    assert.equal(recoverShares(original, new Map(), limit, limit).shares.length, 0);
+    const replaced = new Map([[second, vote(5, 15 * day, 3)]]);
+    assert.equal(recoverShares(original, replaced, limit, limit).shares.length, 0);
+
+    // Compare every hour, including both expirations, plus their adjacent milliseconds.
+    let restored = original;
+    const times = new Set([limit - 1, limit + 1, limit + 15 * day - 1, limit + 15 * day + 1]);
+    for (let hour = 0; hour <= 30 * 24; hour++) times.add(15 * day + hour * day / 24);
+    let last = Infinity;
+    for (const now of [...times].sort((a, b) => a - b)) {
+      const active = new Map([...votes].filter(([, item]) => now - item.createdAt < limit));
+      restored = recoverShares(roundTrip(restored), active, now, limit);
+      assert.ok(restored);
+      assert.equal(restored.shares.length, active.size);
+      const actual = read(restored, active, now);
+      assert.deepEqual(actual, read(original, active, now));
+      assert.ok(actual.credit <= last);
+      last = actual.credit;
+      comparisons++;
+    }
+    assert.equal(last, 0);
+
+    // A new vote from the same actor can lift credit. Repeated recovery
+    // must neither revive the old vote nor reset the clock.
+    const at = limit + day;
+    const fresh = new Map([...remaining, [first, vote(5, at, 3)]]);
+    const next = snapshotShares(fresh, at, limit);
+    const recovered = recoverShares(roundTrip(next), fresh, at, limit);
+    assert.deepEqual(recovered, next);
+    assert.ok(read(recovered, fresh, at).credit > read(original, remaining, at).credit);
+    const later = at + day;
+    const replay = recoverShares(roundTrip(recovered), fresh, later, limit);
+    assert.deepEqual(read(replay, fresh, later), read(next, fresh, later));
+    assert.ok(read(replay, fresh, later).credit < read(next, fresh, at).credit);
+    assert.deepEqual(recoverShares(original, fresh, later, limit).shares.map(s => s.key), [second]);
+  }
+  assert.equal(comparisons, 1450);
+  console.log('[SCORING-R2.20] OBSERVE_ONLY cubic comparisons=' + comparisons +
+    ' continuous=0.040 naive=0.076 restored=0.040');
 }

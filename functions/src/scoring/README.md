@@ -4319,3 +4319,43 @@ R2.19.1. O [Quality Gate de 475e13a1](https://github.com/entretenimento-sexual/e
 identificou o módulo experimental fora do grafo exportável das Functions.
 Manter a simulação junto ao ensaio, importando as políticas compiladas.
 Nenhuma exceção na auditoria de órfãos e nenhuma exportação de produção.
+
+### R2.20 — Reconstrução da curva cúbica após expiração
+
+Os quatro workflows de 43f92993 passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52170234268)
+confirmou as três curvas da R2.19. A nova simulação em
+scripts/tests/author-rating-decay.shadow.mjs usa um avaliador, nota 4 no
+dia zero e nota 5 no dia 15. Inverter foto e vídeo e repetir o ensaio.
+
+| Crédito no dia 30 | Valor |
+| --- | ---: |
+| Projeção contínua | 0,040 |
+| Recalcular a divisão apenas com o voto restante | 0,076 |
+| Restaurar a parcela original do voto vigente | 0,040 |
+
+Ao vencer a nota 4, redistribuir as unidades dobra a parcela da nota 5
+de 0,5 para 1. A curva de pontos e o arredondamento convertem essa diferença
+em aumento de 90% no exemplo. Um histórico com apenas a nota 5 desde o
+início teria o mesmo voto vigente e outra parcela. Por isso a lista de
+votos atuais, sozinha, não permite recuperar o valor original.
+
+No ensaio, serializar em memória o instante da divisão, a janela e as
+parcelas com chave, revisão sintética, criação e unidades. Revalidar com
+os votos elegíveis a cada restauração e excluir parcelas expiradas sem
+redistribuir. Conferir unidades de foto, vídeo e pontos a cada hora do
+dia 15 ao 45 e a 1 ms de cada lado dos dois vencimentos. São 725 instantes
+por ordem de mídia. Conferir também ausência de elegibilidade, mudança de
+revisão, duplicação de chave, excesso de unidades, janela divergente,
+novo voto no dia 31 e nova restauração no dia 32.
+
+Manter OBSERVE_ONLY. A ausência do estado retorna null e impede recalcular
+como se todo o peso pertencesse ao voto restante. Esse resultado representa
+indisponibilidade da simulação. Não gravar zero nem promover o recálculo
+ao ranking. O ensaio usa JSON em memória, sem persistir votos ou alterar
+a distribuição comercial. A revisão é simulada. Antes de adotar a curva,
+validar integridade e recuperação de estado parcial ou atrasado com uma
+fonte confiável, inclusive depois de novas interações e revogações.
+
+Aceite pelo marcador SCORING-R2.20, Media E2E e Quality Gate aprovados.
+Para reverter, retirar o bloco R2.20 e a chamada de verifyCubicRecovery
+em compareAuthorRatingDecay, além desta seção. Preservar o ensaio R2.19.
