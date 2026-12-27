@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'node:util';
 import assert from 'node:assert/strict';
 // R2.19 — OBSERVE_ONLY. No persistence, ranking or commercial inputs.
 // Allocate once per eligible interaction set, never again merely because time passed.
@@ -69,6 +70,7 @@ function projectRatingDecay(allocations, eligible, now, curve) {
 // R2.19. Compare the same synthetic inputs for each curve. No wall clock.
 export function compareAuthorRatingDecay(limit) {
   verifyCubicRecovery(limit);
+  verifyAllocationRepair(limit);
   const vote = (rating, createdAt) => ({ rating, createdAt });
   const allocate = (rows, at) => allocateRatingShares(new Map(rows), at, limit);
   const solo = allocate([['photo/a', vote(5, 0)]], 0);
@@ -218,4 +220,60 @@ function verifyCubicRecovery(limit) {
   assert.equal(comparisons, 1450);
   console.log('[SCORING-R2.20] OBSERVE_ONLY cubic comparisons=' + comparisons +
     ' continuous=0.040 naive=0.076 restored=0.040');
+}
+
+// R2.21. Simulate an independent, complete allocation-time source. Its
+// generation advances on interactions, not on reads or loss of eligibility.
+function repairAllocation(cache, source, eligible, now, limit, currentGeneration) {
+  if (!source || source.complete !== true || !Number.isSafeInteger(source.generation) ||
+      source.generation !== currentGeneration || source.generation < 1 || source.windowMs !== limit || source.at > now ||
+      !(source.votes instanceof Map) || cache?.generation > source.generation) return null;
+  const expected = snapshotShares(source.votes, source.at, limit);
+  if (!recoverShares(expected, source.votes, source.at, limit)) return null;
+  const canonical = { generation: source.generation, allocation: expected };
+  const projection = recoverShares(expected, eligible, now, limit);
+  if (!projection) return null;
+  return { canonical, projection, repaired: !isDeepStrictEqual(cache, canonical) };
+}
+
+function verifyAllocationRepair(limit) {
+  const at = 15 * day;
+  const later = limit + day;
+  const first = { rating: 4, createdAt: 0, revision: 1 };
+  const second = { rating: 5, createdAt: at, revision: 2 };
+  let repairs = 0;
+  for (const [a, b] of [['photo/a', 'video/b'], ['video/b', 'photo/a']]) {
+    const votes = new Map([[a, first], [b, second]]);
+    const source = { complete: true, generation: 1, at, votes, windowMs: limit };
+    const original = snapshotShares(votes, at, limit);
+    const cache = { generation: 1, allocation: original };
+    const survivor = new Map([[b, second]]);
+    const partial = { ...original, shares: original.shares.slice(0, 1) };
+    const altered = { ...original, shares: original.shares.map(s => ({ ...s, units: s.units / 2 })) };
+    for (const damaged of [null, { ...cache, allocation: partial }, { ...cache, allocation: altered }]) {
+      const fixed = repairAllocation(damaged, source, survivor, limit, limit, 1);
+      assert.equal(fixed.repaired, true);
+      assert.deepEqual(fixed.canonical, cache);
+      const projected = projectRatingDecay(new Map([['actor', fixed.projection]]),
+        new Map([['actor', new Set([b])]]), limit, 'smoothstep');
+      assert.equal(projected.credit, 0.04);
+      assert.equal(repairAllocation(fixed.canonical, source, survivor, later, limit, 1).repaired, false);
+      repairs++;
+    }
+    const fresh = new Map([[a, { rating: 5, createdAt: later, revision: 3 }], [b, second]]);
+    const next = { ...source, generation: 2, at: later, votes: fresh };
+    const current = repairAllocation(cache, next, fresh, later, limit, 2);
+    assert.equal(current.repaired, true);
+    assert.deepEqual(current.projection, snapshotShares(fresh, later, limit));
+    assert.equal(repairAllocation(current.canonical, source, fresh, later, limit, 2), null);
+    assert.equal(repairAllocation(null, source, fresh, later, limit, 2), null);
+    assert.equal(repairAllocation(cache, null, fresh, later, limit, 2), null);
+    assert.equal(repairAllocation(cache, { ...next, complete: false }, fresh, later, limit, 2), null);
+    const revoked = repairAllocation(cache, next, survivor, later, limit, 2);
+    assert.deepEqual(revoked.projection.shares, current.projection.shares.filter(s => s.key === b));
+    assert.equal(revoked.canonical.allocation.shares.length, 2);
+    repairs++;
+  }
+  assert.equal(repairs, 8);
+  console.log('[SCORING-R2.21] OBSERVE_ONLY repairs=' + repairs + ' restored=0.040');
 }

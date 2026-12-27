@@ -4359,3 +4359,27 @@ fonte confiável, inclusive depois de novas interações e revogações.
 Aceite pelo marcador SCORING-R2.20, Media E2E e Quality Gate aprovados.
 Para reverter, retirar o bloco R2.20 e a chamada de verifyCubicRecovery
 em compareAuthorRatingDecay, além desta seção. Preservar o ensaio R2.19.
+
+### R2.21 — Recuperação com fonte independente simulada
+
+Base 3ecc0c0d. Media E2E 52174226997 confirmou as 1.450 comparações
+da R2.20. Em author-rating-decay.shadow.mjs, reconstruir a distribuição
+com o conjunto completo de votos do instante original e validar a geração
+contra uma referência independente, inclusive quando não há cache.
+Só depois aplicar expiração, revisão e elegibilidade atuais à projeção.
+Uma revogação retira a parcela da projeção sem redistribuir o peso.
+
+Para cada ordem de foto e vídeo, simular quatro reparos. Cache ausente,
+parcial ou com unidades reduzidas deve recuperar 0,040 no dia 30.
+Repetir a leitura no dia 31 não exige novo reparo. A quarta recuperação
+substitui uma geração antiga após nova interação. Recusar fonte ausente,
+incompleta ou atrasada. Retorno null significa simulação indisponível.
+
+OBSERVE_ONLY. A fonte, a declaração de completude e a geração corrente
+são dados sintéticos em memória. O ensaio não estabelece que o Firestore
+guarda histórico suficiente para reconstruir parcelas. Antes de integrar,
+verificar como obter versão e conjunto completos em leitura consistente
+sem reter votos revogados além das regras de privacidade. Sem escrita
+ou alteração de ranking. Aceite pelo marcador SCORING-R2.21 com oito
+reparos e Media E2E aprovado. Reverter o bloco R2.21, sua chamada,
+a importação de isDeepStrictEqual e esta seção.
