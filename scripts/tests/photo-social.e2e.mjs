@@ -266,14 +266,14 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     }
     await seed.commit();
     let checkpoints = 0;
-    async function check(label, excluded, event) {
+    async function check(label, excluded, event, scanned = excluded ? 1 : 2) {
       const credit = excluded ? 0.14 : 0.153;
       const units = excluded === 'photo' ? [0, 1] : excluded === 'video' ? [1, 0] : [0.5, 0.5];
       const delta = await reconcileAuthorRatings(store, ownerUid, event);
       assert.equal(delta.sampleCredit, credit, label);
       const full = await readAuthorRatingObservation(store, ownerUid);
       assert.deepEqual(full, {
-        status: 'observed', scanned: excluded ? 1 : 2, unversioned: 0, eligibleActors: 1, credit,
+        status: 'observed', scanned, unversioned: 0, eligibleActors: 1, credit,
       }, label);
       const [total, contributor, ...votes] = await store.getAll(root, actor, ...assets.map(a => a.vote));
       for (const row of [total, contributor]) {
@@ -303,6 +303,38 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     }
     assert.equal(checkpoints, 13);
     console.log('[SCORING-R2.16] OBSERVE_ONLY selective checkpoints=' + checkpoints + ' actors=1');
+
+    // R2.17. Keep media IDs stable and change only the asset revision.
+    // Force each vote guard independently, then replay the reference after
+    // a fresh vote to prove the event cannot restore a previous value.
+    const beforeReplacement = checkpoints;
+    for (const { kind, media, publication, vote } of assets) {
+      const event = changes.find(change => change.kind === kind);
+      const oldVote = (await vote.get()).data();
+      const revision = Date.now();
+      assert.ok(revision > oldVote.createdAt && revision > oldVote.assetVersion);
+      await publication.update({ assetVersion: revision });
+      assert.deepEqual(await readAuthorRatingObservation(store, ownerUid),
+        { status: 'unverified_asset' }, kind + ' split publication');
+      assert.equal((await reconcileAuthorRatings(store, ownerUid, event)).sampleCredit, 0.14,
+        kind + ' split projection must not keep credit');
+
+      await media.update({ assetVersion: revision });
+      await check(kind + ' previous vote', kind, event, 2);
+      assert.deepEqual((await vote.get()).data(), oldVote);
+      await vote.update({ createdAt: revision });
+      await check(kind + ' recent date but old version', kind, event, 2);
+      await vote.update({ assetVersion: revision, createdAt: oldVote.createdAt });
+      await check(kind + ' new version but old date', kind, event, 2);
+      assert.deepEqual((await actor.get()).get('keys'),
+        changes.filter(c => c.kind !== kind).map(c => c.kind + '/' + c.itemId));
+
+      await vote.update({ createdAt: revision });
+      await check(kind + ' first current vote', null, event);
+      await check(kind + ' repeated notification', null, event);
+    }
+    assert.equal(checkpoints - beforeReplacement, 10);
+    console.log('[SCORING-R2.17] OBSERVE_ONLY replacement checkpoints=10 split=2 actors=1');
   } finally {
     await deleteAdminApp(app);
   }

@@ -4207,3 +4207,31 @@ versão do arquivo. Manter OBSERVE_ONLY, sem mudar pesos ou exposição.
 Registrar apenas contagens. Aceite pelo marcador SCORING-R2.16, Media E2E
 e Quality Gate aprovados. Para reverter, retirar a função de teste
 certifySelectiveRatingRevocation, sua chamada e esta seção.
+
+### R2.17 — Substituição de arquivos sem herança de votos
+
+Os quatro workflows de 43fc14c4 passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52159077142)
+confirmou os 13 controles da R2.16. Reutilizar o projeto isolado do emulador.
+Manter os IDs e alterar assetVersion primeiro na publicação e depois na
+projeção, uma mídia de cada vez. Durante a divergência, a leitura completa
+deve retornar unverified_asset, sem total parcial. O cálculo incremental
+privado mantém apenas 0,140 da outra mídia.
+
+| Voto na mídia substituída | Crédito conjunto |
+| --- | ---: |
+| Documento anterior intacto | 0,140 |
+| Data recente com versão antiga | 0,140 |
+| Versão nova com data anterior | 0,140 |
+| Versão nova com data igual à revisão | 0,153 |
+| Repetição da referência após o voto válido | 0,153 |
+
+Nas dez verificações com versões alinhadas, os dois documentos de voto
+continuam armazenados e são examinados. Conferir a parcela de cada mídia,
+o agregado, um só avaliador e a paridade com a leitura completa. A referência
+inválida deve sair da lista privada. Somente o voto válido recompõe o par.
+Os dois estados de divergência são verificados à parte. Os dados simulam
+a troca de versão e a gravação da nota no Firestore. O ensaio não executa
+upload nem mede tempo de limpeza. Manter OBSERVE_ONLY e registrar somente
+contagens. Aceite pelo marcador SCORING-R2.17, Media E2E e Quality Gate
+aprovados. Para reverter, remover o bloco R2.17 e restaurar o cálculo de
+scanned na função check da R2.16, além de excluir esta seção.
