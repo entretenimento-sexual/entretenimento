@@ -3996,3 +3996,27 @@ Manter OBSERVE_ONLY. A matriz testa fórmulas puras, não a independência
 das escritas. Antes de compor, verificar no emulador os deltas persistidos
 de reação, comentário e nota do mesmo participante, inclusive edição,
 remoção e repetição. Reversão pela retirada do teste e desta seção.
+
+### R2.9 — Interações persistidas em uma foto
+
+Base 57f378dc aprovada nos três workflows, incluindo Quality Gate 52107261440.
+Em test:media:e2e, photo-social.e2e.mjs acompanha uma foto sem visitas
+e um visitante elegível. Após as chamadas, refreshPublicProfileMediaMetrics
+recalcula o perfil. O ensaio lê os contadores gravados na foto e no perfil
+e compara o crédito calculado por readAuthorRatingObservation no Firestore
+emulado. Não mede latência de gatilhos nem a persistência do cache privado.
+
+| Operação | Histórico esperado | Autoria esperada |
+| --- | ---: | ---: |
+| Dois envios simultâneos de nota 5 | 2 | 0,14 |
+| Alteração para 4 | 2 | 0,076 |
+| Curtida | 4 | 0,076 |
+| Retirada da curtida | 2 | 0,076 |
+| Comentário raiz | 2 | 0,076 |
+| Remoção da nota mantendo comentário | 2 | 0 |
+| Repetição da remoção | 2 | 0 |
+
+Aceite pelo marcador SCORING-R2.9 e conclusão de Media E2E. A linha de
+base é uma foto, diferente do inventário misto da R2.8. Não extrapolar
+para vídeo ou comunidade. Manter OBSERVE_ONLY e os pesos vigentes.
+Reversão pela retirada de checkOverlap, chamadas, marcador e desta seção.

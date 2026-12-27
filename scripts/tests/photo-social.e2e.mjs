@@ -809,6 +809,28 @@ async function run() {
     } finally {
       await terminate(client);
     }
+    // R2.9. Rebuild explicitly so trigger scheduling cannot determine the result.
+    const { refreshPublicProfileMediaMetrics } =
+      await import('../../functions/lib/media/application/public-profile-media-metrics.js');
+    const profileRef = db.doc('public_profiles/' + ownerUid);
+    async function checkOverlap(label, rating, reactions, comments, historical, credit) {
+      await refreshPublicProfileMediaMetrics(ownerUid);
+      const [profile, photo, observation] = await Promise.all([
+        readDocumentData(profileRef), readDocumentData(publicPhotoRef), observe(),
+      ]);
+      assert.deepEqual(
+        [photo.ratingsCount, photo.ratingTotal, photo.reactionsCount, photo.commentsCount],
+        [Number(rating > 0), rating, reactions, comments], label
+      );
+      assert.deepEqual(
+        [profile.mediaCount, profile.viewsCount, profile.uniqueViewersCount,
+          profile.reactionsCount, profile.engagementScore],
+        [1, 0, 0, reactions, historical], label
+      );
+      assert.equal(observation.status, 'observed', label);
+      assert.equal(observation.credit, credit, label);
+    }
+    await checkOverlap('concurrent rating', 5, 0, 0, 2, 0.14);
     const peerUid = 'sample-' + runId;
     const peer = db.collection('users').doc(peerUid);
     const peerVote = publicPhotoRef.collection('ratings').doc(peerUid);
@@ -847,6 +869,7 @@ async function run() {
     assert.equal((await update()).sampleCredit, 0.076);
     assert.equal(changed.data.ratingsCount, 1);
     assert.equal(changed.data.ratingAverage, 4);
+    await checkOverlap('edited rating', 4, 0, 0, 2, 0.076);
     assert.equal((await readDocumentData(voteRef)).rating, 4);
     const read = { action: 'read', photoId, ownerUid };
     assert.equal((await ratePhoto(read)).data.rating, 4);
@@ -856,6 +879,7 @@ async function run() {
     const firstLike = await togglePhotoReaction({ ownerUid, photoId });
     assert.equal(firstLike.data.liked, true);
     assert.equal(firstLike.data.reactionsCount, 1);
+    await checkOverlap('like', 4, 1, 0, 4, 0.076);
     {
       const like = await readDocumentData(likeRef);
       assert.ok(like);
@@ -882,6 +906,7 @@ async function run() {
     const removedLike = await togglePhotoReaction({ ownerUid, photoId });
     assert.equal(removedLike.data.liked, false);
     assert.equal(removedLike.data.reactionsCount, 0);
+    await checkOverlap('unlike', 4, 0, 0, 2, 0.076);
     assert.equal(await readDocumentData(likeRef), null);
 
     await expectCallableFailure(createVisitorComment, {
@@ -934,15 +959,19 @@ async function run() {
     const agedComment = await observeCommentAge();
     assert.equal(agedComment, 14);
     assert.equal(rootState.photo.ratingsCount, 1);
+    await checkOverlap('comment', 4, 0, 1, 2, 0.076);
     assert.equal(rootState.photo.engagementScore, Math.round(18 * Math.log1p(4 + 3 * 4 / 5)));
     const remove = { ...read, assetVersion, action: 'remove' };
     assert.equal((await ratePhoto(remove)).data.ratingsCount, 0);
+    await checkOverlap('remove rating', 0, 0, 1, 2, 0);
     assert.equal((await ratePhoto(remove)).data.ratingsCount, 0);
     assert.equal(await readDocumentData(voteRef), null);
     assert.equal((await readDocumentData(publicPhotoRef)).ratingTotal, 0);
     assert.equal((await observe()).credit, 0);
     assert.equal((await update()).sampleCredit, 0);
     assert.equal((await update()).sampleCredit, 0);
+    await checkOverlap('repeat removal', 0, 0, 1, 2, 0);
+    console.log('[SCORING-R2.9] OBSERVE_ONLY photo checkpoints=7 historical=2,2,4,2,2,2,2');
     const videoId = 'shadow-' + runId;
     const videoRef = db.doc('public_profiles/' + ownerUid + '/public_videos/' + videoId);
     const videoPub = ownerUserRef.collection('video_publications').doc(videoId);
