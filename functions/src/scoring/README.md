@@ -4115,3 +4115,16 @@ garante sobreposição de transações no servidor nem mede capacidade.
 Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.13 e Media E2E
 aprovado. Reverter o trecho da segunda sessão para 695c1ccf e retirar
 esta seção.
+
+### R2.13.1 — Cota do ensaio de fotos
+
+No [Media E2E de d865c183](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52141878040/job/161232499570)
+os quatro pares terminaram antes do 429 de ratePhoto (retryAfterMs de
+28.247 ms). Na retirada e reposição sequenciais posteriores, aceitar uma
+única repetição por operação se a função indicar esgotamento de cota com
+prazo inteiro de 1 a 60.000 ms. Somar 250 ms de margem. Confirmar ausência
+do voto e depois nota 5. Rejeitar esgotamento como prova de acesso negado.
+Preservar pares concorrentes sem repetição, OBSERVE_ONLY, limites do
+servidor e pesos. Registrar apenas o prazo. Aceite exige Media E2E completo
+e Quality Gate aprovados. Para reverter, restaurar o teste de d865c183 e
+remover esta seção.

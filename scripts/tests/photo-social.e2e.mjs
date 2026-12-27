@@ -187,10 +187,26 @@ async function readDocumentData(reference) {
   return snapshot.exists ? snapshot.data() : null;
 }
 
+// Only for sequential setup after the concurrent assertions. Never replay a pair.
+async function rateAfterConcurrentChecks(callable, payload) {
+  try {
+    return await callable(payload);
+  } catch (error) {
+    const wait = error?.details?.retryAfterMs;
+    if (error?.code !== 'functions/resource-exhausted' ||
+        !Number.isSafeInteger(wait) || wait <= 0 || wait > 60_000) throw error;
+    console.log('[SCORING-R2.13.1] ratePhoto retryAfterMs=' + wait);
+    await delay(wait + 250);
+    return callable(payload);
+  }
+}
+
 async function expectCallableFailure(callable, payload) {
   try {
     await callable(payload);
   } catch (error) {
+    // Quota exhaustion cannot prove that access was denied.
+    if (error?.code === 'functions/resource-exhausted') throw error;
     assert.ok(error, 'A Callable deveria rejeitar a operação.');
     return error;
   }
@@ -1151,7 +1167,8 @@ async function run() {
     console.log('✔ observação incremental privada: 10 leituras com uma mídia, 13 com duas, sem varrer os demais votos');
     await db.recursiveDelete(videoRef);
     await videoPub.delete();
-    await ratePhoto(remove);
+    await rateAfterConcurrentChecks(ratePhoto, remove);
+    assert.equal(await readDocumentData(voteRef), null);
     console.log('✔ crédito autoral observado sem duplicação, com revogação e limite de leitura');
     console.log('✔ notas de foto respeitam publicação, bloqueio, concorrência, alteração e retirada');
     assert.equal(rootState.comment.authorUid, visitorUid);
@@ -1179,7 +1196,7 @@ async function run() {
     assert.equal(reply.parentCommentId, rootCommentId);
     assert.equal((await readDocumentData(publicPhotoRef)).commentsCount, 1);
 
-    await ratePhoto(request);
+    await rateAfterConcurrentChecks(ratePhoto, request);
     assert.equal((await readDocumentData(voteRef)).rating, 5);
     await ownerUserRef.set(
       {
