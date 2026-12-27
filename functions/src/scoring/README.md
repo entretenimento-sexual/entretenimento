@@ -4128,3 +4128,30 @@ Preservar pares concorrentes sem repetição, OBSERVE_ONLY, limites do
 servidor e pesos. Registrar apenas o prazo. Aceite exige Media E2E completo
 e Quality Gate aprovados. Para reverter, restaurar o teste de d865c183 e
 remover esta seção.
+
+### R2.14 — Votos simultâneos na foto e no vídeo
+
+Os quatro workflows de 7949367a passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52144458504)
+confirmou os quatro pares da R2.13 e a espera pedida pelo servidor.
+Em photo-social.e2e.mjs, reconfirmar a nota 5 da foto com a espera
+limitada da R2.13.1 antes de iniciar os pares. Um único avaliador autenticado
+dispara ratePhoto e rateVideo em paralelo, sem repetição automática.
+Conferir o estado após as duas respostas, sem presumir ordem de confirmação
+ou sobreposição de transações no servidor.
+
+| Etapa | Foto | Vídeo | Unidades de foto | Unidades de vídeo | Crédito |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Reduzir ambas | 4 | 4 | 0,25 | 0,25 | 0,080 |
+| Elevar foto | 5 | 4 | 0,50 | 0,25 | 0,116 |
+| Inverter | 4 | 5 | 0,25 | 0,50 | 0,116 |
+| Repetir | 4 | 5 | 0,25 | 0,50 | 0,116 |
+| Restaurar | 5 | 5 | 0,50 | 0,50 | 0,153 |
+
+A inversão preserva o total. Verificar a distribuição privada por avaliador
+e no agregado com tolerância absoluta de 1e-9, votos individuais, contagens,
+somas, um ator elegível, histórico 6 e paridade entre reconciliação
+incremental e leitura completa. Manter OBSERVE_ONLY, sem alterar pesos,
+cotas, visibilidade ou distribuição comercial. Registrar somente contagens
+e o histórico sintético. Aceite pelo marcador SCORING-R2.14, Media E2E e
+Quality Gate aprovados. Para reverter, retirar o bloco R2.14 anterior ao
+voto legado e esta seção, preservando a R2.13.1.

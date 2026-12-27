@@ -1149,6 +1149,34 @@ async function run() {
         await deleteClientApp(second.app);
       }
     }
+    // R2.14. Respect the previous batch's quota before starting a pair.
+    // Neither concurrent callable is retried. Inspect allocation even when
+    // swapping ratings leaves the rounded author credit unchanged.
+    await rateAfterConcurrentChecks(ratePhoto, request);
+    for (const [label, photoRating, videoRating, photos, videos, credit] of [
+      ['lower both', 4, 4, 0.25, 0.25, 0.08],
+      ['favor photo', 5, 4, 0.5, 0.25, 0.116],
+      ['swap domains', 4, 5, 0.25, 0.5, 0.116],
+      ['repeat domains', 4, 5, 0.25, 0.5, 0.116],
+      ['restore both', 5, 5, 0.5, 0.5, 0.153],
+    ]) {
+      await Promise.all([
+        ratePhoto({ ...request, rating: photoRating }),
+        rateVideo({ ownerUid, videoId, rating: videoRating }),
+      ]);
+      await checkMixed(label, photoRating, videoRating, credit, [photoChange, videoChange]);
+      const [photoVote, contributor, totals] = await Promise.all([
+        readDocumentData(voteRef),
+        readDocumentData(shadow.collection('contributors').doc(visitorUid)),
+        readDocumentData(shadow),
+      ]);
+      assert.equal(photoVote.rating, photoRating, label);
+      for (const row of [contributor, totals]) {
+        assert.ok(Math.abs(row.photos - photos) < 1e-9, label + ' photo units');
+        assert.ok(Math.abs(row.videos - videos) < 1e-9, label + ' video units');
+      }
+    }
+    console.log('[SCORING-R2.14] OBSERVE_ONLY photo+video checkpoints=5 actors=1 historical=6');
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });
