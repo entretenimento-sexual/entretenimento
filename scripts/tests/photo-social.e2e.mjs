@@ -1064,6 +1064,55 @@ async function run() {
     }
     await checkDistinct('same voter restored', 1, 0.153);
     console.log('[SCORING-R2.11] OBSERVE_ONLY checkpoints=5 actors=2,2,1,2,1 historical=6');
+    // R2.12. A separate Auth session exercises ratePhoto without seeding votes.
+    const second = createClientApp('photo-social-second-' + runId);
+    let secondUser;
+    try {
+      secondUser = (await createUserWithEmailAndPassword(
+        second.auth, 'second-' + runId + '@example.test', 'Second-' + runId + '-Aa1!'
+      )).user;
+      const uid = secondUser.uid;
+      assert.ok(uid !== ownerUid && uid !== visitorUid);
+      await waitFor('segunda conta', async () => (await db.doc('users/' + uid).get()).exists, Boolean);
+      await seedPublicMediaCompliance(db, [uid]);
+      const secondRate = httpsCallable(second.functions, 'ratePhoto');
+      const secondVote = publicPhotoRef.collection('ratings').doc(uid);
+      const change = { ...photoChange, actorUid: uid };
+      for (const [label, rating, credit] of [
+        ['add', 5, 0.27], ['edit', 4, 0.216], ['repeat', 4, 0.216],
+        ['remove', 0, 0.153], ['repeat removal', 0, 0.153],
+      ]) {
+        const count = rating ? 2 : 1;
+        const result = await secondRate(rating ? { ...request, rating } : remove);
+        assert.equal(result.data.ratingsCount, count, label);
+        assert.equal((await update(change)).sampleCredit, credit, label);
+        const full = await observe();
+        assert.deepEqual([full.status, full.scanned, full.eligibleActors, full.credit],
+          ['observed', count + 1, count, credit], label);
+        await refreshPublicProfileMediaMetrics(ownerUid);
+        const [first, other, photo, profile] = await Promise.all(
+          [voteRef, secondVote, publicPhotoRef, profileRef].map(ref => readDocumentData(ref))
+        );
+        assert.deepEqual([first.uid, first.rating], [visitorUid, 5], label);
+        if (rating) assert.deepEqual([other.uid, other.rating], [uid, rating], label);
+        else assert.equal(other, null, label);
+        assert.deepEqual([photo.ratingsCount, photo.ratingTotal, profile.engagementScore],
+          [count, 5 + rating, 6], label);
+      }
+      console.log('[SCORING-R2.12] OBSERVE_ONLY authenticated checkpoints=5 actors=2,2,2,1,1 historical=6');
+    } finally {
+      try {
+        if (secondUser) {
+          const uid = secondUser.uid;
+          await deleteUser(secondUser);
+          await Promise.all(['users', 'public_profiles', 'age_eligibility_records'].map(
+            collection => db.recursiveDelete(db.doc(collection + '/' + uid))
+          ));
+        }
+      } finally {
+        await deleteClientApp(second.app);
+      }
+    }
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });

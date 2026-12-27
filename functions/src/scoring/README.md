@@ -4067,3 +4067,28 @@ O histórico permanece em 6 e os totais das mídias ficam constantes.
 Restaurar a nota original e excluir a conta auxiliar antes do caso legado.
 Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.11 e Media E2E
 aprovado. Para reverter, retirar o bloco R2.11 e esta seção.
+
+### R2.12 — Segundo avaliador pelo Firebase Auth emulado
+
+Base 882e988c aprovada nos quatro workflows. Media E2E 52129455961
+confirmou os cinco controles de identidade e bloqueio da R2.11.
+Em photo-social.e2e.mjs, manter as notas 5 do primeiro visitante na foto
+e no vídeo. Criar outra sessão no Auth emulado, aguardar o documento da
+conta e preparar a elegibilidade pela fixture de mídia. A segunda conta
+usa ratePhoto para todas as operações. Não há gravação administrativa
+de votos nesta etapa. São três votos com dois participantes enquanto
+a segunda nota existe, diferentemente dos dois votos da R2.11.
+
+| Operação do segundo avaliador | Total de pontos na foto | Crédito esperado |
+| --- | ---: | ---: |
+| Nota 5 | 10 | 0,270 |
+| Edição para 4 | 9 | 0,216 |
+| Repetição da edição | 9 | 0,216 |
+| Remoção | 5 | 0,153 |
+| Repetição da remoção | 5 | 0,153 |
+
+Conferir os votos individuais, o agregado da foto, a paridade incremental
+e completa e o histórico 6 após recálculo. A sessão distinta testa isolamento
+entre contas, sem comprovar independência entre pessoas. Manter OBSERVE_ONLY.
+Aceite pelo marcador SCORING-R2.12 e Media E2E aprovado. Reverter removendo
+o bloco R2.12 e esta seção.
