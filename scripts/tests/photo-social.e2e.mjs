@@ -1078,14 +1078,9 @@ async function run() {
       const secondRate = httpsCallable(second.functions, 'ratePhoto');
       const secondVote = publicPhotoRef.collection('ratings').doc(uid);
       const change = { ...photoChange, actorUid: uid };
-      for (const [label, rating, credit] of [
-        ['add', 5, 0.27], ['edit', 4, 0.216], ['repeat', 4, 0.216],
-        ['remove', 0, 0.153], ['repeat removal', 0, 0.153],
-      ]) {
+      async function checkRatings(label, firstRating, rating, credit, changes) {
         const count = rating ? 2 : 1;
-        const result = await secondRate(rating ? { ...request, rating } : remove);
-        assert.equal(result.data.ratingsCount, count, label);
-        assert.equal((await update(change)).sampleCredit, credit, label);
+        assert.equal((await update(changes)).sampleCredit, credit, label);
         const full = await observe();
         assert.deepEqual([full.status, full.scanned, full.eligibleActors, full.credit],
           ['observed', count + 1, count, credit], label);
@@ -1093,13 +1088,38 @@ async function run() {
         const [first, other, photo, profile] = await Promise.all(
           [voteRef, secondVote, publicPhotoRef, profileRef].map(ref => readDocumentData(ref))
         );
-        assert.deepEqual([first.uid, first.rating], [visitorUid, 5], label);
+        assert.deepEqual([first.uid, first.rating], [visitorUid, firstRating], label);
         if (rating) assert.deepEqual([other.uid, other.rating], [uid, rating], label);
         else assert.equal(other, null, label);
         assert.deepEqual([photo.ratingsCount, photo.ratingTotal, profile.engagementScore],
-          [count, 5 + rating, 6], label);
+          [count, firstRating + rating, 6], label);
+      }
+      for (const [label, rating, credit] of [
+        ['add', 5, 0.27], ['edit', 4, 0.216], ['repeat', 4, 0.216],
+        ['remove', 0, 0.153], ['repeat removal', 0, 0.153],
+      ]) {
+        const count = rating ? 2 : 1;
+        const result = await secondRate(rating ? { ...request, rating } : remove);
+        assert.equal(result.data.ratingsCount, count, label);
+        await checkRatings(label, 5, rating, credit, change);
       }
       console.log('[SCORING-R2.12] OBSERVE_ONLY authenticated checkpoints=5 actors=2,2,2,1,1 historical=6');
+      // R2.13. Assert committed state, independent of response order.
+      for (const [label, firstRating, rating, credit] of [
+        ['edit and add', 4, 5, 0.244],
+        ['swap equal total', 5, 4, 0.216],
+        ['replay pair', 5, 4, 0.216],
+        ['restore baseline', 5, 0, 0.153],
+      ]) {
+        await Promise.all([
+          ratePhoto({ ...request, rating: firstRating }),
+          secondRate(rating ? { ...request, rating } : remove),
+        ]);
+        await checkRatings(label, firstRating, rating, credit, [photoChange, change]);
+        const photo = await readDocumentData(publicPhotoRef);
+        assert.equal(photo.ratingAverage, rating ? 4.5 : 5, label);
+      }
+      console.log('[SCORING-R2.13] OBSERVE_ONLY concurrent checkpoints=4 historical=6');
     } finally {
       try {
         if (secondUser) {

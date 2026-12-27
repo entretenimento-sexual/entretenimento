@@ -4092,3 +4092,26 @@ e completa e o histórico 6 após recálculo. A sessão distinta testa isolament
 entre contas, sem comprovar independência entre pessoas. Manter OBSERVE_ONLY.
 Aceite pelo marcador SCORING-R2.12 e Media E2E aprovado. Reverter removendo
 o bloco R2.12 e esta seção.
+
+### R2.13 — Chamadas concorrentes de dois avaliadores
+
+Base 695c1ccf aprovada nos quatro workflows. Media E2E 52133042490
+confirmou as cinco etapas sequenciais da R2.12. Em photo-social.e2e.mjs,
+as duas sessões autenticadas disparam ratePhoto em paralelo. Verificar
+o estado após as duas respostas, sem presumir ordem de confirmação.
+A primeira conta mantém a nota 5 no vídeo durante todo o ensaio.
+
+| Operação | Nota de A | Nota de B | Média | Crédito esperado |
+| --- | ---: | ---: | ---: | ---: |
+| Editar e adicionar | 4 | 5 | 4,5 | 0,244 |
+| Trocar notas na mesma foto | 5 | 4 | 4,5 | 0,216 |
+| Repetir o par | 5 | 4 | 4,5 | 0,216 |
+| Manter A e remover B | 5 | ausente | 5 | 0,153 |
+
+A e B são contas. A média da foto não identifica quem também avaliou
+o vídeo. Conferir votos por UID, contagem, soma, média, histórico 6 e
+paridade entre reconciliação do par e leitura completa. O ensaio não
+garante sobreposição de transações no servidor nem mede capacidade.
+Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.13 e Media E2E
+aprovado. Reverter o trecho da segunda sessão para 695c1ccf e retirar
+esta seção.
