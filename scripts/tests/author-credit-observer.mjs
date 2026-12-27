@@ -134,7 +134,8 @@ export async function observeAuthorCredit(db, owner, actor, since, run = randomU
     await import('../../functions/lib/discovery/private-visit-history.policy.js');
   const { profileReplyCreditShadow } =
     await import('../../functions/lib/scoring/profile/profile-engagement-score.js');
-  const { validUid, responseEvidence, incrementalCredit } =
+  const { validUid } = await import('../../functions/lib/scoring/profile/author-credit.policy.js');
+  const { responseEvidence, incrementalCredit } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
   const {
     buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible, AUTHOR_RATING_WINDOW_MS,

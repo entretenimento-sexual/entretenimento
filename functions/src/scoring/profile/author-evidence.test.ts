@@ -3,10 +3,6 @@ import {
   type AuthorEvidence, balancedPoints, collectParticipants, mediaAllocation, validUid,
   incrementalCredit as createCredit,
 } from './author-credit.policy';
-export {
-  type AuthorEvidence, collectParticipants, mediaAllocation, validUid,
-  PARTICIPANTS_PER_DOMAIN, summarizeAuthorship,
-} from './author-credit.policy';
 import { sanitizeCommunityFeedProjection } from '../../community/community-feed.model';
 import {
   sanitizeCommunityFeedComment, sanitizeCommunityFeedCommentReply,

@@ -2,11 +2,10 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { authorRatingPoints, authorRatingUnits, calculateAuthorRatingCredit } from './author-rating-credit.policy';
 import { buildCommunityDiscoveryRanking } from '../community/community-ranking.policy';
+import { bestCurrentCredit, incrementalCredit, now, owner, responseEvidence, thread } from './author-evidence.test';
 import {
-  bestCurrentCredit, incrementalCredit, mediaAllocation, now, owner, PARTICIPANTS_PER_DOMAIN,
-  responseEvidence, summarizeAuthorship, thread, validUid,
-} from './author-evidence.test';
-import type { AuthorEvidence } from './author-evidence.test';
+  type AuthorEvidence, mediaAllocation, PARTICIPANTS_PER_DOMAIN, summarizeAuthorship, validUid,
+} from './author-credit.policy';
 import { buildMediaEngagementScore } from '../media/media-engagement-score';
 import {
   buildCommunityDiscoveryRankingCandidateV3, communityActivityShadow,

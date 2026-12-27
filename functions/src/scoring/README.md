@@ -3936,3 +3936,15 @@ Manter OBSERVE_ONLY. Antes de propor composição, mapear sinais comuns
 entre contagens históricas e autoria, inclusive reações e comentários.
 Reversão pelos trechos do módulo, adaptador, ensaio e documentos em
 1fa34509. Nenhuma migração, alteração de pesos ou implantação.
+
+### R2.7.1 — Inventário e importações diretas
+
+Em bcc6d638, o Quality Gate 52097714593 interrompeu a certificação por
+ausência de author-credit.policy.ts em AUTHORITIES.md. A política passa
+a constar como observação, com entrada incrementalCredit. Removida a
+reexportação pelo módulo de testes. Os consumidores usam a política
+diretamente para validação de UID, tipos, alocação e resumo de autoria.
+O adaptador incremental com relógio sintético permanece para ensaios
+que omitem o contexto. Preservar a verificação de inventário e a proibição
+de reexportações. Sem alteração de cálculo ou publicação. Reverter os
+trechos desta correção em conjunto com a extração da R2.7 se necessário.

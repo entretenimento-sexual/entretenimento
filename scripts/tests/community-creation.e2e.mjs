@@ -143,7 +143,8 @@ async function waitForCommunityActivity(reference, predicate, description) {
 // R1.6.1 OBSERVE_ONLY. Only the fixture mutates emulator state. Each
 // observation uses one consistent snapshot and produces no persistent score.
 async function certifyCommunityRecognition(db, communityId, owner, peer, creator, participant, bucket) {
-  const { responseEvidence, summarizeAuthorship } =
+  const { summarizeAuthorship } = await import('../../functions/lib/scoring/profile/author-credit.policy.js');
+  const { responseEvidence } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
   const { assertCommunityMembershipActorEligible } =
     await import('../../functions/lib/community/community-membership-eligibility.service.js');

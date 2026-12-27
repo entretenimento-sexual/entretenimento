@@ -4,7 +4,7 @@ import { CREDIT_SCAN_MS, creditQueries, observeAuthorCredit, readCreditBatch, se
 
 export async function startCreditLifecycle(db, actor, since, scope, options = {}) {
   sessions(db, scope); // Enforce the same local project and emulator guard before any read.
-  const { validUid } = await import('../../functions/lib/scoring/profile/author-evidence.test.js');
+  const { validUid } = await import('../../functions/lib/scoring/profile/author-credit.policy.js');
   const { AUTHOR_RATING_WINDOW_MS } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
   const { PRIVATE_VISIT_HISTORY_MAX_AGE_MS } =
