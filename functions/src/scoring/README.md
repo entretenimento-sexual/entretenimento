@@ -4271,7 +4271,7 @@ Para reverter, remover auditAuthorRatingAge, sua chamada e esta seção.
 
 Base d91ca2ff com [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52166039132)
 e [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52166039174)
-aprovados. Experimento isolado em author-rating-decay.shadow.ts. Sem
+aprovados. Experimento isolado em scripts/tests/author-rating-decay.shadow.mjs. Sem
 persistência, chamadas de produção, leitura de impulsionamentos ou
 alteração da classificação. A R2.18 continua medindo a política vigente.
 
@@ -4313,5 +4313,9 @@ cenários por curva (8.928 intervalos). Incluir a inversão foto/vídeo,
 exclusão seletiva e recuperação com novo voto. O ensaio usa dados
 sintéticos, sem medir retenção ou efeitos comerciais. Aceite pelos três
 marcadores SCORING-R2.19, Media E2E e Quality Gate. Para reverter, retirar
-o módulo, sua linha em AUTHORITIES, compareAuthorRatingDecay e a chamada
-na R2.18, além desta seção.
+o módulo de teste e sua chamada na R2.18, além desta seção.
+
+R2.19.1. O [Quality Gate de 475e13a1](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52168607267)
+identificou o módulo experimental fora do grafo exportável das Functions.
+Manter a simulação junto ao ensaio, importando as políticas compiladas.
+Nenhuma exceção na auditoria de órfãos e nenhuma exportação de produção.

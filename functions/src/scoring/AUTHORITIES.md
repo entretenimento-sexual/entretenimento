@@ -24,7 +24,6 @@ do commit indicado. Os números documentam a política, sem configurar o produto
 | `functions/src/scoring/profile/author-credit-queue.ts` | `enqueueCredit` | Emulador | Fila de crédito por autor. Sem escrita produtiva de score. |
 | `functions/src/scoring/profile/author-credit.policy.ts` | `incrementalCredit` | Observação | Composição incremental por participante com avaliações e respostas elegíveis. Sem publicação no perfil. |
 | `functions/src/scoring/profile/author-rating-credit.policy.ts` | `calculateAuthorRatingCredit` | Observação | Notas inteiras 1–5 por avaliador. Curva u/(u+5) por tipo de mídia, fator 0,84 e arredondamento final. |
-| `functions/src/scoring/profile/author-rating-decay.shadow.ts` | `projectRatingDecay` | Observação | Compara três curvas por voto com parcelas fixas por avaliador. Apenas ensaio R2.19. |
 | `functions/src/scoring/profile/profile-compatibility.server.ts` | `evaluateProfileCompatibility` | Espelho servidor | Decisão de compatibilidade para a página de perfis. Espelho gerado da política compartilhada. |
 | `functions/src/scoring/profile/profile-engagement-score.ts` | `calculatePublicProfileEngagementScore` | Global e observação | Mídias, vídeos, vistas, pessoas únicas e reações com tetos 20/8/32/24/16. Atividade temporal separada. |
 | `functions/src/scoring/signal-relevance.shadow.ts` | `projectSignal` | Observação V1 | Decaimento por idade. Meias-vidas em dias para vista, reação, comentário, retenção e nota de 7/14/30/60/90. |
