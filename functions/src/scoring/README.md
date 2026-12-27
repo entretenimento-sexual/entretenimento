@@ -3751,3 +3751,21 @@ Sem leituras adicionais ou alteração dos pesos. As funções de autoria
 são modelos de teste em OBSERVE_ONLY. O resultado não certifica score
 publicado, engajamento por curtidas ou comentários de mídias independentes.
 Reversão pelos trechos do ensaio, desta seção e do roteiro em 283a7af5.
+
+### SCORING-R2.6.2 — Troca de fontes e reversão do crédito
+
+Os quatro workflows de c2af2dda passaram após reexecução do WebKit
+(job 160874809666). O Quality Gate 52027480631 confirmou as oito
+combinações. Foto, vídeo e comunidade isolados deram 0,14 cada no
+cenário. Só comparar o total poderia esconder uma contribuição antiga.
+
+Para cada par ordenado das oito combinações, reconstruir o estado
+incremental do participante, aplicar o destino e comparar o crédito
+com o cálculo integral. Comparar também resumo e contribuição individual
+com o estado construído do zero. Recriar a instância, repetir o destino
+e voltar à origem exigindo os mesmos estados. São 56 mudanças e oito
+permanências. Usar a leitura existente e o mesmo relógio.
+
+Ensaio em memória com um participante, sem reinício do processo ou
+persistência adicional. Não altera pesos ou produção. Reversão pelos
+trechos do ensaio, desta nota e do roteiro em c2af2dda.

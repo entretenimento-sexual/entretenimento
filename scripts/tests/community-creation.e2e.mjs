@@ -259,6 +259,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   // R2.6.1. Hold actor, clock and operational snapshots fixed across all subsets.
   function certifyCreditSubsets(items, events, context) {
     const scores = {};
+    const cases = [];
     for (let mask = 0; mask < 8; mask++) {
       const votes = new Map();
       for (const [bit, key] of [[1, 'photo/' + photoId], [2, 'video/' + videoId]]) {
@@ -271,6 +272,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       assert.equal(state.refresh(peer, votes, replies), score);
       assert.equal(state.refresh(peer, votes, [...replies, ...replies]), score);
       scores[mask] = score;
+      cases.push({ votes, replies, score, snapshot: state.snapshot(peer) });
     }
     assert.equal(scores[0], 0);
     assert.ok(scores[1] > 0 && scores[2] > 0);
@@ -279,7 +281,25 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(scores[5], 0.152);
     assert.equal(scores[6], 0.152);
     assert.equal(scores[7], 0.156);
-    return Object.values(scores);
+    // R2.6.2. Compare the whole contributor state, including equal-score swaps.
+    const resume = ({ summary, fixed }) =>
+      incrementalCredit({ summary, previous: fixed, uid: peer }, context);
+    let transitions = 0;
+    for (const from of cases) {
+      for (const to of cases) {
+        const restored = resume(from.snapshot);
+        assert.equal(restored.refresh(peer, to.votes, to.replies), to.score);
+        assert.deepEqual(restored.snapshot(peer), to.snapshot);
+        const restarted = resume(restored.snapshot(peer));
+        assert.equal(restarted.refresh(peer, to.votes, to.replies), to.score);
+        assert.deepEqual(restarted.snapshot(peer), to.snapshot);
+        assert.equal(restarted.refresh(peer, from.votes, from.replies), from.score);
+        assert.deepEqual(restarted.snapshot(peer), from.snapshot);
+        transitions++;
+      }
+    }
+    assert.equal(transitions, 64);
+    return { scores: Object.values(scores), transitions };
   }
 
   async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
@@ -322,7 +342,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         ? certifyCreditSubsets(items, events, context) : null;
       return { writes: changes, subsets };
     });
-    if (subsets) console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets }));
+    if (subsets) {
+      console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets: subsets.scores }));
+      console.log('[SCORING-R2.6.2] OBSERVE_ONLY', JSON.stringify({ transitions: subsets.transitions }));
+    }
     cost.writes += writes;
     const votes = new Map();
     if (photoRating != null) votes.set('photo/' + photoId, photoRating);
