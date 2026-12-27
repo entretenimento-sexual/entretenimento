@@ -1020,6 +1020,50 @@ async function run() {
       await checkMixed(label, 5, rating, credit, videoChange);
     }
     console.log('[SCORING-R2.10] OBSERVE_ONLY mixed checkpoints=5 actors=1 historical=6');
+    // R2.11. Emulator-only counterfactual: keep both totals fixed and
+    // change only the identity attached to the photo vote.
+    const originalVote = await readDocumentData(voteRef);
+    assert.equal(originalVote.rating, 5);
+    const peerBlock = peer.collection('blocks').doc(ownerUid);
+    const pair = [photoChange, { ...photoChange, actorUid: peerUid }];
+    async function checkDistinct(label, actors, credit) {
+      const delta = await update(pair);
+      assert.equal(delta.sampleCredit, credit, label);
+      const full = await observe();
+      assert.deepEqual([full.status, full.scanned, full.eligibleActors, full.credit],
+        ['observed', 2, actors, credit], label);
+      await refreshPublicProfileMediaMetrics(ownerUid);
+      const [profile, photo, video] = await Promise.all(
+        [profileRef, publicPhotoRef, videoRef].map(ref => readDocumentData(ref))
+      );
+      assert.deepEqual([photo.ratingsCount, photo.ratingTotal, video.ratingsCount,
+        video.ratingTotal, profile.engagementScore], [1, 5, 1, 5, 6], label);
+    }
+    try {
+      const account = await readDocumentData(visitorUserRef);
+      const split = db.batch();
+      split.set(peer, {
+        accountStatus: 'active', profileCompleted: true, acceptedTerms: account.acceptedTerms,
+      });
+      split.delete(voteRef);
+      split.set(peerVote, { ...originalVote, uid: peerUid });
+      await split.commit();
+      await checkDistinct('distinct voters', 2, 0.28);
+      await checkDistinct('repeat pair', 2, 0.28);
+      await peerBlock.set({ isBlocked: true });
+      await checkDistinct('blocked photo voter', 1, 0.14);
+      await peerBlock.delete();
+      await checkDistinct('eligible again', 2, 0.28);
+    } finally {
+      const restore = db.batch();
+      restore.delete(peerBlock);
+      restore.delete(peerVote);
+      restore.set(voteRef, originalVote);
+      restore.delete(peer);
+      await restore.commit();
+    }
+    await checkDistinct('same voter restored', 1, 0.153);
+    console.log('[SCORING-R2.11] OBSERVE_ONLY checkpoints=5 actors=2,2,1,2,1 historical=6');
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });

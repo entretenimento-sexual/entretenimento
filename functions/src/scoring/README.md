@@ -4044,3 +4044,26 @@ duplicaria a contribuição do participante. O histórico sobe de 2 para 6
 pelo inventário. A autoria continua em OBSERVE_ONLY. Aceite pelo marcador
 SCORING-R2.10 e Media E2E aprovado. Reverter o bloco entre videoChange e
 a injeção de voto legado para 2ccb4146 e remover esta seção.
+
+### R2.11 — Mesmas notas, participantes distintos
+
+Base be44b884 aprovada nos quatro workflows. Media E2E 52125261899
+confirmou os cinco controles da R2.10. Em photo-social.e2e.mjs, o
+emulador troca atomicamente o avaliador da foto mantendo uma nota 5
+por mídia. A nota do vídeo continua com o visitante original. Esta
+escrita administrativa isola a identidade no ensaio e não testa a API
+de votação de um segundo cliente nem prova que contas são independentes.
+
+| Estado esperado | Avaliadores elegíveis | Crédito |
+| --- | ---: | ---: |
+| Uma conta por mídia | 2 | 0,280 |
+| Reprocessamento do par | 2 | 0,280 |
+| Avaliador da foto bloqueia o autor | 1 | 0,140 |
+| Desbloqueio | 2 | 0,280 |
+| Conta original nas duas mídias | 1 | 0,153 |
+
+Comparar reconciliação incremental e leitura completa de dois votos.
+O histórico permanece em 6 e os totais das mídias ficam constantes.
+Restaurar a nota original e excluir a conta auxiliar antes do caso legado.
+Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.11 e Media E2E
+aprovado. Para reverter, retirar o bloco R2.11 e esta seção.
