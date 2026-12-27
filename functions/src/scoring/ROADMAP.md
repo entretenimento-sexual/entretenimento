@@ -248,9 +248,9 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6.7 — Revalidação após desbloqueio certificada em 5f579f3c.
 - [x] R2.6.8 — [Auditoria do crédito de autoria](README.md#r268).
   Aceite experimental em OBSERVE_ONLY. R2 segue aberta.
-- [ ] R2.7 — Extrair a composição incremental de autoria para uma política
-  pura do backend. Comparar com a referência de teste e a fórmula histórica
-  em paralelo, sem somar créditos ao score publicado.
+- [ ] R2.7 — Certificar a política incremental extraída em OBSERVE_ONLY.
+  Exigir paridade com a referência, controle histórico de seis pontos
+  e nenhuma composição com o score publicado.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 

@@ -241,8 +241,12 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const contributor = summary.collection('fixed').doc(peer);
   const { buildAuthorRatingPlan, resolveAuthorRatingItems, authorRatingOwnerEligible } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
-  const { bestCurrentCredit, incrementalCredit } =
+  const { bestCurrentCredit } =
     await import('../../functions/lib/scoring/profile/author-evidence.test.js');
+  const { incrementalCredit } =
+    await import('../../functions/lib/scoring/profile/author-credit.policy.js');
+  const { calculatePublicProfileEngagementScore } =
+    await import('../../functions/lib/scoring/profile/profile-engagement-score.js');
   const refs = new Map([...directRefs, profile, summary, contributor].map(ref => [ref.path, ref]));
   const plan = buildAuthorRatingPlan(db, owner, peer, new Set(['photo/' + photoId, 'video/' + videoId]), refs);
   assert.equal(refs.size, 21);
@@ -260,6 +264,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   function certifyCreditSubsets(items, events, context) {
     const scores = {};
     const cases = [];
+    // R2.7: same inventory, no views or reactions. Ratings are separate evidence.
+    const inventory = Object.freeze({ mediaCount: 2, photosCount: 1, videosCount: 1,
+      viewsCount: 0, uniqueViewersCount: 0, reactionsCount: 0 });
     for (let mask = 0; mask < 8; mask++) {
       const votes = new Map();
       for (const [bit, key] of [[1, 'photo/' + photoId], [2, 'video/' + videoId]]) {
@@ -271,6 +278,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       const state = incrementalCredit(undefined, context);
       assert.equal(state.refresh(peer, votes, replies), score);
       assert.equal(state.refresh(peer, votes, [...replies, ...replies]), score);
+      assert.equal(calculatePublicProfileEngagementScore(inventory), 6);
       scores[mask] = score;
       cases.push({ votes, replies, score, snapshot: state.snapshot(peer) });
     }
@@ -462,6 +470,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     });
     if (subsets) {
       await certifyPersistedPair(pair);
+      console.log('[SCORING-R2.7] OBSERVE_ONLY historical=6 subsets=8 transitions=64');
       console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets: subsets.scores }));
       console.log('[SCORING-R2.6.3] OBSERVE_ONLY', JSON.stringify({ isolation: subsets.isolation }));
       console.log('[SCORING-R2.6.2] OBSERVE_ONLY', JSON.stringify({ transitions: subsets.transitions }));

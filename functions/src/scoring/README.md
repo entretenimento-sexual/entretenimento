@@ -3912,3 +3912,27 @@ de 0,2 observada isoladamente não é uma parcela a somar ao total de 0,156.
 
 Reversão documental pelos trechos desta revisão no README e no ROADMAP
 em 5f579f3c. Nenhuma migração necessária.
+
+### SCORING-R2.7 — Política incremental de autoria
+
+Os três workflows de 1fa34509 passaram. O cálculo incremental, os tipos
+de estado, a identificação dos participantes e a alocação de mídia passam
+a residir em [author-credit.policy.ts](profile/author-credit.policy.ts).
+Fornecer explicitamente autor, instante e evidências autorizadas. O módulo
+não lê Firestore, não importa testes e não publica crédito.
+
+O adaptador de testes conserva os valores padrão para chamadas anteriores.
+A busca exaustiva bestCurrentCredit continua no teste. Ela usa as mesmas
+regras de elegibilidade e alocação, mas compara o agrupamento incremental
+com uma busca independente. O ensaio de comunidade importa a política
+diretamente e exige paridade nas oito combinações, 64 transições e
+16 casos de isolamento. No controle histórico, uma foto e um vídeo sem
+visualizações ou reações mantêm seis pontos em todas as combinações.
+Esse controle fixo não mede sobreposição de sinais em perfis reais.
+
+Validação local com dados sintéticos e tipos removidos, sem emulador.
+Aceite integrado depende do marcador SCORING-R2.7 no Quality Gate.
+Manter OBSERVE_ONLY. Antes de propor composição, mapear sinais comuns
+entre contagens históricas e autoria, inclusive reações e comentários.
+Reversão pelos trechos do módulo, adaptador, ensaio e documentos em
+1fa34509. Nenhuma migração, alteração de pesos ou implantação.
