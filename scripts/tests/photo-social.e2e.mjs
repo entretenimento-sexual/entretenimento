@@ -1177,6 +1177,47 @@ async function run() {
       }
     }
     console.log('[SCORING-R2.14] OBSERVE_ONLY photo+video checkpoints=5 actors=1 historical=6');
+    // R2.15. Recheck the existing contributor without replaying either vote.
+    // One remaining block must keep both domains at zero.
+    const mixedVoteRefs = [voteRef, videoRef.collection('ratings').doc(visitorUid)];
+    const readMixedVotes = () => Promise.all(mixedVoteRefs.map(ref => readDocumentData(ref)));
+    const savedVotes = await readMixedVotes();
+    assert.deepEqual(savedVotes.map(vote => vote.rating), [5, 5]);
+    async function checkMixedBlock(label, eligible) {
+      const credit = eligible ? 0.153 : 0;
+      const units = eligible ? 0.5 : 0;
+      const delta = await rotate();
+      assert.equal(delta.sampleCredit, credit, label);
+      const [full, contributor, totals, votes, profile] = await Promise.all([
+        observe(), readDocumentData(shadow.collection('contributors').doc(visitorUid)),
+        readDocumentData(shadow), readMixedVotes(), readDocumentData(profileRef),
+      ]);
+      assert.deepEqual(full, {
+        status: 'observed', scanned: 2, unversioned: 0, eligibleActors: Number(eligible), credit,
+      }, label);
+      assert.deepEqual(votes, savedVotes, label);
+      assert.deepEqual([...contributor.keys].sort(), ['photo/' + photoId, 'video/' + videoId], label);
+      for (const row of [contributor, totals]) {
+        assert.ok(Math.abs(row.photos - units) < 1e-9, label + ' photo units');
+        assert.ok(Math.abs(row.videos - units) < 1e-9, label + ' video units');
+      }
+      assert.equal(profile.engagementScore, 6, label);
+    }
+    try {
+      await block.set({ isBlocked: true });
+      await checkMixedBlock('owner blocks voter', false);
+      await reverse.set({ isBlocked: true });
+      await checkMixedBlock('mutual block', false);
+      await block.delete();
+      await checkMixedBlock('voter still blocks owner', false);
+      await reverse.update({ isBlocked: false });
+      await checkMixedBlock('last block inactive', true);
+      await reverse.delete();
+      await checkMixedBlock('inactive block deleted', true);
+    } finally {
+      await Promise.all([block.delete(), reverse.delete()]);
+    }
+    console.log('[SCORING-R2.15] OBSERVE_ONLY bilateral checkpoints=5 actors=0,0,0,1,1 historical=6');
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });

@@ -4155,3 +4155,28 @@ cotas, visibilidade ou distribuição comercial. Registrar somente contagens
 e o histórico sintético. Aceite pelo marcador SCORING-R2.14, Media E2E e
 Quality Gate aprovados. Para reverter, retirar o bloco R2.14 anterior ao
 voto legado e esta seção, preservando a R2.13.1.
+
+### R2.15 — Bloqueio bilateral e crédito de foto e vídeo
+
+Os quatro workflows de 4b4c287e passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52147657461)
+confirmou os cinco pares da R2.14. Reutilizar as duas notas 5 da mesma
+conta sem reenviar votos ou mudanças de mídia. No emulador, alterar os
+documentos de bloqueio e solicitar uma rotação do único contribuinte.
+Conferir o resultado incremental antes da leitura completa.
+
+| Estado após a escrita | Atores elegíveis | Unidades por mídia | Crédito |
+| --- | ---: | ---: | ---: |
+| Autor bloqueia avaliador | 0 | 0 | 0 |
+| Bloqueio mútuo | 0 | 0 | 0 |
+| Apenas o avaliador mantém o bloqueio | 0 | 0 | 0 |
+| Último bloqueio desativado | 1 | 0,5 | 0,153 |
+| Registro inativo excluído | 1 | 0,5 | 0,153 |
+
+Uma direção ativa exclui as duas contribuições. Preservar os documentos
+de voto e as referências privadas para revalidação. Conferir dois votos
+versionados, unidades individuais e totais com tolerância de 1e-9 e
+histórico 6. Registrar apenas contagens e histórico sintético. A rotação
+explícita verifica a próxima reconciliação, sem garantir latência de
+propagação em produção. Manter OBSERVE_ONLY e a política comercial vigente.
+Aceite pelo marcador SCORING-R2.15, Media E2E e Quality Gate aprovados.
+Para reverter, remover o bloco R2.15 antes do voto legado e esta seção.
