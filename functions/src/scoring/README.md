@@ -4180,3 +4180,30 @@ explícita verifica a próxima reconciliação, sem garantir latência de
 propagação em produção. Manter OBSERVE_ONLY e a política comercial vigente.
 Aceite pelo marcador SCORING-R2.15, Media E2E e Quality Gate aprovados.
 Para reverter, remover o bloco R2.15 antes do voto legado e esta seção.
+
+### R2.16 — Revogação seletiva de crédito por mídia
+
+Os quatro workflows de 69c8d4e0 passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52153201562)
+confirmou os cinco estados de bloqueio da R2.15. Copiar a foto, o vídeo,
+as publicações, as duas notas 5 e as contas sintéticas para um projeto
+descartável no emulador. Isolar a limpeza automática para testar o período
+em que ainda há um voto armazenado sob uma projeção ausente.
+
+| Estado | Unidades de foto | Unidades de vídeo | Crédito |
+| --- | ---: | ---: | ---: |
+| Ambas elegíveis | 0,5 | 0,5 | 0,153 |
+| Só a foto elegível | 1 | 0 | 0,140 |
+| Só o vídeo elegível | 0 | 1 | 0,140 |
+
+Conferir o estado inicial e seis transições para cada mídia. Despublicar
+e republicar na origem, marcar a projeção como pendente e aprovar, excluir
+a projeção e recriar a mesma versão. A rotação deve excluir o crédito
+mesmo com o voto residual e retirar a chave ausente. Na recriação, enviar
+a referência da mídia restaurada. A redistribuição considera um único
+avaliador. Verificar as unidades do participante e do agregado, os dois
+votos armazenados e a paridade entre reconciliação e leitura completa.
+Os 13 controles não medem latência de gatilhos nem validam a troca de
+versão do arquivo. Manter OBSERVE_ONLY, sem mudar pesos ou exposição.
+Registrar apenas contagens. Aceite pelo marcador SCORING-R2.16, Media E2E
+e Quality Gate aprovados. Para reverter, retirar a função de teste
+certifySelectiveRatingRevocation, sua chamada e esta seção.

@@ -236,6 +236,78 @@ function createClientApp(name) {
 }
 
 
+// R2.16. Keep votes intact in a disposable project without cleanup triggers.
+// Test each side of the publication/projection boundary independently.
+async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitorUid, changes) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  const { reconcileAuthorRatings, readAuthorRatingObservation } =
+    await import('../../functions/lib/media/application/author-rating-observation.service.js');
+  const app = initializeAdminApp({
+    credential: applicationDefault(), projectId: 'demo-selective-' + runId.slice(0, 8),
+  }, 'selective-ratings-' + runId);
+  try {
+    const store = getFirestore(app);
+    const owner = store.doc('users/' + ownerUid);
+    const profile = store.doc('public_profiles/' + ownerUid);
+    const root = owner.collection('author_rating_observations').doc('v1');
+    const actor = root.collection('contributors').doc(visitorUid);
+    const assets = changes.map(({ kind, itemId }) => {
+      const media = profile.collection('public_' + kind + 's').doc(itemId);
+      const publication = owner.collection(kind + '_publications').doc(itemId);
+      return { kind, media, publication, vote: media.collection('ratings').doc(visitorUid) };
+    });
+    const refs = [owner, profile, store.doc('users/' + visitorUid),
+      ...assets.flatMap(asset => [asset.media, asset.publication, asset.vote])];
+    const snapshots = await source.getAll(...refs.map(ref => source.doc(ref.path)));
+    const seed = store.batch();
+    for (const snapshot of snapshots) {
+      assert.ok(snapshot.exists);
+      seed.create(store.doc(snapshot.ref.path), snapshot.data());
+    }
+    await seed.commit();
+    let checkpoints = 0;
+    async function check(label, excluded, event) {
+      const credit = excluded ? 0.14 : 0.153;
+      const units = excluded === 'photo' ? [0, 1] : excluded === 'video' ? [1, 0] : [0.5, 0.5];
+      const delta = await reconcileAuthorRatings(store, ownerUid, event);
+      assert.equal(delta.sampleCredit, credit, label);
+      const full = await readAuthorRatingObservation(store, ownerUid);
+      assert.deepEqual(full, {
+        status: 'observed', scanned: excluded ? 1 : 2, unversioned: 0, eligibleActors: 1, credit,
+      }, label);
+      const [total, contributor, ...votes] = await store.getAll(root, actor, ...assets.map(a => a.vote));
+      for (const row of [total, contributor]) {
+        assert.deepEqual([row.get('photos'), row.get('videos')], units, label);
+      }
+      assert.deepEqual(votes.map(vote => vote.get('rating')), [5, 5], label);
+      checkpoints++;
+    }
+    await check('both eligible', null, changes);
+    for (const { kind, media, publication } of assets) {
+      await publication.update({ isPublished: false });
+      await check(kind + ' unpublished', kind);
+      await publication.update({ isPublished: true });
+      await check(kind + ' republished');
+      await media.update({ moderationStatus: 'PENDING' });
+      await check(kind + ' pending moderation', kind);
+      await media.update({ moderationStatus: 'APPROVED' });
+      await check(kind + ' approved');
+      const original = (await media.get()).data();
+      await media.delete();
+      await check(kind + ' removed with residual vote', kind);
+      assert.deepEqual((await actor.get()).get('keys'),
+        changes.filter(c => c.kind !== kind).map(c => c.kind + '/' + c.itemId));
+      // Removal prunes the key. Supply the real reference on recreation.
+      await media.create(original);
+      await check(kind + ' recreated', null, changes.find(c => c.kind === kind));
+    }
+    assert.equal(checkpoints, 13);
+    console.log('[SCORING-R2.16] OBSERVE_ONLY selective checkpoints=' + checkpoints + ' actors=1');
+  } finally {
+    await deleteAdminApp(app);
+  }
+}
+
 // Keep sweep fixtures isolated from all concurrent product scenarios.
 async function certifyRatingMaintenance(source, ownerUid, visitorUid, photoId, runId) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
@@ -1218,6 +1290,7 @@ async function run() {
       await Promise.all([block.delete(), reverse.delete()]);
     }
     console.log('[SCORING-R2.15] OBSERVE_ONLY bilateral checkpoints=5 actors=0,0,0,1,1 historical=6');
+    await certifySelectiveRatingRevocation(db, runId, ownerUid, visitorUid, [photoChange, videoChange]);
     await videoRef.collection('ratings').doc(visitorUid).set({
       uid: visitorUid, rating: 5, createdAt: assetVersion,
     });
