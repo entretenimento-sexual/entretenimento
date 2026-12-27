@@ -245,7 +245,12 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6.4 — Concorrência e isolamento certificados no emulador em 312135e7.
 - [x] R2.6.5 — Isolamento sob desbloqueio parcial certificado em 76ac2094.
 - [x] R2.6.6 — Bloqueio bilateral automático certificado em 1b77ce7e.
-- [ ] R2.6.7 — Revalidar foto, vídeo e comunidade após desbloqueio completo.
+- [x] R2.6.7 — Revalidação após desbloqueio certificada em 5f579f3c.
+- [x] R2.6.8 — [Auditoria do crédito de autoria](README.md#r268).
+  Aceite experimental em OBSERVE_ONLY. R2 segue aberta.
+- [ ] R2.7 — Extrair a composição incremental de autoria para uma política
+  pura do backend. Comparar com a referência de teste e a fórmula histórica
+  em paralelo, sem somar créditos ao score publicado.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -304,7 +309,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.6.7, revalidação das fontes após desbloqueio. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.7, política de autoria no backend em modo de observação. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

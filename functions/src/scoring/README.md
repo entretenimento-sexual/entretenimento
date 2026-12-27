@@ -3861,3 +3861,54 @@ Em cada etapa conferir o cálculo de referência, a observação do autor e
 a entrega automática da revisão no emulador. Valores específicos do ensaio,
 sem alteração de pesos ou publicação no perfil. Para reverter, restaurar
 os trechos do ensaio, desta nota e do roteiro em 1b77ce7e.
+
+<a id="r268"></a>
+### SCORING-R2.6.8 — Auditoria de encerramento do crédito de autoria
+
+**Decisão.** Encerrar a validação experimental da R2.6. Manter R2 aberta
+até demonstrar convergência entre backend e telas. A ativação pública
+continua pendente. Esta revisão altera somente documentação.
+
+**Evidência.** Os quatro workflows de [5f579f3c](https://github.com/entretenimento-sexual/entretenimento/commit/5f579f3ccb75785d2159bd442e0f0b1b5cdbc70d)
+passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52091315958/job/161070557375)
+registrou os oito cenários abaixo. Marcadores repetidos foram considerados
+uma única vez. Valores de crédito pertencem ao ensaio.
+
+| Cenário | Resultado observado |
+| --- | --- |
+| R2.6 | Dez etapas, crescimento um, zero incremento extra e zero cópias nos caminhos de mídia verificados |
+| R2.6.1 | Oito combinações, de zero a 0,156 |
+| R2.6.2 | 64 transições com repetição e reversão |
+| R2.6.3 | 16 casos de isolamento com segundo avaliador simulado |
+| R2.6.4 | Dois participantes, zero regravações na repetição e duas restaurações |
+| R2.6.5 | Dois desbloqueios parciais sem crédito prematuro |
+| R2.6.6 | Processamento automático manteve zero durante bloqueio |
+| R2.6.7 | Vídeo 0,14, mídias 0,153, conjunto 0,156 após revalidação |
+
+**Fronteira da integração.** O [ensaio](../../../scripts/tests/community-creation.e2e.mjs)
+usa o [serviço de observação](../media/application/author-rating-observation.service.ts)
+para resolver avaliações elegíveis. O resumo testado fica em
+scoring_emulator_tests. A composição incremental e a referência integral
+ainda vêm de [author-evidence.test.ts](profile/author-evidence.test.ts).
+A função calculatePublicProfileEngagementScore em
+[profile-engagement-score.ts](profile/profile-engagement-score.ts)
+recebe contagens de mídia, visualizações, visitantes únicos e reações.
+Ela não recebe diretamente o crédito combinado. A contribuição comunitária
+de 0,2 observada isoladamente não é uma parcela a somar ao total de 0,156.
+
+**Próxima entrega R2.7**
+
+1. Mover a rotina incremental e seus tipos compartilhados para uma política
+   pura sem dependência de arquivos de teste. Preservar nomes e manter
+   bestCurrentCredit como referência independente nos testes.
+2. Usar os mesmos dados e relógio para verificar paridade do incremental
+   com a referência nas oito combinações, 64 transições e revogações.
+   Verificar que a fórmula histórica permanece inalterada. As duas fórmulas
+   medem grandezas diferentes e não precisam produzir o mesmo número.
+3. Antes de combinar sinais, mapear sobreposições com reações, curtidas e
+   comentários de mídias independentes. Demonstrar retirada e recuperação
+   de crédito nas telas e no backend, sem expor os participantes.
+   Não autorizar escrita no perfil, novos pesos ou deploy por este aceite.
+
+Reversão documental pelos trechos desta revisão no README e no ROADMAP
+em 5f579f3c. Nenhuma migração necessária.
