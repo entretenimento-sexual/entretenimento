@@ -278,8 +278,9 @@ async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
     }
   }
   assert.equal(samples, 26);
-  const { compareAuthorRatingDecay } = await import('./author-rating-decay.shadow.mjs');
+  const { compareAuthorRatingDecay, verifyStoredShares } = await import('./author-rating-decay.shadow.mjs');
   compareAuthorRatingDecay(limit);
+  await verifyStoredShares(store, limit);
   console.log('[SCORING-R2.18] OBSERVE_ONLY samples=' + samples +
     ' solo=0.140->0 paired=0.153->0.140 rebound=0.116->0.140 simultaneous=0.153->0');
 }

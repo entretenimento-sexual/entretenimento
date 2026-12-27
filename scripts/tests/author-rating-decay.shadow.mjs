@@ -308,3 +308,65 @@ function verifyCurrentStateAmbiguity(limit) {
   }
   console.log('[SCORING-R2.22] OBSERVE_ONLY histories=4 current-only=ambiguous');
 }
+
+// R2.23. One synthetic contributor in a disposable emulator project.
+// The independent count detects truncation, not arbitrary edits to units.
+export async function verifyStoredShares(store, limit) {
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, '127.0.0.1:18080');
+  assert.match(store.projectId, /^demo-selective-[a-f0-9]{8}$/);
+  const head = store.doc('scoring_emulator_tests/decay');
+  const row = head.collection('allocations').doc('actor');
+  const save = (tx, generation, allocation) => {
+    tx.set(head, { generation, count: allocation.shares.length });
+    if (allocation.shares.length) tx.set(row, { generation, ...allocation });
+    else tx.delete(row);
+  };
+  const recover = (eligible, now, expected) => store.runTransaction(async tx => {
+    const marker = (await tx.get(head)).data();
+    const snapshot = (await tx.get(row)).data();
+    if (!snapshot || marker?.generation !== expected || snapshot.generation !== expected ||
+        !Array.isArray(snapshot.shares) || marker.count !== snapshot.shares.length) return null;
+    const active = recoverShares(snapshot, eligible, now, limit);
+    if (!active) return null;
+    if (active.shares.length !== marker.count) save(tx, expected + 1, active);
+    return projectRatingDecay(new Map([['actor', active]]),
+      new Map([['actor', new Set(eligible.keys())]]), now, 'smoothstep').credit;
+  });
+  try {
+    for (const [old, current] of [['photo/a', 'video/b'], ['video/b', 'photo/a']]) {
+      const votes = new Map([[old, { rating: 4, createdAt: 0, revision: 1 }],
+        [current, { rating: 5, createdAt: 15 * day, revision: 2 }]]);
+      const initial = snapshotShares(votes, 15 * day, limit);
+      const start = old === 'photo/a' ? 1 : 4;
+      await store.runTransaction(async tx => save(tx, start, initial));
+      const saved = (await row.get()).data();
+      assert.deepEqual(saved, { generation: start, ...initial });
+      for (const share of saved.shares) {
+        assert.deepEqual(Object.keys(share).sort(), ['createdAt', 'key', 'revision', 'units']);
+      }
+      await row.update({ shares: initial.shares.slice(1) });
+      assert.equal(await recover(votes, 16 * day, start), null);
+      await row.set(saved);
+      votes.delete(old);
+      await recover(votes, 20 * day, start);
+      const retained = (await row.get()).data();
+      assert.deepEqual(retained, { ...saved, generation: start + 1,
+        shares: initial.shares.filter(s => s.key === current) });
+      assert.equal(await recover(votes, limit, start), null);
+      assert.equal(await recover(votes, limit, start + 1), 0.04);
+      assert.deepEqual((await row.get()).data(), retained);
+      await row.delete();
+      assert.equal(await recover(votes, limit, start + 1), null);
+      // Fault injection only. Restore the known fixture, never infer lost units.
+      await row.set(retained);
+      assert.equal(await recover(votes, limit + 15 * day, start + 1), 0);
+      assert.equal((await row.get()).exists, false);
+      await row.set(retained);
+      assert.equal(await recover(votes, limit + 15 * day, start + 2), null);
+      await row.delete();
+    }
+  } finally {
+    await store.recursiveDelete(head);
+  }
+  console.log('[SCORING-R2.23] OBSERVE_ONLY stored orders=2 retained=0.040 expired=0');
+}

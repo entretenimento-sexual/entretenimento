@@ -4416,3 +4416,30 @@ persistir, testar no emulador uma versão por participante e parcelas mínimas
 dos votos vigentes, com invalidação por revogação e perda de estado.
 Aceite pelo marcador SCORING-R2.22 e Media E2E aprovado. Para reverter,
 remover verifyCurrentStateAmbiguity, sua chamada e esta seção.
+
+### R2.23 — Parcelas mínimas no emulador
+
+Base aa4770f5 aprovada nos quatro workflows. Media E2E 52183874809
+confirmou os quatro históricos da R2.22. Em photo-social.e2e.mjs,
+verifyStoredShares usa exclusivamente o projeto descartável demo-selective
+no Firestore local. Sem alterações em coleções de usuários, regras ou ranking.
+
+Em scoring_emulator_tests/decay guardar geração e quantidade. Na subcoleção
+allocations, um participante sintético guarda geração, instante de alocação,
+janela e parcelas com chave, criação, revisão e unidades. Sem nota bruta.
+Ler os dois documentos na transação. Ao retirar uma parcela, substituir
+a lista e avançar a geração atomicamente. Excluir o documento de parcelas
+quando a última expirar. Limpar a árvore ao encerrar o teste.
+
+Nas duas ordens de foto e vídeo, revogar no dia 20 a primeira contribuição,
+preservar 0,040 no dia 30 e verificar expiração no dia 45. Documento
+ausente, lista truncada ou geração atrasada tornam a projeção indisponível.
+Zero só é esperado neste cenário após observar a expiração válida.
+A restauração após perda usa cópia conhecida do ensaio. A contagem não
+detecta troca de unidades mantendo o tamanho. Elegibilidade e geração
+esperada ainda são fornecidas pelo teste. Antes de uso real, validar
+atualizações concorrentes e a versão da fonte de elegibilidade.
+
+Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.23 e Media E2E
+aprovado. Para reverter, retirar verifyStoredShares, sua importação,
+a chamada no ensaio de foto e esta seção.
