@@ -236,6 +236,68 @@ function createClientApp(name) {
 }
 
 
+// R2.19. Compare the same synthetic inputs for each curve. No wall clock.
+async function compareAuthorRatingDecay(limit) {
+  const { allocateRatingShares, projectRatingDecay, RATING_DECAY_CURVES } =
+    await import('../../functions/lib/scoring/profile/author-rating-decay.shadow.js');
+  const { SIGNAL_DAY_MS: day } = await import('../../functions/lib/scoring/signal-relevance.shadow.js');
+  const vote = (rating, createdAt) => ({ rating, createdAt });
+  const allocate = (rows, at) => allocateRatingShares(new Map(rows), at, limit);
+  const solo = allocate([['photo/a', vote(5, 0)]], 0);
+  const pair = allocate([['photo/a', vote(4, 0)], ['video/b', vote(5, day)]], day);
+  const inverse = allocate([['video/b', vote(4, 0)], ['photo/a', vote(5, day)]], day);
+  const many = allocate(Array.from({ length: 100 }, (_, i) => ['photo/' + i, vote(5, 0)]), 0);
+  const all = new Set(['photo/a', 'video/b']);
+  assert.throws(() => allocate([['photo/a', vote(5, day)]], 0));
+  assert.equal(allocate([['photo/a', vote(5, 0)]], limit).shares.length, 0);
+  assert.deepEqual(RATING_DECAY_CURVES, ['linear', 'smoothstep', 'exponential']);
+  for (const curve of RATING_DECAY_CURVES) {
+    const read = (row, now, keys = all) => projectRatingDecay(
+      new Map([['actor', row]]), new Map([['actor', keys]]), now, curve);
+    const series = [0, 7, 15, 29, 30].map(days => read(solo, days * day).credit);
+    assert.deepEqual(series, {
+      linear: [0.14, 0.112, 0.076, 0.006, 0],
+      smoothstep: [0.14, 0.124, 0.076, 0.001, 0],
+      exponential: [0.14, 0.109, 0.072, 0.005, 0],
+    }[curve]);
+    assert.ok(series[0] > series[1] && series[1] > series[2] && series[2] > series[3]);
+    assert.equal(read(many, 0, new Set(many.shares.map(s => s.key))).credit, 0.14);
+    assert.equal(read(pair, day, new Set()).credit, 0);
+    const restricted = read(pair, day, new Set(['video/b']));
+    assert.equal(restricted.photos, 0);
+    assert.equal(restricted.videos, read(pair, day).videos);
+    assert.equal(read(allocate([['photo/a', vote(5, limit)]], limit), limit).credit, 0.14);
+    assert.equal(projectRatingDecay(new Map([['actor', pair]]), new Map(), day, curve).credit, 0);
+    for (const row of [solo, pair, inverse, many]) {
+      const keys = new Set(row.shares.map(s => s.key));
+      let previous = read(row, row.at, keys);
+      assert.ok(previous.photos + previous.videos <= 1 + 1e-12);
+      for (let hour = 1; hour <= 31 * 24; hour++) {
+        const now = row.at + hour * day / 24;
+        const next = read(row, now, keys);
+        assert.ok(next.photos <= previous.photos && next.videos <= previous.videos);
+        assert.ok(next.credit <= previous.credit, curve + ' passive gain');
+        previous = next;
+      }
+      assert.equal(previous.credit, 0);
+    }
+    for (const row of [pair, inverse]) {
+      const before = read(row, limit - 1);
+      const after = read(row, limit);
+      assert.equal(after.credit, before.credit);
+      assert.ok(Math.abs(before.photos - after.photos) + Math.abs(before.videos - after.videos) < 1e-8);
+    }
+    const renewed = allocate([['video/b', vote(5, limit)]], limit);
+    const recovery = projectRatingDecay(new Map([['actor', pair], ['new', renewed]]),
+      new Map([['actor', all], ['new', all]]), limit, curve);
+    assert.ok(recovery.credit > read(pair, limit).credit);
+    assert.equal(recovery.photos, 0);
+    console.log('[SCORING-R2.19] OBSERVE_ONLY', JSON.stringify({
+      curve, series, boundary: read(pair, limit).credit, recovery: recovery.credit,
+    }));
+  }
+}
+
 // R2.18. Use an explicit clock and copies of the isolated votes. Never
 // change persisted ratings or advance the emulator's global clock.
 async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
@@ -278,6 +340,7 @@ async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
     }
   }
   assert.equal(samples, 26);
+  await compareAuthorRatingDecay(limit);
   console.log('[SCORING-R2.18] OBSERVE_ONLY samples=' + samples +
     ' solo=0.140->0 paired=0.153->0.140 rebound=0.116->0.140 simultaneous=0.153->0');
 }

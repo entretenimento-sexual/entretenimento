@@ -4266,3 +4266,52 @@ novos votos e o limite por avaliador. Preservar as exclusões imediatas por
 bloqueio ou perda de elegibilidade. Registrar somente totais sintéticos.
 Aceite pelo marcador SCORING-R2.18, Media E2E e Quality Gate aprovados.
 Para reverter, remover auditAuthorRatingAge, sua chamada e esta seção.
+
+### R2.19 — Comparação de curvas de envelhecimento
+
+Base d91ca2ff com [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52166039132)
+e [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52166039174)
+aprovados. Experimento isolado em author-rating-decay.shadow.ts. Sem
+persistência, chamadas de produção, leitura de impulsionamentos ou
+alteração da classificação. A R2.18 continua medindo a política vigente.
+
+Para cada avaliador, calcular authorRatingUnits na entrada da interação.
+Dividir as unidades de cada domínio proporcionalmente ao apoio de cada
+nota isolada. Manter essas parcelas durante o envelhecimento. Remover
+uma contribuição vencida sem redistribuí-la. Recalcular a média apenas
+porque o tempo passou provocaria o ganho de 0,024 da R2.18. Aplicar a
+curva desde createdAt e usar authorRatingPoints uma vez após a soma.
+O chamador deve fornecer votos elegíveis da versão correta e revalidar
+a elegibilidade a cada leitura. Ausência de autorização exclui a parcela
+imediatamente. Uma nova versão exige descartar a alocação anterior.
+
+Usar a janela AUTHOR_RATING_WINDOW_MS da observação. Para x igual à
+fração da janela decorrida, limitar a zero no vencimento. Comparar
+1 − x, a cúbica (1 − x)²(1 + 2x) e a exponencial (E(t) − E(T))/(1 − E(T)).
+E usa remainingSignal e HALF_LIFE_DAYS.rating (90 dias) e T vale 30 dias.
+A normalização força zero no limite. Os números abaixo já incluem o
+arredondamento final de uma nota 5 isolada.
+
+| Curva | Dia 0 | Dia 7 | Dia 15 | Dia 29 | Dia 30 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Atual | 0,140 | 0,140 | 0,140 | 0,140 | 0 |
+| Linear | 0,140 | 0,112 | 0,076 | 0,006 | 0 |
+| Cúbica | 0,140 | 0,124 | 0,076 | 0,001 | 0 |
+| Exponencial ajustada | 0,140 | 0,109 | 0,072 | 0,005 | 0 |
+
+A cúbica é candidata para o próximo ensaio pela inclinação nula nas
+extremidades. Preserva mais crédito inicial e concentra a queda no meio.
+O arredondamento pode zerar a exibição numérica antes do vencimento.
+A divisão fixa evita ganhos passivos, mas pode reduzir a parcela do voto
+que continua válido. Verificar se uma reconstrução após expiração mantém
+a mesma distribuição antes de considerar adoção. Não persistir votos
+vencidos para esse fim.
+
+Em photo-social.e2e.mjs, comparar 31 dias de hora em hora em quatro
+cenários por curva (8.928 intervalos). Incluir a inversão foto/vídeo,
+100 avaliações de uma conta, a borda de 1 ms, ausência de elegibilidade,
+exclusão seletiva e recuperação com novo voto. O ensaio usa dados
+sintéticos, sem medir retenção ou efeitos comerciais. Aceite pelos três
+marcadores SCORING-R2.19, Media E2E e Quality Gate. Para reverter, retirar
+o módulo, sua linha em AUTHORITIES, compareAuthorRatingDecay e a chamada
+na R2.18, além desta seção.
