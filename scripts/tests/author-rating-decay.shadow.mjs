@@ -71,6 +71,7 @@ function projectRatingDecay(allocations, eligible, now, curve) {
 export function compareAuthorRatingDecay(limit) {
   verifyCubicRecovery(limit);
   verifyAllocationRepair(limit);
+  verifyCurrentStateAmbiguity(limit);
   const vote = (rating, createdAt) => ({ rating, createdAt });
   const allocate = (rows, at) => allocateRatingShares(new Map(rows), at, limit);
   const solo = allocate([['photo/a', vote(5, 0)]], 0);
@@ -276,4 +277,34 @@ function verifyAllocationRepair(limit) {
   }
   assert.equal(repairs, 8);
   console.log('[SCORING-R2.21] OBSERVE_ONLY repairs=' + repairs + ' restored=0.040');
+}
+
+// R2.22. Model the contributor fields after repairAuthorRatings rebuilds
+// from current votes. No historical vote is retained by this test.
+function verifyCurrentStateAmbiguity(limit) {
+  const at = 15 * day;
+  for (const [oldKey, key] of [['photo/a', 'video/b'], ['video/b', 'photo/a']]) {
+    const recent = { rating: 5, createdAt: at, revision: 2 };
+    const solo = new Map([[key, recent]]);
+    const pair = new Map([[oldKey, { rating: 4, createdAt: 0, revision: 1 }], [key, recent]]);
+    function replay(history) {
+      const allocation = snapshotShares(history, at, limit);
+      const current = new Map(history);
+      current.delete(oldKey);
+      const ratings = new Map([...current].map(([id, vote]) => [id, vote.rating]));
+      const units = authorRatingUnits(ratings);
+      const contributor = { ...units, keys: [...ratings.keys()], checkedAt: limit };
+      const { credit } = projectRatingDecay(new Map([['actor', allocation]]),
+        new Map([['actor', new Set(current.keys())]]), limit, 'smoothstep');
+      return { current, contributor, credit };
+    }
+    const a = replay(solo);
+    const b = replay(pair);
+    assert.deepEqual(a.current, b.current);
+    assert.deepEqual(a.contributor, b.contributor);
+    assert.deepEqual([a.credit, b.credit], [0.076, 0.04]);
+    // A rebuilt contributor is not a complete allocation-time source.
+    assert.equal(repairAllocation(null, b.contributor, b.current, limit, limit, 1), null);
+  }
+  console.log('[SCORING-R2.22] OBSERVE_ONLY histories=4 current-only=ambiguous');
 }

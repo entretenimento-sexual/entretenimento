@@ -4383,3 +4383,36 @@ sem reter votos revogados além das regras de privacidade. Sem escrita
 ou alteração de ranking. Aceite pelo marcador SCORING-R2.21 com oito
 reparos e Media E2E aprovado. Reverter o bloco R2.21, sua chamada,
 a importação de isDeepStrictEqual e esta seção.
+
+### R2.22 — Limites da recuperação pelo estado atual do Firestore
+
+Base dec03a2a. Media E2E 52177135067 confirmou os oito reparos da R2.21.
+Auditoria de código e simulação local, sem ler dados de usuários.
+
+Em media/application/author-rating-observation.service.ts, currentVote
+valida identidade, versão da mídia, criação e janela de 30 dias. A versão
+da mídia não identifica a geração da distribuição. O resumo privado em
+users/{autor}/author_rating_observations/v1 contém unidades por domínio e
+checkedAt. Em contributors/{uid}, repairAuthorRatings recompõe unidades
+com os votos atuais, até oito chaves ou rescan. checkedAt indica a última
+verificação. Nenhum desses campos garante as parcelas originais por voto.
+
+O caminho de leitura completa limita a cinco itens por tipo e vinte votos.
+O caminho incremental pode paginar ratings em grupos de 64. A manutenção
+em author-rating-maintenance.schedule.ts percorre nomes e solicita reparo.
+Ampliar varreduras não recupera votos removidos. Preservar esses limites.
+
+Em author-rating-decay.shadow.mjs, comparar uma nota 5 no dia 15 com a
+mesma nota precedida de uma nota 4 em outra mídia no dia zero. No dia 30,
+após retirada da nota antiga, os votos disponíveis e o participante
+reconstruído coincidem. A projeção cúbica que preserva as parcelas vale
+0,076 no primeiro caso e 0,040 no segundo. Repetir invertendo foto e vídeo.
+Estes números são projeções experimentais, não o score publicado.
+
+Decisão: manter OBSERVE_ONLY. Sem fonte completa e geração independente,
+tratar a reconstrução histórica como indisponível. Não gravar zero, não
+redistribuir e não arquivar votos removidos para suprir a lacuna. Antes de
+persistir, testar no emulador uma versão por participante e parcelas mínimas
+dos votos vigentes, com invalidação por revogação e perda de estado.
+Aceite pelo marcador SCORING-R2.22 e Media E2E aprovado. Para reverter,
+remover verifyCurrentStateAmbiguity, sua chamada e esta seção.
