@@ -241,7 +241,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6 — Dez etapas da foto do mural em 283a7af5, sem duplicações.
 - [x] R2.6.1 — Oito combinações de fontes certificadas em c2af2dda.
 - [x] R2.6.2 — 64 transições certificadas em eaef8213.
-- [ ] R2.6.3 — Isolar crédito de dois participantes sob bloqueio e restauração.
+- [x] R2.6.3 — 16 casos de isolamento certificados em a973c2f0.
+- [ ] R2.6.4 — Verificar concorrência e isolamento no resumo persistido no emulador.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -300,7 +301,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.6.3, isolamento entre participantes. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.6.4, crédito persistido no emulador. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

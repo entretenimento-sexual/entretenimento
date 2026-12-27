@@ -3786,3 +3786,22 @@ isolation conta os 16 casos individuais, incluindo ausência de crédito.
 Simulação de autoria em memória com sinal de bloqueio explícito. Não
 exercita acesso real de outra conta nem altera pesos ou gravações.
 Reversão pelos trechos do ensaio, desta nota e do roteiro em eaef8213.
+
+### SCORING-R2.6.4 — Concorrência sobre o crédito persistido
+
+Os quatro workflows de a973c2f0 passaram. O Quality Gate 52033837064
+confirmou os 16 casos individuais da simulação em memória.
+
+Em scoring_emulator_tests, iniciar duas transações para o mesmo resumo.
+Cada uma lê o agregado e somente o registro individual afetado. A primeira
+pessoa conserva os eventos comunitários e as duas têm as mesmas notas
+de mídia. A segunda é simulada. Comparar o resumo e as contribuições
+persistidas com uma reconstrução do zero e conferir o score integral.
+Repetir o par sem alterar os três horários de gravação. Bloquear e
+restaurar cada participante sem regravar o registro do outro.
+
+O ensaio acrescenta leituras e escritas descartáveis ao emulador.
+A submissão paralela não garante sobreposição no servidor. Os sinais
+de bloqueio são simulados e o modelo de autoria permanece experimental.
+Sem mudança em pesos, perfil publicado ou produção. Reversão pelos
+trechos do ensaio, desta nota e do roteiro em a973c2f0.

@@ -339,8 +339,71 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     return { scores: Object.values(scores), transitions, isolation };
   }
 
+  // R2.6.4. Rehydrate only the affected contributor and the shared aggregate.
+  async function certifyPersistedPair({ items, events, context }) {
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+    assert.equal(db.projectId, PROJECT_ID);
+    const root = db.collection('scoring_emulator_tests').doc(randomUUID());
+    const other = 'r263-independent-voter';
+    const actors = [peer, other];
+    const refs = actors.map(uid => root.collection('fixed').doc(uid));
+    const ratings = new Map(actors.map(uid => [uid, items]));
+    const replies = uid => uid === peer ? events : [];
+    async function update(index, blocked) {
+      const uid = actors[index];
+      return db.runTransaction(async tx => {
+        const [total, actor] = await tx.getAll(root, refs[index]);
+        const state = incrementalCredit(total.exists
+          ? { summary: total.data(), uid, previous: actor.data() } : undefined, context);
+        state.refresh(uid, items, replies(uid), blocked);
+        const next = state.snapshot(uid);
+        if (!isDeepStrictEqual(total.data(), next.summary)) tx.set(root, next.summary);
+        if (!isDeepStrictEqual(actor.data(), next.fixed)) {
+          if (next.fixed) tx.set(refs[index], next.fixed);
+          else tx.delete(refs[index]);
+        }
+      });
+    }
+    async function verify(blocked) {
+      const expected = incrementalCredit(undefined, context);
+      for (const uid of actors) expected.refresh(uid, items, replies(uid), blocked.has(uid));
+      const score = bestCurrentCredit({ ratings, events }, blocked, true, context);
+      const [total, ...fixed] = await db.getAll(root, ...refs);
+      assert.deepEqual(total.data(), expected.snapshot(peer).summary);
+      for (const [i, uid] of actors.entries()) {
+        assert.deepEqual(fixed[i].data(), expected.snapshot(uid).fixed);
+        const restored = incrementalCredit({ summary: total.data(), uid, previous: fixed[i].data() }, context);
+        assert.equal(restored.score(), score);
+      }
+      return [total, ...fixed];
+    }
+    try {
+      const both = () => parallelDeliveries(i => update(i, false), 2);
+      await both();
+      const initial = await verify(new Set());
+      await both();
+      const replay = await verify(new Set());
+      initial.forEach((doc, i) => assert.ok(doc.updateTime.isEqual(replay[i].updateTime)));
+      let previous = replay;
+      for (const [i, uid] of actors.entries()) {
+        const survivor = 1 + (1 - i);
+        await update(i, true);
+        const remaining = await verify(new Set([uid]));
+        assert.ok(previous[survivor].updateTime.isEqual(remaining[survivor].updateTime));
+        await update(i, false);
+        previous = await verify(new Set());
+        assert.ok(previous[survivor].updateTime.isEqual(remaining[survivor].updateTime));
+      }
+      console.log('[SCORING-R2.6.4] OBSERVE_ONLY contributors=2 replayWrites=0 restored=2');
+    } finally {
+      const cleanup = db.batch();
+      for (const ref of refs) cleanup.delete(ref);
+      await cleanup.delete(root).commit();
+    }
+  }
+
   async function checkCredit(photoRating, videoRating, replies, expected, replay = false) {
-    const { writes, subsets } = await db.runTransaction(async tx => {
+    const { writes, subsets, pair } = await db.runTransaction(async tx => {
       const docs = await tx.getAll(...refs.values());
       cost.attempts++;
       cost.reads += docs.length;
@@ -377,9 +440,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       if (replay) assert.equal(changes, 0, 'no duplicate credit');
       const subsets = replay && replies === 2 && photoRating === 5 && videoRating === 5
         ? certifyCreditSubsets(items, events, context) : null;
-      return { writes: changes, subsets };
+      return { writes: changes, subsets, pair: subsets ? { items, events, context } : null };
     });
     if (subsets) {
+      await certifyPersistedPair(pair);
       console.log('[SCORING-R2.6.1] OBSERVE_ONLY', JSON.stringify({ subsets: subsets.scores }));
       console.log('[SCORING-R2.6.3] OBSERVE_ONLY', JSON.stringify({ isolation: subsets.isolation }));
       console.log('[SCORING-R2.6.2] OBSERVE_ONLY', JSON.stringify({ transitions: subsets.transitions }));
