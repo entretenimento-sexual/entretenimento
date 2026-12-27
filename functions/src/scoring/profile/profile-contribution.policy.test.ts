@@ -155,6 +155,26 @@ test('photo reactions already affect profile engagement and are not independent 
   assert.throws(() => summarize([{ ...sample, kind: 'photo-like' } as unknown as AuthorEvidence]));
 });
 
+test('R2.8 historical profile and media engagement isolate direct signals', () => {
+  const base = {
+    mediaCount: 2, photosCount: 1, videosCount: 1, viewsCount: 0, uniqueViewersCount: 0,
+    reactionsCount: 0, commentsCount: 0, ratingsCount: 0, ratingAverage: 0,
+  };
+  for (const [label, change, profile, media] of [
+    ['inventory', {}, 6, 0],
+    ['reaction', { reactionsCount: 1 }, 8, 20],
+    ['comment', { commentsCount: 1 }, 6, 29],
+    ['rating', { ratingsCount: 1, ratingAverage: 5 }, 6, 25],
+    ['first view', { viewsCount: 1, uniqueViewersCount: 1 }, 10, 0],
+    ['repeat view', { viewsCount: 2, uniqueViewersCount: 1 }, 12, 0],
+    ['combined', { reactionsCount: 1, commentsCount: 1, ratingsCount: 1, ratingAverage: 5 }, 8, 41],
+  ] as const) {
+    const input = { ...base, ...change };
+    assert.equal(calculatePublicProfileEngagementScore(input), profile, label);
+    assert.equal(buildMediaEngagementScore(input).engagementScore, media, label);
+  }
+});
+
 test('photo totals and legacy rating aggregates cannot identify an independent participant', () => {
   const aggregates = { ratingsCount: 5, ratingAverage: 5, commentsCount: 2, reactionsCount: 3 };
   assert.throws(() => summarize([aggregates as unknown as AuthorEvidence]));

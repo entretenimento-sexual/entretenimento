@@ -3964,3 +3964,35 @@ Verificação local sem emulador e com tipos removidos em Node 24.
 Paridade em 136 entradas de texto e rejeição de cinco entradas de outros
 tipos. A certificação integrada depende do Quality Gate. Para reverter,
 restaurar o validador local junto com a reversão da extração R2.7.
+
+### R2.8 — Sobreposição entre engajamento e autoria
+
+Base 4657c406 aprovada nos cinco workflows, incluindo Quality Gate 52104167062.
+Auditoria das entradas diretas, sem leitura de perfis reais. Em
+media/application/public-profile-media-metrics.ts a soma usa reactionsCount
+com fallback para likesCount, sem somar ambos. O histórico recebe inventário,
+visualizações, pessoas únicas no perfil e reações. O viewScore agregado é
+gravado separadamente. A observação de notas não integra essa fórmula.
+
+| Sinal isolado sobre uma foto e um vídeo | Perfil histórico | Engajamento do item |
+| --- | ---: | ---: |
+| Inventário sem interação | 6 | 0 |
+| Uma reação | 8 | 20 |
+| Um comentário | 6 | 29 |
+| Uma nota 5 | 6 | 25 |
+| Uma visualização e uma pessoa | 10 | 0 |
+| Duas visualizações da mesma pessoa | 12 | 0 |
+| Reação, comentário e nota juntos | 8 | 41 |
+
+Teste R2.8 em profile-contribution.policy.test.ts. As colunas têm escalas
+distintas. Não somar o engajamento do item ao histórico, pois repetiria
+reações. Não somar esse agregado ao crédito de autoria, pois notas elegíveis
+também alimentam authorRatingUnits. Um comentário de mídia não equivale
+a uma resposta de comunidade. O ensaio R2.7 combina notas por item e
+respostas elegíveis por participante. Nenhuma dessas respostas entra
+diretamente no histórico. Visualizar não comprova conclusão de vídeo.
+
+Manter OBSERVE_ONLY. A matriz testa fórmulas puras, não a independência
+das escritas. Antes de compor, verificar no emulador os deltas persistidos
+de reação, comentário e nota do mesmo participante, inclusive edição,
+remoção e repetição. Reversão pela retirada do teste e desta seção.
