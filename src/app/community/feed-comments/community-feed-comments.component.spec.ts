@@ -49,6 +49,7 @@ describe('CommunityFeedCommentsComponent', () => {
   const repositoryMock = {
     getPage$: vi.fn(),
     watchCommentCount$: vi.fn(),
+    watchOwnBlockChanges$: vi.fn(),
     createComment$: vi.fn(),
     moderateComment$: vi.fn(),
   };
@@ -71,6 +72,7 @@ describe('CommunityFeedCommentsComponent', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
+    repositoryMock.watchOwnBlockChanges$.mockReturnValue(of());
     repositoryMock.watchCommentCount$.mockReturnValue(of(0));
     TestBed.configureTestingModule({
       imports: [CommunityFeedCommentsComponent],
@@ -236,6 +238,26 @@ describe('CommunityFeedCommentsComponent', () => {
     create(false);
 
     expect(repositoryMock.watchCommentCount$).not.toHaveBeenCalled();
+  });
+
+  it('descarta página atrasada e revalida bloqueio próprio sem sair da conversa', () => {
+    const changes = new Subject<void>();
+    const delayed = new Subject<CommunityFeedCommentPage>();
+    repositoryMock.watchOwnBlockChanges$.mockReturnValue(changes);
+    repositoryMock.watchCommentCount$.mockReturnValue(of(1));
+    repositoryMock.getPage$
+      .mockReturnValueOnce(delayed)
+      .mockReturnValueOnce(of(page([])))
+      .mockReturnValueOnce(of(page([item()])));
+    const fixture = create(false);
+    changes.next();
+    delayed.next(page([item()]));
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).not.toContain('Mensagem carregada.');
+    changes.next();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.textContent).toContain('Mensagem carregada.');
+    expect(repositoryMock.getPage$).toHaveBeenCalledTimes(3);
   });
 
   it('revalida bloqueio e restauração ao retornar mesmo com contador estável', () => {

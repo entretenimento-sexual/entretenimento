@@ -4895,3 +4895,26 @@ leituras no total. Aceite pelo Quality Gate. Ainda verificar a invalidação
 com o painel continuamente ativo, sem mudança de modo ou contador, antes
 de declarar convergência e avançar à R3. Sem alteração de pesos ou deploy.
 Reverter componente, teste e documentação para acfea170.
+
+<a id="r240"></a>
+
+### R2.40 — Conversa aberta e bloqueios do próprio usuário
+
+Os cinco workflows de 7e38eb57 passaram após [reexecução do Edge](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52395962389/job/162086974365).
+O primeiro script retornou zero antes do cancelamento durante o desligamento.
+
+Enquanto o painel estiver montado, acompanhar watchBlockedUids da sessão.
+Usar o primeiro conjunto como referência, ignorando ordem e duplicatas.
+Cada alteração posterior reinicia a leitura pela primeira página e a
+assinatura do contador. Descartar respostas antigas via switchMap.
+O servidor continua decidindo a visibilidade. O componente recebe apenas
+um aviso sem IDs. Uma mudança alheia à conversa também custa uma releitura.
+Em erro do observador, reportar na camada central e reconsultar uma vez.
+A observação de bloqueios volta ao remontar o painel.
+
+O teste injeta avisos de bloqueio e restauração, com contador constante
+e resposta antiga atrasada. Aceite pelo Quality Gate. O teste não cobre
+a entrega real pelo Firestore nem a janela anterior ao primeiro snapshot.
+Bloqueios recebidos seguem sob autoridade do backend. Falta validar sua
+invalidação sem expor quem bloqueou, antes de fechar R2. Sem alterar pesos.
+Reversão pelos cinco arquivos de 7e38eb57.

@@ -284,6 +284,17 @@ export class CommunityFeedCommentsComponent implements OnDestroy {
       ([previousCommunity, previousPost], [currentCommunity, currentPost]) =>
         previousCommunity === currentCommunity && previousPost === currentPost
     ),
+    // Restart the whole read scope so a pending page cannot restore hidden comments.
+    switchMap(scope => typeof this.repository.watchOwnBlockChanges$ === 'function'
+      ? this.repository.watchOwnBlockChanges$().pipe(
+          map(() => scope),
+          catchError((error: unknown) => {
+            this.reportRealtimeError(error, 'watchOwnBlockChanges');
+            return of(scope);
+          }),
+          startWith(scope)
+        )
+      : of(scope)),
     switchMap(([communityId, postId]) => {
       const realtimeRefreshRequests$: Observable<CommentLoadRequest> =
         typeof this.repository.watchCommentCount$ === 'function'
@@ -700,10 +711,10 @@ export class CommunityFeedCommentsComponent implements OnDestroy {
       .slice(2, 14)}`;
   }
 
-  private reportRealtimeError(error: unknown): void {
+  private reportRealtimeError(error: unknown, operation = 'watchCommentCount'): void {
     this.applicationError.report(error, {
       feature: 'community',
-      operation: 'watchCommentCount',
+      operation,
       fallbackMessage: 'Atualizações da conversa em tempo real estão indisponíveis.',
       notification: 'none',
       metadata: {

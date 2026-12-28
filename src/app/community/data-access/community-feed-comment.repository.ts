@@ -8,11 +8,18 @@
 
 import {
   Injectable,
+  Injector,
   inject,
 } from '@angular/core';
+import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
   Observable,
+  distinctUntilChanged,
+  switchMap,
+  of,
+  skip,
   defer,
   from,
   map,
@@ -33,6 +40,7 @@ import { CommunityFeedRepository } from './community-feed.repository';
 
 @Injectable({ providedIn: 'root' })
 export class CommunityFeedCommentRepository {
+  private readonly injector = inject(Injector);
   private readonly functions = inject(Functions);
   private readonly feedRepository = inject(CommunityFeedRepository);
   private readonly getPageCallable = httpsCallable<
@@ -67,6 +75,20 @@ export class CommunityFeedCommentRepository {
    * A projeção Firestore pertence ao CommunityFeedRepository. Este repositório
    * conserva apenas a API da conversa para não criar um segundo owner realtime.
    */
+  watchOwnBlockChanges$(): Observable<void> {
+    return this.injector.get(AuthSessionService).readyUid$.pipe(
+      distinctUntilChanged(),
+      switchMap(uid => uid
+        ? this.injector.get(FriendshipService).watchBlockedUids(uid).pipe(
+            map(ids => JSON.stringify([uid, [...new Set(ids)].sort()]))
+          )
+        : of('')),
+      distinctUntilChanged(),
+      skip(1),
+      map(() => void 0)
+    );
+  }
+
   watchCommentCount$(
     communityId: string,
     postId: string
