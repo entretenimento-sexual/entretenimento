@@ -4499,3 +4499,29 @@ a recuperação após perda de eventos durante a drenagem de vários lotes.
 Aceite pelo marcador SCORING-R2.25 e Media E2E aprovado. Reverter o bloco
 R2.25 de certifySelectiveRatingRevocation, a importação local do reparo
 e esta seção.
+
+### R2.26 — Retomada da limpeza após perda de eventos
+
+Base 6e2eba01. O job de fotos do Media E2E 52194074345 confirmou os
+controles da R2.25. A primeira tentativa do job de recuperação de conta
+parou após três timeouts no download de setup-java, antes dos cenários.
+A repetição isolada passou e os quatro workflows foram aprovados.
+
+Em certifySelectiveRatingRevocation, inserir 100 registros sintéticos
+obsoletos junto ao único participante real da fixture. Bloquear o autor e
+executar repairAuthorRatings em transações separadas. Após a primeira
+passagem, restaurar o autor e despublicar a foto sem enviar os eventos.
+Esperar 81, 61, 41, 21, 1 e 0 registros restantes. Enquanto houver
+limpeza pendente, o resumo fica zerado e as cinco reconciliações tardias
+devem retornar draining sem gravar.
+
+Depois do sexto lote, exigir reparo e verificação idempotente antes de
+reprocessar referências. Só o participante vigente deve retornar. O vídeo
+vale 0,140 sozinho. Republicar a foto sem notificação e exigir novo reparo
+para as duas notas vigentes, com crédito 0,153. Os votos são preservados
+no projeto descartável para isolar o comportamento da manutenção.
+
+OBSERVE_ONLY. São 101 documentos de projeção, não 101 votos nem uma
+medição de capacidade. As chamadas diretas não exercitam a paginação
+do agendador. Aceite pelo marcador SCORING-R2.26 e Media E2E aprovado.
+Reverter removendo o bloco R2.26 em photo-social.e2e.mjs e esta seção.

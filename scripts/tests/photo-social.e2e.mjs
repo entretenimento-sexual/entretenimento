@@ -396,6 +396,42 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     await check('owner restored from current votes', null, changes);
     console.log('[SCORING-R2.25] OBSERVE_ONLY blocked=3 partial=0.140 purged=1 restored=0.153');
 
+    // R2.26. Orphaned projections, not extra votes. No event delivers the
+    // owner's return or the change of publication during the drain.
+    const contributors = root.collection('contributors');
+    const stale = store.batch();
+    for (let i = 0; i < 100; i++) {
+      stale.set(contributors.doc('stale-' + i), { photos: 1, videos: 0, keys: [], checkedAt: 1 });
+    }
+    stale.update(owner, { accountLocked: true });
+    await stale.commit();
+    assert.equal((await contributors.get()).size, 101);
+    for (const remaining of [81, 61, 41, 21, 1, 0]) {
+      assert.equal(await repairAuthorRatings(store, ownerUid), 'draining');
+      const summary = (await root.get()).data();
+      assert.deepEqual([summary.photos, summary.videos], [0, 0]);
+      assert.equal((await contributors.get()).size, remaining);
+      if (remaining === 81) {
+        const resume = store.batch();
+        resume.update(owner, { accountLocked: false });
+        resume.update(photo.publication, { isPublished: false });
+        await resume.commit();
+      }
+      if (remaining) {
+        assert.equal(summary.draining, true);
+        const late = await reconcileAuthorRatings(store, ownerUid, changes);
+        assert.deepEqual([late.status, late.writes], ['draining', 0]);
+      }
+    }
+    assert.equal(await repairAuthorRatings(store, ownerUid), 'repaired');
+    assert.equal(await repairAuthorRatings(store, ownerUid), 'verified');
+    assert.deepEqual((await contributors.get()).docs.map(doc => doc.id), [visitorUid]);
+    await check('repair after missed unpublication', 'photo', changes);
+    await photo.publication.update({ isPublished: true });
+    assert.equal(await repairAuthorRatings(store, ownerUid), 'repaired');
+    await check('repair after missed republication', null, changes);
+    console.log('[SCORING-R2.26] OBSERVE_ONLY drained=101 batches=6 late=5 recovered=1');
+
     // R2.17. Keep media IDs stable and change only the asset revision.
     // Force each vote guard independently, then replay the reference after
     // a fresh vote to prove the event cannot restore a previous value.
