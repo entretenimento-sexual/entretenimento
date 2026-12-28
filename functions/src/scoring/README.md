@@ -4866,3 +4866,32 @@ No teste Angular, repetir post-1 em duas comunidades e conferir que a
 segunda inicia sem painel nem resposta e usa a contagem 2 em vez de 9.
 Aceite pelo Quality Gate. Sem nova assinatura, consulta ou mudança de score.
 Reversão pelos arquivos desta alteração na versão a51f5d58.
+
+<a id="r239"></a>
+
+### R2.39 — Auditoria de saída e retomada da conversa
+
+Os cinco workflows de acfea170 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52389042717)
+registrou os seguintes resultados no emulador.
+
+| Critério | Evidência |
+| --- | --- |
+| Publicação e mídia | Duas requisições, um comentário, zero fotos independentes |
+| Comunidade | Soma bruta de replay 2, crescimento único 1 |
+| Autoria | 0,2 em OBSERVE_ONLY, sem ativar crédito no ranking |
+| Moderação | Duas sessões, quatro etapas e zero escritas nas duas entregas atrasadas |
+| Bloqueio e restauração | Dois sentidos, duas vistas e sete etapas da API |
+
+R2 continua aberta. O comentário pode ficar invisível sem alterar o total
+global. O painel de leitura de comentários legados ignorava a primeira
+emissão de cada nova assinatura e podia manter dados antigos ao retornar.
+Reconsultar a primeira página uma vez por retorno ao modo detalhado,
+descartando a lista anterior durante a carga e em caso de erro. A paginação
+recomeça nessa página. Não duplicar a carga inicial nem reagir a modos
+consecutivos iguais. Preservar o tratamento central de erros.
+
+O teste Angular simula bloqueio e restauração com total 1. Exigir três
+leituras no total. Aceite pelo Quality Gate. Ainda verificar a invalidação
+com o painel continuamente ativo, sem mudança de modo ou contador, antes
+de declarar convergência e avançar à R3. Sem alteração de pesos ou deploy.
+Reverter componente, teste e documentação para acfea170.

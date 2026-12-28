@@ -238,6 +238,34 @@ describe('CommunityFeedCommentsComponent', () => {
     expect(repositoryMock.watchCommentCount$).not.toHaveBeenCalled();
   });
 
+  it('revalida bloqueio e restauração ao retornar mesmo com contador estável', () => {
+    const modes = new Subject<CommunityRealtimeAttentionMode>();
+    realtimeAttentionMock.modeForCommunity$.mockReturnValueOnce(modes);
+    repositoryMock.watchCommentCount$.mockReturnValue(of(1));
+    repositoryMock.getPage$
+      .mockReturnValueOnce(of(page([item()])))
+      .mockReturnValueOnce(of(page([])))
+      .mockReturnValueOnce(of(page([item()])));
+    const fixture = create(false);
+    modes.next('detailed');
+    modes.next('detailed');
+    fixture.detectChanges();
+    expect(repositoryMock.getPage$).toHaveBeenCalledTimes(1);
+    expect(fixture.nativeElement.textContent).toContain('Mensagem carregada.');
+
+    modes.next('aggregate');
+    modes.next('detailed');
+    fixture.detectChanges();
+    expect(repositoryMock.getPage$).toHaveBeenCalledTimes(2);
+    expect(fixture.nativeElement.textContent).not.toContain('Mensagem carregada.');
+
+    modes.next('aggregate');
+    modes.next('detailed');
+    fixture.detectChanges();
+    expect(repositoryMock.getPage$).toHaveBeenCalledTimes(3);
+    expect(fixture.nativeElement.textContent).toContain('Mensagem carregada.');
+  });
+
   it('revalida a conversa por realtime sem apagar mensagens visíveis', () => {
     const count$ = new Subject<number>();
     const refresh$ = new Subject<CommunityFeedCommentPage>();

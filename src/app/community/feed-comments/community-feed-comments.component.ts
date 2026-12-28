@@ -288,12 +288,13 @@ export class CommunityFeedCommentsComponent implements OnDestroy {
       const realtimeRefreshRequests$: Observable<CommentLoadRequest> =
         typeof this.repository.watchCommentCount$ === 'function'
           ? this.realtimeAttention.modeForCommunity$(communityId).pipe(
-              switchMap((attentionMode) => {
+              distinctUntilChanged(),
+              switchMap((attentionMode, index) => {
                 if (attentionMode !== 'detailed') {
                   return EMPTY;
                 }
 
-                return this.repository.watchCommentCount$(communityId, postId).pipe(
+                const changes$ = this.repository.watchCommentCount$(communityId, postId).pipe(
                   skip(1),
                   tap((commentCount) => this.commentCountChanged.emit(commentCount)),
                   filter((commentCount) =>
@@ -307,6 +308,15 @@ export class CommunityFeedCommentsComponent implements OnDestroy {
                   catchError((error: unknown) => {
                     this.reportRealtimeError(error);
                     return EMPTY;
+                  })
+                );
+                // The initial page is loaded below. On return, visibility may
+                // have changed even when the global count stayed the same.
+                return index === 0 ? changes$ : changes$.pipe(
+                  startWith<CommentLoadRequest>({
+                    cursor: null,
+                    append: false,
+                    preserve: false,
                   })
                 );
               })
