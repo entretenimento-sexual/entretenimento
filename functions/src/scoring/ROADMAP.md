@@ -248,9 +248,15 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6.7 — Revalidação após desbloqueio certificada em 5f579f3c.
 - [x] R2.6.8 — [Auditoria do crédito de autoria](README.md#r268).
   Aceite experimental em OBSERVE_ONLY. R2 segue aberta.
-- [ ] R2.7 — Certificar a política incremental extraída em OBSERVE_ONLY.
-  Exigir paridade com a referência, controle histórico de seis pontos
-  e nenhuma composição com o score publicado.
+- [x] R2.7 — Política incremental em OBSERVE_ONLY. O [Quality Gate de 4d0f3ada](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105751/job/161681343753)
+  confirmou oito combinações, 64 transições e controle histórico de seis pontos.
+- [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
+  Fechar a sequência de recuperação e paginação em ambiente de teste.
+  Manter R2 aberta e o crédito fora da pontuação publicada.
+- [ ] R2.31 — Rastrear um comentário em foto de comunidade até os
+  consumidores do perfil, da mídia, da publicação e da comunidade.
+  Registrar por domínio o efeito esperado e observado, inclusive zero,
+  com repetição, moderação, bloqueio e restauração.
 - [ ] Manter o WebKit oficial como pendência de lançamento conforme a
   [decisão de certificação](../../../docs/operations/webkit-native-integrated-certification.md).
 
@@ -309,7 +315,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.7, política de autoria no backend em modo de observação. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.31, verificar a convergência entre backend e telas para a mesma interação. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

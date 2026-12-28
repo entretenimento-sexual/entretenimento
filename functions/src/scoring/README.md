@@ -4609,3 +4609,62 @@ nova versão entre voltas e nenhuma escrita do cursor na passagem ociosa.
 Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.29 e Media E2E
 aprovado. Para reverter, restaurar agendador e ensaio de a8ec1ecb juntos.
 A versão anterior aceita posições nulas e remove o marcador ao finalizar.
+
+<a id="r230"></a>
+
+### R2.30 — Auditoria da manutenção e decisão de integração
+
+**Decisão.** Encerrar a sequência de testes de manutenção da autoria em
+OBSERVE_ONLY. R2 continua aberta. O crédito experimental permanece fora
+do perfil publicado e da ordenação. Esta revisão atualiza só a documentação.
+
+**Base verificada.** Os cinco workflows do [commit 4d0f3ada](https://github.com/entretenimento-sexual/entretenimento/commit/4d0f3ada572a176f82711690770900fc40eac790)
+passaram na main. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105751/job/161681343753)
+confirmou R2.7. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105638/job/161681343177)
+registrou os resultados abaixo. Também passaram [Chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105747),
+[Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105739) e
+[Video Reconciliation](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105733).
+
+| Ensaio | Evidência | Limite |
+| --- | --- | --- |
+| R2.25 | Três exclusões, crédito parcial 0,140, limpeza e retorno a 0,153 | Reparo chamado explicitamente |
+| R2.26 | 101 projeções em seis lotes, cinco eventos atrasados sem escrita | Um participante vigente |
+| R2.27 | Páginas de 4, 16 e 64, retomada de três notas e remoção de oito resumos órfãos | Interrupção simulada |
+| R2.28 e R2.29 | Três intercalamentos, duas voltas completas, duas confirmações antigas rejeitadas e zero escritas ociosas do cursor | Ordem controlada no emulador |
+
+**Caminho atual.** Em media/application/public-profile-media-metrics.ts,
+refreshPublicProfileMediaMetrics grava o engagementScore histórico antes
+de chamar observeAuthorRatings. Falhas na observação não devem repetir a
+ação do usuário. media/index.ts exporta maintainAuthorRatingObservations.
+A rotina de dez minutos exige AUTHOR_RATING_OBSERVATION e
+AUTHOR_RATING_INCREMENTAL ativos. A auditoria não verificou variáveis
+implantadas, execução em produção ou prazo real de convergência.
+
+**Condições para integrar.**
+
+1. Demonstrar a convergência exigida pelo [roteiro](ROADMAP.md) com uma
+   interação rastreada da origem até as telas. Reações já entram no histórico.
+   Não somar o score da mídia ao perfil nem atribuir uma resposta de
+   comunidade a um comentário de mídia sem validar a origem.
+2. Definir quando o crédito é completo, atual e autorizado. A leitura
+   completa admite até cinco itens por tipo e vinte votos. sampleCredit
+   representa uma amostra. Não tratar limites, falhas ou limpeza pendente
+   como crédito zero. Manter a pontuação histórica nessas condições.
+   Revalidar bloqueios, conta, publicação e revisão antes do consumo.
+3. Medir custo e tempo de recuperação por volume. A manutenção limita
+   autores por grupo e verifica o tempo entre autores. A releitura de um
+   par pode consumir várias páginas de 64 dentro da mesma transação.
+   O tamanho da página não limita o total de leituras. Medir também
+   atrasos, falhas e ciclos completos sem registrar identificadores.
+4. Antes da promoção, validar a escala e o arredondamento no consumidor.
+   O histórico é inteiro. Somar 0,153 a seis e arredondar ainda produz
+   seis. Não inferir um peso dessa simulação. A curva temporal e a versão
+   independente da elegibilidade continuam experimentais. Exigir decisão
+   explícita, comparação com o histórico e reversão antes de ativar.
+
+**Próxima intervenção exclusiva.** R2.31, rastrear o comentário em foto
+de comunidade e verificar se os quatro domínios compartilham uma origem
+identificável. Se não houver esse percurso, registrar a lacuna antes
+de criar qualquer adaptador. Não transportar identificadores de votos
+para o cliente. Reversão desta auditoria pela retirada desta seção e
+restauração dos itens correspondentes do roteiro em 4d0f3ada.
