@@ -285,6 +285,97 @@ async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
     ' solo=0.140->0 paired=0.153->0.140 rebound=0.116->0.140 simultaneous=0.153->0');
 }
 
+// R2.27. Use the scheduler's real collection-group queries and repair commits.
+// Stop only the cursor transaction, after independently committed repairs.
+async function certifyMaintenanceResume(store, owner, root, actor, publication) {
+  const { runAuthorRatingMaintenance } =
+    await import('../../functions/lib/media/application/author-rating-maintenance.schedule.js');
+  const cursor = store.doc('author_rating_maintenance/v1');
+  const contributors = root.collection('contributors');
+  assert.equal((await cursor.get()).exists, false);
+  const orphans = Array.from({ length: 8 }, (_, i) =>
+    store.doc('users/page-' + i + '/author_rating_observations/v1'));
+  const residual = Array.from({ length: 65 }, (_, i) =>
+    store.doc('public_profiles/absent-page/public_photos/old/ratings/peer-' + i));
+  const seed = store.batch();
+  for (const ref of orphans) seed.create(ref, { photos: 1, videos: 0 });
+  for (const ref of residual) seed.create(ref, { rating: 5 });
+  for (let i = 0; i < 100; i++) {
+    seed.create(contributors.doc('page-stale-' + i), { keys: [], photos: 1, videos: 0, checkedAt: 1 });
+  }
+  seed.update(owner, { accountLocked: true });
+  await seed.commit();
+
+  async function run() {
+    const result = await runAuthorRatingMaintenance(store);
+    assert.equal(result.failed ?? 0, 0);
+    assert.equal(result.deferredOwners, 0);
+    return result;
+  }
+  async function drainedTo(size) {
+    const summary = (await root.get()).data();
+    assert.deepEqual([summary.photos, summary.videos, !!summary.draining], [0, 0, size > 0]);
+    assert.equal((await contributors.get()).size, size);
+  }
+  const first = await run();
+  assert.deepEqual([first.author_rating_observationsProcessed, first.contributorsProcessed,
+    first.ratingsProcessed, first.draining], [4, 16, 64, 1]);
+  await drainedTo(81);
+  const saved = await cursor.get();
+  for (const group of ['author_rating_observations', 'contributors', 'ratings']) {
+    assert.ok(saved.get(group)?.includes('/' + group + '/'));
+  }
+  const resume = store.batch();
+  resume.update(owner, { accountLocked: false });
+  resume.update(publication, { isPublished: false });
+  await resume.commit();
+
+  const stop = new Error('R2.27 interrupted before cursor commit');
+  const interrupted = {
+    doc: store.doc.bind(store),
+    collection: store.collection.bind(store),
+    collectionGroup: store.collectionGroup.bind(store),
+    runTransaction: callback => store.runTransaction(tx => callback(new Proxy(tx, {
+      get(target, property) {
+        if (property === 'get') return (ref, ...args) => {
+          if (ref.path === cursor.path) throw stop;
+          return target.get(ref, ...args);
+        };
+        const value = target[property];
+        return typeof value === 'function' ? value.bind(target) : value;
+      },
+    }))),
+  };
+  await assert.rejects(runAuthorRatingMaintenance(interrupted), error => error === stop);
+  assert.ok((await cursor.get()).updateTime.isEqual(saved.updateTime));
+  await drainedTo(61);
+
+  const resumed = await run();
+  assert.equal(resumed.ratingsProcessed, 3);
+  await drainedTo(41);
+  const cleanup = store.batch();
+  for (const ref of residual) cleanup.delete(ref);
+  await cleanup.commit();
+  for (const size of [21, 1, 0]) {
+    assert.equal((await run()).draining, 1);
+    await drainedTo(size);
+  }
+  assert.ok((await store.getAll(...orphans)).every(doc => !doc.exists));
+  assert.equal((await cursor.get()).exists, false);
+  assert.equal((await run()).repaired, 1);
+  assert.deepEqual((await contributors.get()).docs.map(doc => doc.id), [actor.id]);
+  const onlyVideo = (await actor.get()).data();
+  assert.deepEqual([onlyVideo.photos, onlyVideo.videos], [0, 1]);
+  assert.equal((await run()).verified, 1);
+  await publication.update({ isPublished: true });
+  assert.equal((await run()).repaired, 1);
+  const both = (await actor.get()).data();
+  assert.deepEqual([both.photos, both.videos], [0.5, 0.5]);
+  assert.equal((await run()).verified, 1);
+  assert.equal((await cursor.get()).exists, false);
+  console.log('[SCORING-R2.27] OBSERVE_ONLY pages=4/16/64 resumed=3 drained=101 orphans=8 recovered=1');
+}
+
 // R2.16. Keep votes intact in a disposable project without cleanup triggers.
 // Test each side of the publication/projection boundary independently.
 async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitorUid, changes) {
@@ -431,6 +522,7 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     assert.equal(await repairAuthorRatings(store, ownerUid), 'repaired');
     await check('repair after missed republication', null, changes);
     console.log('[SCORING-R2.26] OBSERVE_ONLY drained=101 batches=6 late=5 recovered=1');
+    await certifyMaintenanceResume(store, owner, root, actor, photo.publication);
 
     // R2.17. Keep media IDs stable and change only the asset revision.
     // Force each vote guard independently, then replay the reference after

@@ -4525,3 +4525,35 @@ OBSERVE_ONLY. São 101 documentos de projeção, não 101 votos nem uma
 medição de capacidade. As chamadas diretas não exercitam a paginação
 do agendador. Aceite pelo marcador SCORING-R2.26 e Media E2E aprovado.
 Reverter removendo o bloco R2.26 em photo-social.e2e.mjs e esta seção.
+
+### R2.27 — Paginação e retomada da manutenção
+
+Os quatro workflows de f865b81f passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52197643294)
+confirmou a drenagem direta da R2.26. Em certifyMaintenanceResume, usar
+runAuthorRatingMaintenance no projeto descartável da R2.16. Não chamar
+o reparo ou a reconciliação diretamente durante esse ensaio.
+
+| Grupo | Documentos iniciais | Primeira página |
+| --- | ---: | ---: |
+| Resumos privados | 1 do autor e 8 órfãos | 4 |
+| Participantes | 1 vigente e 100 obsoletos | 16 |
+| Notas | 2 da amostra e 65 sem mídia pai | 64 |
+
+Bloquear o autor na primeira passagem. Depois de gravar os três cursores,
+restaurar o autor e despublicar a foto sem evento. Na segunda passagem,
+interromper somente a leitura transacional do cursor final. As transações
+de reparo já confirmadas devem permanecer válidas. Conferir a mesma versão
+do cursor e 61 participantes restantes. Retomar sem injeção de falha,
+exigir o consumo das três notas da página final e remover as 65 notas
+sintéticas do ensaio. As seis passagens deixam 81, 61, 41, 21, 1 e 0
+participantes e mantêm o resumo zerado. Conferir a remoção dos oito
+resumos órfãos e o encerramento dos cursores.
+
+O agendador deve recuperar um só participante, primeiro com unidades
+0 e 1 e depois 0,5 e 0,5 após republicação. Repetir cada leitura para
+confirmar estabilidade. Manter OBSERVE_ONLY e registrar apenas contagens.
+A interrupção é simulada na transação de controle do emulador. Não mede
+latência de produção nem invoca o relógio do Cloud Scheduler. Nenhuma
+mudança nos limites, persistência produtiva ou distribuição comercial.
+Aceite pelo marcador SCORING-R2.27, Media E2E e Quality Gate aprovados.
+Para reverter, retirar certifyMaintenanceResume, sua chamada e esta seção.
