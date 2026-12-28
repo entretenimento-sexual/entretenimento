@@ -2130,7 +2130,7 @@ documento, a janela inicial e as origens restantes. O identificador da
 partição separa execução, participante e início da janela. O agendador
 só avança depois de tratar os candidatos do lote. Em caso de interrupção
 antes da confirmação, a repetição reutiliza as rotas dos pares já abertos.
-Uma transação compara a versão do cursor antes de avançar ou removê-lo.
+Uma transação compara a versão do cursor antes de avançar ou limpar as posições (R2.29).
 Um lote cheio pode exigir uma consulta vazia para confirmar o fim.
 
 Cada par continua sendo recalculado em uma transação sobre as fontes
@@ -4583,3 +4583,29 @@ em produção. Não cobre o caso em que o cursor começa e termina ausente
 durante uma volta completa. Manter OBSERVE_ONLY, sem alteração de limites,
 pesos ou agendamento. Aceite pelo marcador SCORING-R2.28 e Media E2E
 aprovado. Reverter retirando o bloco R2.28 e esta seção.
+
+### R2.29 — Impedir a restauração de posição após uma volta completa
+
+Base a8ec1ecb aprovada nos quatro workflows. Media E2E 52273834589
+confirmou os três casos da R2.28. Quando a leitura inicial e a confirmação
+encontravam o documento ausente, a comparação de versões não detectava
+uma volta inteira entre as duas operações. A execução antiga podia então
+gravar a primeira página e pular novos registros no início da próxima volta.
+
+Em author-rating-maintenance.schedule.ts, ao concluir uma varredura
+paginada, substituir as três posições por null no mesmo documento privado
+author_rating_maintenance/v1. A versão updateTime do Firestore distingue
+voltas sucessivas. O marcador não guarda caminhos ou identificadores.
+A próxima consulta começa no início. Uma varredura de página única sem
+posição anterior não cria documento nem regrava o marcador vazio.
+Sem novas leituras, campos, coleções ou migração. O marcador deve ser
+preservado entre execuções. A exclusão manual concorrente ou uma versão
+antiga que ainda apaga o cursor pode reintroduzir a ambiguidade.
+
+No projeto descartável, iniciar sem cursor e depois com marcador vazio.
+Em cada caso, intercalar quatro páginas de 64, 64, 64 e 3 referências
+antes da confirmação atrasada. Exigir a mesma versão da execução vencedora,
+nova versão entre voltas e nenhuma escrita do cursor na passagem ociosa.
+Manter OBSERVE_ONLY. Aceite pelo marcador SCORING-R2.29 e Media E2E
+aprovado. Para reverter, restaurar agendador e ensaio de a8ec1ecb juntos.
+A versão anterior aceita posições nulas e remove o marcador ao finalizar.

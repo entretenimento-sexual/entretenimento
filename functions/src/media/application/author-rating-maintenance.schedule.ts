@@ -101,8 +101,13 @@ export async function runAuthorRatingMaintenance(store: Firestore) {
     const current = await tx.get(cursor);
     if (current.exists !== snapshot.exists ||
         (current.exists && !current.updateTime?.isEqual(snapshot.updateTime!))) return;
-    if (Object.values(next).some(Boolean)) tx.set(cursor, next);
-    else if (current.exists) tx.delete(cursor);
+    // Keep a versioned, path-free end marker. Deletion would let a stale
+    // first page mistake a completed cycle for the initial missing cursor.
+    // Do not rewrite an idle marker or create one for single-page scans.
+    if (Object.values(next).some(Boolean) ||
+        (current.exists && groups.some(group => current.get(group) != null))) {
+      tx.set(cursor, next);
+    }
   });
   return counts;
 }

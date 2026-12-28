@@ -361,7 +361,14 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
     await drainedTo(size);
   }
   assert.ok((await store.getAll(...orphans)).every(doc => !doc.exists));
-  assert.equal((await cursor.get()).exists, false);
+  async function assertFinished() {
+    const snapshot = await cursor.get();
+    assert.deepEqual(snapshot.data(), {
+      author_rating_observations: null, contributors: null, ratings: null,
+    });
+    return snapshot;
+  }
+  await assertFinished();
   assert.equal((await run()).repaired, 1);
   assert.deepEqual((await contributors.get()).docs.map(doc => doc.id), [actor.id]);
   const onlyVideo = (await actor.get()).data();
@@ -372,7 +379,7 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
   const both = (await actor.get()).data();
   assert.deepEqual([both.photos, both.videos], [0.5, 0.5]);
   assert.equal((await run()).verified, 1);
-  assert.equal((await cursor.get()).exists, false);
+  await assertFinished();
   console.log('[SCORING-R2.27] OBSERVE_ONLY pages=4/16/64 resumed=3 drained=101 orphans=8 recovered=1');
   // R2.28. Pause after page selection, before any transaction acquires locks.
   // A faster invocation commits two pages before the delayed one resumes.
@@ -381,7 +388,7 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
   const insert = store.batch();
   for (const ref of extra) insert.create(ref, { rating: 5 });
   await insert.commit();
-  async function delayedPage() {
+  async function delayedPage(passes = 2) {
     let winner;
     const pages = [];
     const delayed = {
@@ -390,7 +397,7 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
       collectionGroup: store.collectionGroup.bind(store),
       async runTransaction(callback, ...options) {
         if (!winner) {
-          for (let i = 0; i < 2; i++) pages.push((await run()).ratingsProcessed);
+          for (let i = 0; i < passes; i++) pages.push((await run()).ratingsProcessed);
           winner = await cursor.get();
         }
         return store.runTransaction(callback, ...options);
@@ -408,23 +415,35 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
     return pages;
   }
   try {
+    await cursor.delete();
     assert.equal((await cursor.get()).exists, false);
     assert.deepEqual(await delayedPage(), [64, 64]);
     assert.deepEqual(await delayedPage(), [64, 3]);
-    assert.equal((await cursor.get()).exists, false);
+    await assertFinished();
     assert.equal((await run()).ratingsProcessed, 64);
     const firstPage = await cursor.get();
     assert.deepEqual(await delayedPage(), [64, 64]);
     const thirdPage = await cursor.get();
     assert.ok(thirdPage.get('ratings') > firstPage.get('ratings'));
     assert.equal((await run()).ratingsProcessed, 3);
-    assert.equal((await cursor.get()).exists, false);
+    await assertFinished();
+    // R2.29. Simulate a legacy installation with no cursor, then a warm cycle.
+    await cursor.delete();
+    assert.deepEqual(await delayedPage(4), [64, 64, 64, 3]);
+    const cold = await assertFinished();
+    assert.deepEqual(await delayedPage(4), [64, 64, 64, 3]);
+    const warm = await assertFinished();
+    assert.equal(warm.updateTime.isEqual(cold.updateTime), false);
     assert.deepEqual((await actor.get()).data(), both);
   } finally {
     const remove = store.batch();
     for (const ref of extra) remove.delete(ref);
     await remove.commit();
   }
+  const idle = await assertFinished();
+  await run();
+  assert.ok((await assertFinished()).updateTime.isEqual(idle.updateTime));
+  console.log('[SCORING-R2.29] OBSERVE_ONLY fullCycles=2 stale=2 idleWrites=0');
   console.log('[SCORING-R2.28] OBSERVE_ONLY stale=3 pages=64/64/64/3 stable=1');
 
 }
