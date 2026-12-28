@@ -253,7 +253,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Manter R2 aberta e o crédito fora da pontuação publicada.
-- [ ] R2.37 — [Respeitar a permissão de leitura no painel de comentários](README.md#r237).
+- [ ] R2.38 — [Isolar comentários na troca de comunidade](README.md#r238).
+- [x] R2.37 — [Respeitar a permissão de leitura no painel de comentários](README.md#r237).
 - [x] R2.36 — [Comparar Mural e Fotos durante bloqueios nos dois sentidos](README.md#r236).
 - [x] R2.35 — [Descartar exclusão atrasada de item ativo](README.md#r235).
 - [x] R2.34 — [Impedir regressão da contagem após moderação](README.md#r234).
@@ -321,7 +322,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.37, validar links de comentários com e sem permissão de leitura. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.38, validar a troca de comunidade com postId repetido. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

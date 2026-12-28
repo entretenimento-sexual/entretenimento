@@ -177,6 +177,37 @@ describe('CommunityFeedComponent', () => {
     ).toBe('Novidades do Local');
   });
 
+  it('isola painel, resposta e contador entre comunidades com o mesmo postId', () => {
+    const first = page();
+    const second = page();
+    for (const current of [first, second]) {
+      current.items[0].capabilities.canViewComments = true;
+      current.items[0].capabilities.canComment = true;
+    }
+    repositoryMock.getPage$.mockImplementation(
+      ({ communityId }: { communityId: string }) =>
+        of(communityId === 'community-2' ? second : first)
+    );
+    commentRepositoryMock.getPage$.mockReturnValue(of({
+      items: [], nextCursor: null, generatedAt: Date.now(),
+    }));
+    const fixture = create('feed', 'community', true, 'member');
+    const component = fixture.componentInstance;
+    component.openCommentsForReply(first.items[0]);
+    expect(component.replyPostId()).toBe('post-1');
+    fixture.detectChanges();
+    component.updateCommentCount(first.items[0], 9);
+    expect(component.commentsOpen(first.items[0])).toBe(true);
+    expect(component.commentCount(first.items[0])).toBe(9);
+
+    fixture.componentRef.setInput('communityId', 'community-2');
+    fixture.detectChanges();
+    expect(component.replyPostId()).toBeNull();
+    expect(component.commentsPostId()).toBeNull();
+    expect(component.commentCount(second.items[0])).toBe(2);
+    expect(fixture.nativeElement.querySelector('app-community-feed-comments')).toBeNull();
+  });
+
   it('reinicia a janela de DOM ao trocar de comunidade no mesmo componente', () => {
     const firstPage: CommunityFeedPage = {
       items: Array.from({ length: 70 }, (_, index) =>

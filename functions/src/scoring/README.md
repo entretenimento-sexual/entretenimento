@@ -4849,3 +4849,20 @@ continua no backend. Bloquear uma pessoa não equivale a perder acesso a
 todos os comentários. Sem alteração de score, consulta adicional ou deploy.
 Aceite pelo Quality Gate. Para reverter, restaurar fachada, teste e
 documentação de 8d688356.
+
+<a id="r238"></a>
+
+### R2.38 — Isolamento dos comentários entre comunidades
+
+Os cinco workflows de a51f5d58 passaram, incluindo o [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52383900465).
+
+A fachada identifica publicações por postId dentro de uma comunidade.
+Ao mudar o identificador normalizado da comunidade no mesmo componente,
+limpar antes da renderização o painel, a intenção de resposta, as contagens
+locais e a chave de foco externo. Preservar o estado ao alternar apenas
+Mural e Fotos. A versão dos pedidos de resposta permanece monotônica.
+
+No teste Angular, repetir post-1 em duas comunidades e conferir que a
+segunda inicia sem painel nem resposta e usa a contagem 2 em vez de 9.
+Aceite pelo Quality Gate. Sem nova assinatura, consulta ou mudança de score.
+Reversão pelos arquivos desta alteração na versão a51f5d58.

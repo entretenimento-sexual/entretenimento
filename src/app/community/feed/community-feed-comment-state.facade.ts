@@ -28,6 +28,12 @@ export class CommunityFeedCommentStateFacade {
     new Map()
   );
 
+  resetCommunity(): void {
+    this.commentsPostId.set(null);
+    this.replyPostId.set(null);
+    this.commentCountOverrides.set(new Map());
+  }
+
   toggle(item: CommunityFeedItem): void {
     if (!item.capabilities.canViewComments) return;
 

@@ -392,6 +392,14 @@ export class CommunityFeedComponent implements OnChanges {
   ngOnChanges(changes: SimpleChanges): void {
     if (!changes['communityId'] && !changes['view']) return;
 
+    const community = changes['communityId'];
+    if (community && !community.firstChange &&
+        String(community.previousValue ?? '').trim() !== this.communityId().trim()) {
+      // Post IDs are scoped to a community, even when the component is reused.
+      this.commentState.resetCommunity();
+      this.lastExternalFocusKey = null;
+    }
+
     // Input scope changes must reset the bounded DOM window synchronously.
     // The Observable scope reset remains as a defensive boundary, but relying
     // on it alone permits one intermediate render with the previous offset.
