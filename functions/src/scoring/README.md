@@ -4767,3 +4767,29 @@ pontos de verificação por sessão, sem pressupor quantidade de eventos de
 rede. O ensaio não abre dois navegadores nem comprova o comportamento de
 itens fora da janela. Manter OBSERVE_ONLY. Reverter o bloco de observação,
 suas chamadas e importações e restaurar a documentação para 4e863536.
+
+<a id="r234"></a>
+
+### R2.34 — Evento atrasado após moderação
+
+Base 1e52fcc3 aprovada nos quatro workflows. O [WebKit](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52355065823/job/161932283285)
+passou junto com os outros sete jobs do Chat. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52355065764)
+confirmou o marcador da R2.33 com duas sessões e quatro etapas.
+
+O gatilho syncCommunityFeedRealtime relia a comunidade mas podia aplicar
+uma projeção anterior à moderação. Agora lê comunidade e item público na
+mesma transação que grava o sinal. Em comunidade ativa, conferir existência
+e versão do item em segundos e nanossegundos. Ignorar atualização superada,
+atualização de item excluído e exclusão anterior à recriação. Manter a
+remoção para comunidade terminal e o marcador de remoção para item ausente.
+
+Custo normal de uma leitura adicional do item por tentativa. Uma escrita
+concorrente pode exigir nova tentativa. Nenhum campo ou índice adicional.
+O controle não deduplica entregas idênticas da versão vigente nem ordena
+duas exclusões quando o documento continua ausente.
+
+No emulador, após ambas as sessões receberem a redução, chamar o gatilho
+com a versão anterior e conferir contador e updateTime inalterados.
+Aceite pelo marcador SCORING-R2.34 e Quality Gate aprovado. Sem alterar
+pesos ou ranking. Reversão conjunta do gatilho, ensaio e documentação
+para 1e52fcc3. A reversão reabre o risco de regressão da contagem.

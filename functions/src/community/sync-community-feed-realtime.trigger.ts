@@ -36,29 +36,39 @@ export const syncCommunityFeedRealtime = onDocumentWritten(
     const before = event.data?.before.exists
       ? event.data.before.data()
       : null;
-    const after = event.data?.after.exists
-      ? event.data.after.data()
-      : null;
+    const after = event.data?.after;
+    if (!after) return;
     const realtimeRef = db
       .collection('community_feed_realtime')
       .doc(communityId)
       .collection('items')
       .doc(postId);
-    const communitySnapshot = await db
-      .collection('communities')
-      .doc(communityId)
-      .get();
-    const community = communitySnapshot.exists
-      ? communitySnapshot.data() ?? null
-      : null;
+    const communityRef = db.collection('communities').doc(communityId);
+    const sourceRef = db.collection('community_public_feed').doc(communityId)
+      .collection('items').doc(postId);
+    const result = await db.runTransaction(async tx => {
+      const [communitySnapshot, source] = await tx.getAll(communityRef, sourceRef);
+      if (shouldDeleteCommunityFeedRealtimeProjection(source.exists, communitySnapshot.data())) {
+        tx.delete(realtimeRef);
+        return 'deleted' as const;
+      }
 
-    if (
-      shouldDeleteCommunityFeedRealtimeProjection(
-        after !== null,
-        community
-      )
-    ) {
-      await realtimeRef.delete();
+      // R2.34. The event may predate moderation, deletion or recreation.
+      // Read the source in the write transaction so a concurrent change retries.
+      const version = after.updateTime;
+      if (source.exists !== after.exists ||
+          (source.exists && (!version || source.updateTime?.seconds !== version.seconds ||
+            source.updateTime?.nanoseconds !== version.nanoseconds))) {
+        return null;
+      }
+      const current = buildCommunityFeedRealtimeProjection(
+        postId, before, source.data() ?? null, Date.now()
+      );
+      if (current) tx.set(realtimeRef, current);
+      return current;
+    });
+
+    if (result === 'deleted') {
       logger.debug('community_feed_realtime_deleted_for_terminal_state', {
         communityId,
         postId,
@@ -71,12 +81,7 @@ export const syncCommunityFeedRealtime = onDocumentWritten(
       return;
     }
 
-    const projection = buildCommunityFeedRealtimeProjection(
-      postId,
-      before,
-      after,
-      Date.now()
-    );
+    const projection = result;
 
     if (!projection) {
       logger.debug('community_feed_realtime_no_projection', {
@@ -90,8 +95,6 @@ export const syncCommunityFeedRealtime = onDocumentWritten(
       });
       return;
     }
-
-    await realtimeRef.set(projection);
 
     logger.debug('community_feed_realtime_synced', {
       communityId,

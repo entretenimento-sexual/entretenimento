@@ -1921,6 +1921,24 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(resolveCommunityFeedInteractionDelta(beforeRemoval.data(), reduced.data()), 0);
     await assertCommentDelivery(0);
     await liveModeration(remaining);
+    // R2.34. Deliver the older, higher count after both clients saw moderation.
+    assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+    const { db: realtimeDb } = await import('../../functions/lib/firebaseApp.js');
+    assert.equal(realtimeDb.projectId, PROJECT_ID);
+    const { syncCommunityFeedRealtime } =
+      await import('../../functions/lib/community/sync-community-feed-realtime.trigger.js');
+    const realtime = db.doc('community_feed_realtime/' + communityId + '/items/' + postId);
+    const stable = await realtime.get();
+    assert.equal(stable.get('metrics.commentCount'), remaining);
+    assert.ok(!beforeRemoval.updateTime.isEqual(reduced.updateTime));
+    await syncCommunityFeedRealtime.run({
+      id: randomUUID(), params: { communityId, postId },
+      data: { before: transition.after, after: beforeRemoval },
+    });
+    const replayed = await realtime.get();
+    assert.equal(replayed.get('metrics.commentCount'), remaining);
+    assert.ok(replayed.updateTime.isEqual(stable.updateTime));
+    console.log('[SCORING-R2.34] delayed=1 staleWrites=0');
     await assertPhotoViews('moderated', remaining);
     stopWindow();
     console.log('[SCORING-R2.33] sessions=2 checkpoints=4 replay=1 moderated=1');
