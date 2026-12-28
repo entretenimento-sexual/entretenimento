@@ -4809,3 +4809,24 @@ e não mede a ordem de entrega do transporte. Exigir estado ativo, contador
 preservado e mesma versão da projeção. Aceite pelo marcador SCORING-R2.35
 e Quality Gate aprovado. Sem mudança em produção ou nos pesos.
 Para reverter, remover o ensaio R2.35 e restaurar a documentação de 687efc5c.
+
+<a id="r236"></a>
+
+### R2.36 — Contagem do mural durante bloqueio e restauração
+
+Os quatro workflows de 3f8e8373 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52373163068)
+confirmou R2.35 com a publicação ativa e zero gravações atrasadas.
+Também confirmou R2.31 em duas vistas, três etapas, repetição e zero
+fotos independentes. Fechamos esse critério de API em OBSERVE_ONLY.
+
+Em cada sentido do bloqueio, o autor deixa de receber o comentário do
+outro participante e volta a recebê-lo ao desbloquear. Comparar o total
+de Mural e Fotos com a projeção pública capturada após as respostas e
+antes dos bloqueios. A visibilidade individual não altera o total global.
+A moderação continua testada separadamente. São oito chamadas adicionais
+no emulador. O marcador R2.31 passa de três a sete etapas.
+
+Aceite pelo marcador SCORING-R2.36 e Quality Gate aprovado. O teste cobre
+as respostas da API, sem certificar a tela aberta. R2 continua aberta,
+sem publicar crédito de autoria nem alterar pesos. Para reverter, restaurar
+o teste e a documentação de 3f8e8373.

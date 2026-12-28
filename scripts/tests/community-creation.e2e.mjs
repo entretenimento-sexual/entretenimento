@@ -1875,15 +1875,20 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     prior.add(nestedRef.path);
     assert.deepEqual(await observe(prior), none, 'full replay');
     console.log('[SCORING-R1.6.2] PASS partial and full replay of operational paths');
+    // R2.36. Blocking changes delivery to this viewer, not the global total.
+    const countBeforeBlocks = (await feed.doc(postId).get()).get('metrics.commentCount');
+    assert.ok(Number.isInteger(countBeforeBlocks) && countBeforeBlocks > 0);
     for (const block of blocks) {
       await revoke('bilateral block', async () => {
         await block.set({ actorUid: block.parent.parent.id, uid: block.id, isBlocked: true });
         await assertCommentDelivery(0);
+        await assertPhotoViews('blocked', countBeforeBlocks);
         await checkpoint('blocked', 0, 1);
         trace.blocked++;
       }, async () => {
         await block.delete();
         await assertCommentDelivery(1);
+        await assertPhotoViews('restored', countBeforeBlocks);
         await checkpoint('restored', 1, 1);
         trace.restored++;
       });
@@ -1980,7 +1985,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await certifyDurableCredit();
     await replayActivityTrigger();
     await certifyDistinctCommentOrigins();
-    assert.deepEqual(photoStages, ['initial', 'replay', 'moderated']);
+    assert.deepEqual(photoStages, [
+      'initial', 'replay', 'blocked', 'restored', 'blocked', 'restored', 'moderated',
+    ]);
+    console.log('[SCORING-R2.36] directions=2 views=2 blocked=2 restored=2');
     console.log('[SCORING-R2.31] OBSERVE_ONLY views=2 stages=' + photoStages.length + ' replay=1 standalone=0');
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
