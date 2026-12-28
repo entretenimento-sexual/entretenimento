@@ -4793,3 +4793,19 @@ com a versão anterior e conferir contador e updateTime inalterados.
 Aceite pelo marcador SCORING-R2.34 e Quality Gate aprovado. Sem alterar
 pesos ou ranking. Reversão conjunta do gatilho, ensaio e documentação
 para 1e52fcc3. A reversão reabre o risco de regressão da contagem.
+
+<a id="r235"></a>
+
+### R2.35 — Exclusão antiga com item novamente ativo
+
+Em 687efc5c os quatro workflows passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52365288158)
+registrou [SCORING-R2.34] delayed=1 staleWrites=0.
+
+Uma exclusão atrasada não deve ocultar um item que já existe novamente.
+No emulador, injetar no gatilho uma exclusão sintética com o snapshot
+anterior à moderação e um estado final ausente. A fonte e a projeção
+são reais no emulador. O ensaio não exclui nem recria fisicamente o item
+e não mede a ordem de entrega do transporte. Exigir estado ativo, contador
+preservado e mesma versão da projeção. Aceite pelo marcador SCORING-R2.35
+e Quality Gate aprovado. Sem mudança em produção ou nos pesos.
+Para reverter, remover o ensaio R2.35 e restaurar a documentação de 687efc5c.

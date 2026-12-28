@@ -1939,6 +1939,17 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(replayed.get('metrics.commentCount'), remaining);
     assert.ok(replayed.updateTime.isEqual(stable.updateTime));
     console.log('[SCORING-R2.34] delayed=1 staleWrites=0');
+    // R2.35. Simulate a delayed delete after the source exists again.
+    assert.equal(stable.get('state'), 'active');
+    await syncCommunityFeedRealtime.run({
+      id: randomUUID(), params: { communityId, postId },
+      data: { before: beforeRemoval, after: { exists: false, data: () => undefined } },
+    });
+    const afterDelayedDelete = await realtime.get();
+    assert.equal(afterDelayedDelete.get('state'), 'active');
+    assert.equal(afterDelayedDelete.get('metrics.commentCount'), remaining);
+    assert.ok(afterDelayedDelete.updateTime.isEqual(stable.updateTime));
+    console.log('[SCORING-R2.35] delayedDelete=1 staleWrites=0 active=1');
     await assertPhotoViews('moderated', remaining);
     stopWindow();
     console.log('[SCORING-R2.33] sessions=2 checkpoints=4 replay=1 moderated=1');
