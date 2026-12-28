@@ -27,3 +27,22 @@ The preserved native archive [15948282420](https://github.com/entretenimento-sex
 Migration independently passed in [47545191978](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47545191978), commit `13f3d0577e52aa9ec30c48fe68bfb316125fd3e1`, despite that run's Chat failure; retain the original combined failure. These are separate successful cells from different commits, not a successful both-scope workflow or same-revision combined certification.
 
 On the latest tested revision `74237247`, [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012013) and [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012031) passed. The official [Chat matrix](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012001) passed seven of eight jobs, with 23 WebKit pageerrors; the official [migration matrix](https://github.com/entretenimento-sexual/entretenimento/actions/runs/47556012062) passed four of five, with seven WebKit pageerrors. The release blocker is unchanged. Do not substitute the candidate for official Playwright or Safari, enable V2 production, change quotas or deploy. Do not repeat the experimental matrices without a material new hypothesis or release requirement. Reopen official qualification when an admissible upstream fix is available and validate the actual distributed engines and native Safari target platforms under the existing release checklist.
+
+## R2.33.1 — Integrated Chat logout in the independent peer session
+
+On [6555e7a4](https://github.com/entretenimento-sexual/entretenimento/commit/6555e7a4eaffa2bc6b67030f19408c940183ea44)
+the [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52348865583/job/161911000644)
+confirmed two authenticated community clients and four checkpoints. Media
+E2E and Pending Read passed. Seven of eight Chat jobs passed. The
+[WebKit peer logout](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52348865517/job/161911000315)
+timed out waiting for Sair. In [artifact 18074470864](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52348865517/artifacts/18074470864)
+the screenshot and closed details state disagree with the geometry-only
+visibility flag. The evidence does not establish why the menu was closed.
+
+In chat-integrated-browser.e2e.mjs exclude buttons inside closed account
+menus and check the control again after the summary click. Allow one native
+Enter action on a visible, still closed summary. Preserve the shared 60 s
+deadline, real logout click, login form, teardown and 185 s polling check.
+The diagnostic now considers CSS visibility and closed details ancestors.
+No production changes or release qualification. Require the complete Chat
+workflow to pass. Revert this helper change and section together if needed.

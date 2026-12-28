@@ -832,7 +832,9 @@ async function logout(page) {
   // Session/admission events can precede the authenticated navbar render.
   // Wait for a real actionable control, not a one-time visibility snapshot.
   // A native details menu that is already open must never be toggled shut.
-  const exit = page.getByRole('button',{name:'Sair',exact:true}).filter({visible:true});
+  const exit = page.getByRole('button',{name:'Sair',exact:true})
+    .and(page.locator('button:not(details.account-menu:not([open]) button)'))
+    .filter({visible:true});
   const closedMenu = page.locator('details.account-menu:not([open]) > summary.account-menu__summary').filter({visible:true});
   const deadline = Date.now()+60_000;
   const remaining = () => {
@@ -841,9 +843,16 @@ async function logout(page) {
     return ms;
   };
   try {
-    await exit.or(closedMenu).first().waitFor({state:'visible',timeout:remaining()});
+    const control = exit.or(closedMenu).first();
+    await control.waitFor({state:'visible',timeout:remaining()});
     if (!await exit.isVisible()) {
       await closedMenu.click({timeout:remaining()});
+      // A remounted navbar can expose a closed menu again. Use the native
+      // keyboard action once, only on a still-closed visible summary.
+      await control.waitFor({state:'visible',timeout:remaining()});
+      if (!await exit.isVisible() && await closedMenu.isVisible()) {
+        await closedMenu.press('Enter',{timeout:remaining()});
+      }
     }
     await exit.click({timeout:remaining()});
     await page.locator('#email').waitFor({state:'visible'});
@@ -854,7 +863,9 @@ async function logout(page) {
     const state=await page.evaluate(()=>{
       const summary=document.querySelector('.account-menu__summary');
       const details=summary?.closest('details');
-      const visible=element=>!!element?.getClientRects().length;
+      const visible=element=>!!element?.getClientRects().length &&
+        getComputedStyle(element).visibility==='visible' &&
+        (!element.matches('button') || !element.closest('details:not([open])'));
       const buttons=[...document.querySelectorAll('button')];
       return {
         loginVisible:visible(document.querySelector('#email')),
