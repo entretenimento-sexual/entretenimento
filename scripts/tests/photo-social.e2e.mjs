@@ -374,6 +374,59 @@ async function certifyMaintenanceResume(store, owner, root, actor, publication) 
   assert.equal((await run()).verified, 1);
   assert.equal((await cursor.get()).exists, false);
   console.log('[SCORING-R2.27] OBSERVE_ONLY pages=4/16/64 resumed=3 drained=101 orphans=8 recovered=1');
+  // R2.28. Pause after page selection, before any transaction acquires locks.
+  // A faster invocation commits two pages before the delayed one resumes.
+  const extra = Array.from({ length: 193 }, (_, i) =>
+    store.doc('public_profiles/absent-page/public_photos/old/ratings/race-' + i));
+  const insert = store.batch();
+  for (const ref of extra) insert.create(ref, { rating: 5 });
+  await insert.commit();
+  async function delayedPage() {
+    let winner;
+    const pages = [];
+    const delayed = {
+      doc: store.doc.bind(store),
+      collection: store.collection.bind(store),
+      collectionGroup: store.collectionGroup.bind(store),
+      async runTransaction(callback, ...options) {
+        if (!winner) {
+          for (let i = 0; i < 2; i++) pages.push((await run()).ratingsProcessed);
+          winner = await cursor.get();
+        }
+        return store.runTransaction(callback, ...options);
+      },
+    };
+    const late = await runAuthorRatingMaintenance(delayed);
+    assert.equal(late.failed ?? 0, 0);
+    assert.equal(late.ratingsProcessed, 64);
+    const after = await cursor.get();
+    assert.equal(after.exists, winner.exists);
+    if (winner.exists) {
+      assert.ok(after.updateTime.isEqual(winner.updateTime));
+      assert.deepEqual(after.data(), winner.data());
+    }
+    return pages;
+  }
+  try {
+    assert.equal((await cursor.get()).exists, false);
+    assert.deepEqual(await delayedPage(), [64, 64]);
+    assert.deepEqual(await delayedPage(), [64, 3]);
+    assert.equal((await cursor.get()).exists, false);
+    assert.equal((await run()).ratingsProcessed, 64);
+    const firstPage = await cursor.get();
+    assert.deepEqual(await delayedPage(), [64, 64]);
+    const thirdPage = await cursor.get();
+    assert.ok(thirdPage.get('ratings') > firstPage.get('ratings'));
+    assert.equal((await run()).ratingsProcessed, 3);
+    assert.equal((await cursor.get()).exists, false);
+    assert.deepEqual((await actor.get()).data(), both);
+  } finally {
+    const remove = store.batch();
+    for (const ref of extra) remove.delete(ref);
+    await remove.commit();
+  }
+  console.log('[SCORING-R2.28] OBSERVE_ONLY stale=3 pages=64/64/64/3 stable=1');
+
 }
 
 // R2.16. Keep votes intact in a disposable project without cleanup triggers.

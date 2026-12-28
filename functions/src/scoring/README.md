@@ -4557,3 +4557,29 @@ latência de produção nem invoca o relógio do Cloud Scheduler. Nenhuma
 mudança nos limites, persistência produtiva ou distribuição comercial.
 Aceite pelo marcador SCORING-R2.27, Media E2E e Quality Gate aprovados.
 Para reverter, retirar certifyMaintenanceResume, sua chamada e esta seção.
+
+### R2.28 — Execução atrasada durante a paginação
+
+Base 97a14ccf aprovada nos quatro workflows. Media E2E 52205553916
+confirmou a interrupção da R2.27 e os seis lotes da R2.26. Em
+certifyMaintenanceResume, somar 193 notas sintéticas sem mídia pai
+às duas da amostra. As quatro páginas de ratings contêm 64, 64, 64 e 3
+referências. A função de manutenção usa a versão do cursor lido antes
+das consultas para decidir se ainda pode confirmar seu progresso.
+
+Suspender a execução após selecionar a página e antes de abrir a primeira
+transação. Deixar duas passagens normais terminarem e retomar a atrasada.
+Conferir três situações no projeto descartável do emulador.
+
+| Estado inicial | Após duas passagens | Efeito exigido da execução atrasada |
+| --- | --- | --- |
+| Ausente | Página 2 | Preservar conteúdo e versão |
+| Página 2 | Fim da varredura | Não recriar o cursor |
+| Página 1 | Página 3 | Preservar conteúdo e versão e permitir consumir as três últimas notas |
+
+Confirmar estabilidade do participante e remover as notas auxiliares.
+O ensaio controla a ordem de chamadas e não exige agendamentos simultâneos
+em produção. Não cobre o caso em que o cursor começa e termina ausente
+durante uma volta completa. Manter OBSERVE_ONLY, sem alteração de limites,
+pesos ou agendamento. Aceite pelo marcador SCORING-R2.28 e Media E2E
+aprovado. Reverter retirando o bloco R2.28 e esta seção.
