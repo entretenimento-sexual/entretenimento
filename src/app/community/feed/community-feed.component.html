@@ -479,7 +479,7 @@
                 item.capabilities.canReact
                 || reactionCount(item) > 0
                 || (view() === 'feed' && item.capabilities.canComment)
-                || (item.capabilities.canViewComments && commentCount(item) > 0)
+                || canToggleComments(item)
               ) {
                 <footer class="community-post__metrics" aria-label="Ações da publicação">
                   @if (item.capabilities.canReact) {
@@ -536,7 +536,7 @@
                     </button>
                   }
 
-                  @if (item.capabilities.canViewComments && commentCount(item) > 0) {
+                  @if (canToggleComments(item)) {
                     <button
                       class="community-post__action community-post__comments-toggle"
                       type="button"

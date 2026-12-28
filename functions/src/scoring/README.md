@@ -4719,3 +4719,27 @@ moderated e emitir o marcador apenas após o ensaio de origens distintas.
 Manter os controles de exclusão e privacidade. Nenhuma alteração produtiva.
 Aceite pelo marcador corrigido e Quality Gate aprovado. A atualização
 reativa em tela aberta continua pendente. Reversão pelo diff desta correção.
+
+<a id="r232"></a>
+
+### R2.32 — Contador reativo e fechamento do painel sem comentários
+
+Base ed5a13aa aprovada nos quatro workflows. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52334834496/job/161862861836)
+confirmou as duas vistas da R2.31 nas três etapas, após a correção da ordem.
+Isso certifica as respostas da API verificadas no ensaio.
+
+Em CommunityFeedComponent, a remoção do último comentário ocultava o
+botão de fechar mesmo com o painel aberto. Usar canToggleComments tanto
+no rodapé quanto no botão. Exigir permissão para visualizar comentários
+e manter o controle enquanto o painel estiver aberto ou a contagem for
+positiva. Fechado e sem comentários, o botão volta a ficar oculto.
+Preservar o fluxo Observable da timeline e a reconciliação dos sinais
+em CommunityFeedCommentStateFacade. Sem nova consulta ou assinatura.
+
+No teste de componente, simular a projeção modified em feed e photos.
+Substituir o valor local 3 por 1 e depois 0. Verificar singular, plural,
+aria-expanded, contagem visível e fechamento. Restaurar a contagem 2 sem
+reabrir o painel nem buscar a página de novo. A entrega do evento é
+simulada. Este teste não mede sincronização entre sessões ou itens fora
+da janela observada. Aceite pelo Quality Gate. Sem mudança de pontuação.
+Reversão conjunta do método, template, testes e registros da R2.32.

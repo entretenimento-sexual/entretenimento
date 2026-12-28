@@ -385,6 +385,56 @@ describe('CommunityFeedComponent', () => {
     expect(removed.items).toHaveLength(0);
   });
 
+  for (const view of ['feed', 'photos'] as const) {
+    it(`mantém o controle de fechar após moderação do último comentário em ${view}`, () => {
+      const realtime$ = new Subject<readonly CommunityFeedRealtimeChange[]>();
+      const photoPage = page();
+      const item = photoPage.items[0];
+      item.capabilities.canViewComments = true;
+      item.metrics.reactionCount = 0;
+      repositoryMock.getPage$.mockReturnValue(of(photoPage));
+      repositoryMock.watchLatestChanges$.mockReturnValue(realtime$);
+      commentRepositoryMock.getPage$.mockReturnValue(of({
+        items: [], nextCursor: null, generatedAt: Date.now(),
+      }));
+      const fixture = create(view);
+      const toggle = () => fixture.nativeElement.querySelector(
+        '.community-post__comments-toggle'
+      ) as HTMLButtonElement | null;
+      const project = (commentCount: number) => {
+        realtime$.next([{
+          type: 'modified',
+          projection: {
+            postId: item.postId, kind: 'photo', state: 'active',
+            metrics: { commentCount, reactionCount: 0 },
+            publishedAt: item.publishedAt, eventAt: Date.now(),
+          },
+        }]);
+        fixture.detectChanges();
+      };
+
+      toggle()!.click();
+      fixture.detectChanges();
+      fixture.componentInstance.updateCommentCount(item, 3);
+      fixture.detectChanges();
+      expect(toggle()?.getAttribute('aria-label')).toBe('Ocultar comentários. 3 comentários.');
+      project(1);
+      expect(toggle()?.getAttribute('aria-label')).toBe('Ocultar comentários. 1 comentário.');
+      project(0);
+      expect(toggle()?.getAttribute('aria-expanded')).toBe('true');
+      expect(toggle()?.getAttribute('aria-label')).toBe('Ocultar comentários. 0 comentários.');
+      expect(toggle()?.querySelector('.community-post__action-count')?.textContent?.trim()).toBe('0');
+      toggle()!.click();
+      fixture.detectChanges();
+      expect(toggle()).toBeNull();
+      expect(fixture.nativeElement.querySelector('app-community-feed-comments')).toBeNull();
+      project(2);
+      expect(toggle()?.getAttribute('aria-label')).toBe('Ver comentários. 2 comentários.');
+      expect(repositoryMock.getPage$).toHaveBeenCalledTimes(1);
+      expect(repositoryMock.getItems$).not.toHaveBeenCalled();
+    });
+  }
+
   it('abre comentários autorizados também no item retornado pelo Mural', () => {
     const interactivePage = page();
     interactivePage.items[0].capabilities.canViewComments = true;

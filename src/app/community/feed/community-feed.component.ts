@@ -581,6 +581,12 @@ export class CommunityFeedComponent implements OnChanges {
       : `${count} novas publicações`;
   }
 
+  canToggleComments(item: CommunityFeedItem): boolean {
+    // Keep the open panel dismissible when moderation removes its last comment.
+    return item.capabilities.canViewComments &&
+      (this.commentsOpen(item) || this.commentCount(item) > 0);
+  }
+
   toggleComments(item: CommunityFeedItem): void {
     this.commentState.toggle(item);
   }
