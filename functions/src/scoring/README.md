@@ -4703,3 +4703,19 @@ API não prova atualização da tela já aberta. Verificar a seguir o estado
 local e o contador acessível quando a projeção muda. Manter OBSERVE_ONLY.
 Reverter retirando assertPhotoViews, chamadas, marcador e esta seção,
 e restaurando o item do roteiro.
+
+### R2.31.1 — Ordem das leituras no ensaio da foto do mural
+
+No [Quality Gate de b1529f13](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52323298228/job/161823245574),
+a verificação inicial foi inserida em certifyDistinctCommentOrigins,
+que usa outra publicação e roda após a exclusão da foto. A consulta ao
+Mural encontrou zero ocorrências da foto já excluída. O marcador anterior
+registrou três etapas antes dessa falha e não comprova o aceite da R2.31.
+
+Mover a leitura de contagem zero para traceRootComment, após confirmar
+a existência da foto e antes de criar o comentário. Registrar cada etapa
+somente após validar Mural e Fotos. Exigir a sequência initial, replay,
+moderated e emitir o marcador apenas após o ensaio de origens distintas.
+Manter os controles de exclusão e privacidade. Nenhuma alteração produtiva.
+Aceite pelo marcador corrigido e Quality Gate aprovado. A atualização
+reativa em tela aberta continua pendente. Reversão pelo diff desta correção.

@@ -836,17 +836,19 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const interactionCount = data => Number(data.metrics?.interactionCount ?? 0);
   // R2.31. Mural and Photos are two reads of the same community post.
   // Check the DTO delivered to Angular, never log the temporary image URL.
-  async function assertPhotoViews(expectedCount) {
+  const photoStages = [];
+  async function assertPhotoViews(stage, expectedCount) {
     for (const view of ['feed', 'photos']) {
       const { data } = await call(creator, 'getCommunityFeedPage', { view, limit: 12 });
       const matches = data.items.filter(item => item.postId === postId);
-      assert.equal(matches.length, 1, view);
+      assert.equal(matches.length, 1, stage + ' ' + view);
       const [item] = matches;
       assert.equal(item.kind, 'photo', view);
       assert.ok(item.image?.url, view);
       assert.equal(item.metrics.commentCount, expectedCount, view);
       assert.equal('actorUid' in item.author, false, view);
     }
+    photoStages.push(stage);
   }
 
   async function assertCommentDelivery(expected) {
@@ -1281,7 +1283,6 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     const activityVersions = [];
     let before = await projection.get();
     assert.equal(before.get('metrics.commentCount'), 0);
-    await assertPhotoViews(0);
     for (const [index, command] of commands.entries()) {
       const { data } = await call(participant, 'createCommunityFeedComment', command);
       const [post, after, comment] = await db.runTransaction(tx =>
@@ -1712,6 +1713,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.ok(publishedPath.startsWith('users/' + owner + '/published/images/' + postId + '/'));
     assert.equal((await bucket.file(publishedPath).exists())[0], true);
     assert.equal(before.get('metrics.commentCount'), 0);
+    await assertPhotoViews('initial', 0);
     const command = { requestId: commentId, postId, text: 'Uma pergunta sobre o tema.' };
     const created = await call(participant, 'createCommunityFeedComment', command);
     const replay = await call(participant, 'createCommunityFeedComment', command);
@@ -1756,7 +1758,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       growth: next.activityDelta.interactionGrowth, rawReplaySum: deliveries[0].delta + deliveries[1].delta,
       uniqueGrowth: unique.get(parentRef.path) });
     await assertCommentDelivery(1);
-    await assertPhotoViews(1);
+    await assertPhotoViews('replay', 1);
   }
 
   async function revoke(label, change, restore) {
@@ -1858,8 +1860,7 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(operational.get('metrics.commentCount'), remaining);
     assert.equal(resolveCommunityFeedInteractionDelta(beforeRemoval.data(), reduced.data()), 0);
     await assertCommentDelivery(0);
-    await assertPhotoViews(remaining);
-    console.log('[SCORING-R2.31] OBSERVE_ONLY views=2 stages=3 replay=1 standalone=0');
+    await assertPhotoViews('moderated', remaining);
     await checkpoint('moderated', 0, 1, true);
     await checkpoint('late-after-removal', 0, 0, true);
     await checkCredit(5, 5, 1, 0.156, true);
@@ -1887,6 +1888,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await certifyDurableCredit();
     await replayActivityTrigger();
     await certifyDistinctCommentOrigins();
+    assert.deepEqual(photoStages, ['initial', 'replay', 'moderated']);
+    console.log('[SCORING-R2.31] OBSERVE_ONLY views=2 stages=' + photoStages.length + ' replay=1 standalone=0');
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
