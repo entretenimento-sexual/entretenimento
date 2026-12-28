@@ -4830,3 +4830,22 @@ Aceite pelo marcador SCORING-R2.36 e Quality Gate aprovado. O teste cobre
 as respostas da API, sem certificar a tela aberta. R2 continua aberta,
 sem publicar crédito de autoria nem alterar pesos. Para reverter, restaurar
 o teste e a documentação de 3f8e8373.
+
+<a id="r237"></a>
+
+### R2.37 — Permissão de leitura no painel de comentários
+
+Os quatro workflows de 8d688356 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52378210289)
+confirmou sete etapas em duas vistas e bloqueios nos dois sentidos.
+
+O foco de uma notificação pode definir commentsPostId antes de o card
+chegar. A fachada agora exige também canViewComments do item atual para
+montar ou manter o painel. O foco permanece disponível para o post.
+Sem permissão, o teste exige painel ausente e nenhuma consulta de
+comentários. Com permissão, preservar o teste de foco no comentário.
+
+A interface depende da atualização das capacidades do item. A autorização
+continua no backend. Bloquear uma pessoa não equivale a perder acesso a
+todos os comentários. Sem alteração de score, consulta adicional ou deploy.
+Aceite pelo Quality Gate. Para reverter, restaurar fachada, teste e
+documentação de 8d688356.

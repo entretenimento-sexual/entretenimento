@@ -472,6 +472,17 @@ describe('CommunityFeedComponent', () => {
     expect(toggle.textContent).toContain('4');
   });
 
+  it('não monta nem consulta comentários sem permissão pelo link de notificação', () => {
+    const restricted = page();
+    restricted.items[0].capabilities.canViewComments = false;
+    repositoryMock.getPage$.mockReturnValue(of(restricted));
+    const fixture = create('feed', 'community', true, 'member', 'post-1', 'comment-1');
+
+    expect(fixture.componentInstance.commentsOpen(restricted.items[0])).toBe(false);
+    expect(fixture.nativeElement.querySelector('app-community-feed-comments')).toBeNull();
+    expect(commentRepositoryMock.getPage$).not.toHaveBeenCalled();
+  });
+
   it('abre o post e a conversa indicados por deep-link de notificação', () => {
     const interactivePage = page();
     interactivePage.items[0].capabilities.canViewComments = true;

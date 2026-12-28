@@ -54,7 +54,8 @@ export class CommunityFeedCommentStateFacade {
   }
 
   commentsOpen(item: CommunityFeedItem): boolean {
-    return this.commentsPostId() === item.postId;
+    // A notification may set the focus before the feed supplies permissions.
+    return item.capabilities.canViewComments && this.commentsPostId() === item.postId;
   }
 
   commentCount(item: CommunityFeedItem): number {
