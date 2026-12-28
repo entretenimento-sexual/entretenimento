@@ -4668,3 +4668,38 @@ identificável. Se não houver esse percurso, registrar a lacuna antes
 de criar qualquer adaptador. Não transportar identificadores de votos
 para o cliente. Reversão desta auditoria pela retirada desta seção e
 restauração dos itens correspondentes do roteiro em 4d0f3ada.
+
+<a id="r231"></a>
+
+### R2.31 — Uma foto do mural, duas vistas e um comentário
+
+Base a54fbd9f aprovada nos três workflows. No ensaio community-creation.e2e.mjs,
+traceRootComment envia duas vezes o mesmo requestId para createCommunityFeedComment.
+A origem é community_feed_posts/{communityId}/items/{postId}/comments/{commentId}.
+O índice do participante e a projeção de leitura não são novas interações.
+
+| Domínio | Efeito a verificar |
+| --- | --- |
+| Publicação | Um comentário raiz. Documento operacional e projeção passam de zero a um. A moderação diminui a contagem em um, preservando os demais comentários. |
+| Mídia | O arquivo pertence ao post. Nenhuma foto independente ou cópia do comentário em public_photos no caminho testado. |
+| Comunidade | Um crescimento de interação, zero adicional na reavaliação. A remoção não gera crescimento positivo. |
+| Perfil | Sem entrada direta de comentário na fórmula histórica. A observação de autoria revalida o destinatário, a divulgação e os bloqueios. Não publicar esse crédito. |
+
+Na página Angular de prévia, Mural e Fotos usam CommunityFeedComponent.
+community-feed-access.policy.ts restringe photos ao tipo photo.
+CommunityFeedCommentStateFacade usa a contagem local por postId quando
+presente e, na ausência dela, item.metrics.commentCount. O template
+condiciona a exibição do contador à permissão e à contagem positiva.
+
+A nova verificação consulta getCommunityFeedPage como autor em ambas as
+vistas antes do comentário, após a repetição e após a moderação. Exigir
+uma ocorrência do post, imagem disponível, contagem correta e ausência
+de actorUid no autor. Não registrar URL temporária. No bloqueio e na
+restauração, a verificação existente consulta getCommunityFeedCommentsPage
+para conferir a entrega do comentário, sem presumir alteração do total global.
+
+Aceite pelo marcador SCORING-R2.31 e Quality Gate aprovado. A resposta da
+API não prova atualização da tela já aberta. Verificar a seguir o estado
+local e o contador acessível quando a projeção muda. Manter OBSERVE_ONLY.
+Reverter retirando assertPhotoViews, chamadas, marcador e esta seção,
+e restaurando o item do roteiro.
