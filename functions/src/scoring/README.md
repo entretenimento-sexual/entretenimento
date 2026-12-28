@@ -4743,3 +4743,27 @@ reabrir o painel nem buscar a página de novo. A entrega do evento é
 simulada. Este teste não mede sincronização entre sessões ou itens fora
 da janela observada. Aceite pelo Quality Gate. Sem mudança de pontuação.
 Reversão conjunta do método, template, testes e registros da R2.32.
+
+<a id="r233"></a>
+
+### R2.33 — Entrega do contador a duas sessões autenticadas
+
+Base ed5a13aa certificou a API e 4e863536 passou nos cinco workflows,
+incluindo o [Quality Gate da R2.32](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52342433732).
+O componente foi exercitado com eventos simulados. Em community-creation.e2e.mjs
+usar agora os clientes Firebase do autor e do participante na consulta de
+CommunityFeedRepository.watchLatestChanges$. Observar os 20 itens mais
+recentes por eventAt em community_feed_realtime/{communityId}/items.
+
+Antes do comentário, exigir zero nos dois clientes. Após envio e repetição,
+exigir um. Encerrar as assinaturas durante os testes independentes de
+restrição de acesso. Reabrir antes da moderação, conferir a contagem de
+partida e exigir a redução em um nas duas sessões. Ignorar cache e escritas
+pendentes. Conferir a lista de campos permitidos sem registrar conteúdo,
+IDs ou URLs. Encerrar os leitores mesmo em caso de falha.
+
+Aceite pelo marcador SCORING-R2.33 e Quality Gate aprovado. São quatro
+pontos de verificação por sessão, sem pressupor quantidade de eventos de
+rede. O ensaio não abre dois navegadores nem comprova o comportamento de
+itens fora da janela. Manter OBSERVE_ONLY. Reverter o bloco de observação,
+suas chamadas e importações e restaurar a documentação para 4e863536.

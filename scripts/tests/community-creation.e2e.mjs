@@ -31,6 +31,10 @@ import {
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
+import {
+  collection, connectFirestoreEmulator, getFirestore as clientFirestore, limit, onSnapshot,
+  orderBy, query, terminate,
+} from 'firebase/firestore';
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import { getStorage as getAdminStorage } from 'firebase-admin/storage';
 
@@ -836,6 +840,56 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
   const interactionCount = data => Number(data.metrics?.interactionCount ?? 0);
   // R2.31. Mural and Photos are two reads of the same community post.
   // Check the DTO delivered to Angular, never log the temporary image URL.
+  // R2.33. Use each signed-in client, not the Admin SDK, for the live window.
+  const readers = [];
+  const subscriptions = [];
+  function stopWindow() {
+    for (const unsubscribe of subscriptions.splice(0)) unsubscribe();
+  }
+  function startWindow() {
+    assert.equal(subscriptions.length, 0);
+    if (!readers.length) {
+      assert.equal(creator.auth.currentUser.uid, owner);
+      assert.equal(participant.auth.currentUser.uid, peer);
+      assert.notEqual(owner, peer);
+      for (const client of [creator, participant]) {
+        const reader = clientFirestore(client.app);
+        connectFirestoreEmulator(reader, HOST, FIRESTORE_PORT);
+        readers.push(reader);
+      }
+    }
+    const latest = new Map();
+    let failure;
+    for (const reader of readers) {
+      const items = collection(reader, 'community_feed_realtime', communityId, 'items');
+      subscriptions.push(onSnapshot(query(items, orderBy('eventAt', 'desc'), limit(20)),
+        { includeMetadataChanges: true }, snapshot => {
+          if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+          latest.set(reader, snapshot.docs.find(doc => doc.id === postId)?.data());
+        }, error => { failure = error; }));
+    }
+    return async (expected, state = 'active') => {
+      const deadline = Date.now() + 30000;
+      do {
+        if (failure) throw failure;
+        if (readers.every(reader => {
+          const item = latest.get(reader);
+          return item?.postId === postId && item.state === state && item.kind === 'photo' &&
+            item.metrics?.commentCount === expected;
+        })) {
+          for (const item of latest.values()) {
+            assert.deepEqual(Object.keys(item).sort(),
+              ['eventAt', 'kind', 'metrics', 'postId', 'publishedAt', 'state']);
+            assert.deepEqual(Object.keys(item.metrics).sort(), ['commentCount', 'reactionCount']);
+          }
+          return;
+        }
+        await delay(100);
+      } while (Date.now() < deadline);
+      assert.fail('R2.33 live photo did not converge: ' + state + '/' + expected);
+    };
+  }
+
   const photoStages = [];
   async function assertPhotoViews(stage, expectedCount) {
     for (const view of ['feed', 'photos']) {
@@ -1713,6 +1767,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.ok(publishedPath.startsWith('users/' + owner + '/published/images/' + postId + '/'));
     assert.equal((await bucket.file(publishedPath).exists())[0], true);
     assert.equal(before.get('metrics.commentCount'), 0);
+    const live = startWindow();
+    await live(0);
     await assertPhotoViews('initial', 0);
     const command = { requestId: commentId, postId, text: 'Uma pergunta sobre o tema.' };
     const created = await call(participant, 'createCommunityFeedComment', command);
@@ -1758,7 +1814,9 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
       growth: next.activityDelta.interactionGrowth, rawReplaySum: deliveries[0].delta + deliveries[1].delta,
       uniqueGrowth: unique.get(parentRef.path) });
     await assertCommentDelivery(1);
+    await live(1);
     await assertPhotoViews('replay', 1);
+    stopWindow();
   }
 
   async function revoke(label, change, restore) {
@@ -1849,6 +1907,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     await expectCommunity(true);
     await certifyMediaInputs();
     const beforeRemoval = await feed.doc(postId).get();
+    const liveModeration = startWindow();
+    await liveModeration(beforeRemoval.get('metrics.commentCount'));
     await call(creator, 'moderateCommunityFeedComment', {
       requestId: removeId, postId, commentId, action: 'remove', reason: 'Viola as regras da Comunidade.',
     });
@@ -1860,7 +1920,10 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     assert.equal(operational.get('metrics.commentCount'), remaining);
     assert.equal(resolveCommunityFeedInteractionDelta(beforeRemoval.data(), reduced.data()), 0);
     await assertCommentDelivery(0);
+    await liveModeration(remaining);
     await assertPhotoViews('moderated', remaining);
+    stopWindow();
+    console.log('[SCORING-R2.33] sessions=2 checkpoints=4 replay=1 moderated=1');
     await checkpoint('moderated', 0, 1, true);
     await checkpoint('late-after-removal', 0, 0, true);
     await checkCredit(5, 5, 1, 0.156, true);
@@ -1893,6 +1956,8 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     console.log('[SCORING-R2.1] photo comment', JSON.stringify({ ...trace, moderated: true, deleted: true }));
     console.log('[SCORING-R1.6.1] PASS four paths, deduplication and independent revocations');
   } finally {
+    stopWindow();
+    await Promise.all(readers.map(reader => terminate(reader)));
     stopDistinctOriginWatch?.();
     await stopProducers();
     const observers = await Promise.allSettled([incoming, reverse].filter(Boolean).map(observer => observer.close()));

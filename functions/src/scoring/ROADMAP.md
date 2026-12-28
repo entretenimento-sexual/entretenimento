@@ -253,7 +253,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Manter R2 aberta e o crédito fora da pontuação publicada.
-- [ ] R2.32 — [Contador e fechamento do painel após moderação](README.md#r232).
+- [ ] R2.33 — [Entrega em duas sessões](README.md#r233) com o SDK cliente no emulador.
+- [x] R2.32 — [Contador e fechamento do painel após moderação](README.md#r232).
 - [ ] R2.31 — [Validar as duas vistas do mural](README.md#r231). Rastrear um comentário em foto de comunidade até os
   consumidores do perfil, da mídia, da publicação e da comunidade.
   Registrar por domínio o efeito esperado e observado, inclusive zero,
@@ -316,7 +317,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.32, certificar o contador reativo nas duas vistas após a aprovação da API em ed5a13aa. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.33, validar a entrega do contador a duas sessões autenticadas. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
