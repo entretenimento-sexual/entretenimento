@@ -253,6 +253,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Manter R2 aberta e o crédito fora da pontuação publicada.
+- [ ] R2.40.1 — [Recuperar certificação visual e conferir Firefox](README.md#r2401).
 - [ ] R2.40 — [Revalidar conversa aberta após bloqueio próprio](README.md#r240).
 - [x] R2.39 — [Revalidar comentários ao retomar o modo detalhado](README.md#r239).
 - [x] R2.38 — [Isolar comentários na troca de comunidade](README.md#r238).
@@ -324,7 +325,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.40, certificar bloqueio próprio com painel aberto. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R2.40.1, recuperar a certificação de R2.40. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

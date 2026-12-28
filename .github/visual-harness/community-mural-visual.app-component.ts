@@ -180,6 +180,7 @@ const visualFeedRepository = {
 
 const visualCommentRepository = {
   getPage$: () => of(comments),
+  watchOwnBlockChanges$: () => NEVER,
   watchCommentCount$: (communityId: string, postId: string) =>
     visualFeedRepository.watchPostCommentCount$(communityId, postId),
   createComment$: (request: { communityId: string; postId: string }) => of({

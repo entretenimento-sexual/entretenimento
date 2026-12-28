@@ -4918,3 +4918,21 @@ a entrega real pelo Firestore nem a janela anterior ao primeiro snapshot.
 Bloqueios recebidos seguem sob autoridade do backend. Falta validar sua
 invalidação sem expor quem bloqueou, antes de fechar R2. Sem alterar pesos.
 Reversão pelos cinco arquivos de 7e38eb57.
+
+<a id="r2401"></a>
+
+### R2.40.1 — Recuperação da certificação visual
+
+Em 080a267f, Quality Gate e Pending Read passaram. Os testes de
+[Mural](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52401726916)
+e [Página](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52401726793)
+pararam na compilação TS1360. Os dois repositórios simulados não
+implementavam watchOwnBlockChanges$. Usar NEVER para representar uma
+sessão estável sem eventos de bloqueio. Preservar a verificação de tipos
+e a implementação real. Estes cenários visuais não certificam bloqueios.
+
+No [Chat Firefox](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52401726730),
+o segundo observador permaneceu em /dashboard/explorar por 60 segundos
+apesar do link de controle presente. Reexecução isolada solicitada.
+Causa pendente. Sem alterar o limite, os critérios ou o fluxo de navegação.
+Para reverter, restaurar os simuladores e a documentação de 080a267f.

@@ -360,6 +360,7 @@ const feedRepository = {
 
 const commentRepository = {
   getPage$: () => of(comments),
+  watchOwnBlockChanges$: () => NEVER,
   watchCommentCount$: (communityId: string, postId: string) =>
     feedRepository.watchPostCommentCount$(communityId, postId),
   createComment$: () => NEVER,
