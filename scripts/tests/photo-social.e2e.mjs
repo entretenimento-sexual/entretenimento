@@ -289,7 +289,7 @@ async function auditAuthorRatingAge(store, ownerUid, visitorUid, changes) {
 // Test each side of the publication/projection boundary independently.
 async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitorUid, changes) {
   assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
-  const { reconcileAuthorRatings, readAuthorRatingObservation } =
+  const { reconcileAuthorRatings, readAuthorRatingObservation, repairAuthorRatings } =
     await import('../../functions/lib/media/application/author-rating-observation.service.js');
   const app = initializeAdminApp({
     credential: applicationDefault(), projectId: 'demo-selective-' + runId.slice(0, 8),
@@ -352,6 +352,49 @@ async function certifySelectiveRatingRevocation(source, runId, ownerUid, visitor
     }
     assert.equal(checkpoints, 13);
     console.log('[SCORING-R2.16] OBSERVE_ONLY selective checkpoints=' + checkpoints + ' actors=1');
+
+    // R2.25. Replay the original references after overlapping revocations.
+    const visitor = store.doc('users/' + visitorUid);
+    const outgoing = owner.collection('blocks').doc(visitorUid);
+    const incoming = visitor.collection('blocks').doc(ownerUid);
+    const photo = assets.find(asset => asset.kind === 'photo');
+    async function checkExcluded(label, scanned) {
+      const delta = await reconcileAuthorRatings(store, ownerUid, changes);
+      assert.equal(delta.sampleCredit, 0, label);
+      const full = await readAuthorRatingObservation(store, ownerUid);
+      assert.deepEqual(full, {
+        status: 'observed', scanned, unversioned: 0, eligibleActors: 0, credit: 0,
+      }, label);
+      for (const row of await store.getAll(root, actor)) {
+        assert.deepEqual([row.get('photos'), row.get('videos')], [0, 0], label);
+      }
+    }
+    await outgoing.set({ isBlocked: true });
+    await checkExcluded('owner blocks voter', 2);
+    await incoming.set({ isBlocked: true });
+    await photo.publication.update({ isPublished: false });
+    await outgoing.delete();
+    await checkExcluded('reverse block remains', 1);
+    await visitor.update({ accountLocked: true });
+    await incoming.delete();
+    await checkExcluded('unblocked but voter locked', 1);
+    await visitor.update({ accountLocked: false });
+    await check('voter restored but photo still unpublished', 'photo', changes);
+    await photo.publication.update({ isPublished: true });
+    await check('both restored', null, changes);
+
+    await owner.update({ accountLocked: true });
+    const denied = await reconcileAuthorRatings(store, ownerUid, changes);
+    assert.deepEqual([denied.status, denied.writes], ['ineligible', 0]);
+    assert.deepEqual((await store.getAll(root, actor)).map(row => row.exists), [true, true]);
+    assert.equal((await readAuthorRatingObservation(store, ownerUid)).status, 'ineligible');
+    assert.equal(await repairAuthorRatings(store, ownerUid), 'purged');
+    assert.equal((await reconcileAuthorRatings(store, ownerUid, changes)).status, 'ineligible');
+    assert.deepEqual((await store.getAll(root, actor)).map(row => row.exists), [false, false]);
+    await owner.update({ accountLocked: false });
+    assert.equal(await repairAuthorRatings(store, ownerUid), 'repaired');
+    await check('owner restored from current votes', null, changes);
+    console.log('[SCORING-R2.25] OBSERVE_ONLY blocked=3 partial=0.140 purged=1 restored=0.153');
 
     // R2.17. Keep media IDs stable and change only the asset revision.
     // Force each vote guard independently, then replay the reference after

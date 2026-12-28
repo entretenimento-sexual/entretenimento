@@ -4467,3 +4467,35 @@ nem que houve contenção no servidor. Antes de integrar, mapear as escritas
 de elegibilidade e como invalidar parcelas em bloqueio e despublicação.
 Aceite pelo marcador SCORING-R2.24 e Media E2E aprovado. Reverter retirando
 o bloco R2.24 em verifyStoredShares e esta seção.
+
+### R2.25 — Invalidação de autoria com restrições simultâneas
+
+Base 64847977 aprovada nos quatro workflows. Media E2E 52190344337
+confirmou a revogação duplicada, duas distintas e quatro rejeições de
+gravações atrasadas. O novo ensaio usa as funções de observação de notas
+no projeto demo-selective. A versão sintética da R2.24 permanece isolada.
+
+| Mudança | Verificação em author-rating-observation.service.ts | Efeito esperado |
+| --- | --- | --- |
+| Bloqueio em qualquer direção | canContribute consulta os dois sentidos | Excluir o avaliador mesmo quando só o bloqueio inverso permanece |
+| Conta do avaliador bloqueada | assertPublicMediaConsumptionAccessData | Desbloquear a relação não libera a conta |
+| Despublicação | currentVersion cruza mídia e publicação | Liberar o avaliador recupera só o vídeo, com 0,140 |
+| Republicação | currentVersion e currentVote revalidam versão e data | 0,153 somente com ambas as notas vigentes |
+| Autor sem elegibilidade | authorRatingOwnerEligible | Leitura completa e reconciliação retornam ineligible |
+| Reparo e retorno do autor | repairAuthorRatings | Remover resumo e participante, impedir recriação por evento atrasado e reconstruir apenas das notas atuais |
+
+A reconciliação incremental do autor inelegível retorna sem escrever.
+Os documentos anteriores podem existir até o reparo. Nunca usar a presença
+do resumo privado como autorização para pontuar. O reparo remove até 20
+participantes por passagem e pode exigir drenagem. A manutenção em
+author-rating-maintenance.schedule.ts é agendada a cada dez minutos e
+depende de AUTHOR_RATING_OBSERVATION e AUTHOR_RATING_INCREMENTAL ativos.
+A frequência não garante prazo de remoção para cada perfil.
+
+O ensaio chama os serviços diretamente com votos preservados para isolar
+as restrições. Não mede entrega de gatilhos, limpeza recursiva de mídias
+ou latência em produção. Manter OBSERVE_ONLY. Antes de integrar, verificar
+a recuperação após perda de eventos durante a drenagem de vários lotes.
+Aceite pelo marcador SCORING-R2.25 e Media E2E aprovado. Reverter o bloco
+R2.25 de certifySelectiveRatingRevocation, a importação local do reparo
+e esta seção.
