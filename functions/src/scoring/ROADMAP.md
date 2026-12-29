@@ -343,12 +343,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 [Preparação da R4 — fontes de visitas no backend](README.md#r4-visitas).
 [Auditoria Angular de Visitados](README.md#r4-angular-visitas).
-Próxima prioridade técnica — simular com dados sintéticos a ordem sem
-visitas, a promoção atual e a alternativa limitada a 5%, sem somar as duas.
-Verificar autorização, limpeza, revogação, isolamento, diversidade e paginação
-antes de integrar qualquer novo sinal. Esta decisão documental não altera fórmulas,
-pesos, persistência, Rules, testes ou comportamento produtivo. Reversão
-documental: retirar somente esta seção mediante decisão registrada.
+- [x] [R4.1 — comparação sintética das três ordens](README.md#r41).
+
+Próxima prioridade técnica — comparar pesos menores com limite de avanço
+e de novas entradas por página. Manter a regra atual isolada da alternativa.
+Validar autorização e paginação reais antes de qualquer integração.
 
 ## Fases e critérios de saída
 

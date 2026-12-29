@@ -5469,3 +5469,45 @@ Cobertura existente consultada, sem reexecução nesta revisão:
 [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts)
 e [ordenação](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts).
 Para desfazer esta revisão documental, restaurar README e ROADMAP em 36d3c875.
+
+<a id="r41"></a>
+
+### R4.1 — Simulação de redescoberta em OBSERVE_ONLY
+
+Executar na raiz com `node --test scripts/quality/discovery-visit-ranking.simulation.test.mjs`.
+Três testes locais aprovados. O [experimento](../../../scripts/quality/discovery-visit-ranking.simulation.test.mjs)
+modela os candidatos comuns após filtros e a ordenação de 4804646e.
+Não chama Angular ou Firebase. Nenhum dado pessoal ou sinal de gênero.
+
+Hipóteses experimentais. Cem amostras pareadas com semente 42, cada uma
+com 12 destinos visitados entre 60 elegíveis, seis páginas de dez e dois
+destinos excluídos. Pontuações normalizadas começam em 1 e caem a cada par
+de candidatos. A referência conserva a ordem. A regra atual desloca o índice
+por 3, 2, 1 ou 0. A alternativa independente combina 95% da nota com 5%
+de recência linear, de 1 na visita até 0 em 24 horas. Empates conservam a
+ordem inicial na alternativa. Nenhuma combinação das duas promoções.
+
+| Regra e distância entre pares | Visitados nos dez | Entradas novas sobre a referência | Maior avanço | Grupos nos dez | Mantidos nos dez |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Referência, todas | 1,82 | 0 | 0 | 6 | 10 |
+| Atual, todas | 2,30 | 0,48 | 3 | 6 | 9,84 |
+| 5%, 0,030 | 2,17 | 0,35 | 3 | 6 | 9,88 |
+| 5%, 0,015 | 2,86 | 1,04 | 7 | 6 | 9,65 |
+| 5%, 0,005 | 5,15 | 3,33 | 21 | 5,81 | 8,89 |
+
+As quatro primeiras métricas usam visitas simultâneas recentes. O avanço
+é o máximo na lista completa. As demais são médias. Grupos são seis rótulos
+artificiais cíclicos. Mantidos mede a interseção da primeira página em
+leituras sucessivas a 0, 8, 16 e 24 horas com o mesmo conjunto de candidatos.
+Não mede satisfação, diversidade real nem frequência de exposição em produção.
+
+O modelo verificou expiração, datas inválidas, deduplicação, bloqueio,
+inelegibilidade e páginas sem duplicatas dentro de cada ordem congelada.
+Na alternativa, ausência de autorização, limpeza, revogação e divergência de
+conta ou geração reproduzem a referência. Simular um retrato antigo não testa
+concorrência real, controles da interface ou cursores do servidor.
+
+Decisão. Não ativar 5% fixos. A densidade das notas altera fortemente o
+deslocamento. Avaliar pesos menores com limites explícitos de avanço e de
+entradas adicionais por página. Sem mudança em produção. Para reverter,
+remover o script e restaurar os dois documentos em 4804646e.
