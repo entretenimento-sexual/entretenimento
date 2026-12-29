@@ -349,9 +349,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.3 — repetição entre sessões simuladas](README.md#r43).
 
-Próxima prioridade técnica — verificar como confirmar a exposição visível
-no Angular, isolar a sessão e invalidar páginas após limpeza ou revogação.
-Sem ativar personalização ou persistir exposições.
+- [x] [R4.4 — auditoria estática da exposição de cartões](README.md#r44).
+
+Próxima prioridade técnica — testar com relógio controlado a qualificação
+da exposição por cartão e o descarte de eventos obsoletos. Validar depois
+em navegador, sem ativar personalização ou persistir exposições.
 
 ## Fases e critérios de saída
 

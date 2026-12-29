@@ -5591,3 +5591,60 @@ Antes de integrar, validar o controle de autorização, a limpeza, a expiração
 e a medição de exposição sem coletar histórico adicional desnecessário.
 Sem mudança produtiva. Para reverter somente R4.3, restaurar script, README
 e ROADMAP em 4584ca85.
+
+<a id="r44"></a>
+
+### R4.4 — Auditoria estática da exposição de cartões
+
+Base 43ad736c. Os sete testes da simulação passaram localmente. A R4.3
+considera visível a página inteira na leitura. Essa hipótese serve para
+comparar intervalos, mas não comprova exposição na interface.
+
+#### Percurso observado
+
+- A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+  combina sessão, acesso e preferências. visibilitychange leva request$ a
+  null quando a aba fica oculta. Isso não informa qual cartão entrou na tela.
+- O [template](../../../src/app/dashboard/discovery/public-profiles-list/public-profiles-list.component.html)
+  cria app-user-card por perfil. A [lista](../../../src/app/dashboard/discovery/public-profiles-list/public-profiles-list.component.ts)
+  rastreia pelo UID, permitindo reutilização após reordenação.
+  O [cartão compartilhado](../../../src/app/shared/user-card/user-card.component.ts)
+  não emite confirmação de exposição nesse percurso. Uma visita ao perfil,
+  a criação do elemento e o carregamento da foto são eventos diferentes.
+- A [diretiva de comunidades](../../../src/app/community/discovery/community-discovery-visibility.directive.ts)
+  usa IntersectionObserver, 60% de interseção e 1.000 ms contínuos.
+  Os [testes](../../../src/app/community/discovery/community-discovery-visibility.directive.spec.ts)
+  cobrem duração, queda abaixo do limiar e emissão única por instância.
+  A diretiva usa o primeiro registro correspondente do lote e lê o ID ao
+  vencer o temporizador. Não verifica a visibilidade da aba nem a geração
+  da sessão. Evitar conectá-la diretamente aos perfis.
+
+#### Proposta experimental para a R4.5
+
+Observar o host de app-user-card somente na lista de recomendações, sem
+alterar o cartão global. Separar a regra temporal da identificação de
+comunidades. Encaminhar eventos por Observable e cancelar a janela anterior
+com switchMap quando o contexto mudar. Não adicionar listeners de documento
+por cartão. O observador geométrico não prova atenção ou ausência de oclusão.
+
+Confirmar somente um avanço efetivo por visita sobre a posição de referência,
+com autorização vigente. Manter esse vínculo no contexto privado da fachada,
+sem expor score ou histórico no DOM. A confirmação afeta a próxima ordenação,
+preservando a página atual. O intervalo experimental de 24 horas começa na
+confirmação. Não gravar dados, criar telemetria ou alterar a ordem nesta fase.
+
+| Ensaio com tempo controlado | Resultado esperado |
+| --- | --- |
+| Pré-carregamento, cartão fora da tela, área nula ou observador ausente | Nenhuma confirmação |
+| 59% por 2 s ou 60% por 999 ms | Nenhuma confirmação |
+| 60% por 1.000 ms contínuos na aba visível | Uma confirmação |
+| Entrada e saída no mesmo lote ou queda abaixo do limiar | Processar em ordem temporal e zerar a duração |
+| Aba oculta antes do prazo e depois reaberta | Exigir nova medição e intervalo completo |
+| Mesmo UID em nova ordem, troca de conta, limpeza, bloqueio ou revogação | Invalidar o temporizador e rejeitar a confirmação antiga |
+| Destruição, remontagem ou callback atrasado | Liberar recursos e impedir duplicata no mesmo contexto |
+| Posição natural, Visitados ou outra tela | Não consumir a oportunidade de redescoberta |
+
+Verificar em navegador cartões maiores que a área útil, rolagem, sobreposições,
+zoom e navegação por teclado antes de fixar o limiar. Nenhum teste de interface
+foi executado nesta auditoria. Reversão documental pelos dois arquivos em
+43ad736c.
