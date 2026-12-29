@@ -1,7 +1,7 @@
 // src/app/core/services/data-handling/firestore/repositories/chat.repository.ts
 import { Injectable, inject } from '@angular/core';
 import { Observable, combineLatest, defer, of, throwError } from 'rxjs';
-import { catchError, distinctUntilChanged, filter, map, startWith, switchMap, take } from 'rxjs/operators';
+import { catchError, distinctUntilChanged, filter, map, skip, startWith, switchMap, take } from 'rxjs/operators';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import { AccessControlService } from '@core/services/autentication/auth/access-control.service';
 import { ApplicationErrorService } from '@core/services/error-handler/application-error.service';
@@ -42,6 +42,15 @@ export class ChatRepository {
     this.access.canRunChatRealtime$,
     uid => this.observeRevisionDocument$(uid)
   );
+
+  // Never export the owner, revision number or access decisions to consumers.
+  watchPrivateAccessChanges$(): Observable<void> {
+    return this.sharedRevision$.pipe(
+      filter(scope => scope.revision !== null),
+      skip(1),
+      map(() => void 0)
+    );
+  }
 
   private readonly candidateInFlight = createChatGenerationInFlight<{ chatIds: string[] }>(this.sharedRevision$);
   private readonly legacyInFlight = createChatGenerationInFlight<{ chatIds: string[] }>(this.sharedRevision$);

@@ -4936,3 +4936,31 @@ o segundo observador permaneceu em /dashboard/explorar por 60 segundos
 apesar do link de controle presente. Reexecução isolada solicitada.
 Causa pendente. Sem alterar o limite, os critérios ou o fluxo de navegação.
 Para reverter, restaurar os simuladores e a documentação de 080a267f.
+
+<a id="r241"></a>
+
+### R2.41 — Revalidação de comentários por aviso privado
+
+Em 58035826 os cinco workflows passaram, incluindo os dois visuais e
+[Chat 8/8 após reexecução do WebKit](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52407854335).
+A reexecução não determina a causa do timeout anterior.
+
+manage-user-block.handler.ts já incrementa a revisão privada de ambos
+os participantes na transação. ChatRepository compartilha a observação
+existente e emite apenas void após a primeira revisão confirmada. A
+comunidade não recebe UID, direção, motivo ou número da revisão.
+O aviso não concede acesso. Reiniciar a consulta autorizada da primeira
+página e descartar a geração anterior, mesmo sem alteração do contador.
+Manter a lista própria independente, com erros tratados por fonte.
+
+Sem varredura ou temporizador. O painel pode manter a assinatura privada
+ativa enquanto o realtime do Chat for permitido. Outros eventos de Chat
+também podem revalidar a página. Um bloqueio próprio pode gerar duas
+reconsultas e reiniciar a paginação. O primeiro snapshot é referência.
+Não há garantia de aviso antes dele ou com realtime do Chat desabilitado.
+
+O teste Angular simula dois avisos com contador constante, remoção e
+restauração. Simuladores visuais usam NEVER. Aceite pelo Quality Gate
+e workflows aplicáveis. Ainda verificar entrega real de ponta a ponta
+com duas sessões antes de encerrar R2. Sem alterar pesos ou publicar
+crédito. Reversão pelos arquivos desta alteração na versão 58035826.

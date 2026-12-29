@@ -285,16 +285,21 @@ export class CommunityFeedCommentsComponent implements OnDestroy {
         previousCommunity === currentCommunity && previousPost === currentPost
     ),
     // Restart the whole read scope so a pending page cannot restore hidden comments.
-    switchMap(scope => typeof this.repository.watchOwnBlockChanges$ === 'function'
-      ? this.repository.watchOwnBlockChanges$().pipe(
-          map(() => scope),
-          catchError((error: unknown) => {
-            this.reportRealtimeError(error, 'watchOwnBlockChanges');
-            return of(scope);
-          }),
-          startWith(scope)
-        )
-      : of(scope)),
+    switchMap(scope => {
+      const observe = (operation: 'watchOwnBlockChanges$' | 'watchPrivateAccessChanges$') =>
+        typeof this.repository[operation] === 'function'
+          ? this.repository[operation]().pipe(
+              catchError((error: unknown) => {
+                this.reportRealtimeError(error, operation);
+                return of(void 0);
+              })
+            )
+          : EMPTY;
+      return merge(
+        observe('watchOwnBlockChanges$'),
+        observe('watchPrivateAccessChanges$')
+      ).pipe(map(() => scope), startWith(scope));
+    }),
     switchMap(([communityId, postId]) => {
       const realtimeRefreshRequests$: Observable<CommentLoadRequest> =
         typeof this.repository.watchCommentCount$ === 'function'

@@ -12,6 +12,7 @@ import {
   inject,
 } from '@angular/core';
 import { AuthSessionService } from 'src/app/core/services/autentication/auth/auth-session.service';
+import { ChatRepository } from 'src/app/core/services/data-handling/firestore/repositories/chat.repository';
 import { FriendshipService } from 'src/app/core/services/interactions/friendship/friendship.service';
 import { Functions, httpsCallable } from '@angular/fire/functions';
 import {
@@ -75,6 +76,10 @@ export class CommunityFeedCommentRepository {
    * A projeção Firestore pertence ao CommunityFeedRepository. Este repositório
    * conserva apenas a API da conversa para não criar um segundo owner realtime.
    */
+  watchPrivateAccessChanges$(): Observable<void> {
+    return defer(() => this.injector.get(ChatRepository).watchPrivateAccessChanges$());
+  }
+
   watchOwnBlockChanges$(): Observable<void> {
     return this.injector.get(AuthSessionService).readyUid$.pipe(
       distinctUntilChanged(),
