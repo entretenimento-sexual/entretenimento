@@ -5716,3 +5716,35 @@ Chrome 158. O job falhou na remoção do perfil temporário (ENOTEMPTY).
 A R4.6.3 solicita fechamento normal do navegador, aguarda a saída e
 repete a remoção em caso de gravações tardias. Falhas de limpeza continuam
 reprovando o teste. O aceite exige a conclusão do job inteiro.
+
+<a id="r47"></a>
+
+### R4.7 — Intervalo a partir da confirmação de exposição
+
+Os quatro workflows de aaada311 passaram, inclusive o [Chrome](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52613159258).
+O [ensaio integrado](../../../scripts/quality/discovery-visit-ranking.simulation.test.mjs)
+usa exposureWindow da R4.5 com a ordenação limitada a 2% da R4.2.
+readOrder congela a ordem sem gravar exposições. A hipótese de leitura
+integral fica restrita a assumeFullPage para reproduzir as métricas da R4.3.
+
+No novo cenário, somente um perfil que avançou por visita pode iniciar o
+intervalo. O relógio de exposição é convertido em instante absoluto na
+confirmação. Uma visita nova não reinicia o prazo. A ordem exibida permanece
+estável e a seguinte conserva a elegibilidade natural. Após 24 horas exatas,
+uma visita ainda válida pode voltar a influenciar a ordem.
+
+Quatro casos integrados e 14 anteriores passaram localmente com
+`node --test scripts/quality/discovery-visit-*.simulation.test.mjs`.
+
+- A pré-carga, a posição natural e 999 ms seguidos de queda para 59% não consomem a oportunidade.
+- Após 5 s de espera e 1 s a 60%, o prazo começa no segundo 6. Uma nova ordenação
+  com visita recente testa os limites de 24 h menos 1 ms e 24 h.
+- Ocultação, troca de usuário, mudança de ordem ou revisão, limpeza, bloqueio
+  e revogação invalidam a confirmação antiga.
+- Duas vistas com o mesmo registro em memória e confirmações separadas por
+  300 ms conservam o primeiro instante.
+
+O cenário usa memória compartilhada no mesmo processo. Não valida sincronização
+entre abas reais, persistência ou cartões Angular. O Chrome da R4.6 continua
+testando a geometria separadamente. Sem alteração na descoberta produtiva.
+Reverter os dois documentos e o teste de ordenação para aaada311.

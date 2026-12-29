@@ -2,6 +2,7 @@
 // No application imports, user data, persistence or changes to production ranking.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
 const now = Date.UTC(2026, 11, 29, 12);
 const hour = 3600000;
@@ -184,7 +185,7 @@ function exposureLedger(active) {
   return { viewer: active.viewer, generation: active.generation, records: new Map() };
 }
 
-function openOrder(rows, snapshot, active, at, scope, delay) {
+function readOrder(rows, snapshot, active, at, scope, delay) {
   assert.equal(scope.viewer, active.viewer);
   assert.equal(scope.generation, active.generation);
   const ledger = scope.records;
@@ -193,15 +194,26 @@ function openOrder(rows, snapshot, active, at, scope, delay) {
     .map(([id, visited]) => [id, now - (at - visited)]);
   const order = rank(rows, 'two', { ...snapshot, entries }, active);
   const base = rank(rows, 'baseline', snapshot);
-  const seen = new Set();
   return (page, current) => {
     if (current.viewer !== active.viewer || current.generation !== active.generation ||
         current.authorized !== active.authorized || current.revision !== active.revision) return null;
     const start = page * pageSize;
     const visible = order.slice(start, start + pageSize);
     const promoted = visible.filter((row, i) => base.indexOf(row) > start + i);
+    return { visible, promoted };
+  };
+}
+
+// Historical R4.3 comparator only: assume every loaded card was seen.
+function assumeFullPage(rows, snapshot, active, at, scope, delay) {
+  const read = readOrder(rows, snapshot, active, at, scope, delay);
+  const seen = new Set();
+  return (page, current) => {
+    const result = read(page, current);
+    if (!result) return null;
+    const { visible, promoted } = result;
     if (!seen.has(page)) {
-      for (const row of promoted) ledger.set(row.id, at);
+      for (const row of promoted) scope.records.set(row.id, at);
       seen.add(page);
     }
     return { visible, promoted };
@@ -218,7 +230,7 @@ test('repeated first-page impressions across six visits to discovery', () => {
         const ledger = exposureLedger(session);
         const exposed = new Set(), boosted = new Set();
         for (const elapsed of [0, 1, 4, 8, 12, 20]) {
-          const page = openOrder(rows, h, session, now + elapsed * hour, ledger, delay * hour);
+          const page = assumeFullPage(rows, h, session, now + elapsed * hour, ledger, delay * hour);
           const { visible, promoted } = page(0, session);
           assert.deepEqual(page(0, session).visible, visible);
           groups += new Set(visible.map(row => row.group)).size;
@@ -244,11 +256,11 @@ test('freeze pages, reject obsolete cursors and release a fresh visit after 24h'
   const ledger = exposureLedger(session);
   const h = history([[10, now], [20, now]]);
   const active = { ...session, revision: 1 };
-  const page = openOrder(rows, h, active, now, ledger, 24 * hour);
+  const page = assumeFullPage(rows, h, active, now, ledger, 24 * hour);
   for (const change of [{ viewer: 'B' }, { generation: 2 }]) {
     const other = { ...active, ...change };
-    assert.throws(() => openOrder(rows, h, other, now, ledger, 24 * hour), assert.AssertionError);
-    const reset = openOrder(rows, h, other, now, exposureLedger(other), 24 * hour);
+    assert.throws(() => assumeFullPage(rows, h, other, now, ledger, 24 * hour), assert.AssertionError);
+    const reset = assumeFullPage(rows, h, other, now, exposureLedger(other), 24 * hour);
     assert.deepEqual(reset(0, other).visible, rows.slice(0, pageSize));
   }
   assert.equal(ledger.records.size, 0);
@@ -262,7 +274,122 @@ test('freeze pages, reject obsolete cursors and release a fresh visit after 24h'
   for (const elapsed of [1, 23, 24]) {
     const at = now + elapsed * hour;
     const fresh = history([[10, at]]);
-    const next = openOrder(rows, fresh, active, at, ledger, 24 * hour);
+    const next = assumeFullPage(rows, fresh, active, at, ledger, 24 * hour);
     assert.deepEqual(ids(next(0, active).promoted), elapsed === 24 ? [10] : []);
   }
+});
+
+// R4.7: a frozen page supplies promotion evidence, never an impression.
+// The clock used by the observer can restart on a new browser session.
+const cooldown = 24 * hour;
+function qualifiedOrder(rows, snapshot, current, scope, clock, epoch) {
+  const origin = current();
+  const read = readOrder(rows, snapshot, origin, epoch + clock.now(), scope, cooldown);
+  const observer = exposureWindow(clock, current, (id, elapsed) => {
+    const at = epoch + elapsed;
+    const last = scope.records.get(id);
+    // Two surfaces may have opened before either one qualified.
+    if (last === undefined || at - last >= cooldown) scope.records.set(id, at);
+  });
+  observer.reset(origin);
+  let disposed = false;
+  return {
+    page(index) {
+      if (disposed || current() !== origin) return null;
+      const { visible, promoted } = read(index, origin);
+      const targets = new Set(ids(promoted));
+      return { visible, promoted, mount: id => observer.observe(id, targets.has(id)) };
+    },
+    dispose() { disposed = true; observer.dispose(); },
+  };
+}
+
+function fixture(t) {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });
+  const clock = {
+    now: () => Date.now(),
+    after(ms, fn) {
+      const handle = setTimeout(fn, ms);
+      return () => clearTimeout(handle);
+    },
+  };
+  let active = { ...session, session: 1, order: 1, revision: 1,
+    eligible: new Set([1, 10, 20]), visible: true, surface: 'recommended' };
+  const ledger = exposureLedger(active);
+  return {
+    ledger, tick: ms => t.mock.timers.tick(ms),
+    change: patch => { active = { ...active, ...patch }; },
+    open: (epoch = now) => qualifiedOrder(pool(0.005),
+      history([[10, epoch + clock.now()], [20, epoch + clock.now()]]),
+      () => active, ledger, clock, epoch),
+    show: (slot, ratio = 0.6) => slot.entries([{ time: clock.now(), area: 100, ratio, isIntersecting: true }]),
+  };
+}
+
+test('R4.7: preload, natural position and brief scroll preserve the next opportunity', t => {
+  const s = fixture(t);
+  const order = s.open();
+  const first = order.page(0);
+  assert.deepEqual(ids(first.promoted), [10]);
+  assert.deepEqual(ids(order.page(1).promoted), [20]);
+  s.show(first.mount(1));
+  const card = first.mount(10);
+  s.show(card);
+  s.tick(999);
+  s.show(card, 0.59);
+  s.tick(2000);
+  assert.equal(s.ledger.records.size, 0);
+  order.dispose();
+  assert.deepEqual(ids(s.open().page(0).promoted), [10]);
+});
+
+test('R4.7: cooldown starts at confirmation, preserves frozen order and expires exactly at 24h', t => {
+  const s = fixture(t);
+  const order = s.open();
+  const first = order.page(0);
+  s.tick(5000);
+  s.show(first.mount(10));
+  s.tick(999);
+  assert.equal(s.ledger.records.size, 0);
+  s.tick(1);
+  assert.deepEqual([...s.ledger.records], [[10, now + 6000]]);
+  assert.deepEqual(order.page(0).visible, first.visible);
+  order.dispose();
+  assert.equal(order.page(0), null);
+  s.change({ session: 2, order: 2 });
+  const next = s.open();
+  assert.deepEqual(ids(next.page(0).promoted), []);
+  assert.ok(ids(next.page(1).visible).includes(10));
+  assert.deepEqual(ids(next.page(1).promoted), [20]);
+  s.tick(cooldown - 1);
+  assert.deepEqual(ids(s.open().page(0).promoted), []);
+  s.tick(1);
+  assert.deepEqual(ids(s.open().page(0).promoted), [10]);
+});
+
+test('R4.7: stale orders, hidden tabs and revoked access never debit the ledger', t => {
+  const s = fixture(t);
+  for (const patch of [{ visible: false }, { order: 2 }, { revision: 2 }, { viewer: 'B' },
+    { authorized: false }, { generation: 2 }, { eligible: new Set() }]) {
+    s.change({ ...session, order: 1, revision: 1, visible: true, eligible: new Set([10]) });
+    const order = s.open();
+    s.show(order.page(0).mount(10));
+    s.tick(999);
+    s.change(patch);
+    s.tick(1);
+    assert.equal(order.page(0), null);
+    assert.equal(s.ledger.records.size, 0);
+    order.dispose();
+  }
+});
+
+test('R4.7: concurrent simulated views do not extend the first confirmed interval', t => {
+  const s = fixture(t);
+  const a = s.open(), b = s.open();
+  s.show(a.page(0).mount(10));
+  s.tick(300);
+  s.show(b.page(0).mount(10));
+  s.tick(700);
+  s.tick(300);
+  assert.deepEqual([...s.ledger.records], [[10, now + 1000]]);
 });
