@@ -10,6 +10,7 @@ import { selectCurrentUser } from 'src/app/store/selectors/selectors.user/user.s
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends';
 import { DirectChatAvailabilityService } from '../../messaging/direct-chat/services/direct-chat-availability.service';
 
+import { PublicUserPreviewTriggerDirective } from 'src/app/core/components/public-user-preview-popover/public-user-preview-trigger.directive';
 import { UserCardComponent } from './user-card.component';
 import { ErrorNotificationService } from '../../core/services/error-handler/error-notification.service';
 import {
@@ -104,9 +105,15 @@ describe('UserCardComponent', () => {
     expect('age' in (fixture.componentInstance.publicPreview() ?? {})).toBe(false);
     expect('orientationLabel' in (fixture.componentInstance.publicPreview() ?? {}))
       .toBe(false);
-    expect(
-      fixture.debugElement.query(By.css('.user-card__quick-preview'))
-    ).toBeTruthy();
+    const trigger = fixture.debugElement.query(By.directive(PublicUserPreviewTriggerDirective))
+      .injector.get(PublicUserPreviewTriggerDirective);
+    expect(trigger.publicUserPreviewOpenOnHover()).toBe(false);
+    const preview = fixture.debugElement.query(By.css('.user-card__quick-preview'));
+    expect(preview.nativeElement.getAttribute('aria-expanded')).toBe('false');
+    const open = vi.spyOn(trigger, 'open').mockImplementation(() => undefined);
+    preview.nativeElement.click();
+    expect(open).toHaveBeenCalledTimes(1);
+    open.mockRestore();
   });
 
   it('mostra sinais públicos autorizados e encaixe de desejos sem score bruto', () => {

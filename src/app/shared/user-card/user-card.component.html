@@ -6,6 +6,7 @@
     [class.user-card--pending]="relationshipVm().state === 'outgoing_pending' || relationshipVm().state === 'incoming_pending'"
     [attr.aria-labelledby]="'uc-title-' + (profile.uid || 'x')"
     [attr.aria-describedby]="profile.descricao ? 'uc-desc-' + (profile.uid || 'x') : null"
+    [publicUserPreviewOpenOnHover]="false"
     [appPublicUserPreviewTrigger]="publicPreview()"
     [publicUserPreviewRelationship]="previewRelationshipLabel()"
     [publicUserPreviewProfileRoute]="profile.uid ? ['/perfil', profile.uid] : null"

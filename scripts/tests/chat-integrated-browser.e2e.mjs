@@ -1625,6 +1625,11 @@ async function certifyDiscoveryBlockAcrossTabs() {
         assert.equal(await card(page,target).count(),0,'Blocked card returned on activation');
         const path='/perfil/'+control;
         assert.equal(await link.getAttribute('href'),path,'Unexpected control destination');
+        // Dwell beyond the 340 ms preview delay before exercising the real link.
+        await link.hover();
+        await sleep(500);
+        assert.equal(await page.locator('.public-user-preview__header').filter({visible:true}).count(),0,
+          'Profile summary must not cover the primary profile link');
         await page.evaluate(expected=>{
           const trace={received:false};
           window.__discoveryControlClick=trace;

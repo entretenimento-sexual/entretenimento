@@ -5266,3 +5266,30 @@ ainda lê toda a fonte. Há uma leitura adicional de controle por operação
 de progresso versionada, inclusive em cada tentativa transacional.
 Não inferir economia líquida de cobrança. Sem mudança no ranking público.
 Reversão pelos quatro arquivos de e4e390e6.
+
+<a id="r391"></a>
+
+### R3.9.1 — Acesso ao perfil pelo cartão compartilhado
+
+O [Media E2E de 26825c06](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52561204250/job/162628612843)
+confirmou stoppedAt 128 e skipped 260 em 26825c06. O Quality Gate passou.
+O Pending Read teve cancelamento do candidato WebKit loopback.
+No [Firefox](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52561204305/job/162628612255),
+o overlay da prévia interceptou o ponteiro e o documento não recebeu o
+clique. Focar a aba não bastou. Desabilitar a abertura automática apenas
+no cartão compartilhado. Preservar o botão Ver resumo, foco, teclado,
+toque e aria-expanded. Demais consumidores da diretiva não mudam.
+
+No cenário entre abas, manter o ponteiro no link por 500 ms, acima dos
+340 ms da diretiva, exigir ausência de prévia visível e navegar com o
+clique normal. Sem clique forçado, redirecionamento ou aumento de timeout.
+Reverter os cinco arquivos para 26825c06 se necessário.
+
+Auditoria preliminar R3.10. Cada página versionada consulta progresso e
+manifesto antes da leitura e novamente na transação de inclusão. São
+quatro leituras de controle por página sem repetição. A redução lê dois
+documentos de controle por tentativa, além dos totais. O fechamento lê
+progresso e manifesto e a publicação relê o manifesto na transação.
+Avaliar eliminar a consulta de progresso após a última página usando
+o offset devolvido por append. Preservar as verificações transacionais.
+Os 260 registros evitados não representam economia líquida de cobrança.
