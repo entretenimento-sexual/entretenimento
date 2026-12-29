@@ -5326,3 +5326,24 @@ exige uma consulta inicial. Aceite pelo marcador SCORING-R3.10 no Media E2E
 com quatro páginas, quatro consultas e zero consultas terminais no cenário
 de 388 registros, preservando os testes de alteração do histórico.
 Reverter os três arquivos para 56547e69.
+
+<a id="r311"></a>
+
+### R3.11 — Leitor comum de fotos e vídeos
+
+Os quatro workflows de 77aa1aa4 passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52572367583)
+confirmou quatro consultas de progresso para 388 registros, sem consulta terminal.
+
+Em OBSERVE_ONLY, readNext centraliza no pagedMediaStore a leitura antes feita
+pelo teste. O produtor deve congelar a entrada em ordem de ator e tempo,
+numerar os documentos de input a partir de zero com 12 dígitos e atualizar
+o manifesto atomicamente com qualquer alteração. O leitor exige versão,
+confere tamanho e sequência antes de gravar e usa o deslocamento confirmado
+por append para encerrar. A transação revalida versão e posição. O observador
+opcional conta chamadas e linhas para o teste, sem registrar identidades.
+
+Aceite pendente no Media E2E para photo e video. Cada marcador SCORING-R3.11
+deve confirmar 388 registros em quatro páginas com pico de 128, após retomada,
+rejeição de histórico alterado e comparação com o cálculo integral.
+Sem mudança de pesos, exposição pública ou deploy. Para reverter, restaurar
+os quatro arquivos desta intervenção em 77aa1aa4.

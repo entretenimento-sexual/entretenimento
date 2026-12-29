@@ -21,7 +21,7 @@ import {
   deleteApp as deleteAdminApp,
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
-import { FieldPath, getFirestore } from 'firebase-admin/firestore';
+import { getFirestore } from 'firebase-admin/firestore';
 import {
   connectFirestoreEmulator, doc, getDocFromServer, getFirestore as clientFirestore, setDoc, terminate,
 } from 'firebase/firestore';
@@ -159,7 +159,7 @@ async function certifyMediaRecovery(db, media, window, events) {
       mediaSignalSnapshot(active, [revised, newLike, future], [], active.through));
     await assert.rejects(second.rebuild(restored.digest, correction), /latest media window/);
     assert.deepEqual((await resumed.close()).checkpoint, advanced.checkpoint);
-    if (window.kind === 'photo') {
+    {
       // R3.6. The first and second comments by one actor straddle a page.
       // Moderating the older one must promote the next eligible time, not today.
       const day = 86_400_000;
@@ -237,25 +237,19 @@ async function certifyMediaRecovery(db, media, window, events) {
       let pageCount = 0;
       let progressChecks = 0;
       async function readNext(client, expectedOffset) {
-        const job = open(client);
-        progressChecks++;
-        const { offset } = await job.progress();
-        assert.equal(offset, expectedOffset, 'Unexpected persisted cursor');
-        if (offset === frozen.count) return false;
-        const query = client.collection(sourceRows.path).orderBy(FieldPath.documentId());
-        const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(limit).get();
-        read += page.size;
-        pageCount++;
-        assert.equal(page.size, Math.min(limit, frozen.count - offset));
-        const events = page.docs.map((doc, i) => {
-          assert.equal(doc.id, key(offset + i), 'Missing or repeated source row');
-          return doc.data();
+        const { offset, committed, more } = await open(client).readNext((operation, size) => {
+          if (operation === 'progress') {
+            progressChecks++;
+            return;
+          }
+          read += size;
+          pageCount++;
+          peak = Math.max(peak, size);
         });
-        const committed = await job.append(offset, events);
-        assert.equal(committed, offset + page.size);
-        peak = Math.max(peak, page.size);
-        // R3.10. A committed final page already proves input completion.
-        return committed < frozen.count;
+        assert.equal(offset, expectedOffset, 'Unexpected persisted cursor');
+        assert.equal(committed, Math.min(expectedOffset + limit, frozen.count));
+        assert.equal(more, committed < frozen.count);
+        return more;
       }
       assert.equal(await readNext(db, 0), true);
       const staleJob = open(restart);
@@ -300,6 +294,7 @@ async function certifyMediaRecovery(db, media, window, events) {
       await assert.rejects(job.reduce(), /Stale media history/);
       await assert.rejects(job.finish(), /Stale media history/);
       assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
+      console.log('[SCORING-R3.11] OBSERVE_ONLY', window.kind, JSON.stringify({ read, peak, pageCount }));
       console.log('[SCORING-R3.10] OBSERVE_ONLY', JSON.stringify({
         progressChecks, pageCount, read, terminalLookups: progressChecks - pageCount,
       }));

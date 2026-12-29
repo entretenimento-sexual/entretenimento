@@ -253,7 +253,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Na R2.30, a fase permaneceu aberta. O crédito continua fora da pontuação publicada.
-- [ ] R3.10 — [Custo de leitura da reconstrução](README.md#r310).
+- [x] R3.10 — [Custo de leitura da reconstrução](README.md#r310).
+- [ ] R3.11 — [Leitor comum de fotos e vídeos](README.md#r311).
 - [x] R3.9.1 — [Evitar que o resumo intercepte o clique no perfil](README.md#r391).
 - [x] R3.9 — [Interromper reconstruções obsoletas](README.md#r39).
 - [x] R3.8 — [Impedir publicação de histórico alterado](README.md#r38).
@@ -339,7 +340,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R3.10, certificar o encerramento sem consulta de progresso redundante. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R3.11, certificar a paginação compartilhada nas duas mídias. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

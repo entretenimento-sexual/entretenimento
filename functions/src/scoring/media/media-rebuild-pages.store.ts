@@ -1,6 +1,6 @@
 // OBSERVE_ONLY. The caller provides a frozen, authorized snapshot in actor
 // order. Server-side sorting of temporary totals bounds the chronological pass.
-import type { DocumentReference, Timestamp, Transaction } from 'firebase-admin/firestore';
+import { FieldPath, type DocumentReference, type Timestamp, type Transaction } from 'firebase-admin/firestore';
 import { MEDIA_REBUILD_PAGE_SIZE, type MediaPulse, type MediaWindow } from './media-signal-window.shadow';
 
 export interface RebuildSource {
@@ -82,6 +82,27 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
     });
   }
 
+  // Frozen input uses contiguous, zero-based document IDs in actor/time order.
+  async function readNext(observe?: (operation: 'progress' | 'input', size: number) => void) {
+    if (!manifestVersion) throw new Error('Missing media manifest version');
+    observe?.('progress', 1);
+    const { offset } = await progress();
+    if (offset === count) return { offset, committed: offset, more: false };
+    const key = (index: number) => String(index).padStart(12, '0');
+    const query = job.parent.doc(snapshotId).collection('input').orderBy(FieldPath.documentId());
+    const size = Math.min(MEDIA_REBUILD_PAGE_SIZE, count - offset);
+    const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(size).get();
+    observe?.('input', page.size);
+    if (page.size !== size) throw new Error('Incomplete media input page');
+    const events = page.docs.map((doc, i) => {
+      if (doc.id !== key(offset + i)) throw new Error('Unexpected media input row');
+      return doc.data() as E;
+    });
+    // append rechecks the manifest and offset inside the write transaction.
+    const committed = await append(offset, events);
+    return { offset, committed, more: committed < count };
+  }
+
   async function reduce(limit = MEDIA_REBUILD_PAGE_SIZE) {
     if (!Number.isInteger(limit) || limit < 1 || limit > MEDIA_REBUILD_PAGE_SIZE) throw new Error('Invalid page size');
     return db.runTransaction(async tx => {
@@ -111,5 +132,5 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
     return publish((JSON.parse(state.aggregate) as C).state);
   }
 
-  return { progress, append, reduce, finish };
+  return { progress, append, readNext, reduce, finish };
 }
