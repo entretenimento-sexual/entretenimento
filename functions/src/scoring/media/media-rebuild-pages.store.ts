@@ -1,6 +1,6 @@
 // OBSERVE_ONLY. The caller provides a frozen, authorized snapshot in actor
 // order. Server-side sorting of temporary totals bounds the chronological pass.
-import type { DocumentReference, Timestamp } from 'firebase-admin/firestore';
+import type { DocumentReference, Timestamp, Transaction } from 'firebase-admin/firestore';
 import { MEDIA_REBUILD_PAGE_SIZE, type MediaPulse, type MediaWindow } from './media-signal-window.shadow';
 
 export interface RebuildSource {
@@ -39,6 +39,20 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
       !Number.isSafeInteger(count) || count < 0) throw new Error('Invalid rebuild source');
   const rows = job.collection('totals');
   const db = job.firestore;
+  const { manifestVersion, snapshotId } = source;
+  async function loadProgress(tx?: Transaction): Promise<Progress> {
+    if (!manifestVersion) {
+      const snapshot = tx ? await tx.get(job) : await job.get();
+      return read(snapshot.data() as Progress | undefined);
+    }
+    const manifest = job.parent.doc(snapshotId);
+    const [snapshot, marker] = tx
+      ? await tx.getAll(job, manifest)
+      : await db.getAll(job, manifest);
+    if (!marker.updateTime?.isEqual(manifestVersion)) throw new Error('Stale media history');
+    return read(snapshot.data() as Progress | undefined);
+  }
+
   function read(data: Progress | undefined): Progress {
     if (data && data.count !== count) throw new Error('Changed rebuild source');
     return data ?? {
@@ -47,13 +61,13 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
   }
 
   async function progress() {
-    const { offset, consumed, ready } = read((await job.get()).data() as Progress | undefined);
+    const { offset, consumed, ready } = await loadProgress();
     return { offset, consumed, ready };
   }
 
   async function append(offset: number, page: readonly E[]) {
     return db.runTransaction(async tx => {
-      const state = read((await tx.get(job)).data() as Progress | undefined);
+      const state = await loadProgress(tx);
       const next = offset + page.length;
       if (offset !== state.offset || next > count || !page.length || page.length > MEDIA_REBUILD_PAGE_SIZE) {
         throw new Error('Invalid rebuild offset');
@@ -71,7 +85,7 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
   async function reduce(limit = MEDIA_REBUILD_PAGE_SIZE) {
     if (!Number.isInteger(limit) || limit < 1 || limit > MEDIA_REBUILD_PAGE_SIZE) throw new Error('Invalid page size');
     return db.runTransaction(async tx => {
-      const state = read((await tx.get(job)).data() as Progress | undefined);
+      const state = await loadProgress(tx);
       if (state.offset !== count) throw new Error('Incomplete rebuild source');
       if (state.ready) return true;
       const batch = await tx.get(rows.orderBy('key').startAfter(state.key).limit(limit));
@@ -89,7 +103,7 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
   }
 
   async function finish() {
-    const state = read((await job.get()).data() as Progress | undefined);
+    const state = await loadProgress();
     if (!state.ready || state.offset !== count || state.consumed !== state.emitted) {
       throw new Error('Incomplete media rebuild');
     }

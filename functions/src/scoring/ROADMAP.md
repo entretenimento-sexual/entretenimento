@@ -253,7 +253,8 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Na R2.30, a fase permaneceu aberta. O crédito continua fora da pontuação publicada.
-- [ ] R3.8 — [Impedir publicação de histórico alterado](README.md#r38).
+- [ ] R3.9 — [Interromper reconstruções obsoletas](README.md#r39).
+- [x] R3.8 — [Impedir publicação de histórico alterado](README.md#r38).
 - [x] R3.7 — [Leitura paginada da fonte persistida](README.md#r37).
 - [x] R3.6 — [Reconstrução paginada após moderação antiga](README.md#r36).
 - [x] R3.5 — [Moderação e preservação da idade dos comentários](README.md#r35).
@@ -336,7 +337,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R3.8, verificar a versão da fonte ao concluir a reconstrução. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R3.9, validar a interrupção antecipada de reconstruções obsoletas. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,

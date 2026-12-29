@@ -5241,3 +5241,28 @@ descartar trabalho já processado. Escritas que contornam a atualização
 do documento de controle não são detectadas. Não ativar em produção
 sem integrar todos os produtores. Sem alteração de pesos ou ranking
 público. Para reverter, restaurar os seis arquivos de 1003a995.
+
+<a id="r39"></a>
+
+### R3.9 — Interrupção antecipada da reconstrução
+
+O [Media E2E de e4e390e6](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52555087380/job/162607281293)
+confirmou duas rejeições e uma retomada com contagem constante na R3.8.
+Os quatro workflows de e4e390e6 passaram após a reexecução dos três
+cenários cancelados do [Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52555087317), com seis aprovações.
+
+Para fontes versionadas, ler progresso e documento de controle juntos.
+Verificar a versão antes de consultar a página de entrada, nas transações
+de inclusão e redução e na leitura de fechamento. Preservar a conferência
+transacional final da R3.8 contra alterações posteriores à leitura.
+Fontes imutáveis sem versão continuam com a leitura anterior.
+
+No ensaio, alterar a fonte após 128 de 388 registros. Exigir interrupção
+antes da segunda consulta, rejeitar página em trânsito, redução e fechamento.
+Retomar na nova versão e invalidar novamente após a conclusão para testar
+o trabalho já pronto. O marcador R3.9 deve mostrar stoppedAt 128 e skipped
+260. São registros de entrada evitados na execução antiga. A versão nova
+ainda lê toda a fonte. Há uma leitura adicional de controle por operação
+de progresso versionada, inclusive em cada tentativa transacional.
+Não inferir economia líquida de cobrança. Sem mudança no ranking público.
+Reversão pelos quatro arquivos de e4e390e6.

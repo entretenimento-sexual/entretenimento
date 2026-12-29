@@ -241,6 +241,8 @@ async function certifyMediaRecovery(db, media, window, events) {
         if (offset === frozen.count) return false;
         const query = client.collection(sourceRows.path).orderBy(FieldPath.documentId());
         const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(limit).get();
+        read += page.size;
+        pageCount++;
         assert.equal(page.size, Math.min(limit, frozen.count - offset));
         const events = page.docs.map((doc, i) => {
           assert.equal(doc.id, key(offset + i), 'Missing or repeated source row');
@@ -248,8 +250,6 @@ async function certifyMediaRecovery(db, media, window, events) {
         });
         assert.equal(await job.append(offset, events), offset + page.size);
         peak = Math.max(peak, page.size);
-        read += page.size;
-        pageCount++;
         return true;
       }
       assert.equal(await readNext(db), true);
@@ -259,8 +259,14 @@ async function certifyMediaRecovery(db, media, window, events) {
       change.update(sourceRows.doc(key(0)), { eligible: false });
       change.update(manifest, { revision: 2 });
       await change.commit();
-      while (await readNext(restart)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
-      assert.equal(await staleJob.reduce(), true);
+      // R3.9. Stop before fetching the next page. A page already in flight
+      // must also fail its transactional version check.
+      await assert.rejects(readNext(restart), /Stale media history/);
+      assert.equal(read, limit);
+      assert.equal(pageCount, 1);
+      await assert.rejects(staleJob.append(limit, [eventAt(limit)]), /Stale media history/);
+      await assert.rejects(staleJob.reduce(), /Stale media history/);
+      const skipped = frozen.count - read;
       await assert.rejects(staleJob.finish(), /Stale media history/);
       assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
       version = (await manifest.get()).updateTime;
@@ -286,6 +292,11 @@ async function certifyMediaRecovery(db, media, window, events) {
       assert.equal((await open(restart).finish()).status, 'replayed');
       assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
       await assert.rejects(staleJob.finish(), /Stale media history/);
+      await manifest.update({ revision: 3 });
+      await assert.rejects(job.reduce(), /Stale media history/);
+      await assert.rejects(job.finish(), /Stale media history/);
+      assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
+      console.log('[SCORING-R3.9] OBSERVE_ONLY', JSON.stringify({ stoppedAt: limit, skipped }));
       console.log('[SCORING-R3.8] OBSERVE_ONLY staleRejected=2 restarted=1 sameCount=1');
       console.log('[SCORING-R3.7] OBSERVE_ONLY', JSON.stringify({
         read, peak, pageCount, resumed: true, replayed: true,
