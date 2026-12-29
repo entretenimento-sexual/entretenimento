@@ -1,10 +1,13 @@
 // OBSERVE_ONLY. The caller provides a frozen, authorized snapshot in actor
 // order. Server-side sorting of temporary totals bounds the chronological pass.
-import type { DocumentReference } from 'firebase-admin/firestore';
+import type { DocumentReference, Timestamp } from 'firebase-admin/firestore';
 import { MEDIA_REBUILD_PAGE_SIZE, type MediaPulse, type MediaWindow } from './media-signal-window.shadow';
 
 export interface RebuildSource {
   snapshotId: string;
+  // Persisted sources update the manifest atomically with every input change.
+  // Existing immutable in-memory fixtures have no manifest.
+  manifestVersion?: Timestamp;
   target: string;
   assetVersion: number;
   through: number;

@@ -5212,3 +5212,32 @@ o offset. O ensaio pressupõe fonte imutável já ordenada. Não demonstra
 custo de produção, escala de milhões ou proteção contra alteração de
 conteúdo sob o mesmo ID. Sem alteração no ranking público.
 Reverter teste e documentação para 16409226.
+
+<a id="r38"></a>
+
+### R3.8 — Histórico alterado durante a reconstrução
+
+Os quatro workflows de 1003a995 passaram. O [Media E2E de fotos](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52549467189/job/162587708585)
+confirmou 388 registros em quatro páginas, pico de 128 por consulta,
+retomada e repetição do fechamento.
+
+No emulador, criar o documento de controle da fonte após gravar a carga
+inicial. Cada alteração posterior deve atualizar também esse documento no
+mesmo lote ou transação. Fixar sua versão Firestore na abertura do trabalho.
+Segundos e nanossegundos de updateTime distinguem os progressos de cada
+versão. Dentro da transação de publicação, rejeitar documento ausente ou
+versão diferente antes de aceitar inclusive uma repetição. A fonte
+imutável em memória mantém o caminho anterior sem versão.
+
+O ensaio altera a elegibilidade do primeiro comentário após a primeira
+página, preservando identificador e contagem. O fechamento antigo deve
+falhar e preservar a projeção anterior. Reabrir na nova versão com offset
+zero, conferir a contribuição do segundo comentário na data original e
+recusar outro fechamento antigo após publicar o resultado correto.
+
+Aceite pelo marcador SCORING-R3.8 no Media E2E de fotos e workflows
+aprovados. O controle custa uma leitura adicional no fechamento e pode
+descartar trabalho já processado. Escritas que contornam a atualização
+do documento de controle não são detectadas. Não ativar em produção
+sem integrar todos os produtores. Sem alteração de pesos ou ranking
+público. Para reverter, restaurar os seis arquivos de 1003a995.

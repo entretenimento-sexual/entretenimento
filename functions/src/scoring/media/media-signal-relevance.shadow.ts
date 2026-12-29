@@ -397,10 +397,14 @@ export function openMediaWindowShadow(db: Firestore, input: MediaWindow) {
   return {
     persist: store.persist,
     close: store.close,
-    pages: (expected: string, source: RebuildSource) => pagedMediaStore(
-      store.rebuildJob(expected, source.snapshotId), window, source, prepareMediaPage, foldMediaPage,
-      (state: MediaCheckpoint['state']) => store.replace(expected, state)
-    ),
+    pages: (expected: string, source: RebuildSource) => {
+      const { snapshotId, manifestVersion } = source;
+      const guard = manifestVersion ? { snapshotId, version: manifestVersion } : undefined;
+      return pagedMediaStore(
+        store.rebuildJob(expected, snapshotId, manifestVersion), window, source, prepareMediaPage, foldMediaPage,
+        (state: MediaCheckpoint['state']) => store.replace(expected, state, guard)
+      );
+    },
     rebuild: async (expectedDigest: string, snapshot: MediaCorrection) =>
       store.replace(expectedDigest, rebuildMediaSnapshot(window, snapshot)),
   };

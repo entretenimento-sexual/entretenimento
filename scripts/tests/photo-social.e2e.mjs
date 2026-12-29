@@ -225,7 +225,13 @@ async function certifyMediaRecovery(db, media, window, events) {
         }
         await batch.commit();
       }
-      const open = client => openMediaWindowShadow(client, active).pages(result.digest, frozen);
+      // R3.8. The manifest is created only once the fixture is complete.
+      const manifest = records.doc(snapshotId);
+      const sealed = await manifest.create({ revision: 1 });
+      let version = sealed.writeTime;
+      const open = client => openMediaWindowShadow(client, active).pages(result.digest, {
+        ...frozen, manifestVersion: version,
+      });
       let peak = 0;
       let read = 0;
       let pageCount = 0;
@@ -247,6 +253,21 @@ async function certifyMediaRecovery(db, media, window, events) {
         return true;
       }
       assert.equal(await readNext(db), true);
+      const staleJob = open(restart);
+      assert.equal((await staleJob.progress()).offset, limit);
+      const change = db.batch();
+      change.update(sourceRows.doc(key(0)), { eligible: false });
+      change.update(manifest, { revision: 2 });
+      await change.commit();
+      while (await readNext(restart)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
+      assert.equal(await staleJob.reduce(), true);
+      await assert.rejects(staleJob.finish(), /Stale media history/);
+      assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
+      version = (await manifest.get()).updateTime;
+      assert.ok(version && !version.isEqual(sealed.writeTime));
+      assert.equal((await open(db).progress()).offset, 0);
+      peak = read = pageCount = 0;
+      assert.equal(await readNext(db), true);
       assert.equal((await open(restart).progress()).offset, limit);
       await assert.rejects(open(restart).finish(), /Incomplete/);
       while (await readNext(restart)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
@@ -259,11 +280,13 @@ async function certifyMediaRecovery(db, media, window, events) {
       assert.equal(await open(restart).reduce(), true);
       const published = await job.finish();
       // Only the earliest eligible contribution per actor/day survives.
-      const representatives = [0, limit + 2, 2 * (limit + 1)].map(eventAt);
+      const representatives = [1, limit + 2, 2 * (limit + 1)].map(eventAt);
       const expectedState = mediaSignalSnapshot(active, activity, representatives, active.through);
       assert.deepEqual(published.checkpoint.state, expectedState);
       assert.equal((await open(restart).finish()).status, 'replayed');
       assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
+      await assert.rejects(staleJob.finish(), /Stale media history/);
+      console.log('[SCORING-R3.8] OBSERVE_ONLY staleRejected=2 restarted=1 sameCount=1');
       console.log('[SCORING-R3.7] OBSERVE_ONLY', JSON.stringify({
         read, peak, pageCount, resumed: true, replayed: true,
       }));

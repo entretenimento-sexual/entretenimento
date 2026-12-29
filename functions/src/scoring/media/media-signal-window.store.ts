@@ -1,7 +1,7 @@
 // R1.6.27 OBSERVE_ONLY. Emulator adapter, no trigger or public score write.
 import { createHash } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import type { DocumentData, Firestore } from 'firebase-admin/firestore';
+import type { DocumentData, Firestore, Timestamp } from 'firebase-admin/firestore';
 import {
   MEDIA_PARTITIONS, mediaStreamId, mediaWindowId, validateFragment,
   type MediaFragment, type MediaWindow,
@@ -75,10 +75,18 @@ export function mediaWindowStore<T extends StoredState>(
     }
   }
 
-  async function replace(expected: string, state: T['state'] | null) {
+  async function replace(
+    expected: string, state: T['state'] | null,
+    guard?: { snapshotId: string; version: Timestamp }
+  ) {
     const digest = createHash('sha256').update(JSON.stringify([windowId, expected, state])).digest('hex');
     const replacement = state === null ? null : { stream, digest, state };
     return db.runTransaction(async tx => {
+      // Guard the final write in the same transaction as the source check.
+      if (guard) {
+        const manifest = await tx.get(records.doc(guard.snapshotId));
+        if (!manifest.updateTime?.isEqual(guard.version)) throw new Error('Stale media history');
+      }
       const [source, receipt, next, override] = await tx.getAll(media, end, following, correction);
       validateSource(source.data());
       if (receipt.get('windowId') !== windowId || next.exists) throw new Error('Rebuild requires latest media window');
@@ -139,8 +147,10 @@ export function mediaWindowStore<T extends StoredState>(
     }
   }
 
-  function rebuildJob(expected: string, snapshotId: string) {
-    const label = JSON.stringify(['rebuild', windowId, expected, snapshotId]);
+  function rebuildJob(expected: string, snapshotId: string, version?: Timestamp) {
+    const label = JSON.stringify(version
+      ? ['versioned-rebuild', windowId, expected, snapshotId, version.seconds, version.nanoseconds]
+      : ['rebuild', windowId, expected, snapshotId]);
     return records.doc(key(label, through));
   }
 
