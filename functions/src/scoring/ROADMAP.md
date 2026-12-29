@@ -345,9 +345,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 [Auditoria Angular de Visitados](README.md#r4-angular-visitas).
 - [x] [R4.1 — comparação sintética das três ordens](README.md#r41).
 
-Próxima prioridade técnica — comparar pesos menores com limite de avanço
-e de novas entradas por página. Manter a regra atual isolada da alternativa.
-Validar autorização e paginação reais antes de qualquer integração.
+- [x] [R4.2 — calibração sintética com limites por página](README.md#r42).
+
+Próxima prioridade técnica — validar 2% em sessões simuladas com exposições
+repetidas e paginação sob mudanças de histórico. Antes de integrar, comprovar
+autorização, limpeza e revogação no fluxo real.
 
 ## Fases e critérios de saída
 

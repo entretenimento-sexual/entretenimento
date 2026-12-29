@@ -5511,3 +5511,42 @@ Decisão. Não ativar 5% fixos. A densidade das notas altera fortemente o
 deslocamento. Avaliar pesos menores com limites explícitos de avanço e de
 entradas adicionais por página. Sem mudança em produção. Para reverter,
 remover o script e restaurar os dois documentos em 4804646e.
+
+<a id="r42"></a>
+
+### R4.2 — Calibração sintética com limites por página
+
+Executar `node --test scripts/quality/discovery-visit-ranking.simulation.test.mjs`.
+Cinco testes locais aprovados. O experimento preserva os três comparadores
+da R4.1 e usa as mesmas cem amostras por distância, com relógio fixo.
+Para cada peso p, a chave vale (1 − p) × nota + p × recência linear de 24 h.
+A promoção por índice da aplicação fica fora das três alternativas.
+
+Na ordem de referência congelada, cada visitado pode ultrapassar até dois
+vizinhos sem visita válida, somente com nota ponderada estritamente maior.
+Visitados preservam sua ordem relativa. Cada fronteira de dez permite uma
+única promoção da página seguinte. O limite se aplica às entradas promovidas,
+não ao total de visitados que já entrariam naturalmente. A regra experimental
+depende da ordem completa e não resolve sozinha paginação remota.
+
+| Distância entre pares | Sem ajuste | Atual | 5% livre | 1% limitado | 2% limitado | 3% limitado |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0,030 | 1,82 | 2,30 | 2,17 | 1,82 | 1,82 | 2,16 |
+| 0,015 | 1,82 | 2,30 | 2,86 | 1,82 | 2,16 | 2,18 |
+| 0,005 | 1,82 | 2,30 | 5,15 | 2,18 | 2,18 | 2,18 |
+
+Média de destinos visitados entre os dez primeiros com visitas recentes.
+Os três modos limitados preservaram os seis grupos artificiais na primeira
+página. Com 2%, entraram 0, 34 e 36 perfis adicionais em cem primeiras páginas,
+respectivamente. Entre leituras sucessivas, permaneceram em média 10, 9,89 e
+9,88 dos dez perfis. Essa estabilidade não comprova que a exposição repetida
+seja agradável. A diferença para 5% combina mudança de peso e de algoritmo.
+
+Escolha experimental para a próxima simulação, 2%. É o menor peso testado
+que permite redescoberta entre páginas na distância intermediária, preservando
+a composição na maior distância. A 1%, uma visita de 16 horas já não supera
+a diferença de 0,005 no teste de idades mistas. O teste também cobre página
+final parcial, lista vazia, isolamento, duplicatas e expiração.
+
+Sem ativação ou coleta de dados. Reverter restaurando script, README e
+ROADMAP em 5cd120ba. A validação local não certifica o Angular nem o servidor.
