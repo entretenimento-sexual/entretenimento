@@ -72,7 +72,9 @@ try {
   await evaluate(() => {
     const card = document.querySelector('article');
     const clock = {
-      now: () => Math.floor(performance.now()),
+      // Keep the same fractional time base as IntersectionObserverEntry.time.
+      // Rounding down can incorrectly classify a fresh entry as future data.
+      now: () => performance.now(),
       after(ms, fn) {
         const timer = setTimeout(fn, ms);
         return () => clearTimeout(timer);
