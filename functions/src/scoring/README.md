@@ -5347,3 +5347,18 @@ deve confirmar 388 registros em quatro páginas com pico de 128, após retomada,
 rejeição de histórico alterado e comparação com o cálculo integral.
 Sem mudança de pesos, exposição pública ou deploy. Para reverter, restaurar
 os quatro arquivos desta intervenção em 77aa1aa4.
+
+<a id="r3111"></a>
+
+### R3.11.1 — Compatibilidade do leitor com o SDK do cliente
+
+Em 0909c592, três workflows passaram. O [teste social de mídia](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52578284073/job/162688172103)
+parou em orderBy antes da primeira página. O cliente da raiz rejeitou o
+FieldPath criado pelo SDK de Functions. A simulação em memória não exercitava
+essa validação de instância.
+
+O chamador fornece FieldPath.documentId() do mesmo SDK que criou o cliente.
+O leitor importa apenas o tipo e conserva ordenação, limites, validação do
+manifesto e retomada. Sem mudança de pesos ou deploy. O aceite continua
+pendente dos dois marcadores da R3.11 no emulador. Para desfazer somente
+esta correção, restaurar os quatro arquivos em 0909c592.

@@ -21,7 +21,7 @@ import {
   deleteApp as deleteAdminApp,
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import {
   connectFirestoreEmulator, doc, getDocFromServer, getFirestore as clientFirestore, setDoc, terminate,
 } from 'firebase/firestore';
@@ -237,7 +237,7 @@ async function certifyMediaRecovery(db, media, window, events) {
       let pageCount = 0;
       let progressChecks = 0;
       async function readNext(client, expectedOffset) {
-        const { offset, committed, more } = await open(client).readNext((operation, size) => {
+        const { offset, committed, more } = await open(client).readNext(FieldPath.documentId(), (operation, size) => {
           if (operation === 'progress') {
             progressChecks++;
             return;

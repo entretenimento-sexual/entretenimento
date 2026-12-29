@@ -1,6 +1,6 @@
 // OBSERVE_ONLY. The caller provides a frozen, authorized snapshot in actor
 // order. Server-side sorting of temporary totals bounds the chronological pass.
-import { FieldPath, type DocumentReference, type Timestamp, type Transaction } from 'firebase-admin/firestore';
+import type { DocumentReference, FieldPath, Timestamp, Transaction } from 'firebase-admin/firestore';
 import { MEDIA_REBUILD_PAGE_SIZE, type MediaPulse, type MediaWindow } from './media-signal-window.shadow';
 
 export interface RebuildSource {
@@ -83,13 +83,17 @@ export function pagedMediaStore<E, A, S, C extends { state: S }, R>(
   }
 
   // Frozen input uses contiguous, zero-based document IDs in actor/time order.
-  async function readNext(observe?: (operation: 'progress' | 'input', size: number) => void) {
+  // The client must supply FieldPath.documentId() from its own Firestore SDK.
+  async function readNext(
+    documentId: FieldPath,
+    observe?: (operation: 'progress' | 'input', size: number) => void
+  ) {
     if (!manifestVersion) throw new Error('Missing media manifest version');
     observe?.('progress', 1);
     const { offset } = await progress();
     if (offset === count) return { offset, committed: offset, more: false };
     const key = (index: number) => String(index).padStart(12, '0');
-    const query = job.parent.doc(snapshotId).collection('input').orderBy(FieldPath.documentId());
+    const query = job.parent.doc(snapshotId).collection('input').orderBy(documentId);
     const size = Math.min(MEDIA_REBUILD_PAGE_SIZE, count - offset);
     const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(size).get();
     observe?.('input', page.size);
