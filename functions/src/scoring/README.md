@@ -5778,3 +5778,39 @@ elegibilidade natural na segunda página. O navegador não renderiza os
 60 cartões Angular. Sem persistência, coleta de dados ou mudança produtiva.
 Para reverter, remover o módulo comum e restaurar os dois documentos,
 o teste de ordenação e o ensaio de navegador em 1c9720f7.
+
+<a id="r49"></a>
+
+### R4.9 — Preparação da lista Angular
+
+O [Chrome de a604d122](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52624754470)
+confirmou a sequência 9, 11, 11, 11, 9 da R4.8 após preservar a precisão
+fracionária do relógio. O Quality Gate passou nesse mesmo commit.
+[Chat, inclusive WebKit](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52624652391)
+e [Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52624652458)
+passaram em 234358b6. A causa da falha anterior no WebKit permanece aberta.
+
+A [diretiva](../../../src/app/dashboard/discovery/public-profiles-list/discovery-card-exposure.directive.ts)
+fica restrita ao host app-user-card da lista de descoberta. Não muda o
+componente compartilhado, sua marcação interna, navegação ou aparência.
+DISCOVERY_EXPOSURE_SCOPE não possui provedor padrão. Sem provedor ou fora do
+navegador, não há assinatura, observador geométrico nem temporizador.
+A única ligação ativa nesta etapa está no teste Angular.
+
+O futuro provedor local deve emitir null ao invalidar a autorização e
+substituir o contexto imutável a cada ordem, sessão, revisão ou mudança de
+elegibilidade. O conjunto promoted admite somente avanços efetivos por visita.
+A diretiva combina o UID reativo do cartão e o contexto com switchMap.
+A troca de contexto cancela a assinatura anterior mesmo com UID reutilizado.
+A destruição encerra a assinatura. O adaptador deverá desconectar o observador,
+cancelar a contagem e revalidar a sessão antes de confirmar. Erros do adaptador
+seguem para ErrorHandler sem aviso duplicado pela diretiva.
+
+O [teste da lista](../../../src/app/dashboard/discovery/public-profiles-list/public-profiles-list.component.spec.ts)
+exercita dois cartões com dados sintéticos, contexto nulo, promoção seletiva,
+reutilização do elemento na reordenação, revogação e destruição. Os 18 testes
+locais do simulador passaram. Aceite Angular pendente do Quality Gate.
+O teste com adaptador falso não mede geometria. Nenhuma nova coleta,
+persistência ou mudança de pesos. A regra anterior de ordenação permanece.
+Para reverter, remover a diretiva e restaurar os três arquivos da lista,
+README e ROADMAP em a604d122.

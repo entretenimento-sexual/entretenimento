@@ -4,6 +4,12 @@ import { By } from '@angular/platform-browser';
 import { provideRouter } from '@angular/router';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { BehaviorSubject, Observable, of } from 'rxjs';
+import { MatDialog } from '@angular/material/dialog';
+import { DirectChatAvailabilityService } from 'src/app/messaging/direct-chat/services/direct-chat-availability.service';
+import { ErrorNotificationService } from 'src/app/core/services/error-handler/error-notification.service';
+import { createStoreTestingMock, provideStoreTestingMock } from 'src/test/ngrx-store-testing.providers';
+import { DISCOVERY_EXPOSURE_SCOPE, type DiscoveryExposureScope } from './discovery-card-exposure.directive';
 import { PublicProfilesListComponent } from './public-profiles-list.component';
 
 describe('PublicProfilesListComponent', () => {
@@ -103,5 +109,56 @@ describe('PublicProfilesListComponent', () => {
 
     loadMoreButton.triggerEventHandler('click');
     expect(loadMoreSpy).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('R4.9 — exposição opcional na lista de descoberta', () => {
+  it('observa apenas o host promovido e cancela em troca de ordem, revogação e destruição', async () => {
+    const scope = new BehaviorSubject<DiscoveryExposureScope | null>(null);
+    const release = vi.fn();
+    const observe$ = vi.fn((uid: string, host: HTMLElement) =>
+      new Observable<void>(() => () => release(uid, host))
+    );
+    await TestBed.configureTestingModule({
+      imports: [PublicProfilesListComponent],
+      providers: [
+        provideRouter([]),
+        ...provideStoreTestingMock(createStoreTestingMock()),
+        { provide: DISCOVERY_EXPOSURE_SCOPE, useValue: scope.asObservable() },
+        { provide: DirectChatAvailabilityService, useValue: {
+          observeForCurrentUser$: () => of(false),
+          observeSessionOwner$: () => of(true),
+        } },
+        { provide: MatDialog, useValue: { open: vi.fn() } },
+        { provide: ErrorNotificationService, useValue: {
+          showInfo: vi.fn(), showError: vi.fn(), showSuccess: vi.fn(), showWarning: vi.fn(),
+        } },
+      ],
+    }).compileComponents();
+    const fixture = TestBed.createComponent(PublicProfilesListComponent);
+    const profiles = [{ uid: 'a', nickname: 'Ana' }, { uid: 'b', nickname: 'Bia' }];
+    fixture.componentRef.setInput('profiles', profiles);
+    fixture.detectChanges();
+    TestBed.tick();
+    const cards = fixture.debugElement.queryAll(By.css('app-user-card'));
+    expect(cards.length).toBe(2);
+    expect(observe$).not.toHaveBeenCalled();
+    const promoted = new Set(['b']);
+    scope.next({ promoted, observe$ });
+    expect(observe$).toHaveBeenCalledTimes(1);
+    expect(observe$).toHaveBeenCalledWith('b', cards[1].nativeElement);
+    fixture.componentRef.setInput('profiles', [...profiles].reverse());
+    fixture.detectChanges();
+    expect(fixture.debugElement.query(By.css('app-user-card')).nativeElement).toBe(cards[1].nativeElement);
+    scope.next({ promoted, observe$ });
+    expect(release).toHaveBeenCalledTimes(1);
+    expect(observe$).toHaveBeenCalledTimes(2);
+    scope.next(null);
+    expect(release).toHaveBeenCalledTimes(2);
+    scope.next({ promoted: new Set(['a']), observe$ });
+    expect(observe$).toHaveBeenLastCalledWith('a', cards[0].nativeElement);
+    fixture.destroy();
+    expect(release).toHaveBeenCalledTimes(3);
+    scope.complete();
   });
 });

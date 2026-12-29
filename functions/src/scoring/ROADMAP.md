@@ -357,10 +357,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.7 — exposição confirmada e intervalo de 24 horas](README.md#r47).
 
-- [ ] [R4.8 — ciclo de redescoberta no Chrome](README.md#r48).
+- [x] [R4.8 — ciclo de redescoberta no Chrome](README.md#r48).
 
-Próxima prioridade técnica — conferir o marcador R4.8 e a certificação
-do chat após reconexão no WebKit antes de avaliar a integração Angular.
+- [ ] [R4.9 — conexão opcional dos cartões Angular](README.md#r49).
+
+Próxima prioridade técnica — certificar a diretiva na suíte Angular e testar
+a geometria do cartão real em ambiente isolado, sem provedor em produção.
 
 ## Fases e critérios de saída
 

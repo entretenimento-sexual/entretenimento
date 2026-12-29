@@ -24,6 +24,7 @@ import { RouterModule } from '@angular/router';
 import { IUserDados } from 'src/app/core/interfaces/iuser-dados';
 import { UserCardComponent } from 'src/app/shared/user-card/user-card.component';
 
+import { DiscoveryCardExposureDirective } from './discovery-card-exposure.directive';
 import { PublicProfileCard } from '../models/public-profile-card.model';
 
 type PublicProfileCardView = PublicProfileCard & {
@@ -46,7 +47,7 @@ const USER_TIER_ROLES = [
 @Component({
   selector: 'app-public-profiles-list',
   standalone: true,
-  imports: [CommonModule, RouterModule, UserCardComponent],
+  imports: [CommonModule, RouterModule, UserCardComponent, DiscoveryCardExposureDirective],
   templateUrl: './public-profiles-list.component.html',
   styleUrls: ['./public-profiles-list.component.css'],
   changeDetection: ChangeDetectionStrategy.OnPush,
