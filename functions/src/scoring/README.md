@@ -5058,3 +5058,29 @@ de documentos selecionados não mede a cobrança de índices. Sem scheduler,
 ranking público, índices novos ou deploy. Próxima validação proposta
 para concorrência entre atualização temporal e evento legítimo.
 Reverter teste e documentação para adf7db10.
+
+<a id="r33"></a>
+
+### R3.3 — Concorrência entre esfriamento e interação
+
+Os quatro workflows de 758c97af passaram. O marcador R3.2 foi registrado
+no [Media E2E de fotos](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52507782514/job/162445564639).
+Entre 34 fotos houve um vencimento, zero repetições e 33 vencimentos no
+dia seguinte. A liderança passou de A para B e voltou a A.
+
+No ensaio isolado do Firestore, usar updateTime da seleção como condição
+de versão na transação. Conferir também existência e vencimento. Contar
+somente gravações efetivadas. Uma versão mais nova ainda vencida fica
+para a próxima seleção. O ensaio verifica que essa seleção a processa.
+
+Partir de 100 mil comentários e aplicar um lote elegível de 20 no dia 31.
+Executar primeiro a interação, primeiro o esfriamento e iniciar ambos
+em paralelo. A execução paralela não garante colisão física. As duas
+ordens determinísticas complementam o teste. Exigir igualdade de estado,
+total, score e próximo vencimento com a projeção esperada. Reapresentar
+a seleção antiga e exigir updateTime inalterado.
+
+Aceite pelo marcador SCORING-R3.3 no Media E2E de fotos e workflows
+aprovados. O ensaio não mede contenção em produção nem implementa
+deduplicação do lote de entrada. Sem ativar agendador ou ranking público.
+Para reverter, restaurar teste e documentação de 758c97af.

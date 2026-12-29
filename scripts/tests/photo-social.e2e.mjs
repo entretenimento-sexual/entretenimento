@@ -1043,16 +1043,22 @@ async function certifySelectivePhotoRanking(db) {
     return { state, total, score, dueAt: clock + hi * day };
   }
   const leader = async () => (await rows.orderBy('score', 'desc').limit(1).get()).docs[0].id;
+  async function refreshCandidate(candidate, clock) {
+    return db.runTransaction(async tx => {
+      const live = await tx.get(candidate.ref);
+      if (!live.exists || !live.updateTime.isEqual(candidate.updateTime) ||
+          !(live.get('dueAt') <= clock)) return false;
+      tx.set(candidate.ref, project(live.get('state'), live.get('total'), clock));
+      return true;
+    });
+  }
   async function refresh(clock = now) {
     const due = await rows.where('dueAt', '<=', clock).orderBy('dueAt').limit(2).get();
+    const written = [];
     for (const candidate of due.docs) {
-      await db.runTransaction(async tx => {
-        const live = await tx.get(candidate.ref);
-        if (!live.exists || !(live.get('dueAt') <= clock)) return;
-        tx.set(candidate.ref, project(live.get('state'), live.get('total'), clock));
-      });
+      if (await refreshCandidate(candidate, clock)) written.push(candidate.id);
     }
-    return due.docs.map(snapshot => snapshot.id);
+    return written;
   }
   try {
     const old = advanceMediaComments([{ at, count: 100000 }]);
@@ -1090,6 +1096,48 @@ async function certifySelectivePhotoRanking(db) {
     assert.deepEqual(await refresh(tomorrow), []);
     assert.equal(await leader(), 'a');
     console.log('[SCORING-R3.2] OBSERVE_ONLY rows=34 due=1 replay=0 leaders=a,b,a nextDay=' + processed.size);
+    // R3.3. The selection is a snapshot, not permission to replace a newer row.
+    const pulse = [{ at: tomorrow, count: 20 }];
+    const expected = project(advanceMediaComments(pulse, old), 100020, tomorrow);
+    for (const order of ['event-first', 'refresh-first', 'parallel']) {
+      const ref = rows.doc('race-' + order);
+      await ref.set(project(old, 100000, at));
+      const selected = await ref.get();
+      assert.ok(selected.get('dueAt') <= tomorrow);
+      const cool = () => refreshCandidate(selected, tomorrow);
+      const interact = () => db.runTransaction(async tx => {
+        const current = await tx.get(ref);
+        const updated = advanceMediaComments(pulse, current.get('state'));
+        tx.set(ref, project(updated, current.get('total') + 20, tomorrow));
+      });
+      if (order === 'event-first') {
+        await interact();
+        assert.equal(await cool(), false);
+      } else if (order === 'refresh-first') {
+        assert.equal(await cool(), true);
+        await interact();
+      } else {
+        await Promise.all([cool(), interact()]);
+      }
+      const result = await ref.get();
+      assert.deepEqual(result.data(), expected, order);
+      assert.equal(await cool(), false);
+      assert.ok((await ref.get()).updateTime.isEqual(result.updateTime), order);
+    }
+    // A newer version can still be due. Defer it to a fresh selection.
+    const pending = rows.doc('race-still-due');
+    await pending.set(project(old, 100000, at));
+    const stale = await pending.get();
+    const revised = project(advanceMediaComments([{ at: at + day, count: 1 }], old),
+      100001, at + day);
+    assert.ok(revised.dueAt <= tomorrow);
+    await pending.set(revised);
+    const current = await pending.get();
+    assert.equal(await refreshCandidate(stale, tomorrow), false);
+    assert.ok((await pending.get()).updateTime.isEqual(current.updateTime));
+    assert.equal(await refreshCandidate(current, tomorrow), true);
+    assert.deepEqual((await pending.get()).data(), project(revised.state, 100001, tomorrow));
+    console.log('[SCORING-R3.3] OBSERVE_ONLY orders=3 total=100020 staleWrites=0');
   } finally {
     await db.recursiveDelete(rows);
   }
