@@ -72,3 +72,34 @@ it('R1.6.24 keeps community and individual reply signals separate', () => {
   assert.equal(profileReplyCreditShadow(0.14, 0.152, day(30), day(30)), 0.152);
   assert.equal(profileReplyCreditShadow(0.14, 0.152, null, at), 0.14);
 });
+
+it('R3.1 compares two photos through aging, replay, recovery and moderation', () => {
+  const history = Array.from({ length: 100000 }, (_, i) => comment(i));
+  const rival = 'photos/b';
+  const recent = Array.from({ length: 10 }, (_, i) => ({
+    ...comment(200000 + i, day(30)), target: rival,
+  }));
+  const renewed = Array.from({ length: 20 }, (_, i) => comment(100000 + i, day(31)));
+  const score = (id: string, events: typeof history, total: number, when: number) =>
+    buildMediaCommentShadow({ ...input, commentsCount: total },
+      mediaCommentMomentum(id, 'owner', events, day(when)), day(when)).score;
+
+  const peak = score(target, history, history.length, 0);
+  const aged = score(target, history, history.length, 30);
+  const challenger = score(rival, recent, recent.length, 30);
+  assert.ok(peak > challenger && challenger > aged);
+  const replay = score(target, [...history, ...history.slice(0, 20)], history.length, 30);
+  assert.equal(replay, aged);
+
+  const recovered = score(target, [...history, ...renewed], history.length + renewed.length, 31);
+  const competing = score(rival, recent, recent.length, 31);
+  assert.ok(recovered > competing);
+  const moderated = score(target, [
+    ...history, ...renewed.map(event => ({ ...event, eligible: false })),
+  ], history.length, 31);
+  assert.equal(moderated, score(target, history, history.length, 31));
+  assert.ok(moderated < competing);
+  console.log('[SCORING-R3.1] OBSERVE_ONLY', JSON.stringify({
+    peak, aged, challenger, replay, recovered, competing, moderated,
+  }));
+});

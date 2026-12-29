@@ -247,13 +247,14 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.6.6 — Bloqueio bilateral automático certificado em 1b77ce7e.
 - [x] R2.6.7 — Revalidação após desbloqueio certificada em 5f579f3c.
 - [x] R2.6.8 — [Auditoria do crédito de autoria](README.md#r268).
-  Aceite experimental em OBSERVE_ONLY. R2 segue aberta.
+  Aceite experimental em OBSERVE_ONLY. Naquele marco, R2 seguia aberta.
 - [x] R2.7 — Política incremental em OBSERVE_ONLY. O [Quality Gate de 4d0f3ada](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52281105751/job/161681343753)
   confirmou oito combinações, 64 transições e controle histórico de seis pontos.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
-  Manter R2 aberta e o crédito fora da pontuação publicada.
-- [ ] R2.42 — [Aviso privado em duas sessões](README.md#r242).
+  Na R2.30, a fase permaneceu aberta. O crédito continua fora da pontuação publicada.
+- [ ] R3.1 — [Disputa temporal entre duas fotos](README.md#r31).
+- [x] R2.42 — [Aviso privado em duas sessões](README.md#r242).
 - [x] R2.41 — [Revalidar a conversa por aviso privado](README.md#r241).
 - [x] R2.40.1 — [Recuperar certificação visual e conferir Firefox](README.md#r2401).
 - [x] R2.40 — [Revalidar conversa aberta após bloqueio próprio](README.md#r240).
@@ -327,7 +328,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R2.42, certificar entrega privada nos dois sentidos. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R3.1, certificar a disputa temporal entre fotos em observação. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
@@ -360,7 +361,9 @@ Identificar fórmulas duplicadas, reexportações e dependências residuais.
 cálculo global tem uma implementação responsável. Remover adaptadores só
 após migrar consumidores, certificar equivalência e preservar reversão.
 
-### R2 — Integração dos domínios • depende de R1.7
+### R2 — Integração dos domínios • concluída para desenvolvimento em a81fe034
+
+[Aceite por camadas e limites de produção](README.md#r2-exit).
 
 Rastrear um evento desde a origem até perfis, fotos, vídeos, comunidades
 e publicações. Separar autoria, popularidade do item, atividade coletiva

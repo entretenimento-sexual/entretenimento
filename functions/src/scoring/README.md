@@ -4985,3 +4985,48 @@ Aceite pelo marcador SCORING-R2.42 e Quality Gate aprovado. O ensaio
 valida SDK e backend no emulador. A reconsulta é explícita no script,
 sem montar duas telas Angular. Não alterar pesos nem fazer deploy.
 Reverter teste e documentação para fb493884.
+
+<a id="r2-exit"></a>
+
+### R2 — Aceite para desenvolvimento
+
+Os quatro workflows de a81fe034 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52498006320/job/162412433298)
+confirmou as seguintes evidências.
+
+| Domínio | Resultado |
+| --- | --- |
+| Foto e publicação | Duas requisições, um comentário, zero fotos independentes |
+| Comunidade | Crescimento único 1 mesmo com soma bruta de replay 2 |
+| Perfil | Crédito observado 0,2 sem publicação |
+| Visibilidade | Duas sessões, dois sentidos, quatro transições com aviso opaco |
+| Moderação | Duas vistas em sete etapas, zero gravações pelos dois eventos atrasados |
+
+Aceite por camadas. A R2.41 exercitou a tela com avisos simulados.
+A R2.42 usou clientes Firebase e reconsulta explícita no emulador.
+Para promoção, validar duas telas montadas, reconexão, primeira revisão
+e indisponibilidade do realtime. Medir consultas duplicadas. Não ativar
+crédito nem autorizar deploy. Reabrir R2 se a integração divergir.
+
+<a id="r31"></a>
+
+### R3.1 — Disputa temporal entre fotos em OBSERVE_ONLY
+
+Reutilizar a política experimental existente com relógio controlado,
+qualidade e segurança iguais e sem reações. Resultados locais do score
+composto em comment-relevance.shadow.test.ts, antes da certificação CI.
+
+| Instante | Foto A | Foto B |
+| --- | ---: | ---: |
+| Dia 0, 100 mil comentários em A | 93 | Ausente |
+| Dia 30, 10 participações recentes em B | 70 | 78 |
+| Dia 30, reentrega de 20 eventos antigos de A | 70 | 78 |
+| Dia 31, 20 participações novas em A | 84 | 77 |
+| Dia 31, moderação das 20 novas participações | 70 | 77 |
+
+O teste exige mudança de liderança, estabilidade no replay e restauração
+da pontuação sem as participações removidas. Os números não são metas
+fixas de calibração. Não há alteração na fórmula nem escrita de ranking.
+Aceite pelo marcador SCORING-R3.1 e Quality Gate aprovado. Próximo passo
+é validar ordenação persistida e atualização seletiva sem varredura global.
+Para reverter o ensaio e a decisão documental, restaurar os três arquivos
+de a81fe034.
