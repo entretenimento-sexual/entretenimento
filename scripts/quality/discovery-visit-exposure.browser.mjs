@@ -10,6 +10,8 @@ const context = await chromium.launchPersistentContext('', {
 try {
   const page = context.pages()[0];
   const cdp = await context.newCDPSession(page);
+  // Playwright emulates focus. Restore native document visibility for tab tests.
+  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
   const opened = context.waitForEvent('page');
   await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: false, background: true });
   const other = await opened;
@@ -79,7 +81,12 @@ try {
   await page.evaluate(() => window.showRatio(0.6));
   await page.waitForFunction(() => window.log.ratio >= 0.6 && window.log.ratio < 0.61);
   await other.bringToFront();
-  await page.waitForFunction(() => document.hidden && window.log.hidden > 0, null, { polling: 100 });
+  // Poll from Node because timers in the hidden renderer can be throttled.
+  for (let i = 0; i < 40; i++) {
+    if (await page.evaluate(() => document.hidden && window.log.hidden > 0)) break;
+    await other.waitForTimeout(100);
+  }
+  assert.deepEqual(await page.evaluate(() => [document.hidden, window.log.hidden > 0]), [true, true]);
   await other.waitForTimeout(1200);
   await page.bringToFront();
   await page.waitForFunction(() => !document.hidden && window.log.ratio >= 0.6);
