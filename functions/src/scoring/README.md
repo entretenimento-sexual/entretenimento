@@ -5030,3 +5030,31 @@ Aceite pelo marcador SCORING-R3.1 e Quality Gate aprovado. Próximo passo
 é validar ordenação persistida e atualização seletiva sem varredura global.
 Para reverter o ensaio e a decisão documental, restaurar os três arquivos
 de a81fe034.
+
+<a id="r32"></a>
+
+### R3.2 — Ordenação persistida e atualização seletiva de fotos
+
+Os três workflows de adf7db10 passaram. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52502980876/job/162429340806)
+confirmou as notas da R3.1, inclusive 70 no replay e 84 na retomada.
+
+Em photo-social.e2e.mjs, usar uma coleção temporária por execução no
+emulador. Persistir o estado agregado, o total, o score e o próximo dia
+em que o score arredondado muda. Busca binária válida apenas no cenário
+monótono de comentários com outros sinais fixos. Horizonte de 365 dias.
+Não agendar se não houver mudança nesse intervalo. Essa escolha experimental
+não define a cadência de produção.
+
+Dia 30, consultar dueAt até o relógio do ensaio em lotes de até dois.
+Reler cada candidato em transação e recalcular diretamente no instante
+atual. Das 34 fotos, só A deve vencer. Conferir liderança por consulta
+ordenada no Firestore, repetição vazia e versões de A e B inalteradas
+na repetição. Dia 31, aplicar 20 participações em A, processar os demais
+vencimentos sem duplicação e conferir que A volta à liderança.
+
+Aceite pelo marcador SCORING-R3.2 e Quality Gate aprovado. Simulação local
+com armazenamento em memória retornou 33 vencimentos no dia 31. O número
+de documentos selecionados não mede a cobrança de índices. Sem scheduler,
+ranking público, índices novos ou deploy. Próxima validação proposta
+para concorrência entre atualização temporal e evento legítimo.
+Reverter teste e documentação para adf7db10.

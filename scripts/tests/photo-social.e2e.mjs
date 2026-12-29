@@ -1015,6 +1015,86 @@ async function auditEligibleViewerScope(runId) {
   }
 }
 
+// R3.2. Emulator-only projection. Fixed non-comment inputs make the score
+// monotone between events. Never infer the age of a real lifetime counter.
+async function certifySelectivePhotoRanking(db) {
+  assert.match(PROJECT_ID, /^demo-/);
+  assert.equal(process.env.FIRESTORE_EMULATOR_HOST, HOST + ':' + FIRESTORE_PORT);
+  const { advanceMediaComments, buildMediaCommentShadow } =
+    await import('../../functions/lib/scoring/media/media-engagement-score.js');
+  const { COMMENT_DAY_MS: day } = await import('../../functions/lib/scoring/comment-relevance.shadow.js');
+  const at = 1_800_000_000_000;
+  const now = at + 30 * day;
+  const rows = db.collection('scoring_shadow_tests').doc(randomUUID()).collection('photos');
+  function project(state, total, clock) {
+    const input = { commentsCount: total, reactionsCount: 0,
+      currentBreakdown: { qualityScore: 70, safetyScore: 100 } };
+    const scoreAt = time => buildMediaCommentShadow(input, state, time).score;
+    const score = scoreAt(clock);
+    // First daily checkpoint that changes the rounded score, up to one year.
+    let lo = 0;
+    let hi = 365;
+    if (scoreAt(clock + hi * day) === score) return { state, total, score };
+    while (hi - lo > 1) {
+      const mid = Math.floor((lo + hi) / 2);
+      if (scoreAt(clock + mid * day) === score) lo = mid;
+      else hi = mid;
+    }
+    return { state, total, score, dueAt: clock + hi * day };
+  }
+  const leader = async () => (await rows.orderBy('score', 'desc').limit(1).get()).docs[0].id;
+  async function refresh(clock = now) {
+    const due = await rows.where('dueAt', '<=', clock).orderBy('dueAt').limit(2).get();
+    for (const candidate of due.docs) {
+      await db.runTransaction(async tx => {
+        const live = await tx.get(candidate.ref);
+        if (!live.exists || !(live.get('dueAt') <= clock)) return;
+        tx.set(candidate.ref, project(live.get('state'), live.get('total'), clock));
+      });
+    }
+    return due.docs.map(snapshot => snapshot.id);
+  }
+  try {
+    const old = advanceMediaComments([{ at, count: 100000 }]);
+    const fresh = advanceMediaComments([{ at: now, count: 10 }]);
+    const batch = db.batch();
+    batch.set(rows.doc('a'), project(old, 100000, at));
+    batch.set(rows.doc('b'), project(fresh, 10, now));
+    for (let i = 0; i < 32; i++) {
+      batch.set(rows.doc('control-' + i), project(advanceMediaComments([{ at: now, count: 1 }]), 1, now));
+    }
+    await batch.commit();
+    const before = await rows.doc('b').get();
+    assert.ok(before.get('dueAt') > now);
+    assert.equal(await leader(), 'a');
+    assert.deepEqual(await refresh(), ['a']);
+    assert.equal(await leader(), 'b');
+    const aged = await rows.doc('a').get();
+    assert.ok(aged.get('dueAt') > now);
+    assert.deepEqual(await refresh(), []);
+    assert.ok((await rows.doc('a').get()).updateTime.isEqual(aged.updateTime));
+    assert.ok((await rows.doc('b').get()).updateTime.isEqual(before.updateTime));
+    const tomorrow = now + day;
+    const revived = advanceMediaComments([{ at: tomorrow, count: 20 }], old);
+    await rows.doc('a').set(project(revived, 100020, tomorrow));
+    const processed = new Set();
+    for (let round = 0; round < 18; round++) {
+      const nextDue = await refresh(tomorrow);
+      if (!nextDue.length) break;
+      assert.ok(nextDue.length <= 2);
+      for (const id of nextDue) {
+        assert.ok(id !== 'a' && !processed.has(id));
+        processed.add(id);
+      }
+    }
+    assert.deepEqual(await refresh(tomorrow), []);
+    assert.equal(await leader(), 'a');
+    console.log('[SCORING-R3.2] OBSERVE_ONLY rows=34 due=1 replay=0 leaders=a,b,a nextDay=' + processed.size);
+  } finally {
+    await db.recursiveDelete(rows);
+  }
+}
+
 async function run() {
   assert.match(PROJECT_ID, /^demo-/);
 
@@ -1039,6 +1119,7 @@ async function run() {
   let visitorUid = '';
 
   try {
+    await certifySelectivePhotoRanking(db);
     const [ownerCredential, visitorCredential] = await Promise.all([
       createUserWithEmailAndPassword(
         ownerClient.auth,
