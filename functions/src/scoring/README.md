@@ -5683,3 +5683,25 @@ de aba, inclusive a entrega tardia de eventos geométricos. Sem alterações
 em Angular, dados de usuários, telemetria, persistência ou ranking produtivo.
 Para reverter apenas R4.5, remover os dois scripts de exposição e restaurar
 README e ROADMAP em 699ee40a.
+
+<a id="r46"></a>
+
+### R4.6 — Teste de geometria e visibilidade no Chrome
+
+Os três workflows de 43ad736c passaram. R4.4 e R4.5 seguem no mesmo envio
+da R4.6. Os 14 testes com dados sintéticos passaram localmente.
+
+O [ensaio](../../../scripts/quality/discovery-visit-exposure.browser.mjs)
+executa o modelo R4.5 em Chrome com interface gráfica e perfil temporário.
+O [workflow](../../../.github/workflows/discovery-visit-exposure.yml) usa
+Xvfb, Node 24 e playwright-core isolado. O cartão começa fora da tela,
+passa por 59% e rolagem curta em 1280 × 800. Em 390 × 844, 60% de área
+inicia a medição. A troca de aba interrompe a janela e a troca de ordem
+invalida a medição no mesmo elemento. Exigir uma confirmação na nova ordem
+com a aba visível. Tolerância de 1 ms na leitura do relógio do navegador.
+
+Aceite pelo marcador SCORING-R4.6 e término bem-sucedido do job.
+O teste usa HTML sintético. Não comprova o layout Angular, atenção,
+oclusão por modais ou funcionamento em dispositivo móvel físico.
+Não há armazenamento de visitas nem mudança no ranking. Para reverter,
+remover o ensaio e o workflow e restaurar os dois documentos em cf9abf87.

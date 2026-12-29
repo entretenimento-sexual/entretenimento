@@ -353,10 +353,10 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.5 — exposição com relógio controlado](README.md#r45).
 
-Próxima prioridade técnica — validar o observador em navegador com cartões
-sintéticos, rolagem, aba oculta e reordenação. Manter o ensaio isolado da
-personalização e sem persistência.
+- [ ] [R4.6 — exposição em Chrome com cartões sintéticos](README.md#r46).
 
+Próxima prioridade técnica — conferir o marcador R4.6 e validar a ligação
+entre confirmação de exposição e intervalo de 24 horas em simulação.
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador

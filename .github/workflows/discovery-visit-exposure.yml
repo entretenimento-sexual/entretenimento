@@ -1,0 +1,27 @@
+name: Discovery Visit Exposure
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'scripts/quality/discovery-visit-*.mjs'
+      - '.github/workflows/discovery-visit-exposure.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  exposure:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+      - run: node --test scripts/quality/discovery-visit-*.simulation.test.mjs
+      - name: Install isolated browser driver
+        run: npm install --prefix "$RUNNER_TEMP/exposure" --ignore-scripts --no-save --package-lock=false playwright-core@1.60.0
+      - name: Verify exposure in headed Chrome
+        run: NODE_PATH="$RUNNER_TEMP/exposure/node_modules" xvfb-run -a node scripts/quality/discovery-visit-exposure.browser.mjs
