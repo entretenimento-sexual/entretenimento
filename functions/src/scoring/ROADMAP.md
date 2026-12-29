@@ -351,9 +351,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.4 — auditoria estática da exposição de cartões](README.md#r44).
 
-Próxima prioridade técnica — testar com relógio controlado a qualificação
-da exposição por cartão e o descarte de eventos obsoletos. Validar depois
-em navegador, sem ativar personalização ou persistir exposições.
+- [x] [R4.5 — exposição com relógio controlado](README.md#r45).
+
+Próxima prioridade técnica — validar o observador em navegador com cartões
+sintéticos, rolagem, aba oculta e reordenação. Manter o ensaio isolado da
+personalização e sem persistência.
 
 ## Fases e critérios de saída
 

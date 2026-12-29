@@ -5648,3 +5648,38 @@ Verificar em navegador cartões maiores que a área útil, rolagem, sobreposiç�
 zoom e navegação por teclado antes de fixar o limiar. Nenhum teste de interface
 foi executado nesta auditoria. Reversão documental pelos dois arquivos em
 43ad736c.
+
+<a id="r45"></a>
+
+### R4.5 — Qualificação temporal em simulação
+
+O [modelo](../../../scripts/quality/discovery-visit-exposure.simulation.mjs)
+recebe um relógio, um leitor do contexto vigente e uma função de confirmação.
+Os [ensaios](../../../scripts/quality/discovery-visit-exposure.simulation.test.mjs)
+usam cartões sintéticos. Executar na raiz:
+
+```sh
+node --test scripts/quality/discovery-visit-exposure.simulation.test.mjs scripts/quality/discovery-visit-ranking.simulation.test.mjs
+```
+
+Resultado local com Node 24.24.0, sete testes de exposição e sete de ordenação
+aprovados. O relógio começa no recebimento da geometria válida, sem crédito
+retroativo. A área deve ser positiva e a interseção de pelo menos 60% durante
+1.000 ms contínuos. Quedas no mesmo lote são processadas em ordem temporal.
+A saída do limiar cancela a contagem. Ao voltar à aba é preciso nova medição.
+
+O chamador fornece um contexto imutável e o substitui a cada transição.
+A confirmação revalida a identidade desse contexto mesmo antes da entrega
+da notificação de mudança. O modelo só admite cartões promovidos, elegíveis e
+autorizados na recomendação. A confirmação é única por destino na mesma ordem,
+sessão, conta e geração, inclusive após remontagem. A troca do observador ou a
+destruição invalida callbacks atrasados. O teste de autorização usa valor
+sintético e não demonstra a existência do controle na interface.
+
+Limites. O modelo ainda não alimenta o intervalo de 24 horas da R4.3.
+A simulação anterior continua assumindo que a página lida foi vista inteira.
+Falta validar IntersectionObserver real, rolagem, sobreposição, zoom e troca
+de aba, inclusive a entrega tardia de eventos geométricos. Sem alterações
+em Angular, dados de usuários, telemetria, persistência ou ranking produtivo.
+Para reverter apenas R4.5, remover os dois scripts de exposição e restaurar
+README e ROADMAP em 699ee40a.
