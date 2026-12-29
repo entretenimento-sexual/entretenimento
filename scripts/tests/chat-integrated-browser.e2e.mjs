@@ -1612,9 +1612,33 @@ async function certifyDiscoveryBlockAcrossTabs() {
       await card(page,target).waitFor({state:'detached'});
       await card(page,control).waitFor({state:'visible'});
       assert.equal(mountedDocumentNumbers.get(page),documents[i],'Block must not reload observer document');
+    }
+    // Verify revocation on every observer before activating any tab for input.
+    for(let i=0;i<observers.length;i++){
+      const page=observers[i];
       currentPhase=label+': return observer '+i;
       try {
-        await enterMountedRoute(page,card(page,control),'/perfil/'+control);
+        await page.bringToFront();
+        await page.waitForFunction(()=>document.visibilityState==='visible');
+        const link=card(page,control);
+        await link.waitFor({state:'visible'});
+        assert.equal(await card(page,target).count(),0,'Blocked card returned on activation');
+        const path='/perfil/'+control;
+        assert.equal(await link.getAttribute('href'),path,'Unexpected control destination');
+        await page.evaluate(expected=>{
+          const trace={received:false};
+          window.__discoveryControlClick=trace;
+          document.addEventListener('click',event=>{
+            const anchor=event.target instanceof Element ? event.target.closest('a') : null;
+            trace.received=true;
+            trace.expectedLink=anchor?.pathname===expected;
+            trace.trusted=event.isTrusted;
+            trace.focused=document.hasFocus();
+            trace.visible=document.visibilityState==='visible';
+            setTimeout(()=>{trace.prevented=event.defaultPrevented;},0);
+          },{capture:true,once:true,passive:true});
+        },path);
+        await enterMountedRoute(page,link,path);
       } catch (error) {
         // Diagnostic only: preserve the original navigation failure and strict gate.
         try {
@@ -1624,6 +1648,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
               pathname:location.pathname,
               readyState:document.readyState,
               online:navigator.onLine,
+              controlClick:window.__discoveryControlClick??null,
               discoveryMarker:observation?.marker??null,
               removed:observation?.removed??null,
               reappearances:observation?.reappearances??null

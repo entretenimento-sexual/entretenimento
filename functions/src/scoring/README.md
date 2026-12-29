@@ -5109,3 +5109,23 @@ comentário novo. Não cobre reconstrução histórica, moderação de um
 evento já contabilizado ou expiração de recibos. A coleção temporária
 é removida no finally. Sem ativação em produção ou alteração dos pesos.
 Reverter teste e documentação para 31754e63.
+
+<a id="r341"></a>
+
+### R3.4.1 — Navegação do observador após bloqueio entre abas
+
+Em c2798126, Quality Gate, Pending Read e Media E2E passaram. O marcador
+R3.4 confirmou duas entregas, um aceite, zero regravações e total 100002.
+No [Firefox](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52516890056/job/162476227003),
+o observador 0 permaneceu em Explorar por 60 segundos. O link de controle
+estava presente e correto no diagnóstico e o perfil bloqueado não voltou.
+Isso não confirma se o clique chegou ao link. O foco é uma hipótese.
+
+Verificar remoção nas duas abas antes de ativar qualquer uma. Para a
+interação, trazer a aba à frente, aguardar visibilidade e conferir destino
+e ausência do perfil bloqueado. Registrar no diagnóstico de falha se o
+clique chegou ao documento, correspondeu ao link, era confiável e ocorreu
+com foco e visibilidade, além da prevenção da ação padrão quando disponível.
+Manter um clique, mesmo prazo de navegação, rota esperada e documento
+montado. Sem recarga, segunda tentativa ou mudança de produto.
+Aceite pendente no Chat integrado. Reverter os três arquivos para c2798126.

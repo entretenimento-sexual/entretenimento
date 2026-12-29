@@ -253,6 +253,7 @@ produtiva exige decisão explícita e evidência do consumidor real.
 - [x] R2.30 — [Auditoria da manutenção de autoria](README.md#r230).
   Fechar a sequência de recuperação e paginação em ambiente de teste.
   Na R2.30, a fase permaneceu aberta. O crédito continua fora da pontuação publicada.
+- [ ] R3.4.1 — [Certificar navegação entre abas no Firefox](README.md#r341).
 - [ ] R3.4 — [Reentrega de comentários após esfriamento](README.md#r34).
 - [x] R3.3 — [Concorrência entre esfriamento e interação](README.md#r33).
 - [x] R3.2 — [Ordenação persistida e atualização seletiva de fotos](README.md#r32).
@@ -331,7 +332,7 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   documentação existente, sem duplicar autoridades. Registrar resultados
   de CI após execução, sem antecipar aprovação.
 
-Próxima prioridade técnica — R3.4, certificar deduplicação temporal por comentário. Antes de R4, inventariar produtores,
+Próxima prioridade técnica — R3.4.1, recuperar a certificação do Chat no Firefox. Antes de R4, inventariar produtores,
 consumidores, autorização e ciclo de vida da fonte de visitas; testar
 isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
 diversidade e paginação. Esta decisão documental não altera fórmulas,
