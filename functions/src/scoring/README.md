@@ -4964,3 +4964,24 @@ restauração. Simuladores visuais usam NEVER. Aceite pelo Quality Gate
 e workflows aplicáveis. Ainda verificar entrega real de ponta a ponta
 com duas sessões antes de encerrar R2. Sem alterar pesos ou publicar
 crédito. Reversão pelos arquivos desta alteração na versão 58035826.
+
+<a id="r242"></a>
+
+### R2.42 — Aviso privado em duas sessões
+
+Os cinco workflows de fb493884 passaram, incluindo o [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52492993352).
+
+No ensaio de foto do mural substituir a escrita administrativa do bloqueio
+pelas callables blockUser e unblockUser, nos dois sentidos. Cada cliente
+Firebase observa apenas sua própria revisão. Estabelecer as duas referências
+iniciais no servidor e exigir avanço de ambas após cada operação. Descartar
+cache e gravações pendentes. Permitir somente version e revision no aviso.
+A revisão não identifica a causa e não concede acesso.
+
+Depois de cada entrega, verificar pela API do autor a ausência ou o retorno
+do comentário, a contagem global nas duas vistas e o crédito em observação.
+Encerrar as assinaturas antes dos próximos cenários ou no finally.
+Aceite pelo marcador SCORING-R2.42 e Quality Gate aprovado. O ensaio
+valida SDK e backend no emulador. A reconsulta é explícita no script,
+sem montar duas telas Angular. Não alterar pesos nem fazer deploy.
+Reverter teste e documentação para fb493884.

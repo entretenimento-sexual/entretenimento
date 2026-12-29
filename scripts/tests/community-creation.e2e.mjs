@@ -32,7 +32,7 @@ import {
 } from 'firebase-admin/app';
 import { getAuth as getAdminAuth } from 'firebase-admin/auth';
 import {
-  collection, connectFirestoreEmulator, getFirestore as clientFirestore, limit, onSnapshot,
+  collection, connectFirestoreEmulator, doc as clientDoc, getFirestore as clientFirestore, limit, onSnapshot,
   orderBy, query, terminate,
 } from 'firebase/firestore';
 import { FieldPath, getFirestore } from 'firebase-admin/firestore';
@@ -887,6 +887,50 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
         await delay(100);
       } while (Date.now() < deadline);
       assert.fail('R2.33 live photo did not converge: ' + state + '/' + expected);
+    };
+  }
+
+  // R2.42. Observe only each authenticated client's own opaque revision.
+  async function observePrivateRevisions() {
+    assert.equal(readers.length, 2);
+    assert.equal(subscriptions.length, 0);
+    const revisions = new Map();
+    let failure;
+    for (const [index, uid] of [owner, peer].entries()) {
+      const ref = clientDoc(readers[index], 'direct_chat_discovery', uid);
+      subscriptions.push(onSnapshot(ref, { includeMetadataChanges: true }, snapshot => {
+        if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+        try {
+          const data = snapshot.data();
+          if (snapshot.exists()) {
+            assert.deepEqual(Object.keys(data).sort(), ['revision', 'version']);
+            assert.equal(data.version, 1);
+            assert.ok(Number.isSafeInteger(data.revision) && data.revision > 0);
+          }
+          revisions.set(uid, data?.revision ?? 0);
+        } catch (error) { failure = error; }
+      }, error => { failure = error; }));
+    }
+    async function waitForBoth(previous) {
+      const deadline = Date.now() + 30000;
+      do {
+        if (failure) throw failure;
+        if ([owner, peer].every(uid => revisions.has(uid) &&
+            (!previous || revisions.get(uid) > previous.get(uid)))) return;
+        await delay(100);
+      } while (Date.now() < deadline);
+      assert.fail('R2.42 private revision missing in one or both sessions');
+    }
+    await waitForBoth(null);
+    return async (block, action) => {
+      const actor = block.parent.parent.id;
+      const client = actor === owner ? creator : participant;
+      assert.equal(client.auth.currentUser.uid, actor);
+      const previous = new Map(revisions);
+      const { data } = await httpsCallable(client.functions, action)({ targetUid: block.id });
+      assert.equal(data.changed, true);
+      assert.equal(data.status, action === 'blockUser' ? 'blocked' : 'unblocked');
+      await waitForBoth(previous);
     };
   }
 
@@ -1878,21 +1922,24 @@ async function certifyCommunityRecognition(db, communityId, owner, peer, creator
     // R2.36. Blocking changes delivery to this viewer, not the global total.
     const countBeforeBlocks = (await feed.doc(postId).get()).get('metrics.commentCount');
     assert.ok(Number.isInteger(countBeforeBlocks) && countBeforeBlocks > 0);
+    const changeBlock = await observePrivateRevisions();
     for (const block of blocks) {
       await revoke('bilateral block', async () => {
-        await block.set({ actorUid: block.parent.parent.id, uid: block.id, isBlocked: true });
+        await changeBlock(block, 'blockUser');
         await assertCommentDelivery(0);
         await assertPhotoViews('blocked', countBeforeBlocks);
         await checkpoint('blocked', 0, 1);
         trace.blocked++;
       }, async () => {
-        await block.delete();
+        await changeBlock(block, 'unblockUser');
         await assertCommentDelivery(1);
         await assertPhotoViews('restored', countBeforeBlocks);
         await checkpoint('restored', 1, 1);
         trace.restored++;
       });
     }
+    stopWindow();
+    console.log('[SCORING-R2.42] sessions=2 directions=2 transitions=4 opaque=1');
     for (const member of members) {
       await revoke('hidden membership', () => member.update({ profileVisibility: 'hidden' }),
         () => member.update(consent));
