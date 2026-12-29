@@ -159,6 +159,48 @@ async function certifyMediaRecovery(db, media, window, events) {
       mediaSignalSnapshot(active, [revised, newLike, future], [], active.through));
     await assert.rejects(second.rebuild(restored.digest, correction), /latest media window/);
     assert.deepEqual((await resumed.close()).checkpoint, advanced.checkpoint);
+    if (window.kind === 'photo') {
+      // R3.6. The first and second comments by one actor straddle a page.
+      // Moderating the older one must promote the next eligible time, not today.
+      const day = 86_400_000;
+      const origin = Math.floor(active.through / day) * day - 45 * day;
+      const activity = [revised, newLike, future];
+      const comments = Array.from({ length: 130 }, (_, i) => ({
+        target: active.target, id: 'c-' + i, eligible: true,
+        actor: '!-fixture-' + String(Math.min(i, 127)).padStart(3, '0'),
+        createdAt: i < 127 ? origin - 60 * day : origin + (i - 127) * 3600000,
+      }));
+      const initial = await resumed.rebuild(advanced.checkpoint.digest, {
+        ...correction, through: active.through, events: activity, comments,
+      });
+      const moderated = comments.map((entry, i) => i === 127 ? { ...entry, eligible: false } : entry);
+      const input = [...activity, ...moderated.map(entry => ({ ...entry, kind: 'comment' }))]
+        .sort((a, b) => a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : a.createdAt - b.createdAt);
+      const boundary = input.findIndex(entry => entry.id === 'c-127') + 1;
+      assert.equal(input[boundary].id, 'c-128');
+      const originPage = { ...source, through: active.through, count: input.length,
+        snapshotId: 'moderated-old-comment' };
+      const start = resumed.pages(initial.digest, originPage);
+      const cut = 128;
+      assert.equal(boundary, cut);
+      await start.append(0, input.slice(0, cut));
+      const continued = openMediaWindowShadow(restart, active).pages(initial.digest, originPage);
+      assert.equal((await continued.progress()).offset, cut);
+      await assert.rejects(continued.finish(), /Incomplete/);
+      assert.deepEqual((await resumed.close()).checkpoint, initial.checkpoint);
+      await continued.append(cut, input.slice(cut));
+      assert.equal(await continued.reduce(1), false);
+      const finalPass = resumed.pages(initial.digest, originPage);
+      assert.equal(await finalPass.reduce(), true);
+      const result = await finalPass.finish();
+      assert.equal(result.status, 'corrected');
+      const reference = mediaSignalSnapshot(active, activity, comments.filter((_, i) => i !== 127), active.through);
+      assert.deepEqual(result.checkpoint.state, reference);
+      assert.equal(reference.comments.at, origin + 3600000);
+      assert.equal((await continued.finish()).status, 'replayed');
+      assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
+      console.log('[SCORING-R3.6] OBSERVE_ONLY comments=130 removed=1 inputPages=2 resumed=2 replayed=1');
+    }
     console.log('[SCORING-R1.6.28]', window.kind, 'corrected, blocked, restored, stale fragments fenced, resumed');
     return state;
   } finally {

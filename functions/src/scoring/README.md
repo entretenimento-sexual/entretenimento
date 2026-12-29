@@ -5155,3 +5155,31 @@ O ensaio usa três recibos conhecidos e simula a decisão de moderação.
 Não cobre remoções anteriores ao agregado, reconstrução paginada ou
 integração produtiva. Sem mudança no ranking público. Para reverter,
 restaurar teste e documentação de 9726c804.
+
+<a id="r36"></a>
+
+### R3.6 — Reconstrução paginada após moderação antiga
+
+Os quatro workflows de de1b14b7 passaram. O [Media E2E de fotos](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52533479659/job/162532655570)
+confirmou a R3.5 com uma remoção, duas contribuições preservadas,
+zero regravações e total de 100002 comentários.
+
+No ensaio de foto
+de certifyMediaRecovery, usar o mecanismo existente de reconstrução em
+duas passagens, sem outro algoritmo de pontuação. A entrada sintética
+congelada contém 130 comentários e três sinais de mídia. Os três últimos
+comentários são da mesma pessoa no mesmo dia UTC, 45 dias antes do corte.
+
+Marcar o comentário 128 como inelegível e retomar a entrada pelo segundo
+cliente administrativo após a página de 128 registros. O próximo
+comentário válido mantém o horário original e o terceiro não gera uma
+segunda participação diária. Retomar também a redução cronológica.
+Exigir que o estado anterior continue disponível até a conclusão, que
+o resultado coincida com a reconstrução integral sem o comentário e que
+uma repetição do fechamento preserve o resultado publicado no ensaio.
+
+Aceite pelo marcador SCORING-R3.6 no Media E2E de fotos e workflows
+aprovados. A fonte sintética é materializada em memória para comparação.
+O limite de página se aplica ao processamento, sem medir custo ou escala
+da extração em produção. Sem alteração do ranking público. Reverter teste
+e documentação para de1b14b7.
