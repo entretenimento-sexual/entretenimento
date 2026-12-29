@@ -5183,3 +5183,32 @@ aprovados. A fonte sintética é materializada em memória para comparação.
 O limite de página se aplica ao processamento, sem medir custo ou escala
 da extração em produção. Sem alteração do ranking público. Reverter teste
 e documentação para de1b14b7.
+
+<a id="r37"></a>
+
+### R3.7 — Leitura paginada da fonte persistida
+
+Os quatro workflows de 16409226 passaram. O [Media E2E de fotos](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52543802569/job/162568138399)
+confirmou 130 comentários, uma remoção, duas páginas, duas retomadas
+e fechamento repetido na R3.6.
+
+No emulador, gerar em lotes uma fonte temporária congelada, com ordinais
+contíguos em ordem de participante e data. Usar o offset confirmado por
+append como posição de retomada. Consultar por ID com startAfter e limite
+MEDIA_REBUILD_PAGE_SIZE. Conferir quantidade e sequência antes de avançar.
+O segundo cliente retoma após a primeira página. A redução cronológica
+também muda de cliente. O estado anterior permanece até o fechamento.
+
+Com limite 128, são 385 comentários e três outros eventos em quatro
+páginas. Cada participante contribui uma vez por dia UTC. O primeiro
+comentário do segundo participante está moderado. Comparar o estado final
+com as três contribuições válidas mais antigas, uma por participante,
+e os demais sinais originais. Conferir repetição do fechamento.
+
+Aceite pelo marcador SCORING-R3.7 no Media E2E de fotos e workflows
+aprovados. O pico mede documentos por página de entrada, não memória
+total do processo. A simulação local também rejeitou lacuna sem avançar
+o offset. O ensaio pressupõe fonte imutável já ordenada. Não demonstra
+custo de produção, escala de milhões ou proteção contra alteração de
+conteúdo sob o mesmo ID. Sem alteração no ranking público.
+Reverter teste e documentação para 16409226.

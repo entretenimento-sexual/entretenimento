@@ -21,7 +21,7 @@ import {
   deleteApp as deleteAdminApp,
   initializeApp as initializeAdminApp,
 } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldPath, getFirestore } from 'firebase-admin/firestore';
 import {
   connectFirestoreEmulator, doc, getDocFromServer, getFirestore as clientFirestore, setDoc, terminate,
 } from 'firebase/firestore';
@@ -50,7 +50,7 @@ function delay(milliseconds) {
 async function certifyMediaRecovery(db, media, window, events) {
   const { advanceMediaWindow, buildMediaFragment, mediaSignalSnapshot, openMediaWindowShadow } =
     await import('../../functions/lib/scoring/media/media-signal-relevance.shadow.js');
-  const { mediaPartition, MEDIA_PARTITIONS } =
+  const { mediaPartition, MEDIA_PARTITIONS, MEDIA_REBUILD_PAGE_SIZE } =
     await import('../../functions/lib/scoring/media/media-signal-window.shadow.js');
   const split = (interval, rows) => Array.from({ length: MEDIA_PARTITIONS }, (_, i) =>
     buildMediaFragment(interval, i, rows.filter(event => mediaPartition(event.actor) === i), [], () => ({})));
@@ -200,6 +200,73 @@ async function certifyMediaRecovery(db, media, window, events) {
       assert.equal((await continued.finish()).status, 'replayed');
       assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
       console.log('[SCORING-R3.6] OBSERVE_ONLY comments=130 removed=1 inputPages=2 resumed=2 replayed=1');
+      // R3.7. Independent frozen source in canonical actor/time order. The
+      // committed offset is also the next ordinal, so no second cursor write.
+      const snapshotId = 'persisted-comments-' + randomUUID();
+      const sourceRows = records.doc(snapshotId).collection('input');
+      const key = index => String(index).padStart(12, '0');
+      const limit = MEDIA_REBUILD_PAGE_SIZE;
+      const historySize = 3 * limit + 1;
+      const tail = [...activity].sort((a, b) => a.actor < b.actor ? -1 : a.actor > b.actor ? 1 : a.createdAt - b.createdAt);
+      const frozen = { ...originPage, snapshotId, count: historySize + tail.length };
+      const eventAt = index => {
+        if (index >= historySize) return tail[index - historySize];
+        const group = Math.floor(index / (limit + 1));
+        return {
+          kind: 'comment', target: active.target, actor: '!-history-' + group,
+          id: 'history-' + key(index), createdAt: origin + group * day + index * 1000,
+          eligible: index !== limit + 1,
+        };
+      };
+      for (let base = 0; base < frozen.count; base += limit) {
+        const batch = db.batch();
+        for (let i = base; i < Math.min(base + limit, frozen.count); i++) {
+          batch.create(sourceRows.doc(key(i)), eventAt(i));
+        }
+        await batch.commit();
+      }
+      const open = client => openMediaWindowShadow(client, active).pages(result.digest, frozen);
+      let peak = 0;
+      let read = 0;
+      let pageCount = 0;
+      async function readNext(client) {
+        const job = open(client);
+        const { offset } = await job.progress();
+        if (offset === frozen.count) return false;
+        const query = client.collection(sourceRows.path).orderBy(FieldPath.documentId());
+        const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(limit).get();
+        assert.equal(page.size, Math.min(limit, frozen.count - offset));
+        const events = page.docs.map((doc, i) => {
+          assert.equal(doc.id, key(offset + i), 'Missing or repeated source row');
+          return doc.data();
+        });
+        assert.equal(await job.append(offset, events), offset + page.size);
+        peak = Math.max(peak, page.size);
+        read += page.size;
+        pageCount++;
+        return true;
+      }
+      assert.equal(await readNext(db), true);
+      assert.equal((await open(restart).progress()).offset, limit);
+      await assert.rejects(open(restart).finish(), /Incomplete/);
+      while (await readNext(restart)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
+      assert.equal(read, frozen.count);
+      assert.equal(peak, limit);
+      assert.equal(pageCount, Math.ceil(frozen.count / limit));
+      assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
+      const job = open(db);
+      assert.equal(await job.reduce(1), false);
+      assert.equal(await open(restart).reduce(), true);
+      const published = await job.finish();
+      // Only the earliest eligible contribution per actor/day survives.
+      const representatives = [0, limit + 2, 2 * (limit + 1)].map(eventAt);
+      const expectedState = mediaSignalSnapshot(active, activity, representatives, active.through);
+      assert.deepEqual(published.checkpoint.state, expectedState);
+      assert.equal((await open(restart).finish()).status, 'replayed');
+      assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
+      console.log('[SCORING-R3.7] OBSERVE_ONLY', JSON.stringify({
+        read, peak, pageCount, resumed: true, replayed: true,
+      }));
     }
     console.log('[SCORING-R1.6.28]', window.kind, 'corrected, blocked, restored, stale fragments fenced, resumed');
     return state;
