@@ -2,69 +2,10 @@
 // No application imports, user data, persistence or changes to production ranking.
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { visitSimulation } from './discovery-visit-ranking.simulation.mjs';
 import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
-const now = Date.UTC(2026, 11, 29, 12);
-const hour = 3600000;
-const pageSize = 10;
-const session = { viewer: 'A', generation: 1, authorized: true };
-const weights = new Map([['one', 0.01], ['two', 0.02], ['three', 0.03]]);
-const modes = ['baseline', 'current', 'weighted', ...weights.keys()];
-
-// R4.2: start from the frozen reference. Only promote a visited candidate
-// over an unvisited neighbor. A boundary can be crossed once per snapshot.
-function boundedOrder(items) {
-  const crossed = new Set();
-  for (let i = 1; i < items.length; i++) {
-    const item = items[i];
-    if (!item.freshness) continue;
-    for (let j = i; j > 0 && i - j < 2; j--) {
-      const previous = items[j - 1];
-      if (previous.freshness || item.key >= previous.key) break;
-      if (j % pageSize === 0) {
-        if (crossed.has(j)) break;
-        crossed.add(j);
-      }
-      items[j] = previous;
-      items[j - 1] = item;
-    }
-  }
-  return items.map(item => item.row);
-}
-
-function rank(rows, mode, snapshot, active = session) {
-  const weight = weights.get(mode) ?? (mode === 'weighted' ? 0.05 : 0);
-  const valid = active.authorized === true && active.viewer === snapshot.viewer &&
-    active.generation === snapshot.generation;
-  const visits = new Map();
-  if (mode === 'current' || (weight && valid)) {
-    for (const [id, at] of snapshot.entries) {
-      if (Number.isFinite(at) && at <= now && now - at < 24 * hour)
-        visits.set(id, Math.max(at, visits.get(id) ?? -Infinity));
-    }
-  }
-  const candidates = rows.filter(row => row.eligible && !row.blocked);
-  const items = candidates.map((row, index) => {
-    const age = visits.has(row.id) ? (now - visits.get(row.id)) / hour : 24;
-    const freshness = 1 - age / 24;
-    // Mirror discoveryRecentVisitRankBoost and the ordinary slot comparator at 4804646e.
-    const boost = mode === 'current' ? Math.ceil(3 * freshness) : 0;
-    const key = weight ? -((1 - weight) * row.score + weight * freshness) : index - boost;
-    return { row, index, key, boost, freshness };
-  });
-  if (weights.has(mode)) return boundedOrder(items);
-  return items.sort((a, b) => a.key - b.key || b.boost - a.boost || a.index - b.index)
-    .map(item => item.row);
-}
-
-function pool(step) {
-  return Array.from({ length: 62 }, (_, id) => ({
-    id, score: 1 - step * Math.floor(id / 2), group: id % 6,
-    eligible: id !== 60, blocked: id === 61,
-  }));
-}
-const history = entries => ({ ...session, entries });
-const ids = rows => rows.map(row => row.id);
+const { now, hour, pageSize, session, weights, modes, rank, pool, history, ids, exposureLedger, readOrder, cooldown, qualifiedOrder } = visitSimulation(exposureWindow);
 
 test('current boundaries, linear decay, stable ties and invalid dates', () => {
   const rows = pool(0.015);
@@ -179,31 +120,6 @@ test('mixed ages, exact expiry and partial final pages preserve the frozen refer
   }
 });
 
-// R4.3: one ephemeral ledger per simulated viewer and history generation.
-// Only confirmed appearances with a positive displacement consume the cooldown.
-function exposureLedger(active) {
-  return { viewer: active.viewer, generation: active.generation, records: new Map() };
-}
-
-function readOrder(rows, snapshot, active, at, scope, delay) {
-  assert.equal(scope.viewer, active.viewer);
-  assert.equal(scope.generation, active.generation);
-  const ledger = scope.records;
-  const entries = snapshot.entries
-    .filter(([id]) => !ledger.has(id) || at - ledger.get(id) >= delay)
-    .map(([id, visited]) => [id, now - (at - visited)]);
-  const order = rank(rows, 'two', { ...snapshot, entries }, active);
-  const base = rank(rows, 'baseline', snapshot);
-  return (page, current) => {
-    if (current.viewer !== active.viewer || current.generation !== active.generation ||
-        current.authorized !== active.authorized || current.revision !== active.revision) return null;
-    const start = page * pageSize;
-    const visible = order.slice(start, start + pageSize);
-    const promoted = visible.filter((row, i) => base.indexOf(row) > start + i);
-    return { visible, promoted };
-  };
-}
-
 // Historical R4.3 comparator only: assume every loaded card was seen.
 function assumeFullPage(rows, snapshot, active, at, scope, delay) {
   const read = readOrder(rows, snapshot, active, at, scope, delay);
@@ -259,7 +175,7 @@ test('freeze pages, reject obsolete cursors and release a fresh visit after 24h'
   const page = assumeFullPage(rows, h, active, now, ledger, 24 * hour);
   for (const change of [{ viewer: 'B' }, { generation: 2 }]) {
     const other = { ...active, ...change };
-    assert.throws(() => assumeFullPage(rows, h, other, now, ledger, 24 * hour), assert.AssertionError);
+    assert.throws(() => assumeFullPage(rows, h, other, now, ledger, 24 * hour), /Invalid exposure scope/);
     const reset = assumeFullPage(rows, h, other, now, exposureLedger(other), 24 * hour);
     assert.deepEqual(reset(0, other).visible, rows.slice(0, pageSize));
   }
@@ -278,31 +194,6 @@ test('freeze pages, reject obsolete cursors and release a fresh visit after 24h'
     assert.deepEqual(ids(next(0, active).promoted), elapsed === 24 ? [10] : []);
   }
 });
-
-// R4.7: a frozen page supplies promotion evidence, never an impression.
-// The clock used by the observer can restart on a new browser session.
-const cooldown = 24 * hour;
-function qualifiedOrder(rows, snapshot, current, scope, clock, epoch) {
-  const origin = current();
-  const read = readOrder(rows, snapshot, origin, epoch + clock.now(), scope, cooldown);
-  const observer = exposureWindow(clock, current, (id, elapsed) => {
-    const at = epoch + elapsed;
-    const last = scope.records.get(id);
-    // Two surfaces may have opened before either one qualified.
-    if (last === undefined || at - last >= cooldown) scope.records.set(id, at);
-  });
-  observer.reset(origin);
-  let disposed = false;
-  return {
-    page(index) {
-      if (disposed || current() !== origin) return null;
-      const { visible, promoted } = read(index, origin);
-      const targets = new Set(ids(promoted));
-      return { visible, promoted, mount: id => observer.observe(id, targets.has(id)) };
-    },
-    dispose() { disposed = true; observer.dispose(); },
-  };
-}
 
 function fixture(t) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 0 });

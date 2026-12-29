@@ -355,11 +355,13 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.6 — exposição em Chrome com cartões sintéticos](README.md#r46).
 
-- [ ] [R4.7 — exposição confirmada e intervalo de 24 horas](README.md#r47).
+- [x] [R4.7 — exposição confirmada e intervalo de 24 horas](README.md#r47).
 
-Próxima prioridade técnica — validar o ciclo completo em Chrome com
-cartões sintéticos, incluindo a segunda ordenação e a retenção da posição
-natural. Sem integração produtiva.
+- [ ] [R4.8 — ciclo de redescoberta no Chrome](README.md#r48).
+
+Próxima prioridade técnica — conferir o marcador R4.8 e a certificação
+do chat após reconexão no WebKit antes de avaliar a integração Angular.
+
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador

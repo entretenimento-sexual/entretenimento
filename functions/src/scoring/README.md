@@ -5748,3 +5748,33 @@ O cenário usa memória compartilhada no mesmo processo. Não valida sincroniza�
 entre abas reais, persistência ou cartões Angular. O Chrome da R4.6 continua
 testando a geometria separadamente. Sem alteração na descoberta produtiva.
 Reverter os dois documentos e o teste de ordenação para aaada311.
+
+<a id="r48"></a>
+
+### R4.8 — Ciclo de redescoberta no Chrome
+
+Em 1c9720f7, passaram Exposure, Quality Gate e Pending Read. O aceite
+experimental da R4.7 não encerra a falha do [chat no WebKit](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52620034540/job/162831914746).
+A espera por histórico anterior após reconexão expirou. Sem atribuição de
+causa ou alteração de chat nesta intervenção.
+
+O [modelo comum](../../../scripts/quality/discovery-visit-ranking.simulation.mjs)
+alimenta os 18 testes locais aprovados e o [ensaio em Chrome](../../../scripts/quality/discovery-visit-exposure.browser.mjs).
+A medição usa o cartão sintético como representante do candidato 10.
+A geometria, a troca de aba e a duração são reais. As consultas seguintes
+usam instantes simulados a partir da confirmação em memória. Cada uma
+verifica 60 identificadores distintos em seis páginas.
+
+| Consulta | Posição esperada |
+| --- | ---: |
+| Ordem inicial mantida após confirmação | 9 |
+| Nova consulta imediata | 11 |
+| Nova visita a 1 ms do fim do intervalo | 11 |
+| Após 24 h apenas com a visita original expirada | 11 |
+| Após 24 h com visita nova | 9 |
+
+Exigir marcador SCORING-R4.8 e conclusão do job. A posição 11 confirma
+elegibilidade natural na segunda página. O navegador não renderiza os
+60 cartões Angular. Sem persistência, coleta de dados ou mudança produtiva.
+Para reverter, remover o módulo comum e restaurar os dois documentos,
+o teste de ordenação e o ensaio de navegador em 1c9720f7.

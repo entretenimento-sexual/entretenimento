@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { once } from 'node:events';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { visitSimulation } from './discovery-visit-ranking.simulation.mjs';
 import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
 // Native Chrome pipe avoids the persistent focus override of automation drivers.
@@ -67,36 +68,46 @@ try {
   </style><article>Perfil de teste</article>`;
   await evaluate('document.open();document.write(' + JSON.stringify(html) + ');document.close();');
   await evaluate(exposureWindow.toString());
+  await evaluate(visitSimulation.toString());
   await evaluate(() => {
     const card = document.querySelector('article');
     const clock = {
-      now: () => performance.now(),
+      now: () => Math.floor(performance.now()),
       after(ms, fn) {
         const timer = setTimeout(fn, ms);
         return () => clearTimeout(timer);
       },
     };
     const log = window.log = { events: [], ratio: -1, since: null, hidden: 0 };
-    let state, observer;
-    const model = window.exposureWindow(clock, () => state, (_, at) => {
+    let state, observer, model;
+    const { pool, history, exposureLedger, qualifiedOrder, session, now, cooldown, ids } =
+      window.visitSimulation(window.exposureWindow);
+    const ledger = exposureLedger(session);
+    const rows = pool(0.005);
+    const target = 10;
+    const snapshot = history([[target, now]]);
+    function confirmed(_, at) {
       log.events.push({ order: state.order, duration: at - log.since, hidden: document.hidden });
-    });
+    }
     function bind(order) {
       observer?.disconnect();
+      model?.dispose();
       log.ratio = -1;
       log.since = null;
       state = { viewer: 'A', session: 1, generation: 1, order, authorized: true,
-        surface: 'recommended', visible: !document.hidden, eligible: new Set([1]) };
-      model.reset(state);
+        surface: 'recommended', visible: !document.hidden, eligible: new Set([target]) };
+      model = qualifiedOrder(rows, snapshot, () => state, ledger, clock, now, confirmed);
       if (document.hidden) return;
       const origin = state;
-      const slot = model.observe(1, true);
+      const first = model.page(0);
+      if (ids(first.visible)[8] !== target) throw new Error('Missing initial promotion');
+      const slot = first.mount(target);
       observer = new IntersectionObserver(entries => {
         if (origin !== state) return;
         slot.entries(entries.map(entry => {
           log.ratio = entry.intersectionRatio;
           if (log.ratio < 0.6) log.since = null;
-          else log.since ??= performance.now();
+          else log.since ??= clock.now();
           return { time: entry.time, ratio: log.ratio, isIntersecting: entry.isIntersecting,
             area: entry.boundingClientRect.width * entry.boundingClientRect.height };
         }));
@@ -107,6 +118,25 @@ try {
       if (document.hidden) log.hidden++;
       bind(state.order);
     });
+    window.cycle = () => {
+      const at = ledger.records.get(target);
+      if (!Number.isFinite(at)) throw new Error('Missing confirmed exposure');
+      const frozen = ids(model.page(0).visible).indexOf(target) + 1;
+      observer.disconnect();
+      model.dispose();
+      function position(elapsed, fresh) {
+        const instant = at + elapsed;
+        const next = { ...state, order: state.order + 1 };
+        const visits = fresh ? history([[target, instant]]) : snapshot;
+        const view = qualifiedOrder(rows, visits, () => next, ledger, { ...clock, now: () => 0 }, instant);
+        const all = Array.from({ length: 6 }, (_, i) => ids(view.page(i).visible)).flat();
+        view.dispose();
+        if (all.length !== 60 || new Set(all).size !== 60) throw new Error('Unstable pagination');
+        return all.indexOf(target) + 1;
+      }
+      return { frozen, next: position(0, false), before: position(cooldown - 1, true),
+        expired: position(cooldown, false), fresh: position(cooldown, true) };
+    };
     window.reorder = () => bind(state.order + 1);
     window.showRatio = ratio => scrollTo(0, card.offsetTop - innerHeight + card.offsetHeight * ratio);
     bind(1);
@@ -144,6 +174,9 @@ try {
   assert.equal(result[0].order, 2);
   assert.equal(result[0].hidden, false);
   assert.ok(result[0].duration >= 999, JSON.stringify(result));
+  const cycle = await evaluate(() => window.cycle());
+  assert.deepEqual(cycle, { frozen: 9, next: 11, before: 11, expired: 11, fresh: 9 });
+  console.log('[SCORING-R4.8] OBSERVE_ONLY', JSON.stringify(cycle));
   console.log('[SCORING-R4.6] OBSERVE_ONLY', version, result);
 } finally {
   // Wait for profile writes on graceful shutdown before removing the fixture.
