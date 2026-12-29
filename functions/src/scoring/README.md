@@ -5408,3 +5408,64 @@ pela ordenação normal. Não inferir gênero ou orientação a partir do histó
 Pendente mapear o fluxo Angular e comprovar os controles de personalização.
 Esta etapa altera apenas README e ROADMAP. Reversão documental por restauração
 dos dois arquivos em f7865155.
+
+<a id="r4-angular-visitas"></a>
+
+### Preparação da R4 — auditoria Angular de Visitados
+
+Revisão estática da main em 36d3c875. Escopo restrito ao percurso abaixo.
+
+1. O [bootstrap do perfil](../../../src/app/layout/other-user-profile-view/application/visited-profile-bootstrap.orchestrator.ts)
+   captura a sessão antes da consulta e registra a visita quando o UID
+   retornado corresponde ao destino. O próprio perfil segue outro fluxo.
+2. O [serviço de sessão](../../../src/app/core/services/discovery/discovery-session-visit-history.service.ts)
+   valida o usuário atual, a geração e o encerramento da sessão. No modo
+   comum mantém um Map em memória com até 24 destinos distintos. Uma nova
+   visita atualiza a data. A gravação descarta entradas de 24 horas ou mais.
+   A validade também é conferida na leitura. Não há gravação em armazenamento
+   do navegador nesse serviço.
+3. A troca do objeto User, mesmo com UID igual, ou a emissão de null
+   reinicia o mapa, a fila pendente e o estado da sessão. O switchMap
+   cancela a assinatura anterior. Isso não apaga dados remotos.
+4. O [transporte](../../../src/app/core/services/discovery/private-visit-history-transport.service.ts)
+   só habilita persistência em dev-emu com emuladores e Functions configurados
+   e produção desativada. A prévia usa até 50 entradas por 30 dias. A fila
+   serializa operações e rejeita gravações antigas após mudança de geração.
+   O transporte oferece clear$, mas o serviço de sessão auditado não expõe
+   uma ação de limpeza manual. Não considerar comprovado o percurso de
+   exclusão pela interface.
+5. A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+   separa a consulta de Visitados da recomendação. Para a ordenação, exige
+   coincidência entre sessão, solicitação e usuário atual, fora da exploração.
+   Restringe datas aos candidatos presentes e exclui o próprio perfil,
+   ocultos, amigos contextuais e interesses contextuais.
+
+#### Risco de dupla contagem
+
+O [enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts)
+já usa discoveryRecentVisitRankBoost no modo all com visibilidade aplicada.
+A chave de ordenação dos candidatos comuns subtrai 3, 2 ou 1 do índice em
+faixas sucessivas de oito horas. A partir de 24 horas o ajuste é zero.
+Isso não equivale a um percentual do score. O efeito depende dos demais
+candidatos e dos desempates. A pontuação calculada permanece separada.
+
+Não foi identificado controle específico de autorização comportamental no
+trecho que encaminha as datas. Autenticação e permissão para visualizar
+o perfil não demonstram essa autorização. O peso zero proposto para a R4
+não desliga a promoção atual. Nenhuma regra foi alterada nesta auditoria.
+
+#### Critérios para a próxima simulação
+
+Comparar três ordens sobre os mesmos candidatos sintéticos e relógio fixo.
+Usar uma referência sem visitas, a regra atual isolada e a alternativa
+isolada com teto de 5% do peso total. Nunca aplicar as duas juntas.
+Sem autorização, após limpeza ou revogação, a alternativa deve reproduzir
+a referência, inclusive após troca de conta e resposta atrasada. Verificar
+0, 8, 16 e 24 horas, repetição, empates, páginas consecutivas, diversidade
+e preservação de bloqueios. Não usar gênero nem eventos de audiência.
+
+Cobertura existente consultada, sem reexecução nesta revisão:
+[serviço](../../../src/app/core/services/discovery/discovery-session-visit-history.service.spec.ts),
+[fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts)
+e [ordenação](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts).
+Para desfazer esta revisão documental, restaurar README e ROADMAP em 36d3c875.

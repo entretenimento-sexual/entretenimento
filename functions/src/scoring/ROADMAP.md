@@ -342,11 +342,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
   de CI após execução, sem antecipar aprovação.
 
 [Preparação da R4 — fontes de visitas no backend](README.md#r4-visitas).
-Próxima prioridade técnica — rastrear no Angular a origem e os consumidores
-de Visitados, inclusive armazenamento local, troca de conta e limpeza.
-Antes de integrar o sinal, confirmar a autorização de uso para personalização e testar
-isolamento, exclusão, revogação, consentimento, ausência de dupla contagem,
-diversidade e paginação. Esta decisão documental não altera fórmulas,
+[Auditoria Angular de Visitados](README.md#r4-angular-visitas).
+Próxima prioridade técnica — simular com dados sintéticos a ordem sem
+visitas, a promoção atual e a alternativa limitada a 5%, sem somar as duas.
+Verificar autorização, limpeza, revogação, isolamento, diversidade e paginação
+antes de integrar qualquer novo sinal. Esta decisão documental não altera fórmulas,
 pesos, persistência, Rules, testes ou comportamento produtivo. Reversão
 documental: retirar somente esta seção mediante decisão registrada.
 
