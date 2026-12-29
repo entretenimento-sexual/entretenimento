@@ -235,9 +235,12 @@ async function certifyMediaRecovery(db, media, window, events) {
       let peak = 0;
       let read = 0;
       let pageCount = 0;
-      async function readNext(client) {
+      let progressChecks = 0;
+      async function readNext(client, expectedOffset) {
         const job = open(client);
+        progressChecks++;
         const { offset } = await job.progress();
+        assert.equal(offset, expectedOffset, 'Unexpected persisted cursor');
         if (offset === frozen.count) return false;
         const query = client.collection(sourceRows.path).orderBy(FieldPath.documentId());
         const page = await (offset ? query.startAfter(key(offset - 1)) : query).limit(limit).get();
@@ -248,11 +251,13 @@ async function certifyMediaRecovery(db, media, window, events) {
           assert.equal(doc.id, key(offset + i), 'Missing or repeated source row');
           return doc.data();
         });
-        assert.equal(await job.append(offset, events), offset + page.size);
+        const committed = await job.append(offset, events);
+        assert.equal(committed, offset + page.size);
         peak = Math.max(peak, page.size);
-        return true;
+        // R3.10. A committed final page already proves input completion.
+        return committed < frozen.count;
       }
-      assert.equal(await readNext(db), true);
+      assert.equal(await readNext(db, 0), true);
       const staleJob = open(restart);
       assert.equal((await staleJob.progress()).offset, limit);
       const change = db.batch();
@@ -261,7 +266,7 @@ async function certifyMediaRecovery(db, media, window, events) {
       await change.commit();
       // R3.9. Stop before fetching the next page. A page already in flight
       // must also fail its transactional version check.
-      await assert.rejects(readNext(restart), /Stale media history/);
+      await assert.rejects(readNext(restart, limit), /Stale media history/);
       assert.equal(read, limit);
       assert.equal(pageCount, 1);
       await assert.rejects(staleJob.append(limit, [eventAt(limit)]), /Stale media history/);
@@ -271,13 +276,12 @@ async function certifyMediaRecovery(db, media, window, events) {
       assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
       version = (await manifest.get()).updateTime;
       assert.ok(version && !version.isEqual(sealed.writeTime));
-      assert.equal((await open(db).progress()).offset, 0);
-      peak = read = pageCount = 0;
-      assert.equal(await readNext(db), true);
-      assert.equal((await open(restart).progress()).offset, limit);
+      peak = read = pageCount = progressChecks = 0;
+      assert.equal(await readNext(db, 0), true);
       await assert.rejects(open(restart).finish(), /Incomplete/);
-      while (await readNext(restart)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
+      while (await readNext(restart, read)) assert.ok(pageCount <= Math.ceil(frozen.count / limit));
       assert.equal(read, frozen.count);
+      assert.equal(progressChecks, pageCount, 'Redundant input progress lookup');
       assert.equal(peak, limit);
       assert.equal(pageCount, Math.ceil(frozen.count / limit));
       assert.deepEqual((await resumed.close()).checkpoint, result.checkpoint);
@@ -296,6 +300,9 @@ async function certifyMediaRecovery(db, media, window, events) {
       await assert.rejects(job.reduce(), /Stale media history/);
       await assert.rejects(job.finish(), /Stale media history/);
       assert.deepEqual((await resumed.close()).checkpoint, published.checkpoint);
+      console.log('[SCORING-R3.10] OBSERVE_ONLY', JSON.stringify({
+        progressChecks, pageCount, read, terminalLookups: progressChecks - pageCount,
+      }));
       console.log('[SCORING-R3.9] OBSERVE_ONLY', JSON.stringify({ stoppedAt: limit, skipped }));
       console.log('[SCORING-R3.8] OBSERVE_ONLY staleRejected=2 restarted=1 sameCount=1');
       console.log('[SCORING-R3.7] OBSERVE_ONLY', JSON.stringify({

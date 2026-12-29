@@ -5293,3 +5293,36 @@ progresso e manifesto e a publicação relê o manifesto na transação.
 Avaliar eliminar a consulta de progresso após a última página usando
 o offset devolvido por append. Preservar as verificações transacionais.
 Os 260 registros evitados não representam economia líquida de cobrança.
+
+<a id="r310"></a>
+
+### R3.10 — Custo de leitura da reconstrução
+
+Os cinco workflows de 56547e69 passaram, incluindo o [Firefox](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52566549400/job/162647254437).
+O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52566549455)
+confirmou 128 registros lidos e 260 evitados no percurso obsoleto.
+
+No leitor experimental de photo-social.e2e.mjs, encerrar a entrada pelo
+offset confirmado por append. Continuar lendo progresso e versão antes
+de cada página. Conferir a posição inicial e a retomada nas próprias
+leituras, dispensando também duas consultas exclusivas de diagnóstico.
+
+| Entrada válida de 388 registros | Antes | Depois |
+| --- | ---: | ---: |
+| Consultas de progresso no percurso normal | 5 | 4 |
+| Documentos de controle nessas consultas | 10 | 8 |
+| Documentos de controle nas quatro transações de inclusão | 8 | 8 |
+| Total de controle da entrada sem novas tentativas | 18 | 16 |
+
+Cada consulta de progresso lê dois documentos. Os dois diagnósticos
+retirados não entram na comparação. A redução, o fechamento, a publicação,
+as tentativas adicionais e as leituras de índice ficam fora desta conta.
+O marcador mede chamadas do leitor. A quantidade de documentos de controle
+é derivada do código. Não extrapolar para a fatura nem para o ranking público.
+
+Simulação local com Firestore substituído em memória e rotina de progresso
+real para 0, 1, 127, 128, 129, 256, 388 e 1024 registros. A fonte vazia
+exige uma consulta inicial. Aceite pelo marcador SCORING-R3.10 no Media E2E
+com quatro páginas, quatro consultas e zero consultas terminais no cenário
+de 388 registros, preservando os testes de alteração do histórico.
+Reverter os três arquivos para 56547e69.
