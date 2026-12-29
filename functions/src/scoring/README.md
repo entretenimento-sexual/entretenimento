@@ -5084,3 +5084,28 @@ Aceite pelo marcador SCORING-R3.3 no Media E2E de fotos e workflows
 aprovados. O ensaio não mede contenção em produção nem implementa
 deduplicação do lote de entrada. Sem ativar agendador ou ranking público.
 Para reverter, restaurar teste e documentação de 758c97af.
+
+<a id="r34"></a>
+
+### R3.4 — Reentrega de comentários após esfriamento
+
+Os quatro workflows de 31754e63 passaram. O [Media E2E de fotos](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52512587474/job/162461802744)
+confirmou três ordens de concorrência, total de 100020 e zero gravações
+obsoletas na R3.3.
+
+No ensaio isolado, usar o ID canônico do comentário dentro da foto como
+chave do recibo. Criar recibo e atualizar a projeção na mesma transação.
+Usar a data original para a participação e o relógio do processamento
+para projetar a nota. Rejeitar mudança da data associada ao mesmo ID.
+
+Exigir um único incremento em duas entregas simultâneas. Após 60 dias
+de esfriamento, a reentrega deve preservar estado, total, nota, prazo e
+updateTime. Um segundo comentário elegível deve elevar a nota e levar
+o total a 100002. Repetir o primeiro depois disso sem alterar a versão.
+
+Aceite pelo marcador SCORING-R3.4 no Media E2E de fotos e workflows
+aprovados. Cenário com entradas elegíveis em ordem e um recibo por
+comentário novo. Não cobre reconstrução histórica, moderação de um
+evento já contabilizado ou expiração de recibos. A coleção temporária
+é removida no finally. Sem ativação em produção ou alteração dos pesos.
+Reverter teste e documentação para 31754e63.

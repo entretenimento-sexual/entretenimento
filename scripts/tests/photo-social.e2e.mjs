@@ -1138,6 +1138,46 @@ async function certifySelectivePhotoRanking(db) {
     assert.equal(await refreshCandidate(current, tomorrow), true);
     assert.deepEqual((await pending.get()).data(), project(revised.state, 100001, tomorrow));
     console.log('[SCORING-R3.3] OBSERVE_ONLY orders=3 total=100020 staleWrites=0');
+    // R3.4. Key by the canonical comment within this photo, never by delivery.
+    const photo = rows.doc('replay');
+    await photo.set(project(old, 100000, at));
+    const deliver = (commentId, createdAt, clock) => db.runTransaction(async tx => {
+      const receipt = photo.collection('receipts').doc(commentId);
+      const seen = await tx.get(receipt);
+      if (seen.exists) {
+        if (seen.get('createdAt') !== createdAt) throw new Error('Conflicting comment time');
+        return false;
+      }
+      const snapshot = await tx.get(photo);
+      const state = advanceMediaComments([{ at: createdAt, count: 1 }], snapshot.get('state'));
+      tx.create(receipt, { createdAt });
+      tx.set(photo, project(state, snapshot.get('total') + 1, clock));
+      return true;
+    });
+    const results = await Promise.all([
+      deliver('first', now, now), deliver('first', now, now),
+    ]);
+    assert.equal(results.filter(Boolean).length, 1);
+    const once = await photo.get();
+    const firstState = advanceMediaComments([{ at: now, count: 1 }], old);
+    assert.deepEqual(once.data(), project(firstState, 100001, now));
+    const later = now + 60 * day;
+    assert.equal(await refreshCandidate(once, later), true);
+    const cooled = await photo.get();
+    assert.ok(cooled.get('score') < once.get('score'));
+    assert.equal(await deliver('first', now, later), false);
+    await assert.rejects(deliver('first', later, later), /Conflicting comment time/);
+    const unchanged = await photo.get();
+    assert.deepEqual(unchanged.data(), cooled.data());
+    assert.ok(unchanged.updateTime.isEqual(cooled.updateTime));
+    assert.equal(await deliver('second', later, later), true);
+    const second = await photo.get();
+    const secondState = advanceMediaComments([{ at: later, count: 1 }], firstState);
+    assert.deepEqual(second.data(), project(secondState, 100002, later));
+    assert.ok(second.get('score') > cooled.get('score'));
+    assert.equal(await deliver('first', now, later + day), false);
+    assert.ok((await photo.get()).updateTime.isEqual(second.updateTime));
+    console.log('[SCORING-R3.4] OBSERVE_ONLY simultaneous=2 accepted=1 replayWrites=0 total=100002');
   } finally {
     await db.recursiveDelete(rows);
   }
