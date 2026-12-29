@@ -89,17 +89,21 @@ test('clear, revocation, delayed response, account switch, duplicates and exclud
   assert.deepEqual(ids(result).sort((a, b) => a - b), ids(base));
 });
 
-test('paired first-page exposure across score densities and fixed snapshots', () => {
+function pairedSamples() {
   let seed = 42;
   function random() {
     seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
     return seed / 4294967296;
   }
-  const samples = Array.from({ length: 100 }, () => {
+  return Array.from({ length: 100 }, () => {
     const targets = new Set();
     while (targets.size < 12) targets.add(Math.floor(random() * 60));
     return [...targets];
   });
+}
+
+test('paired first-page exposure across score densities and fixed snapshots', () => {
+  const samples = pairedSamples();
   for (const step of [0.03, 0.015, 0.005]) {
     const rows = pool(step);
     for (const mode of modes) {
@@ -171,5 +175,94 @@ test('mixed ages, exact expiry and partial final pages preserve the frozen refer
     assert.equal(order.indexOf(rows[21]), mode === 'one' ? 21 : 20);
     assert.equal(order[22].id, 22);
     assert.deepEqual(rank([], mode, h), []);
+  }
+});
+
+// R4.3: one ephemeral ledger per simulated viewer and history generation.
+// Only confirmed appearances with a positive displacement consume the cooldown.
+function exposureLedger(active) {
+  return { viewer: active.viewer, generation: active.generation, records: new Map() };
+}
+
+function openOrder(rows, snapshot, active, at, scope, delay) {
+  assert.equal(scope.viewer, active.viewer);
+  assert.equal(scope.generation, active.generation);
+  const ledger = scope.records;
+  const entries = snapshot.entries
+    .filter(([id]) => !ledger.has(id) || at - ledger.get(id) >= delay)
+    .map(([id, visited]) => [id, now - (at - visited)]);
+  const order = rank(rows, 'two', { ...snapshot, entries }, active);
+  const base = rank(rows, 'baseline', snapshot);
+  const seen = new Set();
+  return (page, current) => {
+    if (current.viewer !== active.viewer || current.generation !== active.generation ||
+        current.authorized !== active.authorized || current.revision !== active.revision) return null;
+    const start = page * pageSize;
+    const visible = order.slice(start, start + pageSize);
+    const promoted = visible.filter((row, i) => base.indexOf(row) > start + i);
+    if (!seen.has(page)) {
+      for (const row of promoted) ledger.set(row.id, at);
+      seen.add(page);
+    }
+    return { visible, promoted };
+  };
+}
+
+test('repeated first-page impressions across six visits to discovery', () => {
+  for (const step of [0.03, 0.015, 0.005]) {
+    for (const delay of [0, 8, 24]) {
+      let total = 0, repeats = 0, distinct = 0, groups = 0, entries = 0;
+      for (const targets of pairedSamples()) {
+        const rows = pool(step);
+        const h = history(targets.map(id => [id, now]));
+        const ledger = exposureLedger(session);
+        const exposed = new Set(), boosted = new Set();
+        for (const elapsed of [0, 1, 4, 8, 12, 20]) {
+          const page = openOrder(rows, h, session, now + elapsed * hour, ledger, delay * hour);
+          const { visible, promoted } = page(0, session);
+          assert.deepEqual(page(0, session).visible, visible);
+          groups += new Set(visible.map(row => row.group)).size;
+          for (const row of visible) exposed.add(row.id);
+          entries += visible.filter(row => row.id >= pageSize).length;
+          for (const row of promoted) {
+            total++;
+            if (boosted.has(row.id)) repeats++;
+            boosted.add(row.id);
+          }
+        }
+        distinct += exposed.size;
+      }
+      if (delay === 24) assert.equal(repeats, 0);
+      else assert.ok(repeats > 0);
+      console.log('R4.3', { step, delay, total, repeats, entries, distinct: distinct / 100, groups: groups / 600 });
+    }
+  }
+});
+
+test('freeze pages, reject obsolete cursors and release a fresh visit after 24h', () => {
+  const rows = pool(0.005);
+  const ledger = exposureLedger(session);
+  const h = history([[10, now], [20, now]]);
+  const active = { ...session, revision: 1 };
+  const page = openOrder(rows, h, active, now, ledger, 24 * hour);
+  for (const change of [{ viewer: 'B' }, { generation: 2 }]) {
+    const other = { ...active, ...change };
+    assert.throws(() => openOrder(rows, h, other, now, ledger, 24 * hour), assert.AssertionError);
+    const reset = openOrder(rows, h, other, now, exposureLedger(other), 24 * hour);
+    assert.deepEqual(reset(0, other).visible, rows.slice(0, pageSize));
+  }
+  assert.equal(ledger.records.size, 0);
+  assert.deepEqual(ids(page(0, active).promoted), [10]);
+  assert.equal(ledger.records.has(20), false);
+  for (const change of [{ revision: 2 }, { generation: 2 }, { authorized: false }, { viewer: 'B' }])
+    assert.equal(page(1, { ...active, ...change }), null);
+  assert.equal(ledger.records.has(20), false);
+  const all = Array.from({ length: 6 }, (_, i) => page(i, active).visible).flat();
+  assert.deepEqual(ids(all).sort((a, b) => a - b), ids(rows.slice(0, 60)));
+  for (const elapsed of [1, 23, 24]) {
+    const at = now + elapsed * hour;
+    const fresh = history([[10, at]]);
+    const next = openOrder(rows, fresh, active, at, ledger, 24 * hour);
+    assert.deepEqual(ids(next(0, active).promoted), elapsed === 24 ? [10] : []);
   }
 });

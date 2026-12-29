@@ -347,9 +347,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.2 — calibração sintética com limites por página](README.md#r42).
 
-Próxima prioridade técnica — validar 2% em sessões simuladas com exposições
-repetidas e paginação sob mudanças de histórico. Antes de integrar, comprovar
-autorização, limpeza e revogação no fluxo real.
+- [x] [R4.3 — repetição entre sessões simuladas](README.md#r43).
+
+Próxima prioridade técnica — verificar como confirmar a exposição visível
+no Angular, isolar a sessão e invalidar páginas após limpeza ou revogação.
+Sem ativar personalização ou persistir exposições.
 
 ## Fases e critérios de saída
 

@@ -5550,3 +5550,44 @@ final parcial, lista vazia, isolamento, duplicatas e expiração.
 
 Sem ativação ou coleta de dados. Reverter restaurando script, README e
 ROADMAP em 5cd120ba. A validação local não certifica o Angular nem o servidor.
+
+<a id="r43"></a>
+
+### R4.3 — Repetição entre sessões simuladas
+
+Os três workflows da R4.1 passaram em 5cd120ba. A R4.2 e a R4.3 seguem
+juntas para certificação. Sete testes locais passaram com
+`node --test scripts/quality/discovery-visit-ranking.simulation.test.mjs`.
+
+Mantivemos o peso experimental de 2%, avanço máximo de duas posições e uma
+entrada promovida por fronteira de dez. Cada amostra da R4.2 abre a descoberta
+a 0, 1, 4, 8, 12 e 20 horas com as mesmas visitas e candidatos. Uma página
+lida equivale a uma impressão simulada de todos os seus cartões. Só um avanço
+sobre a posição natural nessa página inicia o intervalo. Reconsultar a mesma
+página congelada não renova o prazo.
+
+| Distância | Repetições sem intervalo | Com 8 h | Com 24 h | Perfis distintos sem intervalo / com 24 h |
+| --- | ---: | ---: | ---: | ---: |
+| 0,030 | 390 | 156 | 0 | 10 / 10 |
+| 0,015 | 630 | 156 | 0 | 10,34 / 10,37 |
+| 0,005 | 890 | 282 | 0 | 10,36 / 10,37 |
+
+Repetições contam avanços do mesmo perfil após o primeiro em cada amostra,
+somados em 600 primeiras páginas por linha e intervalo. Perfis distintos são
+a média da união das seis primeiras páginas por amostra. Os seis grupos
+artificiais permaneceram representados. A baixa variação da diversidade
+não permite concluir que houve aumento relevante na descoberta.
+
+Escolha para avaliação futura, 24 horas por perfil e visitante. O intervalo
+impede nova promoção pela visita, inclusive após revisita dentro do prazo,
+sem ocultar resultados naturais. A janela observada termina em 20 horas.
+Um teste separado confirma nova promoção com visita fresca na hora 24.
+
+O registro em memória pertence a uma conta e geração de histórico simuladas.
+A ordem fica congelada entre páginas. Trocar conta, geração, autorização ou
+revisão invalida a leitura antiga no modelo. A simulação não demonstra
+visibilidade real, concorrência entre abas ou persistência após recarregar.
+Antes de integrar, validar o controle de autorização, a limpeza, a expiração
+e a medição de exposição sem coletar histórico adicional desnecessário.
+Sem mudança produtiva. Para reverter somente R4.3, restaurar script, README
+e ROADMAP em 4584ca85.
