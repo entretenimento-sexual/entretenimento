@@ -5129,3 +5129,29 @@ com foco e visibilidade, além da prevenção da ação padrão quando disponív
 Manter um clique, mesmo prazo de navegação, rota esperada e documento
 montado. Sem recarga, segunda tentativa ou mudança de produto.
 Aceite pendente no Chat integrado. Reverter os três arquivos para c2798126.
+
+<a id="r35"></a>
+
+### R3.5 — Moderação sem renovação artificial
+
+Os quatro workflows de 9726c804 passaram. O [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52523219651)
+confirmou R3.4 com um aceite em duas entregas. O [Chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52523219658)
+fechou 8/8 após reexecução do WebKit. A causa do HTTP 429 na descoberta
+permanece aberta. A aprovação não estabelece que o foco causou o timeout
+anterior do Firefox.
+
+Na projeção temporária de fotos, partir de 100 mil comentários agregados e
+três participações elegíveis em datas distintas. Remover a segunda sete dias
+após a terceira. Recalcular a partir do estado anterior às três, usando as
+datas originais das duas restantes. O teto e o decaimento tornam imprecisa
+a simples subtração de uma unidade. Registrar a remoção e a nova projeção
+na mesma transação. Preservar o recibo para rejeitar uma reentrega.
+
+Comparar a nota com e sem a segunda participação no mesmo instante.
+Exigir total 100002, estado e vencimento equivalentes ao histórico válido.
+Repetição da moderação, reentrega e recálculo obsoleto devem manter updateTime.
+Aceite pelo marcador SCORING-R3.5 no Media E2E de fotos e workflows aprovados.
+O ensaio usa três recibos conhecidos e simula a decisão de moderação.
+Não cobre remoções anteriores ao agregado, reconstrução paginada ou
+integração produtiva. Sem mudança no ranking público. Para reverter,
+restaurar teste e documentação de 9726c804.

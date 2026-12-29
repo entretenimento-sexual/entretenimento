@@ -1178,6 +1178,38 @@ async function certifySelectivePhotoRanking(db) {
     assert.equal(await deliver('first', now, later + day), false);
     assert.ok((await photo.get()).updateTime.isEqual(second.updateTime));
     console.log('[SCORING-R3.4] OBSERVE_ONLY simultaneous=2 accepted=1 replayWrites=0 total=100002');
+    // R3.5. Three eligible comments from distinct actors after a fixed checkpoint.
+    // Rebuild the bounded suffix because subtracting from a decayed cap is lossy.
+    const thirdAt = later + day;
+    const reviewAt = thirdAt + 7 * day;
+    assert.equal(await deliver('third', thirdAt, thirdAt), true);
+    const beforeReview = await photo.get();
+    const receipts = ['first', 'second', 'third'].map(id => photo.collection('receipts').doc(id));
+    const removeSecond = () => db.runTransaction(async tx => {
+      const live = await tx.get(photo);
+      const entries = await tx.getAll(...receipts);
+      assert.ok(entries.every(entry => entry.exists));
+      if (entries[1].get('removed') === true) return false;
+      assert.equal(live.get('total'), 100003);
+      const remaining = entries.filter(entry =>
+        entry.id !== 'second' && entry.get('removed') !== true
+      ).map(entry => ({ at: entry.get('createdAt'), count: 1 })).sort((a, b) => a.at - b.at);
+      const rebuilt = advanceMediaComments(remaining, old);
+      tx.set(receipts[1], { createdAt: entries[1].get('createdAt'), removed: true });
+      tx.set(photo, project(rebuilt, 100000 + remaining.length, reviewAt));
+      return true;
+    });
+    assert.equal(await removeSecond(), true);
+    const moderated = await photo.get();
+    const survivors = advanceMediaComments([{ at: thirdAt, count: 1 }], firstState);
+    assert.deepEqual(moderated.data(), project(survivors, 100002, reviewAt));
+    assert.equal(moderated.get('state').at, thirdAt);
+    assert.ok(moderated.get('score') < project(beforeReview.get('state'), 100003, reviewAt).score);
+    assert.equal(await removeSecond(), false);
+    assert.equal(await deliver('second', later, reviewAt + day), false);
+    assert.equal(await refreshCandidate(beforeReview, reviewAt + 60 * day), false);
+    assert.ok((await photo.get()).updateTime.isEqual(moderated.updateTime));
+    console.log('[SCORING-R3.5] OBSERVE_ONLY removed=1 preserved=2 replayWrites=0 total=100002');
   } finally {
     await db.recursiveDelete(rows);
   }
