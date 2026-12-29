@@ -5694,7 +5694,7 @@ da R4.6. Os 14 testes com dados sintéticos passaram localmente.
 O [ensaio](../../../scripts/quality/discovery-visit-exposure.browser.mjs)
 executa o modelo R4.5 em Chrome com interface gráfica e perfil temporário.
 O [workflow](../../../.github/workflows/discovery-visit-exposure.yml) usa
-Xvfb, Node 24 e playwright-core isolado. O cartão começa fora da tela,
+Xvfb, Node 24 e o protocolo nativo do Chrome em um perfil temporário. O cartão começa fora da tela,
 passa por 59% e rolagem curta em 1280 × 800. Em 390 × 844, 60% de área
 inicia a medição. A troca de aba interrompe a janela e a troca de ordem
 invalida a medição no mesmo elemento. Exigir uma confirmação na nova ordem
@@ -5705,3 +5705,14 @@ O teste usa HTML sintético. Não comprova o layout Angular, atenção,
 oclusão por modais ou funcionamento em dispositivo móvel físico.
 Não há armazenamento de visitas nem mudança no ranking. Para reverter,
 remover o ensaio e o workflow e restaurar os dois documentos em cf9abf87.
+
+#### Correções do ensaio R4.6
+
+Em 8713ff24 e a669a017, o Chrome sob Playwright não confirmou a aba
+oculta. A consulta externa e a desativação da emulação em uma sessão
+adicional não resolveram. Em 2fb47dda, o controle pelo canal nativo
+confirmou ocultação, retorno e uma emissão na ordem 2 após 1.000,1 ms em
+Chrome 158. O job falhou na remoção do perfil temporário (ENOTEMPTY).
+A R4.6.3 solicita fechamento normal do navegador, aguarda a saída e
+repete a remoção em caso de gravações tardias. Falhas de limpeza continuam
+reprovando o teste. O aceite exige a conclusão do job inteiro.

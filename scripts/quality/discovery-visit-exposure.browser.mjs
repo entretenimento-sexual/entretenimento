@@ -146,7 +146,15 @@ try {
   assert.ok(result[0].duration >= 999, JSON.stringify(result));
   console.log('[SCORING-R4.6] OBSERVE_ONLY', version, result);
 } finally {
-  chrome.kill();
+  // Wait for profile writes on graceful shutdown before removing the fixture.
+  if (chrome.exitCode === null && !chrome.signalCode) {
+    const fallback = setTimeout(() => chrome.kill(), 5000);
+    try {
+      await Promise.race([send('Browser.close').then(() => exited), exited]);
+    } finally {
+      clearTimeout(fallback);
+    }
+  }
   await exited;
-  await rm(dir, { recursive: true, force: true });
+  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
 }
