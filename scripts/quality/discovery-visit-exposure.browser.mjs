@@ -1,27 +1,73 @@
 // R4.6 — headed Chrome, isolated synthetic content, no application or network.
 import assert from 'node:assert/strict';
-import { createRequire } from 'node:module';
+import { spawn } from 'node:child_process';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { once } from 'node:events';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
-const { chromium } = createRequire(import.meta.url)('playwright-core');
-const context = await chromium.launchPersistentContext('', {
-  channel: 'chrome', headless: false, viewport: { width: 1280, height: 800 },
+// Native Chrome pipe avoids the persistent focus override of automation drivers.
+// No debugging port, existing browser profile or user pages.
+const dir = await mkdtemp(join(tmpdir(), 'exposure-'));
+const chrome = spawn('google-chrome', ['--user-data-dir=' + dir, '--remote-debugging-pipe',
+  '--no-first-run', '--no-default-browser-check', '--disable-background-networking', 'about:blank'],
+  { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
+const exited = once(chrome, 'exit');
+const pending = new Map();
+let seq = 0, buffer = '';
+chrome.stdio[4].setEncoding('utf8').on('data', chunk => {
+  const parts = (buffer + chunk).split('\0');
+  buffer = parts.pop();
+  for (const part of parts) {
+    const msg = JSON.parse(part);
+    pending.get(msg.id)?.(msg);
+  }
 });
+function send(method, params = {}, sessionId) {
+  return new Promise((resolve, reject) => {
+    const id = ++seq;
+    const timer = setTimeout(() => reject(new Error(method)), 10000);
+    pending.set(id, msg => {
+      pending.delete(id);
+      clearTimeout(timer);
+      if (msg.error) reject(new Error(msg.error.message));
+      else resolve(msg.result);
+    });
+    chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
+  });
+}
 try {
-  const page = context.pages()[0];
-  const cdp = await context.newCDPSession(page);
-  // Playwright emulates focus. Restore native document visibility for tab tests.
-  await cdp.send('Emulation.setFocusEmulationEnabled', { enabled: false });
-  const opened = context.waitForEvent('page');
-  await cdp.send('Target.createTarget', { url: 'about:blank', newWindow: false, background: true });
-  const other = await opened;
-  await page.bringToFront();
-  await page.setContent(`<style>
+  const version = (await send('Browser.getVersion')).product;
+  const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+  const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+  const command = (method, params) => send(method, params, sessionId);
+  async function evaluate(fn) {
+    const expression = typeof fn === 'string' ? fn : '(' + fn.toString() + ')()';
+    const result = await command('Runtime.evaluate', { expression, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
+    return result.result.value;
+  }
+  async function waitFor(fn) {
+    for (let i = 0; i < 100; i++) {
+      if (await evaluate(fn)) return;
+      await sleep(50);
+    }
+    throw new Error(fn.toString() + JSON.stringify(await evaluate(() => window.log)));
+  }
+  const resize = (width, height) => command('Emulation.setDeviceMetricsOverride',
+    { width, height, mobile: false, deviceScaleFactor: 1 });
+  const front = () => send('Target.activateTarget', { targetId });
+  await front();
+  await resize(1280, 800);
+  const html = `<style>
     body { margin: 0; height: 400vh; }
     article { margin: 120vh auto 0; width: min(360px, 90vw); height: 400px; background: #ddd; }
-  </style><article>Perfil de teste</article>`);
-  await page.addScriptTag({ content: exposureWindow.toString() });
-  await page.evaluate(() => {
+  </style><article>Perfil de teste</article>`;
+  await evaluate('document.open();document.write(' + JSON.stringify(html) + ');document.close();');
+  await evaluate(exposureWindow.toString());
+  await evaluate(() => {
     const card = document.querySelector('article');
     const clock = {
       now: () => performance.now(),
@@ -65,40 +111,42 @@ try {
     window.showRatio = ratio => scrollTo(0, card.offsetTop - innerHeight + card.offsetHeight * ratio);
     bind(1);
   });
-  page.setDefaultTimeout(7000);
-  await page.waitForFunction(() => window.log.ratio === 0);
-  await page.evaluate(() => window.showRatio(0.59));
-  await page.waitForFunction(() => window.log.ratio > 0.58 && window.log.ratio < 0.6);
-  await page.waitForTimeout(1100);
-  assert.equal(await page.evaluate(() => window.log.events.length), 0);
-  await page.evaluate(() => window.showRatio(1));
-  await page.waitForFunction(() => window.log.ratio === 1);
-  await page.evaluate(() => window.showRatio(0));
-  await page.waitForFunction(() => window.log.ratio === 0);
-  await page.waitForTimeout(1100);
-  assert.equal(await page.evaluate(() => window.log.events.length), 0);
-  await page.setViewportSize({ width: 390, height: 844 });
-  await page.evaluate(() => window.showRatio(0.6));
-  await page.waitForFunction(() => window.log.ratio >= 0.6 && window.log.ratio < 0.61);
-  await other.bringToFront();
+  await waitFor(() => window.log.ratio === 0);
+  await evaluate(() => window.showRatio(0.59));
+  await waitFor(() => window.log.ratio > 0.58 && window.log.ratio < 0.6);
+  await sleep(1100);
+  assert.equal(await evaluate(() => window.log.events.length), 0);
+  await evaluate(() => window.showRatio(1));
+  await waitFor(() => window.log.ratio === 1);
+  await evaluate(() => window.showRatio(0));
+  await waitFor(() => window.log.ratio === 0);
+  await sleep(1100);
+  assert.equal(await evaluate(() => window.log.events.length), 0);
+  await resize(390, 844);
+  await evaluate(() => window.showRatio(0.6));
+  await waitFor(() => window.log.ratio >= 0.6 && window.log.ratio < 0.61);
+  const other = await send('Target.createTarget', { url: 'about:blank', newWindow: false });
+  await send('Target.activateTarget', { targetId: other.targetId });
   // Poll from Node because timers in the hidden renderer can be throttled.
   for (let i = 0; i < 40; i++) {
-    if (await page.evaluate(() => document.hidden && window.log.hidden > 0)) break;
-    await other.waitForTimeout(100);
+    if (await evaluate(() => document.hidden && window.log.hidden > 0)) break;
+    await sleep(100);
   }
-  assert.deepEqual(await page.evaluate(() => [document.hidden, window.log.hidden > 0]), [true, true]);
-  await other.waitForTimeout(1200);
-  await page.bringToFront();
-  await page.waitForFunction(() => !document.hidden && window.log.ratio >= 0.6);
-  assert.equal(await page.evaluate(() => window.log.events.length), 0);
-  await page.evaluate(() => window.reorder());
-  await page.waitForFunction(() => window.log.events.length > 0);
-  const result = await page.evaluate(() => window.log.events);
+  assert.deepEqual(await evaluate(() => [document.hidden, window.log.hidden > 0]), [true, true]);
+  await sleep(1200);
+  await front();
+  await waitFor(() => !document.hidden && window.log.ratio >= 0.6);
+  assert.equal(await evaluate(() => window.log.events.length), 0);
+  await evaluate(() => window.reorder());
+  await waitFor(() => window.log.events.length > 0);
+  const result = await evaluate(() => window.log.events);
   assert.equal(result.length, 1);
   assert.equal(result[0].order, 2);
   assert.equal(result[0].hidden, false);
   assert.ok(result[0].duration >= 999, JSON.stringify(result));
-  console.log('[SCORING-R4.6] OBSERVE_ONLY', context.browser()?.version(), result);
+  console.log('[SCORING-R4.6] OBSERVE_ONLY', version, result);
 } finally {
-  await context.close();
+  chrome.kill();
+  await exited;
+  await rm(dir, { recursive: true, force: true });
 }
