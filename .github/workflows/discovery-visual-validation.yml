@@ -4,6 +4,8 @@ on:
   workflow_dispatch:
   push:
     paths:
+      - 'scripts/quality/discovery-card-exposure.visual.mjs'
+      - 'scripts/quality/discovery-visit-exposure.simulation.mjs'
       - 'package-lock.json'
       - 'src/app/core/services/autentication/auth/**'
       - 'src/app/app.component.ts'
@@ -327,6 +329,15 @@ jobs:
           require_file "$OUT/cards/mobile.accessibility.yml"
           require_file "$OUT/cards/mobile-viewport.png"
           require_file "$OUT/cards/mobile.png"
+
+          exposure_code="$(node scripts/quality/discovery-card-exposure.visual.mjs)"
+          for width in 390 1440; do
+            if [[ "$width" == 1440 ]]; then playwright-cli resize 1440 1000; fi
+            playwright-cli reload
+            report="$OUT/cards/exposure-$width.log"
+            run_checked "$report" "$exposure_code"
+            grep -q 'SCORING-R4.10' "$report"
+          done
 
           playwright-cli goto "$BASE?visualState=filtered" | tee "$OUT/filtered/goto.log"
           check_log "$OUT/filtered/goto.log"

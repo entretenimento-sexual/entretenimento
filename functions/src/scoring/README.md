@@ -5814,3 +5814,33 @@ O teste com adaptador falso não mede geometria. Nenhuma nova coleta,
 persistência ou mudança de pesos. A regra anterior de ordenação permanece.
 Para reverter, remover a diretiva e restaurar os três arquivos da lista,
 README e ROADMAP em a604d122.
+
+<a id="r410"></a>
+
+### R4.10 — Geometria em cartões Angular com perfis sintéticos
+
+Os quatro workflows de adf33593 passaram, incluindo o [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52634254566)
+e a [validação visual](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52634254526).
+
+O token de exposição foi separado da diretiva para que apenas as três
+configurações discovery-visual de angular.json substituam seu arquivo pelo
+[provedor sintético](../../../src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts).
+O build normal permanece sem provedor. O fluxo de teste só inclui o primeiro
+perfil da lista determinística e publica eventos locais de montagem e descarte,
+sem transmitir UID, score ou histórico.
+
+O [ensaio](../../../scripts/quality/discovery-card-exposure.visual.mjs)
+usa os hosts de UserCardComponent, o modelo temporal da R4.5 e um espaçador
+temporário após a grade para permitir rolagem completa, inclusive no desktop.
+Após as capturas existentes, mede a interseção em 390 × 844 e 1440 × 1000.
+A primeira rolagem deve interromper a exposição. A revogação após o retorno
+deve cancelar a assinatura antes da confirmação. Reativar com o cartão
+visível deve confirmar uma única vez. Remover o espaçador e os ouvintes ao sair.
+
+Aceite no Discovery Visual Validation em development, production e dev-emu,
+com dois relatórios exposure por ambiente, duas montagens, dois descartes e
+uma confirmação por relatório. O marcador SCORING-R4.10 cobre geometria
+e ciclo da diretiva. Não mede atenção, autorização real ou intervalo de 24 h
+no aplicativo. Nenhum sinal novo no ranking. Para reverter, restaurar a
+diretiva, angular.json, workflow e documentos em adf33593 e remover os dois
+arquivos de escopo e o gerador do ensaio.

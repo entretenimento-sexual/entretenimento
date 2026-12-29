@@ -359,10 +359,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.8 — ciclo de redescoberta no Chrome](README.md#r48).
 
-- [ ] [R4.9 — conexão opcional dos cartões Angular](README.md#r49).
+- [x] [R4.9 — conexão opcional dos cartões Angular](README.md#r49).
 
-Próxima prioridade técnica — certificar a diretiva na suíte Angular e testar
-a geometria do cartão real em ambiente isolado, sem provedor em produção.
+- [ ] [R4.10 — medição nos cartões Angular](README.md#r410).
+
+Próxima prioridade técnica — verificar os seis resultados visuais e testar
+invalidação durante navegação e troca de sessão antes de integrar dados reais.
 
 ## Fases e critérios de saída
 

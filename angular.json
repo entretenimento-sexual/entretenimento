@@ -518,6 +518,10 @@
                   "with": "src/app/dashboard/discovery/visual-validation/discovery-visual.guards.ts"
                 },
                 {
+                  "replace": "src/app/dashboard/discovery/public-profiles-list/discovery-exposure-scope.ts",
+                  "with": "src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts"
+                },
+                {
                   "replace": "src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts",
                   "with": "src/app/dashboard/discovery/visual-validation/discovery-public-profiles.facade.visual.ts"
                 }
@@ -560,6 +564,10 @@
                 {
                   "replace": "src/app/core/guards/profile-guard/profile-completed.guard.ts",
                   "with": "src/app/dashboard/discovery/visual-validation/discovery-visual.guards.ts"
+                },
+                {
+                  "replace": "src/app/dashboard/discovery/public-profiles-list/discovery-exposure-scope.ts",
+                  "with": "src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts"
                 },
                 {
                   "replace": "src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts",
@@ -646,6 +654,10 @@
                 {
                   "replace": "src/app/core/guards/profile-guard/profile-completed.guard.ts",
                   "with": "src/app/dashboard/discovery/visual-validation/discovery-visual.guards.ts"
+                },
+                {
+                  "replace": "src/app/dashboard/discovery/public-profiles-list/discovery-exposure-scope.ts",
+                  "with": "src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts"
                 },
                 {
                   "replace": "src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts",

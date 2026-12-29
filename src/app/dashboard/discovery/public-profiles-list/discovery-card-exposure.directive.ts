@@ -1,8 +1,11 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Directive, ElementRef, ErrorHandler, InjectionToken, PLATFORM_ID, computed, inject } from '@angular/core';
+import { Directive, ElementRef, ErrorHandler, PLATFORM_ID, computed, inject } from '@angular/core';
 import { takeUntilDestroyed, toObservable } from '@angular/core/rxjs-interop';
 import { EMPTY, Observable, catchError, combineLatest, defer, switchMap } from 'rxjs';
 import { UserCardComponent } from 'src/app/shared/user-card/user-card.component';
+
+import { DISCOVERY_EXPOSURE_SCOPE } from './discovery-exposure-scope';
+export { DISCOVERY_EXPOSURE_SCOPE };
 
 /**
  * The list owner supplies a new immutable scope for each authorized order.
@@ -13,11 +16,6 @@ export interface DiscoveryExposureScope {
   readonly promoted: ReadonlySet<string>;
   readonly observe$: (uid: string, host: HTMLElement) => Observable<void>;
 }
-
-// R4.9: deliberately no default provider, storage or production activation.
-export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryExposureScope | null>>(
-  'Discovery exposure scope'
-);
 
 @Directive({
   selector: 'app-user-card[appDiscoveryExposure]',
