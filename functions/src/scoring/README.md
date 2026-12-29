@@ -5362,3 +5362,49 @@ O leitor importa apenas o tipo e conserva ordenação, limites, validação do
 manifesto e retomada. Sem mudança de pesos ou deploy. O aceite continua
 pendente dos dois marcadores da R3.11 no emulador. Para desfazer somente
 esta correção, restaurar os quatro arquivos em 0909c592.
+
+<a id="r4-visitas"></a>
+
+### Aceite da R3.11.1 e preparação da R4 — fontes de visitas no backend
+
+Em f7865155, passaram [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52583849976),
+[Chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52583849868),
+[Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52583849957)
+e [Media E2E](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52583849939/job/162707456503).
+Os marcadores R3.11 e R3.10 confirmaram, para cada mídia, 388 registros,
+quatro páginas, pico de 128, quatro consultas de progresso e nenhuma
+consulta terminal. Aceite restrito ao leitor compartilhado em OBSERVE_ONLY.
+
+#### Qual fonte respeita a limpeza de Visitados?
+
+O [índice de descoberta](../discovery/index.ts) exporta as operações de
+[prévia](../discovery/private-visit-history-preview.handler.ts). Elas exigem
+o emulador de Functions, verificam App Check conforme configuração e vinculam
+a chamada ao usuário autenticado. A existência do handler interno não demonstra
+que o histórico persistente esteja disponível em produção.
+
+O [repositório](../discovery/private-visit-history.repository.ts) registra
+duas informações na mesma transação, com ciclos de vida diferentes.
+
+| Fonte | Uso e limite | Efeito da limpeza |
+| --- | --- | --- |
+| [Histórico privado](../discovery/private-visit-history.policy.ts) | Até 50 perfis em 30 dias, com identificador do destino e horário da visita | Remove destinos e avança a geração para rejeitar gravações atrasadas |
+| [Eventos de audiência](../discovery/profile-visit-event.policy.ts) | Registro diário por par direcionado, intervalo mínimo de 30 minutos e até seis visitas qualificadas por dia | Preserva eventos e limites de qualificação |
+
+Decisão para a simulação futura de redescoberta individual. Avaliar apenas
+o histórico privado vigente do próprio visitante. Excluir eventos de audiência
+como complemento ou substituto, pois poderiam reintroduzir destinos apagados.
+O [teste de histórico](../../../scripts/quality/private-visit-history.emulator.test.mjs)
+já distingue esses efeitos. Esta revisão foi estática e não reexecutou essa suíte.
+
+Manter peso zero enquanto faltar autorização específica ou fonte válida.
+Na simulação, limitar o conjunto dos sinais de visita ao teto já proposto
+de 5%, somente após validar elegibilidade bilateral, bloqueios e visibilidade.
+Ao limpar, revogar ou trocar de conta, descartar também páginas e respostas
+pendentes da sessão anterior. Testar que uma visita apagada deixa de influir
+mesmo quando o evento diário permanece. Um perfil elegível ainda pode aparecer
+pela ordenação normal. Não inferir gênero ou orientação a partir do histórico.
+
+Pendente mapear o fluxo Angular e comprovar os controles de personalização.
+Esta etapa altera apenas README e ROADMAP. Reversão documental por restauração
+dos dois arquivos em f7865155.
