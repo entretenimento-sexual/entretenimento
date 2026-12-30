@@ -6537,7 +6537,7 @@ em e2a3b5a4.
 
 Na suíte Angular da R4.36, solicitar a continuação um milissegundo antes
 de completar 24 horas da visita. Confirmar que a consulta está ativa e o
-25º perfil ainda aparece na primeira página nas duas ordens. Repetir com
+25º perfil ainda aparece na primeira página da tela. Repetir com
 avanço de cursor após lote vazio. Entregar a resposta no limite de 24 horas
 sem reemitir o histórico. Repetir cartões mantém a população constante e
 isola a expiração. Cada emissão após a resposta deve preservar a ordem
@@ -6545,3 +6545,15 @@ original dos 30 perfis, inclusive na simulação de 2%. O lote terminal
 deve encerrar as leituras sem erros. O teste não cobre tela ociosa.
 Sem mudança de produção. Para reverter, restaurar os dois documentos
 e o teste em 99c4b96f.
+
+Em 1909312a a simulação de 2% já não promovia o perfil a 1 ms do fim.
+Separar validade de promoção. Verificar a idade observada no envio e
+repetir os dois cenários com visita de um segundo, exigindo nesse caso
+a promoção inicial também na simulação. Manter a verificação integral
+das duas ordens após a resposta nos quatro casos.
+
+A auditoria de produção das Functions também reprovou glob 14.0.6 via
+rimraf do firebase-admin. Atualizar a versão fixada para 15.0.5 e gerar
+o lock com npm. Auditoria local sem vulnerabilidades de produção.
+Preservar os critérios de CI. Manter essa atualização de dependências
+ao reverter somente os testes.

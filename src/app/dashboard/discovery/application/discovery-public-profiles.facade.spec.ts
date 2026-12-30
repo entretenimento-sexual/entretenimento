@@ -478,7 +478,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
-    'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty'] as const)(
+    'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty',
+    'in-flight-recent', 'in-flight-recent-after-empty'] as const)(
     'R4.33–R4.37 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
@@ -579,7 +580,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
         expect(loadPage$).toHaveBeenCalledTimes(2);
         if (scenario.startsWith('in-flight')) {
           const expiresAt = visitedAt + 86_400_000;
-          const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 1);
+          const recent = scenario.includes('recent');
+          const sentAt = recent ? visitedAt + 1000 : expiresAt - 1;
+          const clock = vi.spyOn(Date, 'now').mockReturnValue(sentAt);
           try {
             facade.loadMore();
             expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p29', updatedAtMs: 99 });
@@ -591,7 +594,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
             const pending = afterEmpty ? 3 : 2;
             expect(reads[pending].observed).toBe(true);
             expect(visible().slice(0, 24)).toContain(target);
-            expect(samples.at(-1)!.order.slice(0, 24)).toContain(24);
+            const pendingSample = samples.at(-1)!;
+            expect(pendingSample.rows[24].ageMs).toBe(sentAt - visitedAt);
+            if (recent) expect(pendingSample.order.slice(0, 24)).toContain(24);
             frames.length = 0;
             samples.length = 0;
             // Only the response triggers reevaluation. Keep the visit snapshot unchanged.
