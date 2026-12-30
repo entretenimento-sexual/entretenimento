@@ -371,11 +371,13 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [ ] [R4.14 — revalidação no instante da confirmação](README.md#r414).
 
-- [ ] [R4.15 — intervalo após remontagem do cartão](README.md#r415).
+- [x] [R4.15 — intervalo após remontagem do cartão](README.md#r415).
 
-Próxima prioridade técnica — verificar os seis relatórios de remontagem,
-o Quality Gate e a certificação do chat. Manter o provedor produtivo
-desativado até validar os requisitos de autorização.
+- [ ] [R4.16 — duração do intervalo entre documentos](README.md#r416).
+
+Próxima prioridade técnica — avaliar em simulação a coordenação entre
+documentos com autorização, expiração e proteção contra concorrência.
+Preservar a ausência de histórico comportamental no armazenamento do navegador.
 
 ## Fases e critérios de saída
 

@@ -6014,3 +6014,40 @@ nos testes unitários. A suíte local de elegibilidade passou em 11 casos.
 Para reverter apenas a experiência, restaurar os quatro arquivos de código
 e teste de descoberta e os dois documentos em 8aa7bb6d. Preservar as
 correções das dependências de Functions.
+
+<a id="r416"></a>
+
+### R4.16 — Avaliação entre recargas e abas
+
+Os oito workflows de b67ae640 passaram, incluindo
+[Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52715533887)
+e [Chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52715534450).
+O [teste visual](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52715533987)
+confirmou duas tentativas, uma confirmação, onze montagens e onze descartes
+em cada combinação de largura e configuração da R4.15.
+
+Após a verificação de remontagem, o [ensaio](../../../scripts/quality/discovery-card-exposure.visual.mjs)
+abre um documento novo e mede o mesmo candidato sintético com o observador
+real. Os valores são confirmações aceitas após uma janela válida por etapa.
+
+| Campo | Condição |
+| --- | --- |
+| first | Uma confirmação inicial na aba A é obrigatória. |
+| otherTab | Abrir B no mesmo contexto do navegador, com URL e largura equivalentes. |
+| originalTab | Voltar a A sem recarga. Exigir zero confirmações adicionais. |
+| reloaded | Fechar B, recarregar A e repetir a medição. |
+
+Um em otherTab ou reloaded identifica perda do intervalo entre documentos.
+Zero indica supressão nesse cenário. O sucesso do workflow comprova a execução
+e os controles, sem exigir que a limitação permaneça. Não mede uma corrida
+simultânea nem sessões Firebase reais. O teste mantém apenas contagens no
+relatório e não acrescenta consultas de histórico por cartão.
+
+A memória do provedor e a identidade de sessão são locais a cada documento.
+Não transportar UIDs, listas de visitas ou prazos pessoais por armazenamento
+local ou mensagens entre abas nesta fase. Antes de produção, comparar em
+simulação uma decisão atômica por visitante e destino com vencimento no
+servidor e invalidação por geração. Medir custo, revogação e indisponibilidade
+sem ampliar o acesso aos perfis. Não ativar o sinal em caso de dúvida.
+
+Reverter os dois documentos, o gerador visual e o workflow para b67ae640.

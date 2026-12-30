@@ -339,6 +339,8 @@ jobs:
             grep -q 'SCORING-R4.10' "$report"
             grep -q '"isolation":"SCORING-R4.11"' "$report"
             grep -q '"lateConfirmations":0' "$report"
+            grep -q '"assessment":"SCORING-R4.16"' "$report"
+            grep -q '"originalTab":0' "$report"
           done
 
           playwright-cli goto "$BASE?visualState=filtered" | tee "$OUT/filtered/goto.log"
