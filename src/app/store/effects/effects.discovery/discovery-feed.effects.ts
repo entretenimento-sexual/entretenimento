@@ -11,6 +11,7 @@ import {
   exhaustMap,
   filter,
   map,
+  startWith,
   switchMap,
   takeUntil,
   withLatestFrom,
@@ -115,7 +116,9 @@ export class DiscoveryFeedEffects {
                 error: this.toErrorMessage(error),
               })
             );
-          })
+          }),
+          // NgRx reduces the request before effects read the slice.
+          startWith(DiscoveryActions.discoveryNextPageStarted({ request }))
         )
       )
     )

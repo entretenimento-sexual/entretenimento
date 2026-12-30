@@ -401,10 +401,12 @@ A execução manual 52756991517 certificou o chat em 616ef884 (8/8).
 
 A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
 
-- [ ] [R4.25 — limites físicos e posições protegidas](README.md#r425).
+- [x] [R4.25 — limites físicos e posições protegidas](README.md#r425).
 
-Próxima prioridade técnica — verificar a paginação real da fachada,
-inclusive a disponibilidade de candidatos além do lote carregado.
+- [ ] [R4.26 — admissão da próxima página no NgRx](README.md#r426).
+
+Próxima prioridade técnica — validar continuação após página vazia com
+cursor e recuperação de falhas na mesma consulta sem perder itens.
 
 ## Fases e critérios de saída
 

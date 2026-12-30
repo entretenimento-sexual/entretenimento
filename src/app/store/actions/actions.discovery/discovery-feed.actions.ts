@@ -22,6 +22,12 @@ export const loadDiscoveryNextPage = createAction(
   props<{ request: DiscoveryFeedRequest }>()
 );
 
+// Only an admitted request can put the slice into its busy state.
+export const discoveryNextPageStarted = createAction(
+  '[Discovery Feed] Next Page Started',
+  props<{ request: DiscoveryFeedRequest }>()
+);
+
 export const loadDiscoveryPageSuccess = createAction(
   '[Discovery Feed] Load Page Success',
   props<{

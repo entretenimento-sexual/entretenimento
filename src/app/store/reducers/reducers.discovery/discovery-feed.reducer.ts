@@ -73,7 +73,7 @@ export const discoveryFeedReducer = createReducer(
     }
   ),
 
-  on(DiscoveryActions.loadDiscoveryNextPage, (state, { request }) => {
+  on(DiscoveryActions.discoveryNextPageStarted, (state, { request }) => {
     const queryKey = buildDiscoveryFeedQueryKey(request);
     const current = getSlice(state, queryKey);
 

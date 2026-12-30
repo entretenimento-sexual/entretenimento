@@ -6272,3 +6272,30 @@ Verificar população, posições protegidas, limite de avanço e entradas.
 O tamanho de página de dez cartões é próprio da simulação. Uma lista
 completa em memória não demonstra o comportamento com cursores reais.
 Reverter os testes, simulador, declaração e documentos em 1cbe5b9a.
+
+<a id="r426"></a>
+### R4.26 — Carregamento progressivo da descoberta
+
+Os cinco workflows de c7bbc941 passaram. A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+pede 24 perfis por padrão e exclui a lista de visitados da paginação normal.
+Na varredura geral, o [servidor](../discovery/get-public-profiles-page.handler.ts)
+ordena por updatedAt e ID decrescentes. O cursor avança até o candidato que
+completa o lote ou até o fim do trecho examinado. Filtros e revalidação podem
+deixar uma página curta. O repositório encerra a sequência com reachedEnd
+ou cursor ausente. A lista mescla por UID e o enriquecimento reordena os
+candidatos disponíveis. Uma visita não recupera por si só o próximo lote.
+
+**Defeito identificado.** O [redutor](../../../src/app/store/reducers/reducers.discovery/discovery-feed.reducer.ts)
+marcava loadingMore ao receber loadDiscoveryNextPage. Quando o
+[efeito](../../../src/app/store/effects/effects.discovery/discovery-feed.effects.ts) consultava o estado já reduzido,
+a guarda de leitura em curso barrava a própria solicitação. A primeira
+página seguia outro caminho.
+
+Preservar a ação pública. Emitir discoveryNextPageStarted com startWith
+dentro de exhaustMap somente após as verificações de cursor, estado e UID.
+Manter cancelamentos e tratamento centralizado de erros. O
+[teste integrado](../../../src/app/store/effects/effects.discovery/discovery-feed.effects.spec.ts) usa Store e efeitos reais
+com repositório simulado. Verificar identidade divergente, clique duplo,
+repasse de cursor, atualização sem duplicar UID e fim da sequência.
+A mudança afeta a paginação normal. O peso experimental permanece inativo.
+Para reverter, restaurar ações, efeito, teste, redutor e documentos em c7bbc941.
