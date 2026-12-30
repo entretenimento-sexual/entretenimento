@@ -45,6 +45,8 @@ import {
 import type { PublicProfileCard } from '../models/public-profile-card.model';
 
 export interface DiscoveryCardEnrichmentInput {
+  /** R4.32: test-only capture before the current visit bonus. */
+  captureVisitReference?: boolean;
   profiles: readonly IUserDados[];
   currentUser: IUserDados | null;
   currentUid?: string | null;
@@ -119,6 +121,7 @@ export interface DiscoveryCardDebugSummary {
 }
 
 export interface DiscoveryCardEnrichmentResult {
+  visitReference?: readonly string[];
   profiles: PublicProfileCard[];
   rejected: DiscoveryCardRejectedItem[];
   scores: DiscoveryCardScoreDebug[];
@@ -249,9 +252,10 @@ export class DiscoveryCardEnrichmentService {
         || b.boost - a.boost || a.index - b.index);
       slots.forEach((slot, index) => { visitOrdered[slot] = ordinary[index].item; });
     }
-    const ordered = interestUids?.size
-      ? [...visitOrdered.filter(isPendingInterest), ...visitOrdered.filter(item => !isPendingInterest(item))]
-      : visitOrdered;
+    const withInterests = (items: typeof visitOrdered) => interestUids?.size
+      ? [...items.filter(isPendingInterest), ...items.filter(item => !isPendingInterest(item))]
+      : items;
+    const ordered = withInterests(visitOrdered);
     const profiles = ordered.map(({ profile }) => this.stripInternalFields(profile));
     const scores = scored.map((item) => ({
       uid: item.profile.uid,
@@ -273,6 +277,9 @@ export class DiscoveryCardEnrichmentService {
       }),
     };
 
+    if (input.captureVisitReference) {
+      result.visitReference = withInterests(suggested).map(item => item.profile.uid);
+    }
     this.debugCompatibleMode(mode, candidates, result);
     return result;
   }

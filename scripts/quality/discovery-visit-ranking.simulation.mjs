@@ -1,8 +1,8 @@
 // Shared synthetic ranking for Node and Chrome. No storage or app dependencies.
-export function visitSimulation(exposureWindow) {
+export function visitSimulation(exposureWindow, pageSize = 10) {
   const now = Date.UTC(2026, 11, 29, 12);
   const hour = 3600000;
-  const pageSize = 10;
+  if (!Number.isSafeInteger(pageSize) || pageSize < 1) throw new RangeError('Invalid page size');
   const session = { viewer: 'A', generation: 1, authorized: true };
   const weights = new Map([['one', 0.01], ['two', 0.02], ['three', 0.03]]);
   const modes = ['baseline', 'current', 'weighted', ...weights.keys()];

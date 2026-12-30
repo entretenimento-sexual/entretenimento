@@ -6432,3 +6432,26 @@ de teste. Conferir emissões intermediárias, resposta tardia, bloqueio,
 perfil ausente, filtro, saída e quantidade de assinaturas. O cenário não
 autentica duas contas reais no Firebase. O novo peso continua desligado.
 Reverter consulta, fachada, teste e documentos em ec41d1f9.
+
+<a id="r432"></a>
+### R4.32 — Observação isolada na fachada
+
+O [teste Angular](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts) fornece
+DISCOVERY_VISIT_ORDER_OBSERVER somente no TestBed. Sem provedor não há
+captura da referência ou cálculo alternativo. A ordem exibida continua
+sendo a atual. O observador não devolve perfis, não grava histórico e
+não confirma exposições. Falhas seguem o tratamento central sem notificação.
+
+O enriquecimento pode capturar a ordem antes do bônus de visita, com
+a mesma partição de interesses. A fachada restringe a referência aos
+cartões visíveis em Para você, com histórico da conta atual. A amostra
+leva índice atual, total, posição protegida e idade relativa da visita.
+Não inclui UID nem apelido. Não persistir nem registrar amostras.
+O teste usa índices locais e o simulador de 2% com pageSize da consulta.
+O padrão de dez permanece para os ensaios anteriores.
+
+Em 25 cartões elegíveis empatados e um incompatível, verificar posições
+25ª sem visita, 22ª atual e 23ª candidata. Conferir ausência de leitura
+adicional, desativação em Explorar e troca de titular do histórico.
+A lista sintética acumulada não exercita o transporte real do cursor.
+Reverter os arquivos alterados para 440434e8.

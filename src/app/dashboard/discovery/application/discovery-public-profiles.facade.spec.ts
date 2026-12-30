@@ -28,7 +28,8 @@ import {
   DiscoveryVisibleProfileLocationRepository,
 } from '../data-access/discovery-visible-profile-location.repository';
 import { DiscoveryCardEnrichmentService, type DiscoveryCardEnrichmentResult } from './discovery-card-enrichment.service';
-import { DiscoveryPublicProfilesFacade } from './discovery-public-profiles.facade';
+import { DiscoveryPublicProfilesFacade, DISCOVERY_VISIT_ORDER_OBSERVER, type VisitOrderSample } from './discovery-public-profiles.facade';
+import { visitSimulation } from '../../../../../scripts/quality/discovery-visit-ranking.simulation.mjs';
 import { DistanceCalculationService } from 'src/app/core/services/geolocation/distance-calculation.service';
 import { mapPublicProfileCard } from '../data-access/public-profile-card.mapper';
 import { DiscoveryPublicProfilesRepository } from '../data-access/discovery-public-profiles.repository';
@@ -473,6 +474,65 @@ describe('DiscoveryPublicProfilesFacade', () => {
       }));
       expect(repoMock.readContextualFriends$).toHaveBeenCalledTimes(reads);
       expect(storeMock.dispatch).not.toHaveBeenCalled();
+    } finally { sub.unsubscribe(); }
+  });
+
+  it('R4.32 compara 2% na fachada sem substituir cartões nem consultar outro lote', () => {
+    const comparisons: number[][] = [];
+    const observe = vi.fn((rows: readonly VisitOrderSample[], size: number) => {
+      const sim = visitSimulation(undefined, size);
+      const input = rows.map((row, i) => ({ id: String(i), score: row.score,
+        fixed: row.fixed, eligible: true, blocked: false }));
+      const entries: [string, number][] = [];
+      rows.forEach((row, i) => {
+        if (row.ageMs !== null) entries.push([String(i), sim.now - row.ageMs]);
+      });
+      const candidate = sim.rank(input, 'two', { ...sim.session, entries }, sim.session);
+      const index = Number(entries[0][0]);
+      comparisons.push([size, rows.length, index, rows[index].currentIndex,
+        candidate.findIndex(row => row.id === String(index))]);
+    });
+    TestBed.overrideProvider(DiscoveryCardEnrichmentService, { useFactory: () => new DiscoveryCardEnrichmentService() });
+    TestBed.configureTestingModule({ providers: [
+      { provide: DistanceCalculationService, useValue: { calculateDistanceInKm: () => 10 } },
+      { provide: DISCOVERY_VISIT_ORDER_OBSERVER, useValue: observe },
+    ] });
+    const items = Array.from({ length: 26 }, (_, i) => ({
+      uid: 'row-' + i, nickname: 'row-' + i, gender: 'mulher', estado: 'RJ',
+      municipio: 'Rio de Janeiro', viewerCompatibilityAllowed: i !== 25,
+      viewerCompatibilityScore: 0.83, viewerCompatibilityReason: i === 25 ? 'incompatible' : 'compatible',
+    }));
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any
+        : of({ ...emptyDiscoveryFeedSlice, items }) as any);
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    let visible: string[] = [];
+    const sub = facade.profiles$.subscribe(cards => { visible = cards.map(card => card.uid); });
+    try {
+      const baseline = [...visible];
+      expect(baseline).toHaveLength(25);
+      expect(observe).not.toHaveBeenCalled();
+      const target = baseline[24];
+      const visits = new Map([[target, Date.now()], ['row-25', Date.now()]]);
+      storeMock.dispatch.mockClear();
+      visitSnapshot$.next({ viewerUid: 'viewer', visits });
+      expect(comparisons.at(-1)).toEqual([24, 25, 24, 21, 22]);
+      const expected = [...baseline];
+      expected.splice(24, 1);
+      expected.splice(21, 0, target);
+      expect(visible).toEqual(expected);
+      const last = observe.mock.calls.at(-1)![0];
+      expect(JSON.stringify(last)).not.toContain('row-');
+      observe.mockClear();
+      facade.setExploreMode(true);
+      visitSnapshot$.next({ viewerUid: 'other', visits });
+      facade.setExploreMode(false);
+      expect(observe).not.toHaveBeenCalled();
+      expect(visible).toEqual(baseline);
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      expect(repoMock.readContextualProfiles$).not.toHaveBeenCalled();
+      expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
     } finally { sub.unsubscribe(); }
   });
 

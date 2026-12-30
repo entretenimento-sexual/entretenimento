@@ -418,10 +418,12 @@ A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
 A R4.30 passou nos dez workflows. O cenário de bloqueio registrou 104
 consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
-- [ ] [R4.31 — presença na troca de conta](README.md#r431).
+- [x] [R4.31 — presença na troca de conta](README.md#r431).
 
-Próxima prioridade técnica — comparar a candidata de 2% em modo de
-observação na fachada, sem alterar a ordem entregue ao usuário.
+- [ ] [R4.32 — comparação de 2% na fachada](README.md#r432).
+
+Próxima prioridade técnica — comparar duas páginas acumuladas após
+continuação e revalidação, com bloqueios e posições protegidas.
 
 ## Fases e critérios de saída
 

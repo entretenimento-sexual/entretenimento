@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { DestroyRef, Injectable, inject } from '@angular/core';
+import { DestroyRef, Injectable, InjectionToken, inject } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
 import { Store } from '@ngrx/store';
 import { BehaviorSubject, Observable, Subject, combineLatest, fromEvent, of, timer } from 'rxjs';
@@ -57,6 +57,17 @@ import {
   DiscoveryVisibleProfileLocationRepository,
   type DiscoveryVisibleProfileLocation,
 } from '../data-access/discovery-visible-profile-location.repository';
+
+// No default provider. Only a synthetic Angular fixture supplies this observer.
+export interface VisitOrderSample {
+  readonly score: number;
+  readonly currentIndex: number;
+  readonly fixed: boolean;
+  readonly ageMs: number | null;
+}
+export const DISCOVERY_VISIT_ORDER_OBSERVER = new InjectionToken<
+  (rows: readonly VisitOrderSample[], pageSize: number) => void
+>('Discovery visit order observer');
 
 export interface DiscoveryPublicProfilesState {
   readonly profiles: readonly PublicProfileCard[];
@@ -138,6 +149,7 @@ export class DiscoveryPublicProfilesFacade {
   private readonly currentUserStore = inject(CurrentUserStoreService);
   private readonly presenceQuery = inject(UserPresenceQueryService);
   private readonly intentStatus = inject(UserIntentStatusService);
+  private readonly observeOrder = inject(DISCOVERY_VISIT_ORDER_OBSERVER, { optional: true });
   private readonly cardEnrichment = inject(DiscoveryCardEnrichmentService);
   private readonly geolocationTracking = inject(GeolocationTrackingService);
   private readonly visibleLocationRepository = inject(
@@ -692,6 +704,14 @@ export class DiscoveryPublicProfilesFacade {
         }
       }
 
+      const recentVisitTimestamps = !exploring && visitSnapshot.viewerUid === request.viewerUid &&
+          currentUser?.uid === request.viewerUid
+          ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
+            uid !== request.viewerUid && !hiddenByViewer.has(uid) &&
+            !contextualFriendUids.has(uid) && !contextualInterestUids.has(uid)))
+          : undefined;
+      const capture = this.observeOrder && selection === 'recommended' && !exploring &&
+        recentVisitTimestamps?.size && (!visitSnapshot.persistent || visitSnapshot.phase === 'ready');
       const result = this.cardEnrichment.buildCardsResult({
         profiles: profilesWithLiveLocations,
         currentUser: currentUser ?? null,
@@ -704,12 +724,8 @@ export class DiscoveryPublicProfilesFacade {
         contextualFriendUids,
         contextualInterestUids,
         ...(sameVisitedContext ? { contextualVisitedUids: new Set(merged.keys()) } : {}),
-        recentVisitTimestamps: !exploring && visitSnapshot.viewerUid === request.viewerUid &&
-          currentUser?.uid === request.viewerUid
-          ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
-            uid !== request.viewerUid && !hiddenByViewer.has(uid) &&
-            !contextualFriendUids.has(uid) && !contextualInterestUids.has(uid)))
-          : undefined,
+        recentVisitTimestamps,
+        ...(capture ? { captureVisitReference: true } : {}),
       });
       const filteredByPreferences = selection !== 'visited' && this.wasFilteredByPreferences(result);
       const profiles = result.profiles
@@ -741,6 +757,31 @@ export class DiscoveryPublicProfilesFacade {
       // Presença efetiva: não aceitar o isOnline persistido no card como fallback.
       const visibleProfiles = onlineOnly ? orderedProfiles.filter(profile =>
         onlinePresenceByUid.get(profile.uid)?.isOnline === true) : orderedProfiles;
+      if (capture && this.observeOrder && result.visitReference && recentVisitTimestamps) {
+        try {
+          const positions = new Map(visibleProfiles.map((card, i) => [card.uid, i]));
+          const scores = new Map(result.scores.map(row => [row.uid, row.score.total]));
+          const rows: VisitOrderSample[] = [];
+          for (const uid of result.visitReference) {
+            const currentIndex = positions.get(uid);
+            const score = scores.get(uid);
+            if (currentIndex === undefined || score === undefined || !Number.isFinite(score)) continue;
+            const at = recentVisitTimestamps.get(uid);
+            rows.push({ currentIndex, score,
+              fixed: contextualFriendUids.has(uid) || contextualInterestUids.has(uid),
+              ageMs: at !== undefined && Number.isFinite(at) && at <= now ? now - at : null });
+          }
+          if (rows.length === visibleProfiles.length && rows.some(row => row.ageMs !== null)) {
+            this.observeOrder(rows, request.pageSize);
+          }
+        } catch (error) {
+          this.applicationError.report(error, {
+            feature: 'profile-discovery', operation: 'observeVisitOrder',
+            fallbackMessage: 'Falha ao comparar a ordenação.', notification: 'none',
+            metadata: { scope: 'DiscoveryPublicProfilesFacade' },
+          });
+        }
+      }
       const contextualEmptyMessage = {
         recommended: 'Nenhum perfil disponível agora.',
         friends: 'Nenhum amigo disponível entre os perfis carregados.',

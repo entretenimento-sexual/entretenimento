@@ -11,7 +11,7 @@ interface VisitRow {
   blocked: boolean;
   fixed?: boolean;
 }
-export function visitSimulation(observer?: unknown): {
+export function visitSimulation(observer?: unknown, pageSize?: number): {
   now: number;
   hour: number;
   pageSize: number;
