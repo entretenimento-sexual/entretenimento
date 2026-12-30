@@ -6389,3 +6389,25 @@ para procurar a próxima página mesmo quando todos os itens são excluídos.
 Nenhuma autorização é reaproveitada. Sem mudança nas cotas, no acesso à
 foto selecionada ou nos pesos. Reverter serviços, testes e documentos em
 97b5b070 para desfazer o filtro antecipado.
+
+<a id="r430"></a>
+### R4.30 — Separar presença e listagem global
+
+Nos oito ambientes de e65bd452 foram 145 consultas agregadas no cenário
+de bloqueio, frente a 148 em 97b5b070. O custo de pico continuou entre
+18 e 19 unidades por minuto. Comparar novamente discovery-quota-evidence.json
+e os retornos dos dois observadores. Essas medições são do ensaio sintético.
+
+DiscoveryPublicProfilesFacade usa UserPresenceQueryService diretamente
+para cruzar a presença com os cartões elegíveis. O botão Somente online
+altera essa interseção. A rota explorar também ativava OnlineUsersEffects,
+que consulta perfis por UID para materializar a listagem global mesmo
+quando ela estava ausente. O gate canRunOnlineUsers$ passa a exigir
+OnlineUsersComponent montado nessa rota. OnlineUsersDemandService conta
+montagens e libera a demanda com DestroyRef após a última desmontagem.
+Não retém dados de sessão. Mantêm-se autenticação, elegibilidade, bloqueios,
+presença própria, revalidação de página e as rotas online e online-users.
+
+Testar montagens simultâneas, desmontagem, troca de rota e retorno.
+Para reverter, remover o serviço de demanda e restaurar controle de acesso,
+componente, testes e documentos em e65bd452.

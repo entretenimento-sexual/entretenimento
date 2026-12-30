@@ -1,3 +1,4 @@
+import { OnlineUsersDemandService } from 'src/app/core/services/discovery/online-users-demand.service';
 // src/app/core/services/autentication/auth/access-control.service.ts
 // Serviço central de controle de acesso/capacidades.
 //
@@ -78,6 +79,7 @@ const ROLE_RANK: Record<string, number> = {
 
 @Injectable({ providedIn: 'root' })
 export class AccessControlService {
+  private readonly onlineDemand = inject(OnlineUsersDemandService);
   private readonly session = inject(AuthSessionService);
   private readonly currentUserStore = inject(CurrentUserStoreService);
   private readonly subscriptionAccess = inject(PlatformSubscriptionAccessService);
@@ -498,19 +500,19 @@ export class AccessControlService {
    * necessária às telas de descoberta.
    *
    * Rotas preservadas:
-   * - /dashboard/explorar: página canônica de descoberta;
+   * - /dashboard/explorar: somente com lista global montada; o filtro usa presença direta;
    * - /dashboard/online: rota legada de online;
    * - /dashboard/online-users: painel compacto ainda existente.
    */
-  private isOnlineUsersConsumptionRoute(url: string | null | undefined): boolean {
+  private isOnlineUsersConsumptionRoute(url: string | null | undefined, mounted: boolean): boolean {
     const normalizedUrl = String(url ?? '')
       .split('?')[0]
       .split('#')[0]
       .replace(/\/+$/, '');
 
     return (
-      normalizedUrl === '/dashboard/explorar' ||
-      normalizedUrl.startsWith('/dashboard/explorar/') ||
+      (mounted && (normalizedUrl === '/dashboard/explorar' ||
+        normalizedUrl.startsWith('/dashboard/explorar/'))) ||
       normalizedUrl === '/dashboard/online' ||
       normalizedUrl.startsWith('/dashboard/online/') ||
       normalizedUrl === '/dashboard/online-users' ||
@@ -726,11 +728,12 @@ export class AccessControlService {
     this.profileEligible$,
     this.authUid$,
     this.routeCtx$,
+    this.onlineDemand.active$,
   ]).pipe(
-    map(([infraOk, adultSocialOk, profileEligible, uid, routeCtx]) => {
+    map(([infraOk, adultSocialOk, profileEligible, uid, routeCtx, mounted]) => {
       const routeConsumesOnlineUsers =
         routeCtx.routerReady === true &&
-        this.isOnlineUsersConsumptionRoute(routeCtx.currentUrl);
+        this.isOnlineUsersConsumptionRoute(routeCtx.currentUrl, mounted);
 
       return {
         can:

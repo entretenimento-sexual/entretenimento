@@ -1,3 +1,4 @@
+import { OnlineUsersDemandService } from 'src/app/core/services/discovery/online-users-demand.service';
 // src/app/dashboard/online/online-users/online-users.component.spec.ts
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter } from '@angular/router';
@@ -115,6 +116,14 @@ describe('OnlineUsersComponent', () => {
     fixture = TestBed.createComponent(OnlineUsersComponent);
     component = fixture.componentInstance;
     fixture.detectChanges();
+  });
+
+  it('R4.30 libera a demanda ao desmontar a lista', () => {
+    const values: boolean[] = [];
+    const sub = TestBed.inject(OnlineUsersDemandService).active$.subscribe(value => values.push(value));
+    fixture.destroy();
+    expect(values).toEqual([true, false]);
+    sub.unsubscribe();
   });
 
   it('should create', () => {

@@ -1,3 +1,5 @@
+import { OnlineUsersDemandService } from 'src/app/core/services/discovery/online-users-demand.service';
+import { createEnvironmentInjector, DestroyRef, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { BehaviorSubject, firstValueFrom } from 'rxjs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -152,6 +154,45 @@ describe('AccessControlService canonical subscription roles', () => {
     vi.useRealTimers();
     vi.restoreAllMocks();
     TestBed.resetTestingModule();
+  });
+
+  it('R4.30 separa presença da descoberta e demanda da lista global', () => {
+    const route = new BehaviorSubject({
+      routerReady: true, currentUrl: '/dashboard/explorar?origem=teste',
+      navPath: '/dashboard/explorar', inRegistrationFlow: false,
+    });
+    TestBed.overrideProvider(AuthRouteContextService, { useValue: { context$: route } });
+    user$.next({ ...createUser(), acceptedTerms: {
+      accepted: true, date: 1, version: TERMS_ACCEPTANCE_VERSION,
+      termsDocumentVersion: TERMS_DOCUMENT_VERSION,
+      privacyNoticeVersion: PRIVACY_NOTICE_VERSION, acknowledgedPrivacyNotice: true,
+    } });
+    const demand = TestBed.inject(OnlineUsersDemandService);
+    const parent = TestBed.inject(EnvironmentInjector);
+    const first = createEnvironmentInjector([], parent);
+    const second = createEnvironmentInjector([], parent);
+    const values: boolean[] = [];
+    const sub = TestBed.inject(AccessControlService).canRunOnlineUsers$.subscribe(v => values.push(v));
+    const navigate = (currentUrl: string) => route.next({ ...route.value, currentUrl, navPath: currentUrl });
+    expect(values.at(-1)).toBe(false);
+    demand.attach(first.get(DestroyRef));
+    demand.attach(second.get(DestroyRef));
+    expect(values.at(-1)).toBe(true);
+    first.destroy();
+    expect(values.at(-1)).toBe(true);
+    navigate('/perfil/controle');
+    expect(values.at(-1)).toBe(false);
+    navigate('/dashboard/explorar/');
+    expect(values.at(-1)).toBe(true);
+    second.destroy();
+    expect(values.at(-1)).toBe(false);
+    for (const path of ['/dashboard/online', '/dashboard/online-users']) {
+      navigate(path);
+      expect(values.at(-1)).toBe(true);
+      navigate('/dashboard/explorar');
+      expect(values.at(-1)).toBe(false);
+    }
+    sub.unsubscribe();
   });
 
   it('ignora consentimento legado recusado e ausente na capacidade social', async () => {

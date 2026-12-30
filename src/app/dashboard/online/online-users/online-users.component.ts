@@ -1,3 +1,4 @@
+import { OnlineUsersDemandService } from 'src/app/core/services/discovery/online-users-demand.service';
 // src/app/dashboard/online/online-users/online-users.component.ts
 // -----------------------------------------------------------------------------
 // OnlineUsersComponent
@@ -83,6 +84,7 @@ import { OnlineUsersAccessFacade } from './application/online-users-access.facad
 })
 export class OnlineUsersComponent implements OnInit {
   private readonly destroyRef = inject(DestroyRef);
+  private readonly onlineDemand = inject(OnlineUsersDemandService);
 
   // ---------------------------------------------------------------------------
   // Estado local da UI
@@ -178,6 +180,7 @@ constructor(
 ) {}
 
 ngOnInit(): void {
+  this.onlineDemand.attach(this.destroyRef);
   combineLatest([this.gate$, this.mode$])
     .pipe(
       tap(([gate, mode]) =>
