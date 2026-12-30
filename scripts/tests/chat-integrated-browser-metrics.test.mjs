@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
+import { discoveryModuleIndex, discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
   const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:'net::ERR_ABORTED'}];
@@ -367,4 +367,14 @@ test('R4.28 separates overlapping reads, later revalidation and independent tabs
   assert.deepEqual(result.contexts.a, { reads: 5, hydration: 4, repeated: 2, overlapping: 1 });
   assert.equal(result.contexts.b.repeated, 0);
   assert.ok(!JSON.stringify(result).includes('private-'));
+});
+
+test('R4.29 restricts initiator evidence to known application modules', () => {
+  const path = 'src/app/feature.ts';
+  const lookup = discoveryModuleIndex(['', '// ' + path, 'call()', '// third/other.js',
+    'other()', '// src/app/private.ts', 'more()'].join('\n'), new Set([path]));
+  assert.equal(lookup(0), null);
+  assert.equal(lookup(2), path);
+  assert.equal(lookup(4), null);
+  assert.equal(lookup(6), null);
 });

@@ -407,10 +407,12 @@ A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
 
 - [x] [R4.27 — continuação limitada e retomada por cursor](README.md#r427).
 
-- [ ] [R4.28 — consumo e repetição por contexto](README.md#r428).
+- [x] [R4.28 — consumo e repetição por contexto](README.md#r428).
 
-Próxima prioridade técnica — localizar os consumidores das leituras
-repetidas e preservar revalidações obrigatórias antes de reduzir chamadas.
+- [ ] [R4.29 — atribuição das leituras aos consumidores](README.md#r429).
+
+Próxima prioridade técnica — separar trabalho redundante de revalidação
+obrigatória usando os iniciadores e as fases do cenário.
 
 ## Fases e critérios de saída
 

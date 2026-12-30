@@ -6348,3 +6348,22 @@ A fronteira PublicProfileReadBoundaryService compartilha leituras em curso
 na sessão e isola revalidações explícitas. Manter os limites, a separação
 de sessões e a ausência de cache de autorização concluída. Sem alteração
 de tráfego produtivo. Reverter os três scripts e documentos em 81ccaf95.
+
+<a id="r429"></a>
+### R4.29 — Origem das consultas por identificador
+
+A R4.28 confirmou quatro a cinco repetições sequenciais por ambiente.
+No código, VisitedProfileBootstrapOrchestrator usa getPublicUserById$
+com atualização forçada pelo FirestoreUserQueryService. A timeline
+observa watchMediaIndex$ e lê páginas de mídia. A recuperação de uma
+escuta indisponível pode usar readByUids$. Preservar essas verificações.
+
+Separar entrada, publicação, abertura e fechamento da foto, ações e
+restauração da lista. Nas réplicas Chromium, discovery-initiators.json
+registra somente contexto sintético, fase e caminhos locais reconhecidos
+na pilha do transporte. discovery-callers.json lista candidatos estáticos.
+O índice depende dos comentários de módulo da compilação de desenvolvimento.
+Uma pilha incompleta não comprova ausência de consulta. Não persistir
+pilhas, URLs, argumentos ou identificadores pessoais. O protocolo de
+depuração pode alterar tempos. Comparar com os demais ambientes.
+Reverter scripts e documentos em 5f747e55.

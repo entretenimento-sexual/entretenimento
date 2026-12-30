@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createServer } from 'node:http';
-import { createWriteStream, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
+import { globSync, createWriteStream, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { observeVendorGlyphs, classifyGlyphEvidence, verifyBootstrapObserverControl, summarizeBootstrapRuntime } from './chat-integrated-browser-css-observation.mjs';
 import { certifyGlobalNavigation } from './chat-integrated-browser-navigation.mjs';
 import { resolve } from 'node:path';
@@ -17,7 +17,7 @@ import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/
 import { getStorage, connectStorageEmulator, ref, uploadBytes } from 'firebase/storage';
 import { certifyDiscoveryForeground } from './chat-integrated-browser-discovery-foreground.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
+import { discoveryModuleIndex, discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -1327,6 +1327,42 @@ async function publishVisitedProfilePhoto(ownerUid) {
   }finally{await deleteApp(author);}
 }
 
+// Diagnostic only. No interception, script injection or extra network reads.
+async function observeDiscoveryModules(page, context, phase, evidence) {
+  const session = await page.context().newCDPSession(page);
+  const allowed = new Set(globSync('src/app/**/*.ts').map(path => path.replaceAll('\\', '/')));
+  if (!evidence.length && context.endsWith('observer-a')) {
+    const callers = [...allowed].filter(path => !path.endsWith('.spec.ts') &&
+      /\.(getPublicUserById|getProfilesByUids|readByUids|getPublicUsersByIds)\$\s*\(/.test(readFileSync(path,'utf8')));
+    writeFileSync(resolve(out,'discovery-callers.json'),JSON.stringify(callers));
+  }
+  const indexes = new Map(), pending = [];
+  await session.send('Debugger.enable');
+  await session.send('Debugger.setAsyncCallStackDepth', {maxDepth: 24});
+  await session.send('Network.enable');
+  session.on('Network.requestWillBeSent', ({ request, initiator }) => {
+    if (request.method !== 'POST' || !request.url.endsWith('/getPublicProfilesPage')) return;
+    const entry = {context, phase: phase(), modules: []};
+    evidence.push(entry);
+    const frames = [];
+    for (let stack = initiator.stack; stack; stack = stack.parent) {
+      frames.push(...stack.callFrames.filter(frame => frame.url.startsWith(BASE + '/')));
+    }
+    pending.push(Promise.all(frames.map(async ({scriptId, lineNumber}) => {
+      if (!indexes.has(scriptId)) {
+        indexes.set(scriptId, session.send('Debugger.getScriptSource', {scriptId})
+          .then(({scriptSource}) => discoveryModuleIndex(scriptSource, allowed))
+          .catch(() => () => null));
+      }
+      return (await indexes.get(scriptId))(lineNumber);
+    })).then(paths => { entry.modules = [...new Set(paths.filter(Boolean))]; }));
+  });
+  return async () => {
+    await Promise.all(pending);
+    await session.detach();
+  };
+}
+
 async function certifyDiscoveryBlockAcrossTabs() {
   const label='discovery-block-cross-tabs';
   const viewer=uid(label+'-owner'), target=uid(label+'-target'), control=uid(label+'-control');
@@ -1358,6 +1394,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
   const quotaAttempts=new Map();
   const quotaClockStart=performance.now();
   // Diagnostic estimate only; the backend remains authoritative.
+  const traces=[],stopTracing=[];
   const batchLabel=discoveryBatchLabeler();
   const profileQuotaShape=request=>{
     try{
@@ -1411,6 +1448,9 @@ async function certifyDiscoveryBlockAcrossTabs() {
     for(const context of contexts){
       const page=await newPage(context,{width:1440,height:1000});
       tabs.push(page);
+      if(browserEngine==='chromium' && !browserChannel && !cssCandidate){
+        stopTracing.push(await observeDiscoveryModules(page,context,()=>currentPhase,traces));
+      }
       page.on('request',request=>{
         if(endpoint(request,'blockUser'))blockRequests++;
         const operation=['getPublicProfilesPage',...timelineEndpoints].find(name=>endpoint(request,name));
@@ -1517,6 +1557,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
     }));
     const photoPage=actor.waitForResponse(response=>ownerMediaKind(response.request())==='PHOTO',{timeout:60_000});
     const videoPage=actor.waitForResponse(response=>ownerMediaKind(response.request())==='VIDEO',{timeout:60_000});
+    currentPhase=label+': enter visited profile';
     const [timelineResponses]=await Promise.all([
       Promise.all([photoPage,videoPage]),
       enterMountedRoute(actor,resultLink,'/perfil/'+target),
@@ -1573,6 +1614,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
       if(!endpoint(request,'getPublicPhotoAccessUrls'))return false;
       return request.postDataJSON()?.data?.items?.some(item=>item.ownerUid===target&&item.photoId===photoId)===true;
     },{timeout:60_000});
+    currentPhase=label+': open photo viewer';
     const [freshAccess]=await Promise.all([accessResponse,
       photoCard.getByRole('button',{name:'Abrir publicação de '+names.get(target),exact:true}).click()]);
     assert.equal(freshAccess.status(),200,'Opening photo must reauthorize the selected asset');
@@ -1584,11 +1626,13 @@ async function certifyDiscoveryBlockAcrossTabs() {
     const viewerImage=viewerRegion.locator('img.viewer-img');
     await until('Real viewer image decoded',()=>viewerImage.evaluate(img=>img.complete&&img.naturalWidth>0),Boolean);
     await screenshot(actor,label+'-real-photo');
+    currentPhase=label+': close photo viewer';
     await viewerRegion.getByRole('button',{name:'Fechar visualizador',exact:true}).click();
     await viewerRegion.waitFor({state:'detached'});
     await photoCard.waitFor({state:'visible'});
     assert.equal(mountedDocumentNumbers.get(actor),loginDocuments[2],'Opening photo replaced authenticated document');
     console.log('Visited profile real photo certification '+JSON.stringify({published:true,thumbnailDecoded:true,freshAccess:true,viewerDecoded:true,closed:true}));
+    currentPhase=label+': open profile actions';
     await actor.getByRole('button',{name:'Mais ações para este perfil',exact:true}).click();
     await actor.getByRole('menuitem',{name:'Bloquear perfil',exact:true}).click();
     const dialog=actor.getByRole('dialog',{name:'Bloquear perfil?',exact:true});
@@ -1680,6 +1724,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
         throw error;
       }
       await page.getByRole('heading',{name:names.get(control),exact:true}).waitFor({state:'visible'});
+      currentPhase=label+': restore discovery '+i;
       returnReads.set(page,new Map());
       await Promise.all([pageResponse(page,false),enterMountedRoute(page,page.getByRole('link',{name:'Voltar para os perfis',exact:true}),'/dashboard/explorar')]);
       await card(page,control).waitFor({state:'visible'});
@@ -1721,6 +1766,8 @@ async function certifyDiscoveryBlockAcrossTabs() {
     try{await reconcilePendingTransportEvidence(row=>contexts.includes(row.context),15_000);}
     finally{
       console.log('Discovery return read certification '+JSON.stringify(returnReadEvidence()));
+      await Promise.allSettled(stopTracing.map(stop=>stop()));
+      if(traces.length)writeFileSync(resolve(out,'discovery-initiators.json'),JSON.stringify(traces));
       const quotaReport={rateLimited,rejections:quotaEvidence,attempts:[...quotaAttempts.values()]};
       quotaReport.summary=discoveryReadSummary(quotaReport.attempts);
       console.log('R4.28 Discovery reads '+JSON.stringify(quotaReport.summary));

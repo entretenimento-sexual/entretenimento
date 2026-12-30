@@ -338,3 +338,14 @@ export function discoveryReadSummary(attempts) {
     }])),
   };
 }
+
+// R4.29: generated development modules carry esbuild source comments.
+// Only return source paths present in the checkout. Never emit stack frames.
+export function discoveryModuleIndex(source, allowed) {
+  const markers = [];
+  for (const [line, code] of source.split('\n').entries()) {
+    const match = /^\s*\/\/ (\S+\.[cm]?[jt]s)\s*$/.exec(code);
+    if (match) markers.push([line, allowed.has(match[1]) ? match[1] : null]);
+  }
+  return line => markers.findLast(([start]) => start <= line)?.[1] ?? null;
+}
