@@ -6494,3 +6494,9 @@ preservar 31 identidades únicas e uma promoção na primeira página.
 O lote terminal impede novas chamadas. Cenários sintéticos com visitas
 vigentes. Sem alteração de tráfego ou classificação em produção.
 Restaurar teste e documentos em 925d23e0 para reverter.
+
+Em 79c6040a, o teste exigia o índice anterior (24) após incluir o 31º
+cartão. A nova referência situou o candidato no índice 25. Comparar
+identidades com a referência recalculada sobre os mesmos 31 cartões.
+Verificar a permutação integral, a entrada exclusiva do perfil esperado,
+o avanço de duas posições e a reprodução da ordem ao restaurar as visitas.

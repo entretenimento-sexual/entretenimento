@@ -619,7 +619,23 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(visible()).toHaveLength(31);
           expect(new Set(visible()).size).toBe(31);
           expect(visible().filter(uid => uid !== 'p37')).toEqual(displayed);
-          expect(samples.at(-1)?.order.slice(0, 24).filter(index => index >= 24)).toEqual([24]);
+          // The new card may sort ahead of the target. Compare identities
+          // against the same 31-card population, not the old numeric slot.
+          const final = samples.at(-1)!;
+          const displayedFinal = [...visible()];
+          expect(final.rows).toHaveLength(31);
+          visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
+          const reference = [...visible()];
+          expect(reference).toHaveLength(31);
+          expect(final.rows.map(row => displayedFinal[row.currentIndex])).toEqual(reference);
+          const proposed = final.order.map(index => reference[index]);
+          expect([...proposed].sort()).toEqual([...reference].sort());
+          const entering = proposed.slice(0, 24).filter(uid => !reference.slice(0, 24).includes(uid));
+          expect(entering).toEqual([target]);
+          expect(reference.indexOf(target) - proposed.indexOf(target)).toBe(2);
+          visitSnapshot$.next({ viewerUid: 'viewer', visits });
+          expect(visible()).toEqual(displayedFinal);
+          expect(samples.at(-1)?.order).toEqual(final.order);
           facade.loadMore();
           expect(loadPage$).toHaveBeenCalledTimes(failed + 3);
           return;
