@@ -17,7 +17,7 @@ import { getFunctions, connectFunctionsEmulator, httpsCallable } from 'firebase/
 import { getStorage, connectStorageEmulator, ref, uploadBytes } from 'firebase/storage';
 import { certifyDiscoveryForeground } from './chat-integrated-browser-discovery-foreground.mjs';
 import { seedPublicMediaCompliance } from './media-e2e-compliance-fixture.mjs';
-import { summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
+import { discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence, installNativeXhrObservation } from './chat-integrated-browser-metrics.mjs';
 
 const PROJECT = 'demo-entretenimento-media-e2e';
 const BASE = 'http://127.0.0.1:4200';
@@ -1358,6 +1358,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
   const quotaAttempts=new Map();
   const quotaClockStart=performance.now();
   // Diagnostic estimate only; the backend remains authoritative.
+  const batchLabel=discoveryBatchLabeler();
   const profileQuotaShape=request=>{
     try{
       const data=request.postDataJSON()?.data??{};
@@ -1371,6 +1372,7 @@ async function certifyDiscoveryBlockAcrossTabs() {
         modality:byUids?(uidRecommendation?'uid-recommendation':'uid-hydration'):
           data.nearby?'nearby':data.filters?.nicknamePrefix?'nickname-search':
           data.cursor?'pagination':data.filters?'filtered-list':'list',
+        batch:byUids&&!uidRecommendation?batchLabel(data.uids):null,
         uidCount,pageSize:byUids?null:pageSize,
         estimatedCost:byUids?Math.max(1,Math.ceil(uidCount/25)):Math.ceil(pageSize/24)
       };
@@ -1720,6 +1722,8 @@ async function certifyDiscoveryBlockAcrossTabs() {
     finally{
       console.log('Discovery return read certification '+JSON.stringify(returnReadEvidence()));
       const quotaReport={rateLimited,rejections:quotaEvidence,attempts:[...quotaAttempts.values()]};
+      quotaReport.summary=discoveryReadSummary(quotaReport.attempts);
+      console.log('R4.28 Discovery reads '+JSON.stringify(quotaReport.summary));
       writeFileSync(resolve(out,'discovery-quota-evidence.json'),JSON.stringify(quotaReport,null,2));
       if(rateLimited)console.log('Discovery quota accounting '+JSON.stringify(quotaReport));
       await Promise.all(tabs.map(page=>page.context().close()));

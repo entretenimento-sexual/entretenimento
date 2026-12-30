@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
+import { discoveryBatchLabeler, discoveryReadSummary, summarizePendingAttempts, settlePendingAttemptAccounting, recoverPendingAttempt, summarizeSharedFriendsWatch, resolveBrowserEngine, mountedDocumentReadsComplete, correlateBrowserNetworkErrors, resolveBrowserChannel, browserTransportFailureCategory, summarizeBrowserNetworkLifecycle, summarizeBrowserNavigationProximity, classifyWebKitPageErrors, describeWebKitErrorSignature, summarizeNativeXhrEvidence } from './chat-integrated-browser-metrics.mjs';
 
 test('counts starts even when navigation aborts before HTTP response',()=>{
   const rows=[{httpStatus:200},{httpStatus:200},{httpStatus:null,transportFailure:'net::ERR_ABORTED'}];
@@ -344,4 +344,27 @@ test('bilateral teardown restarts quiet period for late and already completed at
       await check(3100,true);
     },
   });
+});
+
+test('R4.28 separates overlapping reads, later revalidation and independent tabs', () => {
+  const label = discoveryBatchLabeler();
+  const batch = label(['private-b', 'private-a']);
+  assert.equal(label([' private-a ', 'private-b', 'private-a']), batch);
+  assert.notEqual(label(['private-c', 'private-b']), batch);
+  assert.equal(label([]), null);
+  const row = { operation: 'getPublicProfilesPage', context: 'a', document: 1,
+    modality: 'uid-hydration', batch, estimatedCost: 1, startedMs: 0, settledMs: 50 };
+  const result = discoveryReadSummary([
+    { ...row, startedMs: 60000, settledMs: 60100 },
+    row, { ...row, startedMs: 10, settledMs: 20 },
+    { ...row, context: 'b' }, { ...row, document: 2 },
+    { ...row, modality: 'list', estimatedCost: 2 },
+    { ...row, operation: 'media' },
+  ]);
+  assert.equal(result.reads, 6);
+  assert.equal(result.peakEstimatedCost60s, 6);
+  assert.equal(result.sharedBatches, 1);
+  assert.deepEqual(result.contexts.a, { reads: 5, hydration: 4, repeated: 2, overlapping: 1 });
+  assert.equal(result.contexts.b.repeated, 0);
+  assert.ok(!JSON.stringify(result).includes('private-'));
 });

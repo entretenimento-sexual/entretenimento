@@ -6323,3 +6323,28 @@ normal. Os testes usam Store real com repositório simulado e fachada
 com dependências simuladas. Nenhuma alteração nos pesos ou permissões.
 Para reverter, restaurar ações, estado, redutor, efeito, fachada, testes
 e estes documentos em 60cb968a.
+
+<a id="r428"></a>
+### R4.28 — Auditoria de leituras da descoberta
+
+Nos [oito artefatos de 81ccaf95](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52781670091),
+o cenário de bloqueio em três contextos teve 18 chamadas em cinco ambientes
+e 19 em três. Foram sete listagens, uma busca e dez ou onze hidratações.
+No [CSS Candidate de 60cb968a](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52771755969/job/163338034445)
+houve 22 tentativas, 14 hidratações e duas respostas 429. A primeira
+rejeição ocorreu na tentativa 21. Nenhuma usou o cursor de continuação.
+O limite de rajada é 20 por 60 s. O custo estimado não substitui o servidor.
+
+O [ensaio](../../../scripts/tests/chat-integrated-browser.e2e.mjs)
+atribui números sequenciais locais aos conjuntos de UIDs de hidratação.
+Somente rótulos temporários e contagens entram no diagnóstico adicional.
+O [resumo](../../../scripts/tests/chat-integrated-browser-metrics.mjs)
+mede a janela móvel, os lotes presentes em mais de um contexto e repetições
+no mesmo documento, incluindo as iniciadas antes do término observado da
+anterior. O mesmo lote pode exigir autorização nova após bloqueio ou rota.
+A igualdade do conjunto não identifica o componente chamador.
+
+A fronteira PublicProfileReadBoundaryService compartilha leituras em curso
+na sessão e isola revalidações explícitas. Manter os limites, a separação
+de sessões e a ausência de cache de autorização concluída. Sem alteração
+de tráfego produtivo. Reverter os três scripts e documentos em 81ccaf95.

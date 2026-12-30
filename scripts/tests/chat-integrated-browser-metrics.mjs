@@ -285,3 +285,56 @@ export function installNativeXhrObservation(){
     catch(error){report(row,'throw');cleanup();throw error;}
   };
 }
+
+// R4.28. Synthetic scenario only. Equality is local to this run. Never
+// export the lookup table, profile IDs, payloads or persistent fingerprints.
+export function discoveryBatchLabeler() {
+  const labels = new Map();
+  return uids => {
+    if (!Array.isArray(uids) || !uids.length || uids.some(id => typeof id !== 'string' || !id.trim())) return null;
+    const key = JSON.stringify([...new Set(uids.map(id => id.trim()))].sort());
+    if (!labels.has(key)) labels.set(key, labels.size + 1);
+    return labels.get(key);
+  };
+}
+
+export function discoveryReadSummary(attempts) {
+  const reads = attempts.filter(a => a.operation === 'getPublicProfilesPage')
+    .sort((a,b) => a.startedMs - b.startedMs);
+  const contexts = new Map();
+  const owners = new Map();
+  let peakCost = 0, cost = 0, left = 0;
+  for (const [i, read] of reads.entries()) {
+    cost += read.estimatedCost ?? 0;
+    while (left < i && read.startedMs - reads[left].startedMs >= 60000) {
+      cost -= reads[left++].estimatedCost ?? 0;
+    }
+    peakCost = Math.max(peakCost, cost);
+    if (!contexts.has(read.context)) contexts.set(read.context, {
+      reads: 0, hydration: 0, repeated: 0, overlapping: 0, batches: new Map(),
+    });
+    const stats = contexts.get(read.context);
+    stats.reads++;
+    if (read.modality !== 'uid-hydration') continue;
+    stats.hydration++;
+    if (read.batch == null) continue;
+    if (!owners.has(read.batch)) owners.set(read.batch, new Set());
+    owners.get(read.batch).add(read.context);
+    const key = JSON.stringify([read.document, read.batch]);
+    const end = stats.batches.get(key);
+    if (end !== undefined) {
+      stats.repeated++;
+      if (end > read.startedMs) stats.overlapping++;
+    }
+    stats.batches.set(key, Math.max(end ?? 0, read.settledMs ?? Infinity));
+  }
+  return {
+    reads: reads.length, peakEstimatedCost60s: peakCost,
+    unknownCosts: reads.filter(read => read.estimatedCost == null).length,
+    sharedBatches: [...owners.values()].filter(set => set.size > 1).length,
+    contexts: Object.fromEntries([...contexts].map(([context, stats]) => [context, {
+      reads: stats.reads, hydration: stats.hydration,
+      repeated: stats.repeated, overlapping: stats.overlapping,
+    }])),
+  };
+}
