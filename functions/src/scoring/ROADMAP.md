@@ -388,10 +388,16 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 O teste de exposição da R4.21 passou. A certificação geral de f4b55216
 ficou incompleta pelo cancelamento do Chat Integrated Browser.
 
-- [ ] [R4.22 — revogação e retomada no Chrome](README.md#r422).
+- [x] [R4.22 — revogação e retomada no Chrome](README.md#r422).
 
-Próxima prioridade técnica — conferir a certificação completa e auditar
-as diferenças entre o cenário de teste e o fluxo da aplicação.
+O ensaio de exposição passou em 56f57480. Chat Integrated Browser foi
+cancelado novamente. A certificação geral segue aberta.
+
+- [x] [R4.23 — auditoria do fluxo Angular e do ensaio integrado](README.md#r423).
+
+Próxima prioridade técnica — comparar a ordenação atual e a candidata
+na mesma lista Angular em testes, sem acumular efeitos nem ativar a prévia.
+Conferir separadamente a certificação do chat antes de liberar mudanças.
 
 ## Fases e critérios de saída
 

@@ -6180,3 +6180,45 @@ do relógio do navegador admite 1 ms de tolerância. O temporizador do
 observador permanece em 1.000 ms. A revogação é aplicada pelo serviço
 simulado, sem atualizar a interface em tempo real. Nenhuma ativação.
 Restaurar o teste e os dois documentos em f4b55216 para reverter.
+
+<a id="r423"></a>
+### R4.23 — Auditoria de integração em 56f57480
+
+**Decisão.** Manter a influência atual e a prévia desligada do fluxo normal.
+A aprovação do [ensaio](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52750234570)
+cobre cartões sintéticos no Chrome. O [chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52750234502)
+teve oito jobs cancelados. A causa permanece indeterminada. Quality Gate e
+Pending Read passaram. Esta auditoria documental não autoriza deploy.
+
+#### Onde a ordem muda
+
+A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts) entrega recentVisitTimestamps fora da exploração
+com UID coerente e filtros de contexto. O [enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts)
+aplica o sinal no modo all com visibilidade e identidade conferidas.
+Preserva os espaços de amizades e interesses pendentes. Nos demais espaços,
+a [função de sessão](../../../src/app/core/services/discovery/discovery-session-visit-history.service.ts) calcula o teto de três vezes a fração
+restante de 24 h. A ordenação usa índice menos bônus, depois bônus e índice.
+Isso difere da [simulação](../../../scripts/quality/discovery-visit-ranking.simulation.mjs), que combina 98% de score e 2% de
+recência no modo two e limita o deslocamento. A passagem de 11º para 9º
+é um resultado daquela massa de teste. Usar a lista já beneficiada como
+entrada da candidata aplicaria a visita duas vezes.
+
+#### Limites da evidência
+
+| Fronteira | Constatação e condição para avançar |
+| --- | --- |
+| Ordem | O [teste integrado](../../../scripts/quality/discovery-visit-ledger.emulator.mjs) calcula duas páginas no Node e desenha elementos div. Comparar as ordens a partir da mesma lista elegível anterior ao bônus. Somente avanço efetivo de posição em uma ordem congelada admite confirmação. |
+| Observação | A [diretiva Angular](../../../src/app/dashboard/discovery/public-profiles-list/discovery-card-exposure.directive.ts) combina escopo e UID e cancela via switchMap. O [token normal](../../../src/app/dashboard/discovery/public-profiles-list/discovery-exposure-scope.ts) não fornece escopo padrão. O [provedor visual](../../../src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts) injeta alvos sintéticos. Testar app-user-card com o UID reciclado e a troca de rota antes de conectar o provedor. |
+| Identidade e privacidade | A [elegibilidade](../../../src/app/dashboard/discovery/application/discovery-visit-eligibility.ts) exige autorização da sessão, histórico pronto, bloqueios e página correspondentes. A [página do servidor](../discovery/get-public-profiles-page.handler.ts) filtra bloqueios. Revalidar na confirmação. A identidade fixa do teste e o acesso à aplicação são insuficientes para autorizar a nova influência. |
+| Limpeza | serverGeneration é privada no serviço de sessão. A [prévia de limpeza](../discovery/private-visit-history-preview.handler.ts) exige Functions Emulator. Distinguir revisão, sessão e geração de limpeza. Invalidar retornos em trânsito quando o contexto mudar. |
+| Persistência | A ponte Node lê o retorno do Chrome e confirma um par com privilégio no emulador. O identificador vincula a autorização à sessão e ao destino. O cliente ainda declara a visibilidade. Medir emissão, repetição, contenção e falha com vários destinos antes de estimar custo. |
+
+#### Critério para R4.24
+
+Em testes isolados do enriquecimento, congelar tempo e entradas e comparar
+três saídas independentes — sem visita, atual e candidata. Conferir a mesma
+população sem duplicações, posições protegidas, empates, limite de página,
+visita futura e expiração em 24 h. Sem autorização ou após revogação,
+a candidata deve coincidir com a referência sem visitas. Preservar o
+comportamento normal e evitar consultas por cartão. Reverter esta auditoria
+restaurando apenas os dois documentos em 56f57480.
