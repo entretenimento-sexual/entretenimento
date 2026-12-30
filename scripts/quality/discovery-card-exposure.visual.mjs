@@ -102,7 +102,10 @@ async function exercise(page) {
       // Angular reuses the host and the subscription would otherwise survive.
       await interrupt('route', () => {
         const address = new URL(location.href);
-        address.searchParams.set('exposureTest', 'route');
+        // A reload between widths preserves the last query. Always navigate
+        // to a different URL or Angular can skip navigation altogether.
+        const prior = address.searchParams.get('exposureTest');
+        address.searchParams.set('exposureTest', prior === 'first' ? 'second' : 'first');
         history.pushState({}, '', address);
         history.pushState({}, '', location.href + '&step=2');
         history.back();
