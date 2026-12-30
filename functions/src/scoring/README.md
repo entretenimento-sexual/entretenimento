@@ -6104,3 +6104,7 @@ excluindo preparação, mudanças externas e verificações. Não estimam cobran
 latência nem bloqueios do SDK Admin. A evidência ainda é sintética e confiada
 pelo teste. Nenhum sinal ativado. Para reverter, remover o teste e restaurar
 workflow e documentos em 3b4c5d5c.
+
+Em 18316f99 a leitura anônima passou indevidamente no emulador sem o
+arquivo gerado. Executar npm run rules:build e npm run rules:check antes
+de iniciar o emulador e abortar se firestore.rules estiver ausente ou vazio.
