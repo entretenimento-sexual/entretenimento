@@ -21,7 +21,7 @@ async function exercise(page) {
       throw new Error(reason + ' ' + JSON.stringify(stats));
     };
     const stats = { width: innerWidth, mounts: 0, stops: 0, ratio: -1, confirmations: 0 };
-    let context, observer, wrongHost = false;
+    let context, observer, confirm, wrongHost = false;
     const clock = {
       now: () => performance.now(),
       after(ms, callback) {
@@ -29,9 +29,10 @@ async function exercise(page) {
         return () => clearTimeout(handle);
       },
     };
-    const model = createWindow(clock, () => context, () => stats.confirmations++);
+    const model = createWindow(clock, () => context, () => { if (confirm()) stats.confirmations++; });
     function mount(event) {
       stats.mounts++;
+      confirm = event.detail;
       if (event.target !== card) { wrongHost = true; return; }
       context = { viewer: 'fixture', session: 1, order: stats.mounts, generation: 1,
         visible: !document.hidden, authorized: true, surface: 'recommended', eligible: new Set([1]) };
@@ -74,6 +75,7 @@ async function exercise(page) {
       if (stats.stops !== 1 || stats.confirmations) throw new Error('Revocation failed');
       enable(true);
       await until(() => stats.confirmations === 1, 'Dwell did not qualify');
+      if (confirm()) throw new Error('Duplicate confirmation accepted');
       enable(false);
       if (wrongHost || stats.mounts !== 2 || stats.stops !== 2 || stats.confirmations !== 1)
         throw new Error('Unexpected Angular subscription lifecycle ' + JSON.stringify(stats));
@@ -84,9 +86,11 @@ async function exercise(page) {
         enable(true);
         await until(() => stats.mounts === before + 1 && stats.ratio >= 0.6, 'Missing mount ' + name);
         await delay(120);
+        const late = confirm;
         invalidate();
         await until(() => stats.stops === stats.mounts, 'Missing teardown ' + name);
         if (stats.mounts !== before + 1 || wrongHost) throw new Error('Unexpected remount ' + name);
+        if (late()) throw new Error('Stale confirmation accepted ' + name);
         cases.push(name);
       }
       for (const [name, patch] of [
@@ -129,7 +133,7 @@ async function exercise(page) {
       spacer.remove();
     }
   });
-  return { marker: 'SCORING-R4.10', isolation: 'SCORING-R4.11', ...metrics };
+  return { marker: 'SCORING-R4.10', isolation: 'SCORING-R4.11', authority: 'SCORING-R4.14', ...metrics };
 }
 
 process.stdout.write(exercise.toString().replace('async function exercise(page) {', 'async (page) => {')

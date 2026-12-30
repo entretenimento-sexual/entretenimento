@@ -2,10 +2,10 @@
 import { DOCUMENT } from '@angular/common';
 import { ErrorHandler, InjectionToken, inject } from '@angular/core';
 import { NavigationStart, Router } from '@angular/router';
-import { Observable, filter, fromEvent, map, merge, of, shareReplay } from 'rxjs';
+import { Observable, filter, fromEvent, map, merge, of, shareReplay, tap } from 'rxjs';
 import type { DiscoveryExposureScope } from '../public-profiles-list/discovery-card-exposure.directive';
 
-import { eligibleVisitPromotions$, type VisitEligibility } from '../application/discovery-visit-eligibility';
+import { eligibleVisitPromotions$, visitConfirmation, type VisitEligibility } from '../application/discovery-visit-eligibility';
 
 interface VisualContext {
   viewer: string | null;
@@ -48,15 +48,19 @@ export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryE
       const context$ = fromEvent<CustomEvent<VisualContext | null>>(doc, 'discovery-test-scope')
         .pipe(map(event => event.detail));
       const errors = inject(ErrorHandler);
+      let current: VisitEligibility | null = null;
       return eligibleVisitPromotions$(
-        merge(context$, navigation$).pipe(map(snapshot)),
+        merge(context$, navigation$).pipe(map(snapshot), tap(state => { current = state; })),
         request => of({ request, authorized: new Set([target]), advanced: new Set([target]) }),
         error => errors.handleError(error)
       ).pipe(
         map(promoted => promoted ? {
           promoted,
-          observe$: (_uid: string, host: HTMLElement) => new Observable<void>(() => {
-            host.dispatchEvent(new CustomEvent('discovery-test-mount', { bubbles: true }));
+          observe$: (uid: string, host: HTMLElement) => new Observable<void>(subscriber => {
+            const confirm = visitConfirmation(uid, promoted, () => current, () =>
+              !subscriber.closed && host.isConnected && doc.visibilityState === 'visible'
+            );
+            host.dispatchEvent(new CustomEvent('discovery-test-mount', { bubbles: true, detail: confirm }));
             return () => doc.dispatchEvent(new CustomEvent('discovery-test-stop'));
           }),
         } : null),

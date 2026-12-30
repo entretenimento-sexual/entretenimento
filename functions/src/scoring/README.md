@@ -5958,3 +5958,28 @@ Firestore, não cria consentimento e não comprova a atualização de bloqueios
 recebidos em tempo real. A decisão não calcula os 2% nem altera a regra
 produtiva anterior. Para reverter, remover os dois arquivos de elegibilidade
 e restaurar provedor visual, README e ROADMAP em 2da03956.
+
+<a id="r414"></a>
+
+### R4.14 — Revalidação no instante da confirmação
+
+Os quatro workflows de 25267e42 passaram, incluindo o [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52653195040)
+e os três ambientes de [validação visual](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52653194982).
+
+A decisão de admissão é comum à abertura e à confirmação. O provedor
+sintético conserva a última referência imutável recebida antes de notificar
+os observadores. A confirmação vinculada à montagem exige a mesma referência,
+assinatura ativa, host conectado, documento visível e destino promovido,
+visitado e sem bloqueio próprio. Uma tentativa consome a função mesmo se
+rejeitada. Isso não consome o intervalo de 24 horas. Uma nova medição deve
+receber sua própria função. A página autorizada continua sendo a fonte do
+conjunto promovido. Mudanças exigem substituir o contexto ou cancelar a
+assinatura. Não há nova leitura de rede.
+
+Nove testes locais passaram em Vitest, com verificação TypeScript isolada
+do provedor. O ensaio visual exige uma confirmação positiva, rejeita
+duplicidade e invoca explicitamente a função antiga após cada uma das oito
+interrupções da R4.11. Conferir SCORING-R4.14 a 390 e 1440 px nos três
+ambientes. A montagem é real, a autorização é simulada. Não há garantia
+sobre mudanças remotas ainda não comunicadas ao cliente, nem persistência
+ou ativação em produção. Restaurar os seis arquivos em 25267e42 para reverter.

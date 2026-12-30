@@ -367,11 +367,13 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.12 — auditoria dos sinais operacionais](README.md#r412).
 
-- [ ] [R4.13 — decisão reativa de elegibilidade](README.md#r413).
+- [x] [R4.13 — decisão reativa de elegibilidade](README.md#r413).
 
-Próxima prioridade técnica — conferir a suíte Angular e os seis relatórios
-visuais. Testar a autoridade do contexto no instante da confirmação antes
-de avaliar integração com dados reais. Manter o provedor normal desativado.
+- [ ] [R4.14 — revalidação no instante da confirmação](README.md#r414).
+
+Próxima prioridade técnica — verificar os seis relatórios e avaliar a
+continuidade do intervalo após remontagem do cartão na mesma ordenação.
+Manter a personalização experimental fora do provedor produtivo.
 
 ## Fases e critérios de saída
 

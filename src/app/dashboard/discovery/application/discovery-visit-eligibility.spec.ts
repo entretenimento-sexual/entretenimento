@@ -1,7 +1,7 @@
 import { BehaviorSubject, EMPTY, Observable, Subject, of, switchMap } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  eligibleVisitPromotions$, type VisitEligibility, type VisitPage, type VisitRequest,
+  eligibleVisitPromotions$, visitConfirmation, type VisitEligibility, type VisitPage, type VisitRequest,
 } from './discovery-visit-eligibility';
 
 const session = { uid: 'viewer' };
@@ -137,5 +137,43 @@ describe('R4.13 — elegibilidade de visitas', () => {
     pages.next(page(request));
     expect(watch).toHaveBeenCalledTimes(2);
     sub.unsubscribe();
+  });
+});
+
+describe('R4.14 — autoridade no instante da confirmação', () => {
+  const targets = new Set(['a']);
+  it('aceita uma única confirmação no contexto vigente', () => {
+    const confirm = visitConfirmation('a', targets, () => ready, () => true);
+    expect(confirm()).toBe(true);
+    expect(confirm()).toBe(false);
+  });
+
+  it('rejeita troca ou invalidação antes do cancelamento da assinatura', () => {
+    for (const next of [null, { ...ready }, { ...ready, session: other },
+      { ...ready, grant: null }, { ...ready, visible: false },
+      { ...ready, history: { ...ready.history, generation: 2 } },
+      { ...ready, blocks: { ...ready.blocks, uids: new Set(['a']) } }]) {
+      let state: VisitEligibility | null = ready;
+      const confirm = visitConfirmation('a', targets, () => state, () => true);
+      state = next;
+      expect(confirm()).toBe(false);
+      state = ready;
+      expect(confirm()).toBe(false);
+    }
+  });
+
+  it('exige promoção, visita, autorização, ausência de bloqueio e host ativo', () => {
+    for (const uid of ['viewer', 'b', 'd', '']) {
+      expect(visitConfirmation(uid, new Set([uid]), () => ready, () => true)()).toBe(false);
+    }
+    expect(visitConfirmation('a', new Set(), () => ready, () => true)()).toBe(false);
+    const revoked = { ...ready, grant: null };
+    expect(visitConfirmation('a', targets, () => revoked, () => true)()).toBe(false);
+    let attached = true;
+    const confirm = visitConfirmation('a', targets, () => ready, () => attached);
+    attached = false;
+    expect(confirm()).toBe(false);
+    attached = true;
+    expect(confirm()).toBe(false);
   });
 });

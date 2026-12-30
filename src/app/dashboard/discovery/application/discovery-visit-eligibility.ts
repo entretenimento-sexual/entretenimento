@@ -41,6 +41,40 @@ export interface VisitPage {
   readonly advanced: ReadonlySet<string>;
 }
 
+function admitted(state: VisitEligibility | null) {
+  const session = state?.session;
+  const history = state?.history;
+  const blocks = state?.blocks;
+  if (!session?.uid || state?.storeUid !== session.uid || state.canRun !== true ||
+      state.recommended !== true || state.visible !== true ||
+      state.grant?.session !== session || state.grant.allowed !== true ||
+      history?.session !== session || history.ready !== true || !history.visits.size ||
+      !Number.isSafeInteger(history.generation) || history.generation < 0 ||
+      blocks?.session !== session || blocks.phase !== 'ready') return null;
+  return { session, history, blocks };
+}
+
+// Capture a single immutable admission. Re-read the authority at delivery,
+// even if cancellation of the pending observer has not propagated yet.
+export function visitConfirmation(
+  uid: string,
+  promoted: ReadonlySet<string>,
+  current: () => VisitEligibility | null,
+  active: () => boolean
+): () => boolean {
+  const origin = current();
+  let consumed = false;
+  return () => {
+    if (consumed) return false;
+    consumed = true;
+    const state = current();
+    if (!origin || state !== origin || !active() || !promoted.has(uid)) return false;
+    const valid = admitted(state);
+    return !!valid && !!uid && uid !== valid.session.uid &&
+      valid.history.visits.has(uid) && !valid.blocks.uids.has(uid);
+  };
+}
+
 export function eligibleVisitPromotions$(
   state$: Observable<VisitEligibility | null>,
   pageFor: (request: VisitRequest) => Observable<VisitPage | null>,
@@ -54,16 +88,9 @@ export function eligibleVisitPromotions$(
     distinctUntilChanged(),
     endWith(null),
     switchMap(state => {
-      const session = state?.session;
-      const history = state?.history;
-      const blocks = state?.blocks;
-      if (!session?.uid || state?.storeUid !== session.uid || state.canRun !== true ||
-          state.recommended !== true || state.visible !== true ||
-          state.grant?.session !== session || state.grant.allowed !== true ||
-          history?.session !== session || history.ready !== true || !history.visits.size ||
-          !Number.isSafeInteger(history.generation) || history.generation < 0 ||
-          blocks?.session !== session || blocks.phase !== 'ready') return of(null);
-
+      const valid = admitted(state);
+      if (!valid) return of(null);
+      const { session, history, blocks } = valid;
       const request: VisitRequest = { session, generation: history.generation };
       return defer(() => pageFor(request)).pipe(
         map(page => {
