@@ -477,8 +477,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
-  it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty'] as const)(
-    'R4.33–R4.35 verifica a ordenação em páginas acumuladas: %s', scenario => {
+  it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
+    'mixed', 'mixed-after-empty'] as const)(
+    'R4.33–R4.36 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
       const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
@@ -596,10 +597,19 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(slices.value.nextCursor).toEqual(resume);
           expect(visible()).toEqual(displayed);
 
-          if (scenario.startsWith('expire')) {
+          const mixed = scenario.startsWith('mixed');
+          if (mixed || scenario.startsWith('expire')) {
             const expiresAt = visitedAt + 86_400_000;
             const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
             try {
+              const renewedAt = expiresAt - 3_600_000;
+              if (mixed) {
+                clock.mockReturnValue(renewedAt);
+                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(other, renewedAt) });
+                expect(slices.value.retryMore).toBe(true);
+                expect(loadPage$).toHaveBeenCalledTimes(failed + 1);
+                clock.mockReturnValue(expiresAt);
+              }
               frames.length = 0;
               samples.length = 0;
               facade.retry();
@@ -609,6 +619,29 @@ describe('DiscoveryPublicProfilesFacade', () => {
               answer(failed + 1, [card(target), card(other)], null);
               expect(slices.value.error).toBeNull();
               expect(slices.value.retryMore).toBe(false);
+              if (mixed) {
+                const screen = [...visible()];
+                const candidate = samples.at(-1)!.order;
+                const proposed = candidate.map(index => baseline[index]);
+                for (const ranking of [screen, proposed]) {
+                  expect([...ranking].sort()).toEqual([...baseline].sort());
+                  expect(ranking.slice(0, 24).filter(uid => !baseline.slice(0, 24).includes(uid)))
+                    .toEqual([other]);
+                  for (const uid of ['p00', 'p01']) expect(ranking.indexOf(uid)).toBe(baseline.indexOf(uid));
+                }
+                // Compare identities: the active card can displace the expired one.
+                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([[other, renewedAt]]) });
+                expect(visible()).toEqual(screen);
+                expect(samples.at(-1)?.order).toEqual(candidate);
+                clock.mockReturnValue(renewedAt + 86_400_000);
+                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(other, renewedAt) });
+                expect(visible()).toEqual(baseline);
+                expect(samples.at(-1)?.order).toEqual(baseline.map((_, index) => index));
+                facade.loadMore();
+                expect(loadPage$).toHaveBeenCalledTimes(failed + 2);
+                expect(handleError).toHaveBeenCalledTimes(1);
+                return;
+              }
               const natural = baseline.map((_, index) => index);
               expect(visible()).toEqual(baseline);
               expect(samples.at(-1)?.order).toEqual(natural);

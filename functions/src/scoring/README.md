@@ -6516,3 +6516,18 @@ A validade é verificada na reavaliação da lista. O ensaio não pressupõe
 um temporizador em tela ociosa. Apenas dados sintéticos, sem alteração
 de pesos ou de código em produção. Para reverter, restaurar o teste e os
 dois documentos na versão b7be7b60.
+
+<a id="r436"></a>
+### R4.36 — Visitas com vencimentos diferentes
+
+Na suíte da R4.35, renovar apenas a visita ao 26º perfil após 23 horas
+de falha simulada. Retomar a paginação no instante em que a visita ao
+25º completa 24 horas. Exercitar a falha direta e a falha após lote vazio.
+
+Nas duas ordens, exigir que apenas o 26º perfil entre na primeira página.
+Conferir as 30 identidades e os lugares protegidos. Comparar com o cenário
+que contém somente a visita vigente, pois a entrada de outro cartão pode
+deslocar o perfil expirado. Ao vencer a última visita, reemitir o histórico
+e exigir a ordem inicial sem novas consultas. A simulação de 2% permanece
+restrita aos testes. Para reverter, restaurar o teste e os dois documentos
+em e2a3b5a4.
