@@ -7,6 +7,7 @@ import {
   distinctUntilChanged,
   filter,
   map,
+  pairwise,
   shareReplay,
   startWith,
   switchMap,
@@ -141,7 +142,9 @@ export class UserPresenceQueryService {
     opts?: { recalcEveryMs?: number }
   ): Observable<IUserDados[]> {
     return combineLatest([this.ready$, this.uid$]).pipe(
-      switchMap(([ready, uid]) => {
+      startWith([false, null] as const),
+      pairwise(),
+      switchMap(([[wasReady, previousUid], [ready, uid]]) => {
         if (!ready || !uid) return of([]);
 
         const live$ = this.read.getDocumentsLive<IUserDados>(
@@ -159,10 +162,15 @@ export class UserPresenceQueryService {
         );
 
         const tickMs = opts?.recalcEveryMs ?? 0;
-        if (!tickMs) return live$;
-
-        return combineLatest([live$, interval(tickMs).pipe(startWith(0))])
-          .pipe(map(([list]) => list ?? []));
+        const updates$ = tickMs
+          ? combineLatest([live$, interval(tickMs).pipe(startWith(0))])
+            .pipe(map(([list]) => list ?? []))
+          : live$;
+        // On a direct account change, clear the shared replay before the
+        // next listener can emit. Logout already emits an empty list above.
+        return wasReady && previousUid && previousUid !== uid
+          ? updates$.pipe(startWith([] as IUserDados[]))
+          : updates$;
       })
     );
   }

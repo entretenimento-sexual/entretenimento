@@ -6411,3 +6411,24 @@ presença própria, revalidação de página e as rotas online e online-users.
 Testar montagens simultâneas, desmontagem, troca de rota e retorno.
 Para reverter, remover o serviço de demanda e restaurar controle de acesso,
 componente, testes e documentos em e65bd452.
+
+<a id="r431"></a>
+### R4.31 — Transição direta entre contas
+
+Na R4.30, os [oito ambientes do chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52803826005)
+registraram 13 consultas cada. A troca direta de UID ainda podia reter a
+última lista de presença compartilhada até a próxima emissão da nova
+escuta. O cancelamento da fonte por switchMap sozinho não limpa o replay.
+
+Na [consulta de presença](../../../src/app/core/services/data-handling/queries/user-presence.query.service.ts), emitir uma lista
+vazia antes da resposta ao trocar diretamente de conta. Preservar a primeira
+assinatura, recálculo local e encerramento da sessão. A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+suspende os cartões se o perfil corrente e a identidade da consulta divergem.
+Presença só restringe os resultados já elegíveis.
+
+O [teste Angular](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts) combina a consulta real
+e a fachada com duas identidades simuladas, fontes controladas e cartões
+de teste. Conferir emissões intermediárias, resposta tardia, bloqueio,
+perfil ausente, filtro, saída e quantidade de assinaturas. O cenário não
+autentica duas contas reais no Firebase. O novo peso continua desligado.
+Reverter consulta, fachada, teste e documentos em ec41d1f9.

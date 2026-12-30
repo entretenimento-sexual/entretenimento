@@ -617,6 +617,8 @@ export class DiscoveryPublicProfilesFacade {
       contextualVisited,
     ]) => {
       if (!request) return EMPTY_STATE;
+      // Auth and the user store can switch accounts in different emissions.
+      if (currentUser?.uid !== request.viewerUid) return { ...EMPTY_STATE, loading: true };
       if (key !== this.requestKey(request) || key !== this.requestKey(ownBlocks.request)) {
         return { ...EMPTY_STATE, loading: true };
       }

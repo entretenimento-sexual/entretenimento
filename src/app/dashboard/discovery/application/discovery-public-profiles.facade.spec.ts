@@ -476,6 +476,70 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
+  it('R4.31 isola presença, filtros e bloqueios na troca direta de conta', async () => {
+    const auth = new BehaviorSubject<string | null>('viewer');
+    const first = new Subject<any[]>();
+    const second = new Subject<any[]>();
+    const blocks = new Subject<readonly string[]>();
+    const read = vi.fn(() => auth.value === 'viewer' ? first.asObservable() : second.asObservable());
+    TestBed.overrideProvider(AccessControlService, {
+      useValue: { authUid$: auth.asObservable(), canRunApp$: of(true) },
+    });
+    TestBed.overrideProvider(UserPresenceQueryService, {
+      useFactory: () => new UserPresenceQueryService(
+        { getDocumentsLive: read } as any, {} as any,
+        { uid$: auth.asObservable(), whenReady: () => Promise.resolve() } as any
+      ),
+    });
+    friendshipMock.watchBlockedUids.mockReturnValueOnce(ownBlockedUids$.asObservable())
+      .mockReturnValue(blocks.asObservable());
+    const cards = ['shared', 'other'].map(uid => ({ uid, nickname: uid, isOnline: true }));
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [] }) as any
+        : of({ ...emptyDiscoveryFeedSlice, items: cards }) as any);
+    cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
+      profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
+    }));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    facade.setOnlineOnly(true);
+    const frames: string[][] = [];
+    const sub = facade.profiles$.subscribe(profiles => frames.push(profiles.map(p => p.uid)));
+    const present = (uid: string) => ({ uid, isOnline: true, lastSeen: Date.now() });
+    try {
+      await Promise.resolve();
+      expect(read).toHaveBeenCalledTimes(1);
+      first.next([present('shared'), present('outside')]);
+      expect(frames.at(-1)).toEqual(['shared']);
+      frames.length = 0;
+      auth.next('second');
+      blocks.next(['other']);
+      first.next([present('shared')]);
+      expect(frames.at(-1)).toEqual([]);
+      currentUser$.next({ ...viewer, uid: 'second' });
+      expect(read).toHaveBeenCalledTimes(2);
+      expect(frames.every(frame => !frame.length)).toBe(true);
+      second.next([present('other'), present('outside')]);
+      expect(frames.at(-1)).toEqual([]);
+      second.next([present('shared'), present('other')]);
+      expect(frames.at(-1)).toEqual(['shared']);
+      storeMock.dispatch.mockClear();
+      second.next([]);
+      expect(frames.at(-1)).toEqual([]);
+      facade.setOnlineOnly(false);
+      expect(frames.at(-1)).toEqual(['shared']);
+      facade.setOnlineOnly(true);
+      expect(frames.at(-1)).toEqual([]);
+      expect(storeMock.dispatch).not.toHaveBeenCalled();
+      expect(read).toHaveBeenCalledTimes(2);
+      auth.next(null);
+      second.next([present('shared')]);
+      expect(frames.at(-1)).toEqual([]);
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
   it('filtra somente cards elegíveis por amizade, visitas válidas e interesses pendentes', () => {
     const cards = ['friend', 'visited', 'interest', 'ordinary', 'expired', 'blocked', 'future']
       .map(uid => ({ uid, nickname: uid, isOnline: uid === 'ordinary' }));
