@@ -6251,3 +6251,24 @@ sobre os espaços ordinários. Validar a fronteira física com espaços
 intercalados antes de integrar. A candidata continua experimental.
 Para reverter, remover a declaração .d.mts e restaurar teste e documentos
 em 616ef884.
+
+<a id="r425"></a>
+### R4.25 — Limites físicos com visitas simultâneas
+
+A R4.24 removia posições protegidas antes de contar deslocamentos.
+O ensaio agora mantém a ordem completa. No cálculo experimental, cada
+posição protegida conta no limite de duas casas e permanece fixa.
+Uma visita pode passar sobre ela se houver destino livre dentro do limite.
+A fronteira usada é a do cartão na lista, com uma entrada promovida por
+fronteira na mesma ordem. O bônus da aplicação permanece inalterado.
+
+O teste Angular usa a ordem do enriquecimento, com amizade e interesse,
+e reserva mais dois cartões sintéticos. Na janela de quatro posições de
+9º a 12º, o 10º fica fixo, o 11º sobe para 9º e o 12º chega a 11º.
+O [teste Node](../../../scripts/quality/discovery-visit-ranking.simulation.test.mjs) cobre duas fronteiras,
+64 configurações de posições fixas e 16 de visitas por fronteira
+(2.048 combinações), além das duas fronteiras na mesma lista.
+Verificar população, posições protegidas, limite de avanço e entradas.
+O tamanho de página de dez cartões é próprio da simulação. Uma lista
+completa em memória não demonstra o comportamento com cursores reais.
+Reverter os testes, simulador, declaração e documentos em 1cbe5b9a.

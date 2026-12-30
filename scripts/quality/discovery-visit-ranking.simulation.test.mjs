@@ -284,3 +284,29 @@ test('R4.7: concurrent simulated views do not extend the first confirmed interva
   s.tick(300);
   assert.deepEqual([...s.ledger.records], [[10, now + 1000]]);
 });
+
+test('R4.25: fixed slots count toward displacement at both page boundaries', () => {
+  const rows = pool(0).slice(0, 24);
+  for (const edge of [pageSize, 2 * pageSize]) {
+    for (let mask = 0; mask < 64; mask++) {
+      const input = rows.map((row, i) => ({ ...row,
+        fixed: i >= edge - 3 && i < edge + 3 && !!(mask & (1 << (i - edge + 3))) }));
+      for (let visits = 0; visits < 16; visits++) {
+        const entries = input.slice(edge - 1, edge + 3)
+          .filter((_, k) => visits & (1 << k)).map(row => [row.id, now]);
+        const order = ids(rank(input, 'two', history(entries)));
+        assert.deepEqual([...order].sort((a, b) => a - b), ids(input));
+        for (const row of input) {
+          const next = order.indexOf(row.id);
+          if (row.fixed) assert.equal(next, row.id);
+          assert.ok(row.id - next <= 2);
+        }
+        assert.ok(order.slice(0, edge).filter(id => id >= edge).length <= 1);
+      }
+    }
+  }
+  const pinned = rows.map(row => ({ ...row, fixed: [9, 19].includes(row.id) }));
+  const result = ids(rank(pinned, 'two', history([10, 11, 20, 21].map(id => [id, now]))));
+  assert.deepEqual(result.slice(8, 12), [10, 9, 11, 8]);
+  assert.deepEqual(result.slice(18, 22), [20, 19, 21, 18]);
+});

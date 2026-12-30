@@ -397,10 +397,14 @@ cancelado novamente. A certificação geral segue aberta.
 
 A execução manual 52756991517 certificou o chat em 616ef884 (8/8).
 
-- [ ] [R4.24 — comparação Angular das três ordens](README.md#r424).
+- [x] [R4.24 — comparação Angular das três ordens](README.md#r424).
 
-Próxima prioridade técnica — conferir limites de página com posições
-protegidas intercaladas e múltiplas visitas concorrentes em testes.
+A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
+
+- [ ] [R4.25 — limites físicos e posições protegidas](README.md#r425).
+
+Próxima prioridade técnica — verificar a paginação real da fachada,
+inclusive a disponibilidade de candidatos além do lote carregado.
 
 ## Fases e critérios de saída
 

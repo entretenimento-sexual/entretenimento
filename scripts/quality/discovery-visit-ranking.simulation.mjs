@@ -13,16 +13,21 @@ export function visitSimulation(exposureWindow) {
     const crossed = new Set();
     for (let i = 1; i < items.length; i++) {
       const item = items[i];
-      if (!item.freshness) continue;
-      for (let j = i; j > 0 && i - j < 2; j--) {
-        const previous = items[j - 1];
+      if (!item.freshness || item.row.fixed) continue;
+      // R4.25: fixed cards occupy real positions, including at page edges.
+      let from = i;
+      for (let to = i - 1; to >= 0 && i - to <= 2; to--) {
+        const previous = items[to];
+        if (previous.row.fixed) continue;
         if (previous.freshness || item.key >= previous.key) break;
-        if (j % pageSize === 0) {
-          if (crossed.has(j)) break;
-          crossed.add(j);
+        const boundary = Math.floor(from / pageSize) * pageSize;
+        if (to < boundary) {
+          if (crossed.has(boundary)) break;
+          crossed.add(boundary);
         }
-        items[j] = previous;
-        items[j - 1] = item;
+        items[from] = previous;
+        items[to] = item;
+        from = to;
       }
     }
     return items.map(item => item.row);

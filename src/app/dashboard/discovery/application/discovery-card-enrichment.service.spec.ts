@@ -313,12 +313,12 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
         protectedIds = new Set<string>(), active = session) => {
         const scores = new Map(reference.scores.map(row => [row.uid, row.score.total]));
         const order = reference.profiles.map(card => card.uid);
-        const rows = order.filter(id => !protectedIds.has(id)).map(id => ({
+        const rows = order.map(id => ({
+          fixed: protectedIds.has(id),
           id, score: scores.get(id)!, eligible: true, blocked: false,
         }));
         const ranked = sim.rank(rows, 'two', { ...session, entries: [...visits] }, active);
-        let next = 0;
-        const result = order.map(id => protectedIds.has(id) ? id : ranked[next++].id);
+        const result = ranked.map(row => row.id);
         expect([...result].sort()).toEqual([...order].sort());
         return result;
       };
@@ -345,6 +345,19 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
       const original = fixed.profiles.map(card => card.uid);
       const mixed = new Map([...visits, [ids[0], sim.now] as const, [ids[1], sim.now] as const]);
       const proposed = compare(fixed, mixed, protectedIds);
+      // R4.25: use the final Angular order, including reserved cards.
+      const edge = sim.pageSize;
+      const pinned = new Set([original[edge - 1], original[edge - 3]]);
+      const simultaneous = new Map<string, number>();
+      for (const index of [edge - 3, edge - 1, edge, edge + 1]) {
+        simultaneous.set(original[index], sim.now);
+      }
+      const paged = compare(fixed, simultaneous, new Set([...protectedIds, ...pinned]));
+      for (const uid of pinned) expect(paged.indexOf(uid)).toBe(original.indexOf(uid));
+      expect(paged.indexOf(original[edge])).toBe(edge - 2);
+      expect(paged.indexOf(original[edge + 1])).toBe(edge);
+      expect(paged.slice(0, edge).filter(uid => !original.slice(0, edge).includes(uid)))
+        .toEqual([original[edge]]);
       const ordinary = service.buildCards({ ...context, recentVisitTimestamps: mixed });
       for (const id of protectedIds) {
         expect(original).toContain(id);

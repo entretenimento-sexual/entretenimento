@@ -9,6 +9,7 @@ interface VisitRow {
   score: number;
   eligible: boolean;
   blocked: boolean;
+  fixed?: boolean;
 }
 export function visitSimulation(observer?: unknown): {
   now: number;
