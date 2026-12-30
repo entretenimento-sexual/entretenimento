@@ -76,6 +76,16 @@ function createService(options?: { gatewayError?: unknown }) {
 }
 
 describe('PublicPhotoRankingQueryService', () => {
+  it('R4.29 preserva cursor sem hidratar uma página totalmente excluída', async () => {
+    const { service, publicPhotoAccess, nextCursor } = createService();
+    const result = await firstValueFrom(service.loadPage$({ mode: 'top', pageSize: 8 },
+      item => item.ownerUid !== 'owner-1' || item.id !== 'photo-1'));
+    expect(publicPhotoAccess.hydratePublicPhotoUrls$).not.toHaveBeenCalled();
+    expect(result.items).toEqual([]);
+    expect(result.hasMore).toBe(true);
+    expect(result.nextCursor).toEqual(nextCursor);
+  });
+
   it('carrega página top, limita pageSize e preserva cursor estável', async () => {
     const context = createService();
 

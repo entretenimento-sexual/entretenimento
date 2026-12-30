@@ -409,10 +409,12 @@ A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
 
 - [x] [R4.28 — consumo e repetição por contexto](README.md#r428).
 
-- [ ] [R4.29 — atribuição das leituras aos consumidores](README.md#r429).
+- [x] [R4.29 — atribuição das leituras aos consumidores](README.md#r429).
 
-Próxima prioridade técnica — separar trabalho redundante de revalidação
-obrigatória usando os iniciadores e as fases do cenário.
+- [ ] [R4.29.1 — filtrar a continuação antes de hidratar fotos](README.md#r4291).
+
+Próxima prioridade técnica — medir a economia e investigar os lotes
+de presença no retorno à descoberta, preservando revalidações.
 
 ## Fases e critérios de saída
 

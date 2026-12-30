@@ -6367,3 +6367,25 @@ Uma pilha incompleta não comprova ausência de consulta. Não persistir
 pilhas, URLs, argumentos ou identificadores pessoais. O protocolo de
 depuração pode alterar tempos. Comparar com os demais ambientes.
 Reverter scripts e documentos em 5f747e55.
+
+<a id="r4291"></a>
+### R4.29.1 — Continuação do visualizador
+
+No [ensaio de 97b5b070](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52792952228),
+a réplica Chromium 1 registrou uma hidratação na entrada do perfil, outra
+na publicação, uma na abertura e outra após duas buscas de mídia durante
+a abertura. A pilha assíncrona ficou incompleta. O encadeamento abaixo
+foi verificado no código e a economia deve ser confirmada por comparação.
+
+PublicProfileTimelineViewerService reautoriza a foto selecionada.
+PhotoViewerComponent antecipa a continuação. PublicPhotoContinuationService
+consulta os rankings e só então descartava itens da lista e do próprio
+usuário. PublicPhotoRankingQueryService já havia acionado PublicPhotoAccessService,
+que usa PublicPhotoOwnerEnrichmentService e getProfilesByUids$.
+
+Aplicar o mesmo predicado local antes da hidratação e na saída. A identidade
+combina proprietário e foto. Conservar hasMore e nextCursor do lote bruto
+para procurar a próxima página mesmo quando todos os itens são excluídos.
+Nenhuma autorização é reaproveitada. Sem mudança nas cotas, no acesso à
+foto selecionada ou nos pesos. Reverter serviços, testes e documentos em
+97b5b070 para desfazer o filtro antecipado.

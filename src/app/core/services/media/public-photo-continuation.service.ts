@@ -216,19 +216,20 @@ export class PublicPhotoContinuationService {
     cursor: IPublicPhotoRankingCursor | null,
     remainingPages: number
   ): Observable<IPublicPhotoItem[] | null> {
+    // Exclude known items before owner lookup and signed URL authorization.
+    const isFresh = (item: PhotoIdentityLike) => {
+      const key = this.photoKey(item);
+      return !!key && !excludedKeys.has(key) &&
+        (!excludeOwnerUid || item.ownerUid !== excludeOwnerUid);
+    };
     return this.ranking.loadPage$({
       mode,
       pageSize: RANKING_PAGE_SIZE,
       cursor,
       propagateErrors: true,
-    }).pipe(
+    }, isFresh).pipe(
       switchMap((page) => {
-        const fresh = page.items.filter((item) => {
-          const key = this.photoKey(item);
-          return !!key &&
-            !excludedKeys.has(key) &&
-            (!excludeOwnerUid || item.ownerUid !== excludeOwnerUid);
-        });
+        const fresh = page.items.filter(isFresh);
 
         if (
           fresh.length > 0 ||

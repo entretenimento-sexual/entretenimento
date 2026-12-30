@@ -29,7 +29,8 @@ export class PublicPhotoRankingQueryService {
   ) {}
 
   loadPage$(
-    request: IPublicPhotoRankingRequest
+    request: IPublicPhotoRankingRequest,
+    includeProjection?: (item: IPublicPhotoProjection) => boolean
   ): Observable<IPublicPhotoRankingPage> {
     const mode = this.normalizeMode(request.mode);
     const pageSize = this.normalizePageSize(request.pageSize);
@@ -40,10 +41,11 @@ export class PublicPhotoRankingQueryService {
         rawPage,
         projections: rawPage.documents.map((document) =>
           this.mapDocument(document)
-        ),
+        ).filter(item => !includeProjection || includeProjection(item)),
       })),
       switchMap(({ rawPage, projections }) =>
-        this.publicPhotoAccess.hydratePublicPhotoUrls$(projections).pipe(
+        // Keep the raw cursor even when every item was excluded locally.
+        (projections.length ? this.publicPhotoAccess.hydratePublicPhotoUrls$(projections) : of([])).pipe(
           map((items): IPublicPhotoRankingPage => ({
             mode,
             source: mode,

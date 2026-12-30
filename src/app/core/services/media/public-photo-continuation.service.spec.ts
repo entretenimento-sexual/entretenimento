@@ -81,8 +81,13 @@ function buildService(input: {
 describe('PublicPhotoContinuationService', () => {
   it('preserva continuação global removendo fotos já carregadas e do próprio usuário', async () => {
     const ranking = {
-      loadPage$: vi.fn(({ mode }: { mode: TPublicPhotoRankingMode }) =>
-        of(mode === 'top'
+      loadPage$: vi.fn(({ mode }: { mode: TPublicPhotoRankingMode },
+        include: (item: IPublicPhotoItem) => boolean) => {
+        expect(include(photo('existing', 'owner-1'))).toBe(false);
+        expect(include(photo('self', 'viewer-1'))).toBe(false);
+        expect(include(photo('existing', 'other-owner'))).toBe(true);
+        expect(include(photo('new', 'owner-1'))).toBe(true);
+        return of(mode === 'top'
           ? page('top', [
             photo('existing', 'owner-1'),
             photo('self', 'viewer-1'),
@@ -92,8 +97,8 @@ describe('PublicPhotoContinuationService', () => {
           : page('latest', [
             photo('latest-1', 'owner-4'),
             photo('top-1', 'owner-2'),
-          ]))
-      ),
+          ]));
+      }),
     };
     const service = buildService({ ranking });
 
