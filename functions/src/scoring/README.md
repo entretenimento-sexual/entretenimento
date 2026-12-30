@@ -6108,3 +6108,22 @@ workflow e documentos em 3b4c5d5c.
 Em 18316f99 a leitura anônima passou indevidamente no emulador sem o
 arquivo gerado. Executar npm run rules:build e npm run rules:check antes
 de iniciar o emulador e abortar se firestore.rules estiver ausente ou vazio.
+
+<a id="r419"></a>
+### R4.19 — Origem e validade da confirmação
+
+No job ledger, o serviço simulado emite um identificador aleatório para
+um avanço de posição sintético. O registro privado vincula visitante,
+sessão, destino, geração e emissão. O cliente devolve apenas identificador
+e indicação de exposição qualificada. A identidade e o relógio são injetados
+pelo teste. Exigir idade entre zero inclusive e cinco minutos exclusive,
+prazo experimental para limitar o uso tardio. Preservar as 24 h do intervalo
+e da validade da visita. Consumir a autorização na mesma transação que
+registra a confirmação. Uma substituição invalida a anterior.
+
+Testar emissão futura, limite exato, troca de sessão, substituição durante
+a transação, repetição, ausência de avanço e campos extras. Os contadores
+excluem a emissão simulada. Uma única autorização por par pode invalidar
+a de outra aba. A declaração de visibilidade ainda depende do observador.
+As posições são fixas e a autenticação é simulada. Sem ativação em produção.
+Reverter o teste e os dois documentos para 9387da0f.

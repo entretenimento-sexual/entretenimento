@@ -377,10 +377,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.17 — confirmação entre abas em memória](README.md#r417).
 
-- [ ] [R4.18 — transações no emulador](README.md#r418).
+- [x] [R4.18 — transações no emulador](README.md#r418).
 
-Próxima prioridade técnica — validar a origem e a expiração da evidência
-de promoção antes de qualquer integração com a aplicação.
+- [ ] [R4.19 — autorização de uso único](README.md#r419).
+
+Próxima prioridade técnica — ligar a emissão à ordem congelada e o
+retorno ao observador de exposição no cenário sintético com duas abas.
 
 ## Fases e critérios de saída
 
