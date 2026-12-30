@@ -1,0 +1,87 @@
+import {
+  Observable, catchError, defer, distinctUntilChanged, endWith, map, of,
+  shareReplay, startWith, switchMap,
+} from 'rxjs';
+
+// Experimental. Only the visual fixture supplies these immutable snapshots.
+// A session is the operational identity, not just the account UID.
+export interface VisitSession {
+  readonly uid: string;
+}
+
+export interface VisitEligibility {
+  readonly session: VisitSession | null;
+  readonly storeUid: string | null;
+  readonly canRun: boolean;
+  readonly recommended: boolean;
+  readonly visible: boolean;
+  readonly grant: { readonly session: VisitSession; readonly allowed: boolean } | null;
+  readonly history: {
+    readonly session: VisitSession;
+    readonly generation: number;
+    readonly visits: ReadonlySet<string>;
+    readonly ready: boolean;
+  } | null;
+  readonly blocks: {
+    readonly session: VisitSession;
+    readonly phase: 'loading' | 'ready' | 'error';
+    readonly uids: ReadonlySet<string>;
+  } | null;
+}
+
+export interface VisitRequest {
+  readonly session: VisitSession;
+  readonly generation: number;
+}
+
+export interface VisitPage {
+  // Echo the local request object captured before loading the page.
+  readonly request: VisitRequest;
+  readonly authorized: ReadonlySet<string>;
+  readonly advanced: ReadonlySet<string>;
+}
+
+export function eligibleVisitPromotions$(
+  state$: Observable<VisitEligibility | null>,
+  pageFor: (request: VisitRequest) => Observable<VisitPage | null>,
+  report: (error: unknown) => void
+): Observable<ReadonlySet<string> | null> {
+  const fail = (error: unknown) => {
+    report(error);
+    return of(null);
+  };
+  return state$.pipe(
+    distinctUntilChanged(),
+    endWith(null),
+    switchMap(state => {
+      const session = state?.session;
+      const history = state?.history;
+      const blocks = state?.blocks;
+      if (!session?.uid || state?.storeUid !== session.uid || state.canRun !== true ||
+          state.recommended !== true || state.visible !== true ||
+          state.grant?.session !== session || state.grant.allowed !== true ||
+          history?.session !== session || history.ready !== true || !history.visits.size ||
+          !Number.isSafeInteger(history.generation) || history.generation < 0 ||
+          blocks?.session !== session || blocks.phase !== 'ready') return of(null);
+
+      const request: VisitRequest = { session, generation: history.generation };
+      return defer(() => pageFor(request)).pipe(
+        map(page => {
+          if (page?.request !== request) return null;
+          const targets = new Set<string>();
+          for (const uid of page.advanced) {
+            if (uid && uid !== session.uid && history.visits.has(uid) &&
+                page.authorized.has(uid) && !blocks.uids.has(uid)) targets.add(uid);
+          }
+          return targets.size ? targets : null;
+        }),
+        startWith(null),
+        catchError(fail)
+      );
+    }),
+    startWith(null),
+    catchError(fail),
+    distinctUntilChanged(),
+    shareReplay({ bufferSize: 1, refCount: true })
+  );
+}

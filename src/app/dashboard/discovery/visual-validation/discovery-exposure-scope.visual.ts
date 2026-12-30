@@ -1,9 +1,11 @@
 // Angular file replacement for the three synthetic discovery harnesses only.
 import { DOCUMENT } from '@angular/common';
-import { InjectionToken, inject } from '@angular/core';
+import { ErrorHandler, InjectionToken, inject } from '@angular/core';
 import { NavigationStart, Router } from '@angular/router';
-import { Observable, filter, fromEvent, map, merge, share } from 'rxjs';
+import { Observable, filter, fromEvent, map, merge, of, shareReplay } from 'rxjs';
 import type { DiscoveryExposureScope } from '../public-profiles-list/discovery-card-exposure.directive';
+
+import { eligibleVisitPromotions$, type VisitEligibility } from '../application/discovery-visit-eligibility';
 
 interface VisualContext {
   viewer: string | null;
@@ -13,10 +15,24 @@ interface VisualContext {
   authorized: boolean;
 }
 
-// The synthetic promotion belongs exclusively to the original fixture session.
-function eligible(value: VisualContext | null): boolean {
-  return value?.viewer === 'fixture' && value.session === 1 && value.generation === 1 &&
-    value.blocked === false && value.authorized === true;
+const owner = { uid: 'fixture' };
+const target = 'visual-ana';
+
+function snapshot(value: VisualContext | null): VisitEligibility | null {
+  if (!value?.viewer) return null;
+  return {
+    session: value.viewer === owner.uid && value.session === 1 ? owner : { uid: value.viewer },
+    storeUid: value.viewer, canRun: true, recommended: true, visible: true,
+    grant: { session: owner, allowed: value.authorized },
+    history: {
+      session: owner, generation: value.generation, ready: true,
+      visits: new Set(value.generation === 1 ? [target] : []),
+    },
+    blocks: {
+      session: owner, phase: 'ready',
+      uids: new Set(value.blocked === false ? [] : [target]),
+    },
+  };
 }
 
 export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryExposureScope | null>>(
@@ -31,15 +47,20 @@ export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryE
       );
       const context$ = fromEvent<CustomEvent<VisualContext | null>>(doc, 'discovery-test-scope')
         .pipe(map(event => event.detail));
-      return merge(context$, navigation$).pipe(
-        map(value => eligible(value) ? {
-          promoted: new Set(['visual-ana']),
+      const errors = inject(ErrorHandler);
+      return eligibleVisitPromotions$(
+        merge(context$, navigation$).pipe(map(snapshot)),
+        request => of({ request, authorized: new Set([target]), advanced: new Set([target]) }),
+        error => errors.handleError(error)
+      ).pipe(
+        map(promoted => promoted ? {
+          promoted,
           observe$: (_uid: string, host: HTMLElement) => new Observable<void>(() => {
             host.dispatchEvent(new CustomEvent('discovery-test-mount', { bubbles: true }));
             return () => doc.dispatchEvent(new CustomEvent('discovery-test-stop'));
           }),
         } : null),
-        share()
+        shareReplay({ bufferSize: 1, refCount: true })
       );
     },
   }

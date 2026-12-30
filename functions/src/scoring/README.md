@@ -5919,3 +5919,42 @@ resultado esperado para o novo sinal é sempre inativo. A promoção anterior po
 
 A auditoria não alterou código, pesos, consultas ou persistência. Não executou
 nova suíte. Para reverter, restaurar README e ROADMAP em 16b94ba6.
+
+<a id="r413"></a>
+
+### R4.13 — Elegibilidade reativa experimental
+
+A [decisão](../../../src/app/dashboard/discovery/application/discovery-visit-eligibility.ts)
+é compartilhada por lista. O [provedor de validação visual](../../../src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts)
+substitui a condição exclusiva da R4.11 por esse fluxo. Apenas os cenários
+sintéticos fornecem dados. O token normal continua sem provedor.
+
+O adaptador deve entregar um novo contexto imutável para cada mudança
+operacional. A identidade da sessão é uma referência estável até a troca
+do usuário operacional, inclusive se o UID se repetir. A autorização
+específica, o histórico e os bloqueios precisam pertencer à mesma sessão.
+O fluxo exige UID coerente com o store, acesso, visibilidade, recomendação,
+histórico válido e não vazio e bloqueios prontos. A origem deve fornecer
+visitas já filtradas por validade e emitir nova revisão na expiração.
+
+Cada admissão cria uma requisição local distinta. O carregador deve devolver
+a mesma referência junto da página, sem enviá-la ao servidor. O conjunto
+resultante inclui apenas destinos visitados, autorizados pelo backend,
+efetivamente promovidos e ausentes dos bloqueios próprios. O visitante
+fica excluído. Nova requisição, contexto inválido, falha ou fim do contexto
+emitem null para interromper a observação. Respostas antigas não autorizam
+cartões. Erros seguem ao ErrorHandler no adaptador visual. O compartilhamento
+por shareReplay com refCount libera a origem ao sair o último assinante.
+
+Os seis [testes](../../../src/app/dashboard/discovery/application/discovery-visit-eligibility.spec.ts)
+passaram localmente em Vitest com RxJS 7.8.2. Cobrem troca de sessão,
+ausência ou revogação de autorização, limpeza, retorno à rota, bloqueios,
+falhas e cancelamento de observação ativa. Sessenta assinantes simultâneos
+usaram uma assinatura de página. A verificação TypeScript isolada usou
+Angular 21.2.24 e a interface da diretiva. Não substitui o build completo.
+
+Limites. A página visual é simulada em memória. O teste não mede leituras
+Firestore, não cria consentimento e não comprova a atualização de bloqueios
+recebidos em tempo real. A decisão não calcula os 2% nem altera a regra
+produtiva anterior. Para reverter, remover os dois arquivos de elegibilidade
+e restaurar provedor visual, README e ROADMAP em 2da03956.

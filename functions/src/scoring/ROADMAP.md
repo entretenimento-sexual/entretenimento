@@ -367,10 +367,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.12 — auditoria dos sinais operacionais](README.md#r412).
 
-Próxima prioridade técnica — R4.13, testar a decisão de elegibilidade da
-promoção com Observables e fontes simuladas. Exigir autorização específica,
-sessão vigente, histórico válido e página autorizada. Manter o provedor
-produtivo desativado.
+- [ ] [R4.13 — decisão reativa de elegibilidade](README.md#r413).
+
+Próxima prioridade técnica — conferir a suíte Angular e os seis relatórios
+visuais. Testar a autoridade do contexto no instante da confirmação antes
+de avaliar integração com dados reais. Manter o provedor normal desativado.
 
 ## Fases e critérios de saída
 
