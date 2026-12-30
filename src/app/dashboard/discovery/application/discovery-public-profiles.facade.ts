@@ -64,6 +64,7 @@ export interface DiscoveryPublicProfilesState {
   readonly loadingMore: boolean;
   readonly refreshing: boolean;
   readonly hasMore: boolean;
+  readonly retryMore?: boolean;
   readonly errorMessage: string | null;
   readonly emptyMessage: string;
   readonly filteredByPreferences: boolean;
@@ -754,7 +755,9 @@ export class DiscoveryPublicProfilesFacade {
             (sameContext && contextualFriends.pending && visibleProfiles.length === 0),
         loadingMore: selection !== 'visited' && slice.loadingMore,
         refreshing: selection !== 'visited' && slice.refreshing,
-        hasMore: selection !== 'visited' && !slice.reachedEnd,
+        hasMore: selection !== 'visited' && !slice.reachedEnd && slice.nextCursor != null,
+        retryMore: selection !== 'visited' && !!slice.error && !!slice.retryMore &&
+          !slice.reachedEnd && slice.nextCursor != null,
         errorMessage: selection === 'visited'
           ? sameVisitedContext && (contextualVisited.failed || visitSnapshot.phase === 'error')
             ? 'Não foi possível recuperar os perfis visitados. Tente novamente.' : null
@@ -835,7 +838,10 @@ export class DiscoveryPublicProfilesFacade {
   }
 
   retry(): void {
-    this.refresh();
+    this.state$.pipe(take(1)).subscribe(state => {
+      if (state.retryMore) this.loadMore();
+      else this.refresh();
+    });
   }
 
   /**

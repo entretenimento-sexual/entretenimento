@@ -403,10 +403,12 @@ A suíte Angular da R4.24 passou. O marcador se refere ao teste comparativo.
 
 - [x] [R4.25 — limites físicos e posições protegidas](README.md#r425).
 
-- [ ] [R4.26 — admissão da próxima página no NgRx](README.md#r426).
+- [x] [R4.26 — admissão da próxima página no NgRx](README.md#r426).
 
-Próxima prioridade técnica — validar continuação após página vazia com
-cursor e recuperação de falhas na mesma consulta sem perder itens.
+- [ ] [R4.27 — continuação limitada e retomada por cursor](README.md#r427).
+
+Próxima prioridade técnica — medir as consultas por contexto nas abas
+de descoberta e identificar a origem de hidratações repetidas.
 
 ## Fases e critérios de saída
 

@@ -5,9 +5,10 @@ import { Actions, createEffect, ofType } from '@ngrx/effects';
 import { Store } from '@ngrx/store';
 import { concatLatestFrom } from '@ngrx/operators';
 
-import { of } from 'rxjs';
+import { defer, of } from 'rxjs';
 import {
   catchError,
+  concatMap,
   exhaustMap,
   filter,
   map,
@@ -88,8 +89,29 @@ export class DiscoveryFeedEffects {
       ),
       withLatestFrom(this.access.authUid$),
       filter(([[{ request }], uid]) => request.viewerUid === uid),
-      exhaustMap(([[{ request }, slice]]) =>
-        this.repository.loadPage$(request, slice.nextCursor).pipe(
+      exhaustMap(([[{ request }, slice]]) => {
+        const initial = slice.nextCursor;
+        if (!initial) return of();
+        let cursor = initial;
+        // One explicit click can cross at most one empty server batch.
+        const read = () => defer(() => this.repository.loadPage$(request, cursor)).pipe(
+          map(page => {
+            const next = page.nextCursor;
+            if (!page.reachedEnd && next && [initial, cursor].some(previous =>
+              previous.uid === next.uid && previous.updatedAtMs === next.updatedAtMs)) {
+              throw new Error('A paginação não avançou.');
+            }
+            return page;
+          })
+        );
+        return read().pipe(
+          concatMap(page => {
+            if (page.source !== 'server' || page.items.length || page.reachedEnd || !page.nextCursor) {
+              return of(page);
+            }
+            cursor = page.nextCursor;
+            return read();
+          }),
           takeUntil(this.actions$.pipe(ofType(DiscoveryActions.clearDiscoveryFeeds))),
           takeUntil(this.actions$.pipe(
             ofType(DiscoveryActions.loadDiscoveryFirstPage, DiscoveryActions.refreshDiscoveryFeed),
@@ -107,20 +129,21 @@ export class DiscoveryFeedEffects {
             this.report(error, {
               operation: 'load-next',
               mode: request.mode,
-              cursorUid: slice.nextCursor?.uid ?? null,
+              cursorUid: cursor.uid,
             });
 
             return of(
               DiscoveryActions.loadDiscoveryPageFailure({
                 request,
                 error: this.toErrorMessage(error),
+                resumeCursor: cursor,
               })
             );
           }),
           // NgRx reduces the request before effects read the slice.
           startWith(DiscoveryActions.discoveryNextPageStarted({ request }))
-        )
-      )
+        );
+      })
     )
   );
 

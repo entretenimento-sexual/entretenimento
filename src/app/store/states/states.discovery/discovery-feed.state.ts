@@ -10,6 +10,7 @@ export interface DiscoveryFeedSlice {
   readonly loadingInitial: boolean;
   readonly loadingMore: boolean;
   readonly refreshing: boolean;
+  readonly retryMore?: boolean;
   readonly error: string | null;
   readonly lastLoadedAt: number | null;
   /** Ordens da sessão, excluídas do cache persistente. */

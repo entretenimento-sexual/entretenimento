@@ -196,6 +196,25 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
 
+  it('R4.27 retoma apenas a paginação quando a leitura adicional falha', () => {
+    const failed = { ...emptyDiscoveryFeedSlice, error: 'indisponível', retryMore: true,
+      nextCursor: { uid: 'cursor', updatedAtMs: 10 } };
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([]) as any : of(failed));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const sub = facade.state$.subscribe();
+    try {
+      storeMock.dispatch.mockClear();
+      facade.retry();
+      expect(storeMock.dispatch).toHaveBeenCalledTimes(1);
+      expect(storeMock.dispatch).toHaveBeenCalledWith(expect.objectContaining({
+        type: DiscoveryActions.loadDiscoveryNextPage.type,
+      }));
+    } finally {
+      sub.unsubscribe();
+    }
+  });
+
   it('adia a entrada oculta e usa só a conta vigente no retorno', () => {
     vi.useFakeTimers();
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('hidden');

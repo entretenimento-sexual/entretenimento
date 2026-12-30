@@ -3,6 +3,7 @@
 import { createAction, props } from '@ngrx/store';
 
 import {
+  DiscoveryFeedCursor,
   DiscoveryFeedPage,
   DiscoveryFeedRequest,
 } from 'src/app/dashboard/discovery/models/discovery-feed-page.model';
@@ -42,6 +43,7 @@ export const loadDiscoveryPageFailure = createAction(
   props<{
     request: DiscoveryFeedRequest;
     error: string;
+    resumeCursor?: DiscoveryFeedCursor;
   }>()
 );
 

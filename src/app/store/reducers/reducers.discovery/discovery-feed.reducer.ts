@@ -65,6 +65,7 @@ export const discoveryFeedReducer = createReducer(
             loadingInitial: !hasItems,
             loadingMore: false,
             refreshing: hasItems,
+            retryMore: false,
             error: null,
             suggestedOrders: undefined,
           },
@@ -84,6 +85,7 @@ export const discoveryFeedReducer = createReducer(
         [queryKey]: {
           ...current,
           loadingMore: true,
+          retryMore: false,
           error: null,
         },
       },
@@ -115,6 +117,7 @@ export const discoveryFeedReducer = createReducer(
             loadingInitial: false,
             loadingMore: false,
             refreshing: false,
+            retryMore: false,
             error: null,
             lastLoadedAt: page.fetchedAt,
           },
@@ -123,7 +126,7 @@ export const discoveryFeedReducer = createReducer(
     }
   ),
 
-  on(DiscoveryActions.loadDiscoveryPageFailure, (state, { request, error }) => {
+  on(DiscoveryActions.loadDiscoveryPageFailure, (state, { request, error, resumeCursor }) => {
     const queryKey = buildDiscoveryFeedQueryKey(request);
     const current = getSlice(state, queryKey);
 
@@ -136,6 +139,8 @@ export const discoveryFeedReducer = createReducer(
           loadingInitial: false,
           loadingMore: false,
           refreshing: false,
+          nextCursor: resumeCursor ?? current.nextCursor,
+          retryMore: !!resumeCursor,
           error,
         },
       },

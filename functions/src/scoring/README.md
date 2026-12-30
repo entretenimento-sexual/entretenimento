@@ -6299,3 +6299,27 @@ com repositório simulado. Verificar identidade divergente, clique duplo,
 repasse de cursor, atualização sem duplicar UID e fim da sequência.
 A mudança afeta a paginação normal. O peso experimental permanece inativo.
 Para reverter, restaurar ações, efeito, teste, redutor e documentos em c7bbc941.
+
+<a id="r427"></a>
+### R4.27 — Continuação limitada e retomada por cursor
+
+A R4.26 passou nos quatro workflows após reexecutar o Chromium CSS
+Candidate. Na primeira tentativa ocorreram 22 chamadas de descoberta
+em três contextos, duas com HTTP 429 e nenhuma de paginação por cursor.
+A causa do consumo adicional continua aberta. Preservar a cota do servidor.
+
+A primeira página continua com uma leitura. Quando o usuário pede mais,
+o efeito aceita um segundo lote somente se o primeiro vier vazio do
+servidor com cursor novo e sem indicação de fim. Dois vazios devolvem
+o controle ao botão. Filtros locais que ocultam cartões não disparam
+busca automática. Um cursor que se repete no mesmo clique interrompe
+a leitura e passa pelo tratamento centralizado. Não repetir erros
+automaticamente. O limite de duas chamadas vale por solicitação admitida.
+
+Em falha de paginação o redutor preserva os cartões e o cursor da leitura
+que falhou. A fachada encaminha a tentativa explícita à próxima página.
+Erros de entrada, validação de bloqueios e histórico mantêm a atualização
+normal. Os testes usam Store real com repositório simulado e fachada
+com dependências simuladas. Nenhuma alteração nos pesos ou permissões.
+Para reverter, restaurar ações, estado, redutor, efeito, fachada, testes
+e estes documentos em 60cb968a.

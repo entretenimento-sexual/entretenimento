@@ -16,6 +16,63 @@ import { DiscoveryFeedEffects } from './discovery-feed.effects';
 describe('DiscoveryFeedEffects / isolamento por viewerUid', () => {
   const request = { viewerUid: 'user-a', mode: 'all' as const, pageSize: 24 };
 
+  it('R4.27 atravessa um lote vazio, retoma o cursor após erro e limita leituras', () => {
+    const handleError = vi.fn();
+    const replies = Array.from({ length: 6 }, () => new Subject<DiscoveryFeedPage>());
+    let index = 0;
+    const repository = { loadPage$: vi.fn(() => replies[index++].asObservable()) };
+    const uid = new BehaviorSubject<string | null>(request.viewerUid);
+    TestBed.configureTestingModule({
+      providers: [
+        provideStore({ discoveryFeeds: discoveryFeedReducer }),
+        provideEffects(DiscoveryFeedEffects),
+        { provide: DiscoveryPublicProfilesRepository, useValue: repository },
+        { provide: AccessControlService, useValue: { authUid$: uid.asObservable() } },
+        { provide: GlobalErrorHandlerService, useValue: { handleError } },
+      ],
+    });
+    const store = TestBed.inject(Store<{ discoveryFeeds: DiscoveryFeedState }>);
+    const slice = store.selectSignal(state => state.discoveryFeeds.byQuery[buildDiscoveryFeedQueryKey(request)]!);
+    const first = { uid: 'a', nickname: 'A', updatedAt: 20 };
+    const cursor = (n: number) => ({ uid: 'p' + n, updatedAtMs: 20 - n });
+    const empty = (n: number): DiscoveryFeedPage => ({
+      items: [], nextCursor: cursor(n), reachedEnd: false, source: 'server', fetchedAt: n,
+    });
+    store.dispatch(D.loadDiscoveryPageSuccess({ request, append: false, page: { ...empty(1), items: [first] } }));
+    const more = () => store.dispatch(D.loadDiscoveryNextPage({ request }));
+    const answer = (i: number, page: DiscoveryFeedPage) => {
+      replies[i].next(page);
+      replies[i].complete();
+    };
+    more();
+    answer(0, empty(2));
+    more();
+    expect(repository.loadPage$).toHaveBeenCalledTimes(2);
+    expect(repository.loadPage$).toHaveBeenLastCalledWith(request, cursor(2));
+    replies[1].error(new Error('indisponível'));
+    expect(handleError).toHaveBeenCalledTimes(1);
+    expect(slice().items).toEqual([first]);
+    expect(slice().retryMore).toBe(true);
+    expect(slice().loadingMore).toBe(false);
+    more();
+    expect(repository.loadPage$).toHaveBeenLastCalledWith(request, cursor(2));
+    answer(2, empty(3));
+    answer(3, empty(4));
+    expect(repository.loadPage$).toHaveBeenCalledTimes(4);
+    expect(slice().nextCursor).toEqual(cursor(4));
+    expect(slice().loadingMore).toBe(false);
+    more();
+    answer(4, empty(4));
+    expect(handleError).toHaveBeenCalledTimes(2);
+    expect(repository.loadPage$).toHaveBeenCalledTimes(5);
+    more();
+    const second = { uid: 'b', nickname: 'B', updatedAt: 10 };
+    answer(5, { ...empty(5), items: [second], nextCursor: null, reachedEnd: true });
+    expect(slice().items).toEqual([first, second]);
+    expect(slice().error).toBeNull();
+    expect(slice().retryMore).toBe(false);
+  });
+
   it('R4.26 admite a próxima página uma vez com Store real e encerra no último cursor', () => {
     const response = new Subject<DiscoveryFeedPage>();
     const repository = { loadPage$: vi.fn(() => response.asObservable()) };
