@@ -29,7 +29,12 @@ chrome.stdio[4].setEncoding('utf8').on('data', chunk => {
 function send(method, params = {}, sessionId) {
   return new Promise((resolve, reject) => {
     const id = ++seq;
-    const timer = setTimeout(() => reject(new Error(method)), 10000);
+    // R4.17: allow cold startup only, preserving all scenario deadlines.
+    const limit = method === 'Browser.getVersion' ? 45000 : 10000;
+    const timer = setTimeout(() => {
+      pending.delete(id);
+      reject(new Error(method + ' timed out after ' + limit + 'ms'));
+    }, limit);
     pending.set(id, msg => {
       pending.delete(id);
       clearTimeout(timer);

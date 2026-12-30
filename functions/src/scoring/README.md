@@ -6078,3 +6078,8 @@ da exposição é premissa sintética. Antes de integrar, validar a origem da
 evidência, sua validade e a invalidação transacional no emulador.
 Nenhuma persistência no navegador ou alteração da aplicação.
 Para reverter, remover o teste e restaurar estes documentos em 5086de9c.
+
+Em d8722fb6 as duas tentativas passaram nos 22 testes e excederam 10 s
+em Browser.getVersion. Reservar 45 s só para a inicialização do Chrome.
+Manter 10 s nos demais comandos e preservar todos os critérios visuais.
+Reverter também o script browser.mjs para retornar à R4.16.
