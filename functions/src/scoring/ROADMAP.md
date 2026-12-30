@@ -422,10 +422,12 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
 - [x] [R4.32 — comparação de 2% na fachada](README.md#r432).
 
-- [ ] [R4.33 — páginas acumuladas e revalidação](README.md#r433).
+- [x] [R4.33 — páginas acumuladas e revalidação](README.md#r433).
 
-Próxima prioridade técnica — validar estabilidade da ordem observada
-quando uma continuação falha e é retomada pelo último cursor válido.
+- [ ] [R4.34 — estabilidade após falha e retomada](README.md#r434).
+
+Próxima prioridade técnica — validar o efeito do tempo sobre as ordens
+durante uma falha, com expiração da visita antes da retomada.
 
 ## Fases e critérios de saída
 

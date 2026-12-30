@@ -6475,3 +6475,22 @@ descartar a resposta tardia e recomeçar com cursor nulo. Após revalidar,
 somente a visita ainda elegível participa da amostra. O último lote encerra
 a paginação. Não há ativação do peso ou mudança de código produtivo.
 Reverter teste e documentos em 10c1934e.
+
+<a id="r434"></a>
+### R4.34 — Estabilidade durante a retomada
+
+A [suíte Angular](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts) reutiliza a montagem da R4.33.
+Manter a cobertura de bloqueio e exercitar dois erros de transporte
+simulados com a mesma lista de 30 perfis. Na falha direta, retomar pelo
+cursor da segunda página. Se houve um lote vazio com avanço, usar o cursor
+desse lote. Exigir um único encaminhamento ao tratamento centralizado
+e nenhuma tentativa automática após a falha.
+
+Ao tentar novamente e clicar em carregar mais antes da resposta, admitir
+uma única leitura. A resposta sobreposta contém os dois visitados já
+presentes. Comparar todas as emissões da lista e os índices das duas
+ordens com a referência anterior ao erro. Depois, aceitar um perfil novo,
+preservar 31 identidades únicas e uma promoção na primeira página.
+O lote terminal impede novas chamadas. Cenários sintéticos com visitas
+vigentes. Sem alteração de tráfego ou classificação em produção.
+Restaurar teste e documentos em 925d23e0 para reverter.
