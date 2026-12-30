@@ -3,7 +3,8 @@ import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
 async function exercise(page) {
   await page.waitForSelector('app-user-card.public-profiles__item');
-  const metrics = await page.evaluate(async () => {
+  const visited = page.getByRole('button', { name: 'Ver perfis visitados recentemente' });
+  const metrics = await visited.evaluate(async button => {
     const createWindow = MODEL_FACTORY;
     const cards = document.querySelectorAll('app-user-card.public-profiles__item');
     if (cards.length !== 6) throw new Error('Expected six synthetic Angular cards');
@@ -52,7 +53,9 @@ async function exercise(page) {
       context = null;
       model.reset(null);
     }
-    const enable = detail => document.dispatchEvent(new CustomEvent('discovery-test-scope', { detail }));
+    const initial = { viewer: 'fixture', session: 1, generation: 1, blocked: false, authorized: true };
+    const publish = detail => document.dispatchEvent(new CustomEvent('discovery-test-scope', { detail }));
+    const enable = active => publish(active ? initial : null);
     const center = node => node.scrollIntoView({ block: 'center', behavior: 'instant' });
     document.addEventListener('discovery-test-mount', mount);
     document.addEventListener('discovery-test-stop', stop);
@@ -74,7 +77,46 @@ async function exercise(page) {
       enable(false);
       if (wrongHost || stats.mounts !== 2 || stats.stops !== 2 || stats.confirmations !== 1)
         throw new Error('Unexpected Angular subscription lifecycle ' + JSON.stringify(stats));
-      return stats;
+      const cases = [];
+      async function interrupt(name, invalidate) {
+        center(card);
+        const before = stats.mounts;
+        enable(true);
+        await until(() => stats.mounts === before + 1 && stats.ratio >= 0.6, 'Missing mount ' + name);
+        await delay(120);
+        invalidate();
+        await until(() => stats.stops === stats.mounts, 'Missing teardown ' + name);
+        if (stats.mounts !== before + 1 || wrongHost) throw new Error('Unexpected remount ' + name);
+        cases.push(name);
+      }
+      for (const [name, patch] of [
+        ['account', { viewer: 'other' }], ['logout', { viewer: null }],
+        ['same-user', { session: 2 }], ['block', { blocked: true }],
+        ['clear', { generation: 2 }], ['revoke', { authorized: false }],
+      ]) {
+        await interrupt(name, () => publish({ ...initial, ...patch }));
+        await delay(1000);
+        if (stats.confirmations !== 1) throw new Error('Late exposure ' + name);
+      }
+      // Navigate within the same component. The router must cancel even if
+      // Angular reuses the host and the subscription would otherwise survive.
+      await interrupt('route', () => {
+        const address = new URL(location.href);
+        address.searchParams.set('exposureTest', 'route');
+        history.pushState({}, '', address);
+        history.pushState({}, '', location.href + '&step=2');
+        history.back();
+      });
+      await delay(1100);
+      if (!card.isConnected || stats.confirmations !== 1) throw new Error('Stale route exposure');
+      await interrupt('visited', () => {
+        button.click();
+      });
+      await until(() => !card.isConnected, 'Promoted card retained in Visitados');
+      await delay(1100);
+      if (stats.confirmations !== 1 || stats.mounts !== stats.stops)
+        throw new Error('Late exposure after navigation ' + JSON.stringify(stats));
+      return { ...stats, cases, lateConfirmations: stats.confirmations - 1 };
     } finally {
       enable(false);
       observer?.disconnect();
@@ -84,7 +126,7 @@ async function exercise(page) {
       spacer.remove();
     }
   });
-  return { marker: 'SCORING-R4.10', ...metrics };
+  return { marker: 'SCORING-R4.10', isolation: 'SCORING-R4.11', ...metrics };
 }
 
 process.stdout.write(exercise.toString().replace('async function exercise(page) {', 'async (page) => {')

@@ -361,10 +361,13 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.9 — conexão opcional dos cartões Angular](README.md#r49).
 
-- [ ] [R4.10 — medição nos cartões Angular](README.md#r410).
+- [x] [R4.10 — medição nos cartões Angular](README.md#r410).
 
-Próxima prioridade técnica — verificar os seis resultados visuais e testar
-invalidação durante navegação e troca de sessão antes de integrar dados reais.
+- [ ] [R4.11 — invalidação e navegação no Angular](README.md#r411).
+
+Próxima prioridade técnica — conferir os seis relatórios de isolamento
+e auditar os sinais reais de autorização, sessão, bloqueio e limpeza.
+Manter o provedor restrito à validação visual.
 
 ## Fases e critérios de saída
 

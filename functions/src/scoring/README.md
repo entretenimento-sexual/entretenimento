@@ -5844,3 +5844,33 @@ e ciclo da diretiva. Não mede atenção, autorização real ou intervalo de 24 
 no aplicativo. Nenhum sinal novo no ranking. Para reverter, restaurar a
 diretiva, angular.json, workflow e documentos em adf33593 e remover os dois
 arquivos de escopo e o gerador do ensaio.
+
+<a id="r411"></a>
+
+### R4.11 — Isolamento e invalidação durante a navegação
+
+Os dez workflows de b327496b passaram. A [validação visual](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52638692263)
+confirmou duas montagens, dois descartes e uma exposição por relatório
+em seis combinações de ambiente e largura.
+
+O [provedor visual](../../../src/app/dashboard/discovery/visual-validation/discovery-exposure-scope.visual.ts)
+restringe a promoção à conta, sessão e geração originais da amostra,
+com autorização ativa e sem bloqueio. Cada mudança incompatível emite
+null para o switchMap da diretiva. NavigationStart invalida a exposição
+mesmo que o Angular reutilize o cartão. O provedor normal continua ausente.
+
+O [ensaio](../../../scripts/quality/discovery-card-exposure.visual.mjs)
+mantém a confirmação positiva da R4.10 e inicia oito novas observações.
+Trocar a conta, sair, substituir a sessão do mesmo usuário, bloquear,
+limpar o histórico ou revogar a autorização deve encerrar a observação antes
+de um segundo. As seis mudanças são sintéticas. O navegador também volta
+pelo histórico com alteração de parâmetro na mesma rota e abre Visitados
+pelo botão da interface. O primeiro caso exige que o elemento permaneça
+conectado e o segundo exige sua remoção.
+
+Aceite por relatório SCORING-R4.11 em 390 e 1440 px nos três ambientes,
+dez montagens, dez descartes, uma confirmação de controle e nenhuma
+confirmação tardia. Não certifica logout Firebase, bloqueio ou limpeza
+persistente de uma conta real. Sem alterações no score ou coleta de dados.
+Para reverter, restaurar provedor visual, gerador, workflow e documentos
+em b327496b.
