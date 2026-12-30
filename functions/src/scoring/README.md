@@ -6083,3 +6083,24 @@ Em d8722fb6 as duas tentativas passaram nos 22 testes e excederam 10 s
 em Browser.getVersion. Reservar 45 s só para a inicialização do Chrome.
 Manter 10 s nos demais comandos e preservar todos os critérios visuais.
 Reverter também o script browser.mjs para retornar à R4.16.
+
+<a id="r418"></a>
+### R4.18 — Concorrência e acesso no emulador
+
+O job ledger de Discovery Visit Exposure usa apenas demo-discovery-ledger
+em 127.0.0.1:8080. Reproduzir com o comando do workflow e GCLOUD_PROJECT
+igual ao projeto de demonstração. A coleção syntheticVisitLedgers contém
+um par fictício. As regras atuais devem negar leitura e gravação a clientes
+anônimos, ao titular e a terceiros. Nenhuma regra é alterada.
+
+Dois clientes privilegiados do SDK Web simulam o serviço com transações
+otimistas. Uma barreira força a leitura da mesma versão. Exigir uma única
+confirmação e releitura após conflito. Também intercalar revogação, troca
+de geração e remoção do destino. Repetição não estende o prazo e a janela
+reabre em 24 h somente com visita vigente. O relógio é injetado.
+
+Os logs race e complete contam leituras transacionais e gravações aceitas,
+excluindo preparação, mudanças externas e verificações. Não estimam cobrança,
+latência nem bloqueios do SDK Admin. A evidência ainda é sintética e confiada
+pelo teste. Nenhum sinal ativado. Para reverter, remover o teste e restaurar
+workflow e documentos em 3b4c5d5c.

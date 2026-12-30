@@ -375,10 +375,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.16 — duração do intervalo entre documentos](README.md#r416).
 
-- [ ] [R4.17 — confirmação entre abas em memória](README.md#r417).
+- [x] [R4.17 — confirmação entre abas em memória](README.md#r417).
 
-Próxima prioridade técnica — verificar concorrência e invalidação no
-emulador Firestore com dados sintéticos, sem ativar o sinal em produção.
+- [ ] [R4.18 — transações no emulador](README.md#r418).
+
+Próxima prioridade técnica — validar a origem e a expiração da evidência
+de promoção antes de qualquer integração com a aplicação.
 
 ## Fases e critérios de saída
 

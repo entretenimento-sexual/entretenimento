@@ -23,3 +23,24 @@ jobs:
       - run: node --test scripts/quality/discovery-visit-*.simulation.test.mjs
       - name: Verify exposure in headed Chrome
         run: xvfb-run -a node scripts/quality/discovery-visit-exposure.browser.mjs
+  ledger:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - run: npm ci --ignore-scripts
+      - name: Verify synthetic exposure transactions and client isolation
+        env:
+          GCLOUD_PROJECT: demo-discovery-ledger
+        run: npx --no-install firebase emulators:exec --only firestore --project demo-discovery-ledger "node scripts/quality/discovery-visit-ledger.emulator.mjs"
