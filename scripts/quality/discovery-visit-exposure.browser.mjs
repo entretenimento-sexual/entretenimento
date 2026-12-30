@@ -1,51 +1,11 @@
 // R4.6 — headed Chrome, isolated synthetic content, no application or network.
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { mkdtemp, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { once } from 'node:events';
+import { withChrome } from './discovery-visit-chrome.mjs';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { visitSimulation } from './discovery-visit-ranking.simulation.mjs';
 import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 
-// Native Chrome pipe avoids the persistent focus override of automation drivers.
-// No debugging port, existing browser profile or user pages.
-const dir = await mkdtemp(join(tmpdir(), 'exposure-'));
-const chrome = spawn('google-chrome', ['--user-data-dir=' + dir, '--remote-debugging-pipe',
-  '--no-first-run', '--no-default-browser-check', '--disable-background-networking', 'about:blank'],
-  { stdio: ['ignore', 'ignore', 'inherit', 'pipe', 'pipe'] });
-const exited = once(chrome, 'exit');
-const pending = new Map();
-let seq = 0, buffer = '';
-chrome.stdio[4].setEncoding('utf8').on('data', chunk => {
-  const parts = (buffer + chunk).split('\0');
-  buffer = parts.pop();
-  for (const part of parts) {
-    const msg = JSON.parse(part);
-    pending.get(msg.id)?.(msg);
-  }
-});
-function send(method, params = {}, sessionId) {
-  return new Promise((resolve, reject) => {
-    const id = ++seq;
-    // R4.17: allow cold startup only, preserving all scenario deadlines.
-    const limit = method === 'Browser.getVersion' ? 45000 : 10000;
-    const timer = setTimeout(() => {
-      pending.delete(id);
-      reject(new Error(method + ' timed out after ' + limit + 'ms'));
-    }, limit);
-    pending.set(id, msg => {
-      pending.delete(id);
-      clearTimeout(timer);
-      if (msg.error) reject(new Error(msg.error.message));
-      else resolve(msg.result);
-    });
-    chrome.stdio[3].write(JSON.stringify({ id, method, params, sessionId }) + '\0');
-  });
-}
-try {
-  const version = (await send('Browser.getVersion')).product;
+await withChrome(async (send, version) => {
   const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
   const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
   const command = (method, params) => send(method, params, sessionId);
@@ -185,16 +145,4 @@ try {
   assert.deepEqual(cycle, { frozen: 9, next: 11, before: 11, expired: 11, fresh: 9 });
   console.log('[SCORING-R4.8] OBSERVE_ONLY', JSON.stringify(cycle));
   console.log('[SCORING-R4.6] OBSERVE_ONLY', version, result);
-} finally {
-  // Wait for profile writes on graceful shutdown before removing the fixture.
-  if (chrome.exitCode === null && !chrome.signalCode) {
-    const fallback = setTimeout(() => chrome.kill(), 5000);
-    try {
-      await Promise.race([send('Browser.close').then(() => exited), exited]);
-    } finally {
-      clearTimeout(fallback);
-    }
-  }
-  await exited;
-  await rm(dir, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
-}
+});

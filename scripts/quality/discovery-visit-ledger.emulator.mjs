@@ -1,3 +1,5 @@
+import { withChrome } from './discovery-visit-chrome.mjs';
+import { setTimeout as sleep } from 'node:timers/promises';
 // R4.18. Isolated emulator only. Privileged contexts model a trusted service.
 import { visitSimulation } from './discovery-visit-ranking.simulation.mjs';
 import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
@@ -54,7 +56,7 @@ async function openTab(db, at) {
   const active = { ...actor, authorized: true, generation: base.generation,
     surface: 'recommended', visible: true, eligible: new Set([base.target]) };
   const rows = sim.pool(0.005).map(row => row.id === 10 ? { ...row, id: base.target } : row);
-  const { position, grant, promoted } = await runTransaction(db, async tx => {
+  const { position, grant, promoted, ordered } = await runTransaction(db, async tx => {
     const data = (await tx.get(ref(db))).data();
     assert.equal(data.authorized, true);
     assert.equal(data.generation, active.generation);
@@ -64,11 +66,12 @@ async function openTab(db, at) {
     const snapshot = { ...active, entries: [[data.target, data.visited]] };
     const read = sim.readOrder(rows, snapshot, active, at, scope, sim.cooldown);
     const pages = [read(0, active), read(1, active)];
-    const position = sim.ids(pages.flatMap(page => page.visible)).indexOf(data.target) + 1;
+    const ordered = sim.ids(pages.flatMap(page => page.visible));
+    const position = ordered.indexOf(data.target) + 1;
     const natural = sim.ids(sim.rank(rows, 'baseline', snapshot, active)).indexOf(data.target) + 1;
     const promoted = pages.some(page => sim.ids(page.promoted).includes(data.target));
     if (!position || !natural || !promoted || position >= natural)
-      return { position, promoted: false, grant: null };
+      return { ordered, position, promoted: false, grant: null };
     let grant = data.grant;
     if (!grant || grant.session !== actor.session || grant.viewer !== actor.viewer ||
         grant.generation !== data.generation || grant.target !== data.target ||
@@ -76,7 +79,7 @@ async function openTab(db, at) {
       grant = issue(at, natural, position);
       tx.update(ref(db), { grant });
     }
-    return { position, promoted, grant };
+    return { ordered, position, promoted, grant };
   });
   let elapsed = 0, timer, receipt;
   const clock = {
@@ -93,7 +96,7 @@ async function openTab(db, at) {
   observer.reset(active);
   const card = observer.observe(base.target, promoted);
   return {
-    position, grantId: grant?.id,
+    rows: ordered, position, grantId: grant?.id,
     show(ratio) { card.entries([{ time: elapsed, area: 100, isIntersecting: true, ratio }]); },
     advance(ms) {
       elapsed += ms;
@@ -131,6 +134,104 @@ async function integrated(a, b) {
   assert.deepEqual((await getDocFromServer(ref(a))).data(),
     { ...base, last: now + 2000, grant: null });
   console.log('R4.20 two tabs, one confirmation, reload position', reload.position);
+}
+
+// R4.21: Chrome receives only synthetic rows and the opaque grant ID.
+function mountOrder(windowFactory, rows, target, grantId) {
+  document.body.replaceChildren();
+  for (const id of rows) {
+    const card = document.createElement('div');
+    card.textContent = String(id);
+    card.style.height = '20px';
+    document.body.append(card);
+  }
+  const index = rows.indexOf(target);
+  const card = document.body.children[index];
+  card.scrollIntoView({ block: 'center' });
+  let active;
+  const clock = {
+    now: () => performance.now(),
+    after(ms, fn) {
+      const timer = setTimeout(fn, ms);
+      return () => clearTimeout(timer);
+    },
+  };
+  window.receipts = [];
+  const observer = windowFactory(clock, () => active, () => {
+    if (!document.hidden) window.receipts.push({ id: grantId, qualified: true });
+  });
+  let io;
+  function reset() {
+    io?.disconnect();
+    active = { visible: !document.hidden, authorized: true,
+      surface: 'recommended', eligible: new Set([target]) };
+    observer.reset(active);
+    const handle = observer.observe(target, !!grantId);
+    io = new IntersectionObserver(entries => handle.entries(entries.map(e => ({
+      time: e.time, ratio: e.intersectionRatio, isIntersecting: e.isIntersecting,
+      area: e.intersectionRect.width * e.intersectionRect.height,
+    }))), { threshold: [0, 0.6] });
+    io.observe(card);
+  }
+  document.addEventListener('visibilitychange', reset);
+  reset();
+  return index + 1;
+}
+
+async function realTabs(a, b) {
+  await withChrome(async (send, version) => {
+    const start = performance.now();
+    const at = () => now + Math.floor(performance.now() - start);
+    await setDoc(ref(a), base);
+    async function tab() {
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank' });
+      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      const command = (method, params = {}) => send(method, params, sessionId);
+      async function read(expression) {
+        const result = await command('Runtime.evaluate', { expression, returnByValue: true });
+        if (result.exceptionDetails) throw new Error(JSON.stringify(result.exceptionDetails));
+        return result.result.value;
+      }
+      async function wait(expression) {
+        for (let i = 0; i < 120; i++) {
+          if (await read(expression)) return;
+          await sleep(50);
+        }
+        throw new Error('Chrome timeout: ' + expression);
+      }
+      async function mount(order) {
+        const args = [order.rows, base.target, order.grantId ?? null].map(x => JSON.stringify(x));
+        const pos = await read('(' + mountOrder + ')(' + exposureWindow + ',' + args.join(',') + ')');
+        order.close();
+        return pos;
+      }
+      return { command, read, wait, mount };
+    }
+    const first = await tab(), second = await tab();
+    await second.command('Page.bringToFront');
+    await first.wait('document.hidden');
+    await second.wait('!document.hidden');
+    const one = await openTab(a, at()), two = await openTab(b, at());
+    assert.ok(one.grantId);
+    assert.equal(one.grantId, two.grantId);
+    assert.equal(await first.mount(one), 9);
+    assert.equal(await second.mount(two), 9);
+    await second.wait('window.receipts.length === 1');
+    assert.deepEqual(await first.read('window.receipts'), []);
+    const saved = at();
+    assert.equal(await confirm(b, await second.read('window.receipts[0]'), saved), true);
+    await first.command('Page.bringToFront');
+    await second.wait('document.hidden');
+    await first.wait('window.receipts.length === 1');
+    assert.equal(await confirm(a, await first.read('window.receipts[0]'), at()), false);
+    await first.command('Page.reload');
+    await first.wait('document.readyState === "complete" && !window.receipts && !document.hidden');
+    assert.equal(await first.mount(await openTab(a, at())), 11);
+    await sleep(1300);
+    assert.deepEqual(await first.read('window.receipts'), []);
+    assert.deepEqual((await getDocFromServer(ref(b))).data(), { ...base, last: saved, grant: null });
+    console.log('R4.21', version, 'hidden 0, accepted 1, replay rejected, reload 11');
+  });
 }
 
 try {
@@ -204,6 +305,7 @@ try {
       assert.deepEqual(await state(), { ...base, last: now + ttl, grant: null });
       console.log('R4.19 complete', JSON.stringify(cost));
       await integrated(a, b);
+      await realTabs(a, b);
     });
   });
 } finally {

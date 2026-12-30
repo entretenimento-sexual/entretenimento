@@ -381,10 +381,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.19 — autorização de uso único](README.md#r419).
 
-- [ ] [R4.20 — ordenação, observação e confirmação em duas abas](README.md#r420).
+- [x] [R4.20 — ordenação, observação e confirmação em duas abas](README.md#r420).
 
-Próxima prioridade técnica — validar a mesma sequência em duas abas
-reais do Chrome conectadas ao serviço sintético do emulador.
+- [ ] [R4.21 — duas abas reais e emulador](README.md#r421).
+
+Próxima prioridade técnica — testar revogação durante a exposição real
+e recuperação após interrupção antes de integrar à aplicação.
 
 ## Fases e critérios de saída
 

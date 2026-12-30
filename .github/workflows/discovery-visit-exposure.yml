@@ -44,4 +44,4 @@ jobs:
       - name: Verify synthetic exposure transactions and client isolation
         env:
           GCLOUD_PROJECT: demo-discovery-ledger
-        run: npx --no-install firebase emulators:exec --only firestore --project demo-discovery-ledger "node scripts/quality/discovery-visit-ledger.emulator.mjs"
+        run: npx --no-install firebase emulators:exec --only firestore --project demo-discovery-ledger "xvfb-run -a node scripts/quality/discovery-visit-ledger.emulator.mjs"

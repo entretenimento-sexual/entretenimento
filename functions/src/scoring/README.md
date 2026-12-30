@@ -6146,3 +6146,20 @@ o perfil à posição 11 sem autorização nem nova confirmação.
 O teste permite dois destaques antes do primeiro registro. Ainda falta
 integrar as abas reais do Chrome ao emulador. Nenhuma alteração em produção.
 Para reverter, restaurar teste e documentos em b295a978.
+
+<a id="r421"></a>
+### R4.21 — Duas abas reais do Chrome e emulador
+
+O job ledger executa o teste sob Xvfb. Os dois jobs compartilham o
+lançador do Chrome com perfil temporário. O processo Node fornece a ordem
+sintética e o identificador de uso único, recebe o retorno do observador
+e chama a transação do emulador. O Chrome mede interseção, tempo e
+visibilidade em cartões sintéticos. A aba oculta deve permanecer sem
+retorno enquanto a ativa qualifica o perfil em 9º. Ao alternar as abas,
+o retorno tardio da ordem antiga deve ser rejeitado. Uma recarga deve
+mostrar o perfil em 11º sem renovar o registro.
+
+O teste permite que uma ordem congelada continue visível. A ponte de teste
+usa o protocolo do Chrome e identidade simulada. A aplicação e as regras
+de produção permanecem intactas. Para reverter, remover o lançador novo
+e restaurar os dois scripts, workflow e documentos em 275390f4.
