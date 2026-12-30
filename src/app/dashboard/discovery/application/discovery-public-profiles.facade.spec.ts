@@ -477,8 +477,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
-  it.each(['block', 'retry', 'retry-after-empty'] as const)(
-    'R4.33/R4.34 preserva a ordenação em páginas acumuladas: %s', scenario => {
+  it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty'] as const)(
+    'R4.33–R4.35 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
       const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
@@ -560,7 +560,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
         expect(baseline).toHaveLength(30);
         const target = baseline[24];
         const other = baseline[25];
-        const visits = new Map([target, other, 'p00', 'p01'].map(uid => [uid, Date.now()] as const));
+        const visitedAt = Date.now();
+        const visits = new Map([target, other, 'p00', 'p01'].map(uid => [uid, visitedAt] as const));
         visitSnapshot$.next({ viewerUid: 'viewer', visits });
         const { rows, order } = samples.at(-1)!;
         expect(order).toHaveLength(30);
@@ -581,7 +582,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
           const displayed = [...visible()];
           frames.length = 0;
           samples.length = 0;
-          const afterEmpty = scenario === 'retry-after-empty';
+          const afterEmpty = scenario.endsWith('-after-empty');
           if (afterEmpty) answer(2, [], 'p35');
           const failed = afterEmpty ? 3 : 2;
           const resume = afterEmpty
@@ -594,6 +595,41 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(slices.value.retryMore).toBe(true);
           expect(slices.value.nextCursor).toEqual(resume);
           expect(visible()).toEqual(displayed);
+
+          if (scenario.startsWith('expire')) {
+            const expiresAt = visitedAt + 86_400_000;
+            const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt);
+            try {
+              frames.length = 0;
+              samples.length = 0;
+              facade.retry();
+              facade.loadMore();
+              expect(loadPage$).toHaveBeenCalledTimes(failed + 2);
+              expect(loadPage$).toHaveBeenLastCalledWith(request, resume);
+              answer(failed + 1, [card(target), card(other)], null);
+              expect(slices.value.error).toBeNull();
+              expect(slices.value.retryMore).toBe(false);
+              const natural = baseline.map((_, index) => index);
+              expect(visible()).toEqual(baseline);
+              expect(samples.at(-1)?.order).toEqual(natural);
+              expect(samples.at(-1)?.rows.map(row => row.currentIndex)).toEqual(natural);
+
+              clock.mockReturnValue(expiresAt + 1);
+              visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits) });
+              expect(visible()).toEqual(baseline);
+              expect(samples.at(-1)?.order).toEqual(natural);
+              const renewed = new Map([...visits.keys()].map(uid => [uid, Date.now()] as const));
+              visitSnapshot$.next({ viewerUid: 'viewer', visits: renewed });
+              expect(visible()).toEqual(displayed);
+              expect(samples.at(-1)?.order).toEqual(order);
+              facade.loadMore();
+              expect(loadPage$).toHaveBeenCalledTimes(failed + 2);
+              expect(handleError).toHaveBeenCalledTimes(1);
+            } finally {
+              clock.mockRestore();
+            }
+            return;
+          }
 
           facade.retry();
           facade.loadMore();

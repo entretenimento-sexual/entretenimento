@@ -6500,3 +6500,19 @@ cartão. A nova referência situou o candidato no índice 25. Comparar
 identidades com a referência recalculada sobre os mesmos 31 cartões.
 Verificar a permutação integral, a entrada exclusiva do perfil esperado,
 o avanço de duas posições e a reprodução da ordem ao restaurar as visitas.
+
+<a id="r435"></a>
+### R4.35 — Expiração antes da retomada
+
+Na mesma suíte da R4.34, simular a falha direta e a falha após um lote
+vazio. Avançar o relógio até exatamente 24 horas da visita antes de
+repetir a consulta pelo último cursor. A resposta terminal repete cartões
+para manter a população constante. Exigir a ordem original dos 30 perfis
+na tela e na simulação de 2%. Reemitir os horários antigos um milissegundo
+depois e conferir que não recuperam prioridade. Visitas novas devem
+restabelecer as duas ordenações sem consulta adicional de paginação.
+
+A validade é verificada na reavaliação da lista. O ensaio não pressupõe
+um temporizador em tela ociosa. Apenas dados sintéticos, sem alteração
+de pesos ou de código em produção. Para reverter, restaurar o teste e os
+dois documentos na versão b7be7b60.

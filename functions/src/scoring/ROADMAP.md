@@ -424,10 +424,11 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
 - [x] [R4.33 — páginas acumuladas e revalidação](README.md#r433).
 
-- [ ] [R4.34 — estabilidade após falha e retomada](README.md#r434).
+- [x] [R4.34 — estabilidade após falha e retomada](README.md#r434).
+- [ ] [R4.35 — expiração antes da retomada](README.md#r435).
 
-Próxima prioridade técnica — validar o efeito do tempo sobre as ordens
-durante uma falha, com expiração da visita antes da retomada.
+Próxima prioridade técnica — testar a disputa pela vaga na primeira
+página quando apenas uma das visitas expira durante a falha.
 
 ## Fases e critérios de saída
 
