@@ -477,6 +477,124 @@ describe('DiscoveryPublicProfilesFacade', () => {
     } finally { sub.unsubscribe(); }
   });
 
+  it('R4.33 compara páginas acumuladas e cancela continuação anterior ao bloqueio', () => {
+    const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
+    const key = buildDiscoveryFeedQueryKey(request);
+    const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
+    let state: DiscoveryFeedState = { byQuery: {} };
+    const actions = new Subject<Action>();
+    const reads: Subject<DiscoveryFeedPage>[] = [];
+    const loadPage$ = vi.fn((_request: unknown, _cursor: unknown) => {
+      const read = new Subject<DiscoveryFeedPage>();
+      reads.push(read);
+      return read.asObservable();
+    });
+    const card = (uid: string) => ({
+      uid, nickname: uid, gender: 'mulher', identityCode: 'mulher',
+      orientation: 'bissexual', estado: 'RJ', municipio: 'Rio de Janeiro',
+      viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.8,
+      viewerCompatibilityReason: 'compatible' as const,
+    });
+    const profiles = Array.from({ length: 30 }, (_, i) => card('p' + String(i).padStart(2, '0')));
+    const samples: Array<{ rows: readonly VisitOrderSample[]; order: number[] }> = [];
+    const observe = (rows: readonly VisitOrderSample[], size: number) => {
+      const sim = visitSimulation(undefined, size);
+      const entries: [string, number][] = [];
+      const input = rows.map((row, i) => {
+        if (row.ageMs !== null) entries.push([String(i), sim.now - row.ageMs]);
+        return { id: String(i), score: row.score, fixed: row.fixed, eligible: true, blocked: false };
+      });
+      const order = sim.rank(input, 'two', { ...sim.session, entries }, sim.session);
+      samples.push({ rows, order: order.map(row => Number(row.id)) });
+    };
+    TestBed.configureTestingModule({ providers: [
+      DiscoveryFeedEffects,
+      { provide: DISCOVERY_VISIT_ORDER_OBSERVER, useValue: observe },
+      { provide: Actions, useValue: new Actions(actions) },
+      { provide: GlobalErrorHandlerService, useValue: { handleError: vi.fn() } },
+      { provide: DistanceCalculationService, useValue: { calculateDistanceInKm: vi.fn(() => 10) } },
+    ] });
+    TestBed.overrideProvider(DiscoveryPublicProfilesRepository, {
+      useValue: { ...repoMock, loadPage$ },
+    });
+    TestBed.overrideProvider(DiscoveryCardEnrichmentService, {
+      useFactory: () => new DiscoveryCardEnrichmentService(),
+    });
+    storeMock.select.mockImplementation(selector => selector === selectAllFriends
+      ? of([{ friendUid: 'p01' }]) as any : selector === selectFriendsStateSafe
+        ? of({ outboundRequests: [
+          { requesterUid: 'viewer', targetUid: 'p00', status: 'pending' },
+        ] }) as any : slices.asObservable());
+    storeMock.dispatch.mockImplementation((action: Action) => {
+      state = discoveryFeedReducer(state, action);
+      slices.next(state.byQuery[key] ?? emptyDiscoveryFeedSlice);
+      actions.next(action);
+    });
+    const effectSub = TestBed.inject(DiscoveryFeedEffects).loadFirstOrRefresh$.subscribe(action =>
+      storeMock.dispatch(action)
+    );
+    effectSub.add(TestBed.inject(DiscoveryFeedEffects).loadNext$.subscribe(action =>
+      storeMock.dispatch(action)
+    ));
+    const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
+    const frames: string[][] = [];
+    const sub = facade.profiles$.subscribe(cards => frames.push(cards.map(c => c.uid)));
+    const visible = () => frames.at(-1) ?? [];
+    const answer = (i: number, items: DiscoveryFeedPage['items'], last: string | null) => {
+      reads[i].next({ items, source: 'server', fetchedAt: i + 1, reachedEnd: !last,
+        nextCursor: last ? { uid: last, updatedAtMs: 100 - i } : null });
+      reads[i].complete();
+    };
+    try {
+      answer(0, profiles.slice(0, 24), 'p23');
+      expect(visible()).toHaveLength(24);
+      facade.loadMore();
+      facade.loadMore();
+      expect(loadPage$).toHaveBeenCalledTimes(2);
+      expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p23', updatedAtMs: 100 });
+      answer(1, profiles.slice(23), 'p29');
+      const baseline = [...visible()];
+      expect(new Set(baseline).size).toBe(30);
+      expect(baseline).toHaveLength(30);
+      const target = baseline[24];
+      const other = baseline[25];
+      const visits = new Map([target, other, 'p00', 'p01'].map(uid => [uid, Date.now()] as const));
+      visitSnapshot$.next({ viewerUid: 'viewer', visits });
+      const { rows, order } = samples.at(-1)!;
+      expect(order).toHaveLength(30);
+      expect(order.slice(0, 24).filter(i => i >= 24)).toEqual([24]);
+      expect(order.indexOf(24)).toBe(22);
+      expect(visible().indexOf(target)).toBe(21);
+      expect([...visible()].sort()).toEqual([...baseline].sort());
+      for (const uid of ['p00', 'p01']) {
+        const slot = baseline.indexOf(uid);
+        expect(rows[slot].fixed).toBe(true);
+        expect(order[slot]).toBe(slot);
+        expect(visible()[slot]).toBe(uid);
+      }
+      expect(loadPage$).toHaveBeenCalledTimes(2);
+      facade.loadMore();
+      expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p29', updatedAtMs: 99 });
+      frames.length = 0;
+      ownBlockedUids$.next([target]);
+      expect(reads[2].observed).toBe(false);
+      expect(loadPage$).toHaveBeenCalledTimes(4);
+      expect(loadPage$).toHaveBeenLastCalledWith(request, null);
+      answer(2, [card('late'), card(target)], null);
+      samples.length = 0;
+      answer(3, [card(other), card('p00'), card('p01')], null);
+      expect(frames.every(ids => !ids.includes(target) && !ids.includes('late'))).toBe(true);
+      expect([...visible()].sort()).toEqual([other, 'p00', 'p01'].sort());
+      expect(samples.at(-1)?.rows.filter(row => row.ageMs !== null)).toHaveLength(1);
+      facade.loadMore();
+      expect(loadPage$).toHaveBeenCalledTimes(4);
+    } finally {
+      sub.unsubscribe();
+      effectSub.unsubscribe();
+      storeMock.dispatch.mockReset();
+    }
+  });
+
   it('R4.32 compara 2% na fachada sem substituir cartões nem consultar outro lote', () => {
     const comparisons: number[][] = [];
     const observe = vi.fn((rows: readonly VisitOrderSample[], size: number) => {

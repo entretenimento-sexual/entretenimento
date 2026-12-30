@@ -420,10 +420,12 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
 - [x] [R4.31 — presença na troca de conta](README.md#r431).
 
-- [ ] [R4.32 — comparação de 2% na fachada](README.md#r432).
+- [x] [R4.32 — comparação de 2% na fachada](README.md#r432).
 
-Próxima prioridade técnica — comparar duas páginas acumuladas após
-continuação e revalidação, com bloqueios e posições protegidas.
+- [ ] [R4.33 — páginas acumuladas e revalidação](README.md#r433).
+
+Próxima prioridade técnica — validar estabilidade da ordem observada
+quando uma continuação falha e é retomada pelo último cursor válido.
 
 ## Fases e critérios de saída
 

@@ -6455,3 +6455,23 @@ Em 25 cartões elegíveis empatados e um incompatível, verificar posições
 adicional, desativação em Explorar e troca de titular do histórico.
 A lista sintética acumulada não exercita o transporte real do cursor.
 Reverter os arquivos alterados para 440434e8.
+
+<a id="r433"></a>
+### R4.33 — Continuação e bloqueio na mesma sessão
+
+O [teste da fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts) usa efeitos de entrada
+e continuação, redutor e enriquecimento reais. Transporte, ações do Store,
+histórico e bloqueios são controlados em memória. A primeira página contém
+24 perfis e a segunda repete um UID antes de completar 30 perfis únicos.
+Dois cliques durante a leitura devem produzir uma única continuação.
+
+Duas visitas competem na fronteira. Na massa empatada, exigir uma entrada
+na primeira página, posição 23 na simulação de 2% e posição 22 na lista
+atual para o perfil que ocupava a posição 25. Verificar que amizade e
+interesse pendente permanecem fixos. A observação não deve iniciar leituras.
+
+Bloquear o perfil durante a terceira leitura deve cancelar a assinatura,
+descartar a resposta tardia e recomeçar com cursor nulo. Após revalidar,
+somente a visita ainda elegível participa da amostra. O último lote encerra
+a paginação. Não há ativação do peso ou mudança de código produtivo.
+Reverter teste e documentos em 10c1934e.
