@@ -4,11 +4,12 @@ import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 async function exercise(page) {
   await page.waitForSelector('app-user-card.public-profiles__item');
   const visited = page.getByRole('button', { name: 'Ver perfis visitados recentemente' });
-  const metrics = await visited.evaluate(async button => {
+  const recommended = await page.getByRole('button', { name: 'Ver perfis selecionados para você' }).elementHandle();
+  const metrics = await visited.evaluate(async (button, back) => {
     const createWindow = MODEL_FACTORY;
     const cards = document.querySelectorAll('app-user-card.public-profiles__item');
     if (cards.length !== 6) throw new Error('Expected six synthetic Angular cards');
-    const card = cards[0];
+    let card = cards[0];
     const spacer = document.createElement('div');
     spacer.style.height = '160vh';
     card.parentElement.after(spacer);
@@ -20,7 +21,7 @@ async function exercise(page) {
       }
       throw new Error(reason + ' ' + JSON.stringify(stats));
     };
-    const stats = { width: innerWidth, mounts: 0, stops: 0, ratio: -1, confirmations: 0 };
+    const stats = { width: innerWidth, mounts: 0, stops: 0, ratio: -1, confirmations: 0, attempts: 0 };
     let context, observer, confirm, wrongHost = false;
     const clock = {
       now: () => performance.now(),
@@ -29,7 +30,7 @@ async function exercise(page) {
         return () => clearTimeout(handle);
       },
     };
-    const model = createWindow(clock, () => context, () => { if (confirm()) stats.confirmations++; });
+    const model = createWindow(clock, () => context, () => { stats.attempts++; if (confirm()) stats.confirmations++; });
     function mount(event) {
       stats.mounts++;
       confirm = event.detail;
@@ -79,6 +80,22 @@ async function exercise(page) {
       enable(false);
       if (wrongHost || stats.mounts !== 2 || stats.stops !== 2 || stats.confirmations !== 1)
         throw new Error('Unexpected Angular subscription lifecycle ' + JSON.stringify(stats));
+      // Switch the Angular filter to destroy the host, then measure a fresh
+      // dwell on the replacement. The list provider must retain the deadline.
+      const original = card;
+      button.click();
+      await until(() => !original.isConnected, 'Original host retained');
+      back.click();
+      const list = () => document.querySelectorAll('app-user-card.public-profiles__item');
+      await until(() => list().length === 6, 'Recommended cards did not return');
+      card = list()[0];
+      if (card === original) throw new Error('Expected a new host');
+      center(card);
+      enable(true);
+      await until(() => stats.attempts === 2, 'Replacement did not complete dwell');
+      enable(false);
+      if (stats.confirmations !== 1 || stats.stops !== 3 || wrongHost)
+        throw new Error('Duplicate exposure after remount ' + JSON.stringify(stats));
       const cases = [];
       async function interrupt(name, invalidate) {
         center(card);
@@ -132,8 +149,8 @@ async function exercise(page) {
       document.removeEventListener('discovery-test-stop', stop);
       spacer.remove();
     }
-  });
-  return { marker: 'SCORING-R4.10', isolation: 'SCORING-R4.11', authority: 'SCORING-R4.14', ...metrics };
+  }, recommended);
+  return { remount: 'SCORING-R4.15', marker: 'SCORING-R4.10', isolation: 'SCORING-R4.11', authority: 'SCORING-R4.14', ...metrics };
 }
 
 process.stdout.write(exercise.toString().replace('async function exercise(page) {', 'async (page) => {')

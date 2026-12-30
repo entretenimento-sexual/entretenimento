@@ -54,13 +54,33 @@ function admitted(state: VisitEligibility | null) {
   return { session, history, blocks };
 }
 
+// Owned by the visual list provider, never by a card instance. The clock
+// must be monotonic for the life of this document.
+export function visitCooldown(now: () => number) {
+  const sessions = new WeakMap<VisitSession, Map<string, number>>();
+  const duration = 24 * 60 * 60 * 1000;
+  return (session: VisitSession, uid: string): boolean => {
+    const at = now();
+    if (!Number.isFinite(at)) return false;
+    const deadlines = sessions.get(session) ?? new Map<string, number>();
+    for (const [target, until] of deadlines) {
+      if (at >= until) deadlines.delete(target);
+    }
+    if (deadlines.has(uid)) return false;
+    deadlines.set(uid, at + duration);
+    sessions.set(session, deadlines);
+    return true;
+  };
+}
+
 // Capture a single immutable admission. Re-read the authority at delivery,
 // even if cancellation of the pending observer has not propagated yet.
 export function visitConfirmation(
   uid: string,
   promoted: ReadonlySet<string>,
   current: () => VisitEligibility | null,
-  active: () => boolean
+  active: () => boolean,
+  claim: ReturnType<typeof visitCooldown>
 ): () => boolean {
   const origin = current();
   let consumed = false;
@@ -71,7 +91,7 @@ export function visitConfirmation(
     if (!origin || state !== origin || !active() || !promoted.has(uid)) return false;
     const valid = admitted(state);
     return !!valid && !!uid && uid !== valid.session.uid &&
-      valid.history.visits.has(uid) && !valid.blocks.uids.has(uid);
+      valid.history.visits.has(uid) && !valid.blocks.uids.has(uid) && claim(valid.session, uid);
   };
 }
 

@@ -1,7 +1,7 @@
 import { BehaviorSubject, EMPTY, Observable, Subject, of, switchMap } from 'rxjs';
 import { describe, expect, it, vi } from 'vitest';
 import {
-  eligibleVisitPromotions$, visitConfirmation, type VisitEligibility, type VisitPage, type VisitRequest,
+  eligibleVisitPromotions$, visitConfirmation, visitCooldown, type VisitEligibility, type VisitPage, type VisitRequest,
 } from './discovery-visit-eligibility';
 
 const session = { uid: 'viewer' };
@@ -143,7 +143,7 @@ describe('R4.13 — elegibilidade de visitas', () => {
 describe('R4.14 — autoridade no instante da confirmação', () => {
   const targets = new Set(['a']);
   it('aceita uma única confirmação no contexto vigente', () => {
-    const confirm = visitConfirmation('a', targets, () => ready, () => true);
+    const confirm = visitConfirmation('a', targets, () => ready, () => true, visitCooldown(() => 0));
     expect(confirm()).toBe(true);
     expect(confirm()).toBe(false);
   });
@@ -154,7 +154,7 @@ describe('R4.14 — autoridade no instante da confirmação', () => {
       { ...ready, history: { ...ready.history, generation: 2 } },
       { ...ready, blocks: { ...ready.blocks, uids: new Set(['a']) } }]) {
       let state: VisitEligibility | null = ready;
-      const confirm = visitConfirmation('a', targets, () => state, () => true);
+      const confirm = visitConfirmation('a', targets, () => state, () => true, visitCooldown(() => 0));
       state = next;
       expect(confirm()).toBe(false);
       state = ready;
@@ -164,16 +164,42 @@ describe('R4.14 — autoridade no instante da confirmação', () => {
 
   it('exige promoção, visita, autorização, ausência de bloqueio e host ativo', () => {
     for (const uid of ['viewer', 'b', 'd', '']) {
-      expect(visitConfirmation(uid, new Set([uid]), () => ready, () => true)()).toBe(false);
+      expect(visitConfirmation(uid, new Set([uid]), () => ready, () => true, visitCooldown(() => 0))()).toBe(false);
     }
-    expect(visitConfirmation('a', new Set(), () => ready, () => true)()).toBe(false);
+    expect(visitConfirmation('a', new Set(), () => ready, () => true, visitCooldown(() => 0))()).toBe(false);
     const revoked = { ...ready, grant: null };
-    expect(visitConfirmation('a', targets, () => revoked, () => true)()).toBe(false);
+    expect(visitConfirmation('a', targets, () => revoked, () => true, visitCooldown(() => 0))()).toBe(false);
     let attached = true;
-    const confirm = visitConfirmation('a', targets, () => ready, () => attached);
+    const confirm = visitConfirmation('a', targets, () => ready, () => attached, visitCooldown(() => 0));
     attached = false;
     expect(confirm()).toBe(false);
     attached = true;
     expect(confirm()).toBe(false);
+  });
+});
+
+describe('R4.15 — intervalo independente do cartão', () => {
+  it('mantém o prazo original após remontagem e libera exatamente em 24 h', () => {
+    let now = 5000;
+    const claim = visitCooldown(() => now);
+    const mount = () => visitConfirmation('a', new Set(['a']), () => ready, () => true, claim);
+    const first = mount();
+    now += 1000;
+    expect(first()).toBe(true);
+    expect(mount()()).toBe(false);
+    now += 86_399_999;
+    expect(mount()()).toBe(false);
+    now++;
+    expect(mount()()).toBe(true);
+  });
+
+  it('isola destinos e sessões e não grava tentativas inválidas', () => {
+    const claim = visitCooldown(() => 10);
+    expect(visitConfirmation('a', new Set(['a']), () => ready, () => false, claim)()).toBe(false);
+    expect(claim(session, 'a')).toBe(true);
+    expect(claim(session, 'a')).toBe(false);
+    expect(claim(session, 'c')).toBe(true);
+    expect(claim(other, 'a')).toBe(true);
+    expect(claim({ uid: 'another' }, 'a')).toBe(true);
   });
 });

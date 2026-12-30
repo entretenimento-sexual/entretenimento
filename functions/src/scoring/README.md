@@ -5983,3 +5983,34 @@ interrupções da R4.11. Conferir SCORING-R4.14 a 390 e 1440 px nos três
 ambientes. A montagem é real, a autorização é simulada. Não há garantia
 sobre mudanças remotas ainda não comunicadas ao cliente, nem persistência
 ou ativação em produção. Restaurar os seis arquivos em 25267e42 para reverter.
+
+<a id="r415"></a>
+
+### R4.15 — Intervalo após remontagem do cartão
+
+Em 8aa7bb6d a validação visual e Pending Read passaram. Firefox foi
+cancelado na suíte de chat. O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52671244919)
+falhou em functions_audit. Atualizados os overrides de Functions para
+@grpc/grpc-js 1.14.6 e minimatch 11.0.25. O npm atualizou também
+@isaacs/nonrecursive-glob-match para 1.1.14 no lockfile. A instalação
+local sem scripts e npm audit --omit=dev retornaram zero vulnerabilidades
+de produção. O ambiente local usa Node 24, o alvo de Functions é Node 22.
+
+O provedor visual mantém em memória um prazo por identidade operacional e
+destino, fora do ciclo de vida do cartão. A confirmação válida inicia o prazo
+com relógio monotônico. Recusas não renovam o prazo nem consomem nova
+oportunidade. A próxima confirmação exige nova qualificação, elegibilidade
+e ao menos 24 horas desde a anterior. A limpeza de prazos vencidos ocorre
+na próxima tentativa. O WeakMap permite liberar sessões sem referências.
+
+O ensaio abre Visitados, aguarda a remoção do host, volta a Para você e
+verifica que o novo elemento completa a janela de exposição. Exigir duas
+tentativas, uma confirmação, onze montagens e descartes e nenhuma confirmação
+tardia nas duas larguras de cada ambiente. A regra atua na confirmação do
+provedor sintético. Não altera a posição natural, não persiste entre recargas
+nem sincroniza abas. O tempo de 24 horas é validado com relógio controlado
+nos testes unitários. A suíte local de elegibilidade passou em 11 casos.
+
+Para reverter apenas a experiência, restaurar os quatro arquivos de código
+e teste de descoberta e os dois documentos em 8aa7bb6d. Preservar as
+correções das dependências de Functions.

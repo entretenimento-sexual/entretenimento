@@ -371,9 +371,11 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [ ] [R4.14 — revalidação no instante da confirmação](README.md#r414).
 
-Próxima prioridade técnica — verificar os seis relatórios e avaliar a
-continuidade do intervalo após remontagem do cartão na mesma ordenação.
-Manter a personalização experimental fora do provedor produtivo.
+- [ ] [R4.15 — intervalo após remontagem do cartão](README.md#r415).
+
+Próxima prioridade técnica — verificar os seis relatórios de remontagem,
+o Quality Gate e a certificação do chat. Manter o provedor produtivo
+desativado até validar os requisitos de autorização.
 
 ## Fases e critérios de saída
 

@@ -5,7 +5,7 @@ import { NavigationStart, Router } from '@angular/router';
 import { Observable, filter, fromEvent, map, merge, of, shareReplay, tap } from 'rxjs';
 import type { DiscoveryExposureScope } from '../public-profiles-list/discovery-card-exposure.directive';
 
-import { eligibleVisitPromotions$, visitConfirmation, type VisitEligibility } from '../application/discovery-visit-eligibility';
+import { eligibleVisitPromotions$, visitConfirmation, visitCooldown, type VisitEligibility } from '../application/discovery-visit-eligibility';
 
 interface VisualContext {
   viewer: string | null;
@@ -41,6 +41,7 @@ export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryE
     providedIn: 'root',
     factory: () => {
       const doc = inject(DOCUMENT);
+      const claim = visitCooldown(() => performance.now());
       const navigation$ = inject(Router).events.pipe(
         filter(event => event instanceof NavigationStart),
         map(() => null)
@@ -58,7 +59,7 @@ export const DISCOVERY_EXPOSURE_SCOPE = new InjectionToken<Observable<DiscoveryE
           promoted,
           observe$: (uid: string, host: HTMLElement) => new Observable<void>(subscriber => {
             const confirm = visitConfirmation(uid, promoted, () => current, () =>
-              !subscriber.closed && host.isConnected && doc.visibilityState === 'visible'
+              !subscriber.closed && host.isConnected && doc.visibilityState === 'visible', claim
             );
             host.dispatchEvent(new CustomEvent('discovery-test-mount', { bubbles: true, detail: confirm }));
             return () => doc.dispatchEvent(new CustomEvent('discovery-test-stop'));
