@@ -6051,3 +6051,30 @@ servidor e invalidação por geração. Medir custo, revogação e indisponibili
 sem ampliar o acesso aos perfis. Não ativar o sinal em caso de dúvida.
 
 Reverter os dois documentos, o gerador visual e o workflow para b67ae640.
+
+<a id="r417"></a>
+### R4.17 — Confirmação centralizada simulada
+
+A R4.16 permanece local ao documento. Executar
+`node --test scripts/quality/discovery-visit-ledger.simulation.test.mjs`.
+A simulação usa um documento em memória por visitante com geração,
+autorização, até 50 visitas elegíveis sintéticas e confirmações por destino.
+Uma leitura por ordem congelada evita consultar cada cartão. Destinos
+distintos do mesmo visitante disputam a mesma versão. Após três tentativas
+sem sucesso, a confirmação falha. Sem leitura válida, a ordem é natural.
+
+Duas abas já abertas podem promover o mesmo perfil antes da confirmação.
+Somente uma grava. Uma nova ordem passa a mostrar o perfil na posição
+natural 11 em vez de 9. A repetição não renova o prazo. Com nova visita,
+a promoção volta exatamente em 24 h pelo relógio simulado do servidor.
+Exibição natural ou incompleta não consome o prazo. Revogação, remoção
+do destino e troca de geração invalidam a tentativa em curso.
+
+Para 1.000 visitantes com duas confirmações simultâneas cada, foram
+3.000 leituras, 1.000 gravações e 1.000 novas tentativas, excluídas
+preparação e leituras de ordenação. São operações lógicas em memória.
+Faturamento, latência e contenção reais seguem em aberto. A qualificação
+da exposição é premissa sintética. Antes de integrar, validar a origem da
+evidência, sua validade e a invalidação transacional no emulador.
+Nenhuma persistência no navegador ou alteração da aplicação.
+Para reverter, remover o teste e restaurar estes documentos em 5086de9c.

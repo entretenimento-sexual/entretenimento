@@ -373,11 +373,12 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.15 — intervalo após remontagem do cartão](README.md#r415).
 
-- [ ] [R4.16 — duração do intervalo entre documentos](README.md#r416).
+- [x] [R4.16 — duração do intervalo entre documentos](README.md#r416).
 
-Próxima prioridade técnica — avaliar em simulação a coordenação entre
-documentos com autorização, expiração e proteção contra concorrência.
-Preservar a ausência de histórico comportamental no armazenamento do navegador.
+- [ ] [R4.17 — confirmação entre abas em memória](README.md#r417).
+
+Próxima prioridade técnica — verificar concorrência e invalidação no
+emulador Firestore com dados sintéticos, sem ativar o sinal em produção.
 
 ## Fases e critérios de saída
 
