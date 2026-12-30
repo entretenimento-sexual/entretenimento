@@ -6222,3 +6222,32 @@ visita futura e expiração em 24 h. Sem autorização ou após revogação,
 a candidata deve coincidir com a referência sem visitas. Preservar o
 comportamento normal e evitar consultas por cartão. Reverter esta auditoria
 restaurando apenas os dois documentos em 56f57480.
+
+<a id="r424"></a>
+### R4.24 — Comparação isolada no Angular
+
+Complemento à auditoria anterior. O [chat manual de 616ef884](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52756991517)
+passou em oito ambientes. Consultar push e workflow_dispatch pelo mesmo
+SHA. As execuções da mesma referência disputam o grupo chat-browser.
+Evitar novo disparo enquanto houver uma execução válida.
+
+O [teste de enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts) congela o relógio
+e compara 14 perfis elegíveis empatados e um rejeitado. A ordem atual vem
+do serviço Angular. A candidata recebe somente a referência sem bônus
+e os totais do serviço. O teste importa o [simulador compartilhado](../../../scripts/quality/discovery-visit-ranking.simulation.mjs)
+com declaração de tipos restrita à comparação. Nenhum import produtivo.
+
+| Modalidade | Posição esperada na massa de teste |
+| --- | --- |
+| Sem visita | 11ª |
+| Atual, visita imediata | 8ª |
+| Candidata de 2% | 9ª |
+
+Conferir população, filtros, estabilidade dos demais perfis, amizade,
+interesse, data futura, expiração, ausência de visitas, revogação e
+trocas de geração e identidade. O ensaio reserva os espaços protegidos
+antes de comparar os demais. O limite de página do simulador incide
+sobre os espaços ordinários. Validar a fronteira física com espaços
+intercalados antes de integrar. A candidata continua experimental.
+Para reverter, remover a declaração .d.mts e restaurar teste e documentos
+em 616ef884.

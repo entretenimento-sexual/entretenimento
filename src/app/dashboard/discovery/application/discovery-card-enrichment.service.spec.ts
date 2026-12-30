@@ -1,4 +1,5 @@
 // src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts
+import { visitSimulation } from '../../../../../scripts/quality/discovery-visit-ranking.simulation.mjs';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -287,6 +288,72 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     expect(contextual.scores.find(p => p.uid === 'far')!.score.distance).toBeGreaterThan(farScore.distance);
     expect(contextual.scores.find(p => p.uid === 'far')!.score.compatibility).toBe(farScore.compatibility);
     expect(contextual.rejected).toEqual(baseline.rejected);
+  });
+
+  it('R4.24 compara ordens independentes na fronteira de página sem acumular visitas', () => {
+    const sim = visitSimulation();
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(sim.now);
+    try {
+      const input = {
+        currentUser: user('viewer'), mode: 'all' as const,
+        profiles: [
+          ...Array.from({ length: 14 }, (_, i) => candidate('card-' + i, {
+            viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83,
+          })),
+          candidate('denied', { viewerCompatibilityAllowed: false }),
+        ],
+      };
+      const baseline = service.buildCardsResult(input);
+      const ids = baseline.profiles.map(card => card.uid);
+      expect(ids).toHaveLength(14);
+      expect(ids).not.toContain('denied');
+      const target = ids[sim.pageSize];
+      const session = { ...sim.session, viewer: 'viewer' };
+      const compare = (reference: typeof baseline, visits: Map<string, number>,
+        protectedIds = new Set<string>(), active = session) => {
+        const scores = new Map(reference.scores.map(row => [row.uid, row.score.total]));
+        const order = reference.profiles.map(card => card.uid);
+        const rows = order.filter(id => !protectedIds.has(id)).map(id => ({
+          id, score: scores.get(id)!, eligible: true, blocked: false,
+        }));
+        const ranked = sim.rank(rows, 'two', { ...session, entries: [...visits] }, active);
+        let next = 0;
+        const result = order.map(id => protectedIds.has(id) ? id : ranked[next++].id);
+        expect([...result].sort()).toEqual([...order].sort());
+        return result;
+      };
+      const visits = new Map([[target, sim.now], ['denied', sim.now]]);
+      const current = service.buildCardsResult({ ...input, recentVisitTimestamps: visits });
+      expect(current.scores).toEqual(baseline.scores);
+      const actual = current.profiles.map(card => card.uid);
+      expect([...actual].sort()).toEqual([...ids].sort());
+      expect(actual.indexOf(target)).toBe(7);
+      const candidateOrder = compare(baseline, visits);
+      expect(candidateOrder.indexOf(target)).toBe(8);
+      expect(candidateOrder.filter(id => id !== target)).toEqual(ids.filter(id => id !== target));
+      expect(compare(baseline, new Map())).toEqual(ids);
+      for (const at of [sim.now + 1, sim.now - 24 * sim.hour]) {
+        expect(compare(baseline, new Map([[target, at]]))).toEqual(ids);
+      }
+      for (const patch of [{ authorized: false }, { generation: 2 }, { viewer: 'other' }]) {
+        expect(compare(baseline, visits, new Set<string>(), { ...session, ...patch })).toEqual(ids);
+      }
+      const protectedIds = new Set([ids[0], ids[1]]);
+      const context = { ...input, contextualFriendUids: new Set([ids[0]]),
+        contextualInterestUids: new Set([ids[1]]) };
+      const fixed = service.buildCardsResult(context);
+      const original = fixed.profiles.map(card => card.uid);
+      const mixed = new Map([...visits, [ids[0], sim.now] as const, [ids[1], sim.now] as const]);
+      const proposed = compare(fixed, mixed, protectedIds);
+      const ordinary = service.buildCards({ ...context, recentVisitTimestamps: mixed });
+      for (const id of protectedIds) {
+        expect(original).toContain(id);
+        expect(proposed.indexOf(id)).toBe(original.indexOf(id));
+        expect(ordinary.map(card => card.uid).indexOf(id)).toBe(original.indexOf(id));
+      }
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it('promove visita recente somente na ordenação, com perda de relevância ao envelhecer', () => {

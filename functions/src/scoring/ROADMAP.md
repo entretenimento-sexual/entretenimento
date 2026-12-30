@@ -395,9 +395,12 @@ cancelado novamente. A certificação geral segue aberta.
 
 - [x] [R4.23 — auditoria do fluxo Angular e do ensaio integrado](README.md#r423).
 
-Próxima prioridade técnica — comparar a ordenação atual e a candidata
-na mesma lista Angular em testes, sem acumular efeitos nem ativar a prévia.
-Conferir separadamente a certificação do chat antes de liberar mudanças.
+A execução manual 52756991517 certificou o chat em 616ef884 (8/8).
+
+- [ ] [R4.24 — comparação Angular das três ordens](README.md#r424).
+
+Próxima prioridade técnica — conferir limites de página com posições
+protegidas intercaladas e múltiplas visitas concorrentes em testes.
 
 ## Fases e critérios de saída
 
