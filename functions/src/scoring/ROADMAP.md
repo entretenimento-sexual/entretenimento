@@ -383,10 +383,15 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.20 — ordenação, observação e confirmação em duas abas](README.md#r420).
 
-- [ ] [R4.21 — duas abas reais e emulador](README.md#r421).
+- [x] [R4.21 — duas abas reais e emulador](README.md#r421).
 
-Próxima prioridade técnica — testar revogação durante a exposição real
-e recuperação após interrupção antes de integrar à aplicação.
+O teste de exposição da R4.21 passou. A certificação geral de f4b55216
+ficou incompleta pelo cancelamento do Chat Integrated Browser.
+
+- [ ] [R4.22 — revogação e retomada no Chrome](README.md#r422).
+
+Próxima prioridade técnica — conferir a certificação completa e auditar
+as diferenças entre o cenário de teste e o fluxo da aplicação.
 
 ## Fases e critérios de saída
 

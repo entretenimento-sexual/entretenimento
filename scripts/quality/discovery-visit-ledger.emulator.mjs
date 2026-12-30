@@ -152,11 +152,19 @@ function mountOrder(windowFactory, rows, target, grantId) {
   const clock = {
     now: () => performance.now(),
     after(ms, fn) {
+      const started = performance.now();
+      window.counting = true;
       const timer = setTimeout(fn, ms);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        window.counting = false;
+        window.durations.push(performance.now() - started);
+      };
     },
   };
   window.receipts = [];
+  window.durations = [];
+  window.counting = false;
   const observer = windowFactory(clock, () => active, () => {
     if (!document.hidden) window.receipts.push({ id: grantId, qualified: true });
   });
@@ -231,6 +239,49 @@ async function realTabs(a, b) {
     assert.deepEqual(await first.read('window.receipts'), []);
     assert.deepEqual((await getDocFromServer(ref(b))).data(), { ...base, last: saved, grant: null });
     console.log('R4.21', version, 'hidden 0, accepted 1, replay rejected, reload 11');
+
+    // R4.22: revoke while the real observer is counting. A stale document
+    // may still emit, so the trusted transaction must reject its receipt.
+    async function reload() {
+      await first.command('Page.reload');
+      await first.wait('document.readyState === "complete" && !window.receipts && !document.hidden');
+    }
+    await reload();
+    await setDoc(ref(a), base);
+    const stale = await openTab(a, at());
+    assert.equal(await first.mount(stale), 9);
+    await first.wait('window.counting && !window.receipts.length');
+    await setDoc(ref(b), { authorized: false, grant: null }, { merge: true });
+    assert.deepEqual(await first.read('window.receipts'), []);
+    await first.wait('window.receipts.length === 1');
+    const old = await first.read('window.receipts[0]');
+    assert.equal(await confirm(a, old, at()), false);
+    assert.deepEqual((await getDocFromServer(ref(b))).data(),
+      { ...base, authorized: false, grant: null });
+
+    await reload();
+    await setDoc(ref(b), { authorized: true }, { merge: true });
+    const fresh = await openTab(a, at());
+    assert.notEqual(fresh.grantId, stale.grantId);
+    assert.equal(await confirm(b, old, at()), false);
+    assert.equal(await first.mount(fresh), 9);
+    await first.wait('window.counting && !window.receipts.length');
+    await sleep(300);
+    await second.command('Page.bringToFront');
+    await first.wait('document.hidden && !window.counting');
+    await sleep(1100);
+    assert.deepEqual(await first.read('window.receipts'), []);
+    assert.equal((await getDocFromServer(ref(b))).data().last, undefined);
+    await first.command('Page.bringToFront');
+    await first.wait('window.receipts.length === 1');
+    const durations = await first.read('window.durations');
+    assert.equal(durations.length, 2);
+    assert.ok(durations[0] < 1000 && durations[1] >= 999, JSON.stringify(durations));
+    const resumed = at();
+    assert.equal(await confirm(a, await first.read('window.receipts[0]'), resumed), true);
+    assert.deepEqual((await getDocFromServer(ref(b))).data(),
+      { ...base, last: resumed, grant: null });
+    console.log('R4.22 revoked and stale rejected, resumed once, ms', durations);
   });
 }
 

@@ -6163,3 +6163,20 @@ O teste permite que uma ordem congelada continue visível. A ponte de teste
 usa o protocolo do Chrome e identidade simulada. A aplicação e as regras
 de produção permanecem intactas. Para reverter, remover o lançador novo
 e restaurar os dois scripts, workflow e documentos em 275390f4.
+
+<a id="r422"></a>
+### R4.22 — Revogação e retomada no Chrome
+
+No job ledger, revogar a autorização e remover o identificador durante
+a contagem do observador. A aba desatualizada ainda pode emitir um retorno.
+A transação deve rejeitá-lo durante a revogação e depois da reautorização,
+preservando o novo identificador. O teste usa a mesma geração para isolar
+a troca de autorização.
+
+Interromper a segunda exposição trocando de aba após cerca de 300 ms.
+Aguardar 1,1 s em segundo plano sem registro. Exigir uma nova contagem
+de um segundo em primeiro plano e uma confirmação aceita. A medição
+do relógio do navegador admite 1 ms de tolerância. O temporizador do
+observador permanece em 1.000 ms. A revogação é aplicada pelo serviço
+simulado, sem atualizar a interface em tempo real. Nenhuma ativação.
+Restaurar o teste e os dois documentos em f4b55216 para reverter.
