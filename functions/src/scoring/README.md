@@ -5874,3 +5874,48 @@ confirmação tardia. Não certifica logout Firebase, bloqueio ou limpeza
 persistente de uma conta real. Sem alterações no score ou coleta de dados.
 Para reverter, restaurar provedor visual, gerador, workflow e documentos
 em b327496b.
+
+<a id="r412"></a>
+
+### R4.12 — Sinais reais para invalidar a exposição
+
+Revisão estática da main em 16b94ba6. A correção R4.11.1 alternou o
+parâmetro de destino após o reload para provocar uma navegação real em ambas
+as larguras. A [validação visual](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52644893474)
+e o [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52644893522)
+passaram nessa revisão. Conferidos seis relatórios com oito interrupções cada,
+dez montagens, dez descartes, uma confirmação de controle e zero confirmações
+tardias por relatório. [Chat](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52644421385)
+e [Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52644421376)
+passaram em 2fda75bc. O teste visual simula a identidade e o histórico.
+
+#### Fontes e limites
+
+| Sinal | Evidência | Decisão para a promoção experimental |
+| --- | --- | --- |
+| Sessão | [AuthSessionService](../../../src/app/core/services/autentication/auth/auth-session.service.ts) emite null no início do encerramento e distingue a substituição do objeto User mesmo com UID igual. | Usar authUser$ e revalidar captureSession antes de confirmar. UID isolado não identifica uma sessão. |
+| Acesso | [AccessControlService](../../../src/app/core/services/autentication/auth/access-control.service.ts) combina routerReady$ e isBlocked$ em canRunApp$. A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts) combina acesso, UID e usuário corrente. | Suspender se faltar acesso ou houver divergência de identidade. A liberação do aplicativo não autoriza uso comportamental. |
+| Preferências | [IUserDados](../../../src/app/core/interfaces/iuser-dados.ts) separa adultConsent e discoveryPreferences. O [contrato de preferências](../../../src/app/core/interfaces/preferences/user-discovery-preferences.interface.ts) descreve filtros e interesses declarados. | Não foi encontrado nesses contratos um sinal específico para usar visitas. Ausência, erro ou revogação mantêm a nova influência em zero. |
+| Bloqueios próprios | [FriendshipService](../../../src/app/core/services/interactions/friendship/friendship.service.ts) delega a [BlocksRepo](../../../src/app/core/services/interactions/friendship/repo/blocks.repo.ts) a consulta de isBlocked em users/{owner}/blocks. | Reutilizar ownBlockedUids$ na fachada. Aceitar apenas ready para a requisição vigente. Não abrir assinatura por cartão. |
+| Bloqueios recebidos | O [backend de descoberta](../discovery/get-public-profiles-page.handler.ts) verifica as duas direções em lote. A [gravação da visita](../discovery/private-visit-history.repository.ts) também consulta os dois sentidos. | Uma lista local vazia não prova elegibilidade bilateral. Usar a página revalidada e invalidar com o fluxo de cache existente. Não há garantia de revogação remota instantânea entre consultas. |
+| Histórico | [DiscoverySessionVisitHistoryService](../../../src/app/core/services/discovery/discovery-session-visit-history.service.ts) expõe snapshot$ e captureSession. sessionVersion aparece na prévia persistente. revision avança em atualização e serverGeneration é privada. | Não tratar revision como geração de limpeza. Uma lista vazia tampouco prova exclusão. Invalidar ao mudar o contexto e exigir estado pronto para a prévia. |
+| Limpeza | O [transporte](../../../src/app/core/services/discovery/private-visit-history-transport.service.ts) oferece clear$ com UID e geração. O [endpoint exportado na prévia](../discovery/private-visit-history-preview.handler.ts) exige emulador. | O serviço de sessão auditado não oferece comando público de limpeza. Antes da ativação, ligar a ação ao dono da fila, cancelar pendências imediatamente e impedir restauração por respostas antigas. |
+| Exposição | A [diretiva](../../../src/app/dashboard/discovery/public-profiles-list/discovery-card-exposure.directive.ts) cancela por switchMap e destruição. O [token normal](../../../src/app/dashboard/discovery/public-profiles-list/discovery-exposure-scope.ts) não tem provedor. | Manter assim até a validação. NavigationStart do ensaio visual não está conectado ao fluxo produtivo. |
+
+#### Decisão para R4.13
+
+Testar uma única composição reativa no limite da fachada. Emitir null ao perder
+qualquer requisito, inclusive durante carregamento ou erro. Apenas filtrar
+emissões inválidas deixaria a observação anterior ativa. Na retomada, exigir
+nova página válida e uma janela de visibilidade completa. Revalidar a identidade
+do contexto ao confirmar. Não expor ao navegador a lista de bloqueios recebidos.
+
+Cobrir substituição do User com UID idêntico, logout, divergência temporária
+do store, autorização ausente ou revogada, bloqueios pendentes ou com erro,
+resposta antiga após limpeza e mudança de rota. Verificar que a quantidade de
+assinaturas de dados não cresce com os cartões. Sem uma fonte autorizada, o
+resultado esperado para o novo sinal é sempre inativo. A promoção anterior por
+índice continua separada e precisa ser excluída de qualquer futura combinação.
+
+A auditoria não alterou código, pesos, consultas ou persistência. Não executou
+nova suíte. Para reverter, restaurar README e ROADMAP em 16b94ba6.

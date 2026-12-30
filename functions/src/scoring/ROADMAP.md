@@ -363,11 +363,14 @@ Preservar OBSERVE_ONLY e os critérios de saída das fases existentes.
 
 - [x] [R4.10 — medição nos cartões Angular](README.md#r410).
 
-- [ ] [R4.11 — invalidação e navegação no Angular](README.md#r411).
+- [x] [R4.11 — invalidação e navegação no Angular](README.md#r411).
 
-Próxima prioridade técnica — conferir os seis relatórios de isolamento
-e auditar os sinais reais de autorização, sessão, bloqueio e limpeza.
-Manter o provedor restrito à validação visual.
+- [x] [R4.12 — auditoria dos sinais operacionais](README.md#r412).
+
+Próxima prioridade técnica — R4.13, testar a decisão de elegibilidade da
+promoção com Observables e fontes simuladas. Exigir autorização específica,
+sessão vigente, histórico válido e página autorizada. Manter o provedor
+produtivo desativado.
 
 ## Fases e critérios de saída
 
