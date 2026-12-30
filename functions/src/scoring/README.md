@@ -6531,3 +6531,17 @@ deslocar o perfil expirado. Ao vencer a última visita, reemitir o histórico
 e exigir a ordem inicial sem novas consultas. A simulação de 2% permanece
 restrita aos testes. Para reverter, restaurar o teste e os dois documentos
 em e2a3b5a4.
+
+<a id="r437"></a>
+### R4.37 — Expiração em trânsito
+
+Na suíte Angular da R4.36, solicitar a continuação um milissegundo antes
+de completar 24 horas da visita. Confirmar que a consulta está ativa e o
+25º perfil ainda aparece na primeira página nas duas ordens. Repetir com
+avanço de cursor após lote vazio. Entregar a resposta no limite de 24 horas
+sem reemitir o histórico. Repetir cartões mantém a população constante e
+isola a expiração. Cada emissão após a resposta deve preservar a ordem
+original dos 30 perfis, inclusive na simulação de 2%. O lote terminal
+deve encerrar as leituras sem erros. O teste não cobre tela ociosa.
+Sem mudança de produção. Para reverter, restaurar os dois documentos
+e o teste em 99c4b96f.

@@ -426,10 +426,11 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
 - [x] [R4.34 — estabilidade após falha e retomada](README.md#r434).
 - [x] [R4.35 — expiração antes da retomada](README.md#r435).
-- [ ] [R4.36 — visitas com vencimentos diferentes](README.md#r436).
+- [x] [R4.36 — visitas com vencimentos diferentes](README.md#r436).
+- [ ] [R4.37 — expiração em trânsito](README.md#r437).
 
-Próxima prioridade técnica — verificar se uma resposta de paginação
-em trânsito respeita o vencimento ocorrido depois do pedido.
+Próxima prioridade técnica — verificar o caso inverso, com uma visita
+renovada durante a consulta e preservada na resposta.
 
 ## Fases e critérios de saída
 

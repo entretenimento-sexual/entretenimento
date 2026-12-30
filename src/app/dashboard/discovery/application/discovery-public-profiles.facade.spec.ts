@@ -478,8 +478,8 @@ describe('DiscoveryPublicProfilesFacade', () => {
   });
 
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
-    'mixed', 'mixed-after-empty'] as const)(
-    'R4.33–R4.36 verifica a ordenação em páginas acumuladas: %s', scenario => {
+    'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty'] as const)(
+    'R4.33–R4.37 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
       const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
@@ -577,6 +577,42 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(visible()[slot]).toBe(uid);
         }
         expect(loadPage$).toHaveBeenCalledTimes(2);
+        if (scenario.startsWith('in-flight')) {
+          const expiresAt = visitedAt + 86_400_000;
+          const clock = vi.spyOn(Date, 'now').mockReturnValue(expiresAt - 1);
+          try {
+            facade.loadMore();
+            expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p29', updatedAtMs: 99 });
+            const afterEmpty = scenario.endsWith('-after-empty');
+            if (afterEmpty) {
+              answer(2, [], 'p35');
+              expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p35', updatedAtMs: 98 });
+            }
+            const pending = afterEmpty ? 3 : 2;
+            expect(reads[pending].observed).toBe(true);
+            expect(visible().slice(0, 24)).toContain(target);
+            expect(samples.at(-1)!.order.slice(0, 24)).toContain(24);
+            frames.length = 0;
+            samples.length = 0;
+            // Only the response triggers reevaluation. Keep the visit snapshot unchanged.
+            clock.mockReturnValue(expiresAt);
+            answer(pending, [card(target), card(other)], null);
+            const natural = baseline.map((_, index) => index);
+            expect(frames.length).toBeGreaterThan(0);
+            for (const frame of frames) expect(frame).toEqual(baseline);
+            expect(samples.length).toBeGreaterThan(0);
+            for (const sample of samples) {
+              expect(sample.order).toEqual(natural);
+              expect(sample.rows.map(row => row.currentIndex)).toEqual(natural);
+            }
+            facade.loadMore();
+            expect(loadPage$).toHaveBeenCalledTimes(pending + 1);
+            expect(handleError).not.toHaveBeenCalled();
+          } finally {
+            clock.mockRestore();
+          }
+          return;
+        }
         facade.loadMore();
         expect(loadPage$).toHaveBeenLastCalledWith(request, { uid: 'p29', updatedAtMs: 99 });
         if (scenario !== 'block') {
