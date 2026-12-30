@@ -1,4 +1,6 @@
 // R4.18. Isolated emulator only. Privileged contexts model a trusted service.
+import { visitSimulation } from './discovery-visit-ranking.simulation.mjs';
+import { exposureWindow } from './discovery-visit-exposure.simulation.mjs';
 import assert from 'node:assert/strict';
 import { initializeTestEnvironment, assertFails } from '@firebase/rules-unit-testing';
 import { doc, getDocFromServer, runTransaction, setDoc } from 'firebase/firestore';
@@ -43,6 +45,92 @@ async function confirm(db, evidence, at, afterRead = async () => {}, principal =
   }, { maxAttempts: 3 });
   if (accepted) cost.commits++;
   return accepted;
+}
+
+const sim = visitSimulation(exposureWindow);
+
+// R4.20: one synthetic pair. Both tabs share the same active grant.
+async function openTab(db, at) {
+  const active = { ...actor, authorized: true, generation: base.generation,
+    surface: 'recommended', visible: true, eligible: new Set([base.target]) };
+  const rows = sim.pool(0.005).map(row => row.id === 10 ? { ...row, id: base.target } : row);
+  const { position, grant, promoted } = await runTransaction(db, async tx => {
+    const data = (await tx.get(ref(db))).data();
+    assert.equal(data.authorized, true);
+    assert.equal(data.generation, active.generation);
+    assert.equal(data.target, base.target);
+    const scope = sim.exposureLedger(active);
+    if (data.last != null) scope.records.set(data.target, data.last);
+    const snapshot = { ...active, entries: [[data.target, data.visited]] };
+    const read = sim.readOrder(rows, snapshot, active, at, scope, sim.cooldown);
+    const pages = [read(0, active), read(1, active)];
+    const position = sim.ids(pages.flatMap(page => page.visible)).indexOf(data.target) + 1;
+    const natural = sim.ids(sim.rank(rows, 'baseline', snapshot, active)).indexOf(data.target) + 1;
+    const promoted = pages.some(page => sim.ids(page.promoted).includes(data.target));
+    if (!position || !natural || !promoted || position >= natural)
+      return { position, promoted: false, grant: null };
+    let grant = data.grant;
+    if (!grant || grant.session !== actor.session || grant.viewer !== actor.viewer ||
+        grant.generation !== data.generation || grant.target !== data.target ||
+        !Number.isSafeInteger(grant.issued) || at < grant.issued || at - grant.issued >= ttl) {
+      grant = issue(at, natural, position);
+      tx.update(ref(db), { grant });
+    }
+    return { position, promoted, grant };
+  });
+  let elapsed = 0, timer, receipt;
+  const clock = {
+    now: () => elapsed,
+    after(delay, callback) {
+      timer = { due: elapsed + delay, callback };
+      return () => { timer = undefined; };
+    },
+  };
+  const observer = exposureWindow(clock, () => active, id => {
+    assert.equal(id, base.target);
+    receipt = { id: grant.id, qualified: true };
+  });
+  observer.reset(active);
+  const card = observer.observe(base.target, promoted);
+  return {
+    position, grantId: grant?.id,
+    show(ratio) { card.entries([{ time: elapsed, area: 100, isIntersecting: true, ratio }]); },
+    advance(ms) {
+      elapsed += ms;
+      if (timer && elapsed >= timer.due) timer.callback();
+      return receipt;
+    },
+    close: observer.dispose,
+  };
+}
+
+async function integrated(a, b) {
+  await setDoc(ref(a), base);
+  const tabs = await Promise.all([openTab(a, now), openTab(b, now)]);
+  assert.ok(tabs[0].grantId);
+  assert.equal(tabs[0].grantId, tabs[1].grantId);
+  for (const tab of tabs) {
+    assert.equal(tab.position, 9);
+    tab.show(0.6);
+    assert.equal(tab.advance(999), undefined);
+    tab.show(0.59);
+    assert.equal(tab.advance(1), undefined);
+    tab.show(0.6);
+  }
+  assert.equal((await getDocFromServer(ref(a))).data().last, undefined);
+  const results = await Promise.all(tabs.map((tab, i) =>
+    confirm(i ? b : a, tab.advance(1000), now + 2000)));
+  assert.equal(results.filter(Boolean).length, 1);
+  tabs.forEach(tab => tab.close());
+  const reload = await openTab(a, now + 2001);
+  assert.equal(reload.position, 11);
+  assert.equal(reload.grantId, undefined);
+  reload.show(1);
+  assert.equal(reload.advance(1000), undefined);
+  reload.close();
+  assert.deepEqual((await getDocFromServer(ref(a))).data(),
+    { ...base, last: now + 2000, grant: null });
+  console.log('R4.20 two tabs, one confirmation, reload position', reload.position);
 }
 
 try {
@@ -115,6 +203,7 @@ try {
       assert.equal(await confirm(a, receipt, now + ttl), true);
       assert.deepEqual(await state(), { ...base, last: now + ttl, grant: null });
       console.log('R4.19 complete', JSON.stringify(cost));
+      await integrated(a, b);
     });
   });
 } finally {

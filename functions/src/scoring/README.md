@@ -6127,3 +6127,22 @@ excluem a emissão simulada. Uma única autorização por par pode invalidar
 a de outra aba. A declaração de visibilidade ainda depende do observador.
 As posições são fixas e a autenticação é simulada. Sem ativação em produção.
 Reverter o teste e os dois documentos para 9387da0f.
+
+<a id="r420"></a>
+### R4.20 — Duas abas sintéticas no emulador
+
+O job ledger compara a ordem natural com duas páginas congeladas pela
+simulação compartilhada. Para um único par, a subida de 11º para 9º
+permite emitir uma autorização em transação. Abas da mesma sessão
+reutilizam a autorização vigente sem renovar o vencimento. A emissão
+pode exigir uma gravação adicional fora dos contadores da R4.19.
+
+Cada aba usa o observador compartilhado com relógio e interseção simulados.
+Após 999 ms a 60%, cair para 59% interrompe a contagem. Uma nova janela
+contínua de um segundo a 60% habilita o retorno. Duas confirmações devem
+produzir um único registro. Recarregar após a confirmação deve devolver
+o perfil à posição 11 sem autorização nem nova confirmação.
+
+O teste permite dois destaques antes do primeiro registro. Ainda falta
+integrar as abas reais do Chrome ao emulador. Nenhuma alteração em produção.
+Para reverter, restaurar teste e documentos em b295a978.
