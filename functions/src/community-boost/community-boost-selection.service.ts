@@ -9,6 +9,7 @@
 // discoveryScore, candidate v3, diversidade ou cursor.
 // -----------------------------------------------------------------------------
 
+import { checkCampaignDeliveryAuthorization } from '../payments/application/campaign-delivery-authorization';
 import { exceedsCampaignBalance } from '../payments/domain/campaign-authorization.policy';
 import { deliveryPlacementId } from '../promotion-boost/promotion-delivery-key';
 import { createHash } from 'node:crypto';
@@ -402,6 +403,11 @@ async function claimPlacement(input: {
     if (exceedsCampaignBalance(totalRemainingMilliCents, dailyRemainingMilliCents, chargeMilliCents)) {
       return null;
     }
+
+    if (!await checkCampaignDeliveryAuthorization(
+      transaction, campaignRef, 'community', rawCampaign['orderId'],
+      campaign, dailyRemainingMilliCents
+    )) return null;
 
     const nextSpentMilliCents =
       campaign.spentMilliCents + chargeMilliCents;

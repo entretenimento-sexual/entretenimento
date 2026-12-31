@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
+import { checkCampaignDeliveryAuthorization } from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
-  applyVerifiedCampaignEvent, canFundCampaignDelivery,
+  applyVerifiedCampaignEvent,
   type CampaignAuthorization, type CampaignDelivery,
 } from './campaign-authorization.policy';
 
@@ -23,7 +24,6 @@ for (const modality of ['photo', 'community'] as const) {
       currency: 'BRL', budgetCents: 1, billingConfigVersion: 1,
     } as const;
     const payment = { ...binding, operationId: 'demo:1' };
-    await order.create({ ...payment, status: 'authorized' });
     await campaign.create({
       ...binding, status: 'active', spentMilliCents: 750,
       rateCpmCentsSnapshot: 250, dailyRemainingMilliCents: null,
@@ -31,9 +31,11 @@ for (const modality of ['photo', 'community'] as const) {
 
     const deliver = (key: string) => db.runTransaction(async tx => {
       const entry = ledger.doc(key);
-      const [auth, state, prior] = await tx.getAll(order, campaign, entry);
+      const [state, prior] = await tx.getAll(campaign, entry);
       const current = state.data() as CampaignDelivery;
-      if (prior.exists || !canFundCampaignDelivery(auth.data() as CampaignAuthorization, current)) {
+      if (prior.exists || !await checkCampaignDeliveryAuthorization(
+        tx, campaign, modality, current.orderId, current, current.dailyRemainingMilliCents
+      )) {
         return 'organic';
       }
       const cost = current.rateCpmCentsSnapshot;
@@ -41,6 +43,14 @@ for (const modality of ['photo', 'community'] as const) {
       tx.create(entry, { cost });
       return 'sponsored';
     });
+    assert.equal(await deliver('missing'), 'organic');
+    await order.create({ ...payment, status: 'pending' });
+    assert.equal(await deliver('pending'), 'organic');
+    await order.update({ status: 'authorized', advertiserUid: 'other' });
+    assert.equal(await deliver('mismatch'), 'organic');
+    assert.equal((await ledger.get()).size, 0);
+    assert.equal((await campaign.get()).get('spentMilliCents'), 750);
+    await order.update({ advertiserUid: binding.advertiserUid });
     const result = await Promise.all([deliver('a'), deliver('b')]);
     assert.deepEqual(result.sort(), ['organic', 'sponsored']);
     assert.equal((await campaign.get()).get('spentMilliCents'), 1000);

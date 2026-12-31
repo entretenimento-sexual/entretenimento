@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/photo-promotion-selection.service.ts
+import { checkCampaignDeliveryAuthorization } from '../payments/application/campaign-delivery-authorization';
 import { exceedsCampaignBalance } from '../payments/domain/campaign-authorization.policy';
 import { deliveryPlacementId } from './promotion-delivery-key';
 import { ownsPhotoPromotionSlot } from './photo-promotion-slot';
@@ -378,6 +379,11 @@ async function claimPlacement(input: {
     if (exceedsCampaignBalance(totalRemainingMilliCents, dailyRemainingMilliCents, chargeMilliCents)) {
       return null;
     }
+
+    if (!await checkCampaignDeliveryAuthorization(
+      transaction, campaignRef, 'photo', rawCampaign['orderId'],
+      campaign, dailyRemainingMilliCents
+    )) return null;
 
     const nextSpentMilliCents = campaign.spentMilliCents + chargeMilliCents;
     const nextDailySpentMilliCents = dailySpentMilliCents + chargeMilliCents;

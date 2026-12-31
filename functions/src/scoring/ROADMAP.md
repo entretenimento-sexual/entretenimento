@@ -845,6 +845,27 @@ e exigir retorno orgânico depois dele. Conferir saldo e lançamentos.
 O teste cobre o contrato transacional simulado, sem acionar os seletores
 completos nem o provedor. Reverter o commit inteiro para desfazer esta etapa.
 
+#### R5.4.4 — Autorização nas transações de seleção no emulador
+
+Os seletores de fotos e comunidades chamam a [verificação compartilhada](../payments/application/campaign-delivery-authorization.ts)
+depois de validar os limites e antes de gravar consumo. Com FIRESTORE_EMULATOR_HOST
+definido, ler test_campaign_orders/{orderId} pela mesma transação em cada
+tentativa. Usar apenas orderId da campanha persistida e conferir a identidade
+do documento. Pedido ausente, inválido, pendente, divergente ou revertido
+impede a entrega daquela candidata. Sem candidata elegível, resta o orgânico.
+Falhas de infraestrutura seguem o tratamento existente.
+
+Sem emulador, manter o comportamento anterior, sem leitura adicional ou
+autorização financeira nova. Não há criação automática de pedido, alteração
+no checkout ou cobrança externa. No emulador, preparar o pedido sintético
+e sua referência na campanha para testar o caminho autorizado.
+
+O teste de concorrência usa a mesma verificação transacional e confere
+ausência de lançamento e saldo inalterado nas recusas. O teste ainda usa
+uma campanha sintética. Próximo passo: exercitar os seletores completos com
+campanhas, elegibilidade e livros de consumo de cada modalidade no emulador.
+Para reverter, desfazer o commit R5.4.4.
+
 **Aceite de R5.4.** Validar em ambiente de teste o vínculo entre pedido,
 autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
 confirmação repetida, valor divergente, concorrência no limite e estorno
