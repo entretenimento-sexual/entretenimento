@@ -512,9 +512,20 @@ Em 3512282d o Firefox excedeu o prazo de contagem das requisições do
 perfil bilateral. Manter esse critério. A certificação usa dados sintéticos. Reverter os arquivos
 desta intervenção a 776615f2 retiraria a proteção em tela aberta.
 
-**Demais evidências.** Confrontar os identificadores elegíveis em várias
-páginas com a referência de cada revisão, incluindo exclusão recíproca.
-Comparar cada revisão com seu próprio conjunto. Reunir evidências sobre
+**Compatibilidade bilateral e paginação.** Em abb313db a execução local da
+política do servidor selecionou 15 de 60 candidatos sintéticos por revisão.
+A [suíte Angular](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts)
+usa a política espelhada e um transporte simulado, com três páginas
+sobrepostas por revisão. A cada quatro candidatos, dois recusam a pessoa
+que consulta e os outros dois se alternam conforme a preferência dela.
+Comparar a lista completa com os identificadores esperados em cada lote,
+sem depender da ordem do score. Trocar a preferência com uma leitura em
+curso e entregar a resposta antiga depois da troca. Exigir o novo conjunto
+sem duplicatas, sem cartão antigo e sem leitura após o fim. O ensaio cobre
+seletores, efeitos, redutor e fachada. Não mede mutações simultâneas do
+índice do Firestore. Reverter apenas teste e roteiro para abb313db.
+
+**Demais evidências.** Reunir evidências sobre
 ocultação e repetição, concentração, diversidade e exposição inicial.
 A ausência de evidência não autoriza novos controles ou coleta. Preservar
 o aceite da R4 como condição para a integração comercial da R5.

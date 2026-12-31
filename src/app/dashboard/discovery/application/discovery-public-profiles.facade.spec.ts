@@ -2,7 +2,7 @@ import { createEnvironmentInjector, EnvironmentInjector } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Store, type Action } from '@ngrx/store';
 import { Actions } from '@ngrx/effects';
-import { BehaviorSubject, firstValueFrom, of, Subject, throwError } from 'rxjs';
+import { BehaviorSubject, firstValueFrom, map, of, Subject, throwError } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AccessControlService } from 'src/app/core/services/autentication/auth/access-control.service';
@@ -17,6 +17,7 @@ import { emptyDiscoveryFeedSlice, type DiscoveryFeedSlice, type DiscoveryFeedSta
 import { DiscoveryFeedEffects } from 'src/app/store/effects/effects.discovery/discovery-feed.effects';
 import { discoveryFeedReducer } from 'src/app/store/reducers/reducers.discovery/discovery-feed.reducer';
 import { GlobalErrorHandlerService } from 'src/app/core/services/error-handler/global-error-handler.service';
+import { evaluateProfileCompatibility } from 'src/app/scoring/profile/profile-compatibility.util';
 import { buildDiscoveryFeedQueryKey, type DiscoveryFeedPage } from '../models/discovery-feed-page.model';
 import { selectAllFriends } from 'src/app/store/selectors/selectors.interactions/friends/friends.selectors';
 import { selectFriendsStateSafe } from 'src/app/store/selectors/selectors.interactions/friends/feature';
@@ -493,12 +494,13 @@ describe('DiscoveryPublicProfilesFacade', () => {
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
     'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty',
     'in-flight-recent', 'in-flight-recent-after-empty',
-    'in-flight-renew', 'in-flight-renew-after-empty', 'disable-pending', 'incoming-block'] as const)(
-    'R4.33–R4.38 verifica a ordenação em páginas acumuladas: %s', scenario => {
+    'in-flight-renew', 'in-flight-renew-after-empty', 'disable-pending', 'incoming-block', 'bilateral-revision'] as const)(
+    'R4 verifica a integridade das páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
       const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
       let state: DiscoveryFeedState = { byQuery: {} };
+      const feeds = new BehaviorSubject<DiscoveryFeedState>(state);
       const actions = new Subject<Action>();
       const reads: Subject<DiscoveryFeedPage>[] = [];
       const loadPage$ = vi.fn((_request: unknown, _cursor: unknown) => {
@@ -538,13 +540,24 @@ describe('DiscoveryPublicProfilesFacade', () => {
       TestBed.overrideProvider(DiscoveryCardEnrichmentService, {
         useFactory: () => new DiscoveryCardEnrichmentService(),
       });
-      storeMock.select.mockImplementation(selector => selector === selectAllFriends
-        ? of([{ friendUid: 'p01' }]) as any : selector === selectFriendsStateSafe
-          ? of({ outboundRequests: [
-            { requesterUid: 'viewer', targetUid: 'p00', status: 'pending' },
-          ] }) as any : slices.asObservable());
+      if (scenario === 'bilateral-revision') {
+        // Use the actual query-key selector across both revisions.
+        storeMock.select.mockImplementation(selector => {
+          if (selector === selectAllFriends) return of([]) as any;
+          if (selector === selectFriendsStateSafe) return of({ outboundRequests: [] }) as any;
+          const select = selector as (root: { discoveryFeeds: DiscoveryFeedState }) => DiscoveryFeedSlice;
+          return feeds.pipe(map(discoveryFeeds => select({ discoveryFeeds })));
+        });
+      } else {
+        storeMock.select.mockImplementation(selector => selector === selectAllFriends
+          ? of([{ friendUid: 'p01' }]) as any : selector === selectFriendsStateSafe
+            ? of({ outboundRequests: [
+              { requesterUid: 'viewer', targetUid: 'p00', status: 'pending' },
+            ] }) as any : slices.asObservable());
+      }
       storeMock.dispatch.mockImplementation((action: Action) => {
         state = discoveryFeedReducer(state, action);
+        feeds.next(state);
         slices.next(state.byQuery[key] ?? emptyDiscoveryFeedSlice);
         actions.next(action);
       });
@@ -564,6 +577,58 @@ describe('DiscoveryPublicProfilesFacade', () => {
         reads[i].complete();
       };
       try {
+        if (scenario === 'bilateral-revision') {
+          const account = (type: string) => ({
+            ...viewer, gender: 'mulher', identityCode: 'mulher', orientation: 'bissexual',
+            discoveryPreferences: { genderInterests: [type] },
+          });
+          const population = Array.from({ length: 60 }, (_, i) => ({
+            ...card('r' + String(i).padStart(2, '0')),
+            gender: i % 2 ? 'homem' : 'mulher',
+            identityCode: i % 2 ? 'homem' : 'mulher',
+            discoveryPreferences: { genderInterests: [i % 4 < 2 ? 'women' : 'men'] },
+          }));
+          const project = (type: string) => population.map(person => {
+            const match = evaluateProfileCompatibility(account(type), person);
+            const { uid, nickname, gender, identityCode, orientation, estado, municipio } = person;
+            return { uid, nickname, gender, identityCode, orientation, estado, municipio,
+              viewerCompatibilityAllowed: match.compatible, viewerCompatibilityScore: match.score,
+              viewerCompatibilityReason: match.compatible ? 'compatible' as const : 'incompatible' as const };
+          });
+          // Every group of four contains one eligible woman, one eligible man
+          // and two candidates who reject the viewer. Derive the oracle independently.
+          const check = (offset: number, end: number) => {
+            const expected = population.slice(0, end).filter((_, i) => i % 4 === offset).map(p => p.uid);
+            expect([...visible()].sort()).toEqual(expected);
+          };
+          const runPages = (start: number, type: string, offset: number) => {
+            const cards = project(type);
+            answer(start, cards.slice(0, 24), 'r23');
+            check(offset, 24);
+            facade.loadMore();
+            answer(start + 1, cards.slice(23, 47), 'r46');
+            check(offset, 47);
+            facade.loadMore();
+            answer(start + 2, cards.slice(46), start ? null : 'r59');
+            check(offset, 60);
+          };
+          currentUser$.next(account('women'));
+          runPages(0, 'women', 0);
+          facade.loadMore();
+          expect(reads[3].observed).toBe(true);
+          currentUser$.next({ ...account('men'), discoveryPreferencesUpdatedAt: 123 });
+          expect(loadPage$).toHaveBeenLastCalledWith({ ...request, preferencesRevision: 123 }, null);
+          expect(visible()).toEqual([]);
+          frames.length = 0;
+          answer(3, [card('late')], null);
+          runPages(4, 'men', 1);
+          const allowed = new Set(population.filter((_, i) => i % 4 === 1).map(p => p.uid));
+          for (const frame of frames) expect(frame.every(uid => allowed.has(uid))).toBe(true);
+          facade.loadMore();
+          expect(loadPage$).toHaveBeenCalledTimes(7);
+          expect(handleError).not.toHaveBeenCalled();
+          return;
+        }
         answer(0, profiles.slice(0, 24), 'p23');
         expect(visible()).toHaveLength(24);
         facade.loadMore();
