@@ -465,6 +465,19 @@ grupos se empilham. Não há alteração de fontes, elegibilidade, promoção,
 preferências ou ranking. Para reverter, restaurar os arquivos da barra,
 o teste da página e este registro em efc318f7.
 
+**Para você e Explorar — decisão em 91a81e5b.** Manter os dois destinos.
+A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+reutiliza a página e as ordens sugeridas. Para você pode acrescentar amigos
+elegíveis, priorizar solicitações enviadas pendentes e considerar visitas
+autorizadas. Explorar remove esses três tratamentos. Um amigo já presente
+na página pode continuar visível. Sem sinais que alterem a composição ou
+a ordem, as listas podem coincidir. Explorar não garante perfis inéditos.
+A [suíte](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts)
+cobre a alternância sem buscar outra página. A revisão de código não mede
+o uso real. Antes de mudar a navegação por redundância, verificar se há
+sobreposição frequente mesmo com sinais ativos e se a troca traz novos
+perfis visíveis. Manter a exposição paga separada conforme R5.
+
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador
