@@ -808,10 +808,30 @@ Ao entregar, ler a autorização na mesma transação que registra o consumo,
 validar o vínculo completo e respeitar o menor limite disponível. A autorização
 não reativa uma campanha pausada ou cancelada.
 
-**Próximo passo.** Testar o contrato de autorização com dados sintéticos
-antes de ligar o provedor. Incluir troca de modalidade com o mesmo campaignId,
-titular incorreto, confirmação seguida de recebimento e reversão concorrente.
+#### R5.4.2 — Contrato isolado de autorização financeira
+
+A [política](../payments/domain/campaign-authorization.policy.ts) recebe
+um pedido do servidor e eventos já verificados e normalizados. O adaptador
+deve validar a origem e o valor efetivo antes de chamá-la. Em reembolso
+parcial, budgetCents representa o valor original do pedido. operationId
+identifica o pagamento no provedor, independentemente da notificação.
+Divergências exigem reconciliação. Uma confirmação repetida não soma crédito.
+Estorno prevalece e reembolso parcial bloqueia consumo até revisão.
+
+A autorização pressupõe um pedido exclusivo por campanha e orçamento em BRL.
+Os limites usam inteiros em milésimos de centavo. O contrato não reserva
+verba nem substitui elegibilidade, controles de abuso ou deduplicação.
+Nenhum handler, webhook, checkout ou seletor foi ligado à política.
 A escolha entre pré-pagamento e faturamento continua aberta.
+
+Compilação TypeScript estrita isolada e oito [testes sintéticos](../payments/domain/campaign-authorization.policy.test.ts)
+aprovados localmente. As duas ordens de confirmação e reversão foram simuladas
+em memória. Para reverter, remover a política isolada e seus testes.
+
+**Próximo passo.** No Firestore Emulator, testar duas entregas disputando
+o último saldo e uma reversão concorrente. Ler o pedido atualizado e a
+campanha na mesma transação do consumo e repetir a decisão a cada tentativa.
+Conferir o ledger, a ausência de gasto após reversão e o retorno orgânico.
 
 **Aceite de R5.4.** Validar em ambiente de teste o vínculo entre pedido,
 autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
