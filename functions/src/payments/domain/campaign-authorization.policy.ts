@@ -70,6 +70,13 @@ export interface CampaignDelivery extends CampaignBinding {
   readonly dailyRemainingMilliCents: number | null;
 }
 
+// Shared by both selectors independently of payment authorization.
+export function exceedsCampaignBalance(
+  remaining: number, daily: number | null, cost: number
+): boolean {
+  return remaining < cost || (daily !== null && daily < cost);
+}
+
 // One placement costs the CPM in thousandths of a cent. Only an explicit
 // null means no daily cap. This check alone does not reserve a placement.
 export function canFundCampaignDelivery(
@@ -80,6 +87,6 @@ export function canFundCampaignDelivery(
       || !matches(order, campaign)) return false;
   const { spentMilliCents, rateCpmCentsSnapshot: cost, dailyRemainingMilliCents: daily } = campaign;
   return positive(cost) && Number.isSafeInteger(spentMilliCents) && spentMilliCents >= 0
-    && cost <= order.budgetCents * 1_000 - spentMilliCents
-    && (daily === null || (positive(daily) && cost <= daily));
+    && (daily === null || positive(daily))
+    && !exceedsCampaignBalance(order.budgetCents * 1_000 - spentMilliCents, daily, cost);
 }

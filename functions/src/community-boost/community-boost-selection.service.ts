@@ -9,6 +9,7 @@
 // discoveryScore, candidate v3, diversidade ou cursor.
 // -----------------------------------------------------------------------------
 
+import { exceedsCampaignBalance } from '../payments/domain/campaign-authorization.policy';
 import { deliveryPlacementId } from '../promotion-boost/promotion-delivery-key';
 import { createHash } from 'node:crypto';
 
@@ -398,13 +399,7 @@ async function claimPlacement(input: {
         0
       );
 
-    if (
-      totalRemainingMilliCents < chargeMilliCents
-      || (
-        dailyRemainingMilliCents !== null
-        && dailyRemainingMilliCents < chargeMilliCents
-      )
-    ) {
+    if (exceedsCampaignBalance(totalRemainingMilliCents, dailyRemainingMilliCents, chargeMilliCents)) {
       return null;
     }
 

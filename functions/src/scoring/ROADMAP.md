@@ -828,10 +828,22 @@ Compilação TypeScript estrita isolada e oito [testes sintéticos](../payments/
 aprovados localmente. As duas ordens de confirmação e reversão foram simuladas
 em memória. Para reverter, remover a política isolada e seus testes.
 
-**Próximo passo.** No Firestore Emulator, testar duas entregas disputando
-o último saldo e uma reversão concorrente. Ler o pedido atualizado e a
-campanha na mesma transação do consumo e repetir a decisão a cada tentativa.
-Conferir o ledger, a ausência de gasto após reversão e o retorno orgânico.
+#### R5.4.3 — Concorrência no Firestore Emulator
+
+Em 4af33c1d o Quality Gate detectou a política isolada sem consumidor em
+produção. Fotos e comunidades agora usam a mesma comparação dos limites
+total e diário em exceedsCampaignBalance. Preservar o aceite do valor exato.
+Nenhum seletor consulta pagamentos nesta etapa. A ligação do provedor
+continua pendente. A verificação de arquivos órfãos permanece intacta.
+
+O [teste de transações](../payments/domain/campaign-authorization.emulator.test.ts)
+usa dados sintéticos e a política real com documentos exclusivos de teste.
+No Quality Gate, executá-lo com o Firestore local do projeto demo da fila.
+Duas entregas disputam o último saldo. A segunda disputa usa saldo suficiente
+para distinguir estorno de esgotamento. Admitir consumo anterior ao estorno
+e exigir retorno orgânico depois dele. Conferir saldo e lançamentos.
+O teste cobre o contrato transacional simulado, sem acionar os seletores
+completos nem o provedor. Reverter o commit inteiro para desfazer esta etapa.
 
 **Aceite de R5.4.** Validar em ambiente de teste o vínculo entre pedido,
 autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
