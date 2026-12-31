@@ -52,3 +52,28 @@ for (const [label, mutate] of [
     assert.deepEqual(result.owners, []);
   });
 }
+
+const isolated = {
+  ...safe, listeners: [safe.listeners[2]],
+  processes: [make(102, String.raw`"C:\Program Files\Java\bin\java.exe" -XX:+IgnoreUnrecognizedVMOptions -XX:UseAVX=2 -Duser.language=en -jar C:\Users\dev\.cache\firebase\emulators\pubsub-emulator-0.8.38\pubsub-emulator\lib\cloud-pubsub-emulator-0.8.38-all.jar --host=127.0.0.1 --port=8087`)],
+};
+test('isolated Pub/Sub requires explicit PID confirmation before shutdown', () => {
+  const result = assessOrphanEmulatorGroup(isolated);
+  assert.equal(result.reason, null);
+  assert.equal(result.confirmation, '--confirm-pubsub-pid=102');
+  assert.deepEqual(result.owners.map(o => o.pid), [102]);
+});
+for (const [label, change] of [
+  ['active parent', p => p.parentAlive = true],
+  ['extra listener', p => p.otherListeners = true],
+  ['foreign jar', p => p.commandLine = p.commandLine.replace('cloud-pubsub', 'other-cloud-pubsub')],
+  ['wrong port', p => p.commandLine += ' --port=9000'],
+  ['other cache', p => p.commandLine = p.commandLine.replace('firebase', 'other')],
+  ['wrong host', p => p.commandLine = p.commandLine.replace('127.0.0.1', '0.0.0.0')],
+]) {
+  test('rejects isolated Pub/Sub with ' + label, () => {
+    const state = structuredClone(isolated);
+    change(state.processes[0]);
+    assert.deepEqual(assessOrphanEmulatorGroup(state).owners, []);
+  });
+}

@@ -44,7 +44,12 @@ function inspectProcesses() {
 }
 
 async function inspectSuite() {
-  const response = await fetch(hubUrl, { signal: AbortSignal.timeout(2500) });
+  let response;
+  try {
+    response = await fetch(hubUrl, { signal: AbortSignal.timeout(2500) });
+  } catch (error) {
+    throw new Error('Hub indisponível (' + error.message + '). Execute npm run emu:diagnose. Para Pub/Sub isolado, npm run emu:orphan-group:diagnose.');
+  }
   if (!response.ok) throw new Error('Emulator Hub não está acessível.');
   const payload = await response.json();
   const hubPid = Number(payload?.pid);

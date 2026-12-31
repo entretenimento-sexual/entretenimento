@@ -1,4 +1,4 @@
-// Diagnose and recover only the verified multi-Java orphan group on Windows.
+// Diagnose and recover only the verified Java orphan group or isolated Pub/Sub on Windows.
 // The Hub is unavailable: backup protects exported data, not live memory.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -55,11 +55,18 @@ try {
   if (!validateEmulatorSnapshotImport(data, services)) refuse('Snapshot exportado indisponível.');
   console.log('[emu:orphan-group] Grupo identificado: ' + assessment.owners.map(o => o.port + ': PID ' + o.pid).join(', '));
   console.warn('[emu:orphan-group] Hub ausente: alterações não exportadas podem se perder.');
+  const { confirmation } = assessment;
+  if (confirmation) {
+    console.warn('[emu:orphan-group] Pub/Sub isolado sem ID de projeto. Confirme a origem do PID. Mensagens em memória não entram no backup.');
+  }
   if (!execute) {
-    console.log('[emu:orphan-group] Somente diagnóstico. Para aceitar a perda potencial: npm.cmd run emu:orphan-group:stop -- --accept-unsaved-state-loss');
+    console.log('[emu:orphan-group] Somente diagnóstico. Para aceitar a perda potencial: npm.cmd run emu:orphan-group:stop -- --accept-unsaved-state-loss' + (confirmation ? ' ' + confirmation : ''));
     process.exit(0);
   }
   if (!acceptLoss) refuse('Exige --accept-unsaved-state-loss. Nenhum processo encerrado.');
+  if (confirmation && !process.argv.slice(2).includes(confirmation)) {
+    refuse('Confirme o PID atual com ' + confirmation + ' após verificar a origem.');
+  }
   const backup = path.join(root, '.emulator-data-backups', '.emulator-data-orphan-group-' + new Date().toISOString().replace(/[:.]/g, '-') + '-' + process.pid);
   fs.mkdirSync(path.dirname(backup), { recursive: true });
   fs.cpSync(data, backup, { recursive: true, force: false, errorOnExist: true });

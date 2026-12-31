@@ -19,8 +19,9 @@ export function assessOrphanEmulatorGroup({ listeners, processes, projectRoot, p
     }
     byPort.set(listener.port, listener.pid);
   }
-  if (!byPort.has(8080) || !byPort.has(9150) || byPort.get(9150) !== byPort.get(8080) ||
-      servicePorts.filter(port => byPort.has(port)).length < 2) {
+  const isolatedPubSub = byPort.size === 1 && byPort.has(8087);
+  if (!isolatedPubSub && (!byPort.has(8080) || !byPort.has(9150) || byPort.get(9150) !== byPort.get(8080) ||
+      servicePorts.filter(port => byPort.has(port)).length < 2)) {
     return refuse('Grupo incompleto: requer Firestore/WebSocket e Pub/Sub ou Database.');
   }
   const owners = servicePorts.filter(port => byPort.has(port)).map(port => {
@@ -37,6 +38,19 @@ export function assessOrphanEmulatorGroup({ listeners, processes, projectRoot, p
       typeof owner.commandLine !== 'string' || !owner.commandLine ||
       owner.otherListeners !== false)) {
     return refuse('Não foi comprovado um único pai ausente e processos Java exclusivos.');
+  }
+  if (isolatedPubSub) {
+    // No project ID in the standalone Firebase Java command. Constrain the
+    // launcher, cache layout and arguments, then require operator confirmation.
+    const owner = owners[0];
+    const command = owner.commandLine.replaceAll('\\', '/');
+    const launcher = /^(?:"[A-Z]:\/[^"]+\/java\.exe"|[A-Z]:\/[^\s"]+\/java\.exe)(?:\s+(?:-XX:[\w+=.-]+|-Duser\.language=\w+))*\s+-jar\s+/i;
+    const jar = /^("?)[A-Z]:\/[^"]+\/\.cache\/firebase\/emulators\/pubsub-emulator-(\d+\.\d+\.\d+)\/pubsub-emulator\/lib\/cloud-pubsub-emulator-\2-all\.jar\1\s+--host=127\.0\.0\.1\s+--port=8087$/i;
+    const args = command.replace(launcher, '');
+    if (args === command || !jar.test(args) || (!args.startsWith('"') && /\s/.test(args.split(' --host=')[0]))) {
+      return refuse('Pub/Sub isolado não reconhecido.');
+    }
+    return { reason: null, owners, confirmation: '--confirm-pubsub-pid=' + owner.pid };
   }
   const firestore = owners.find(owner => owner.port === 8080);
   const reason = assessOrphanFirestore({
