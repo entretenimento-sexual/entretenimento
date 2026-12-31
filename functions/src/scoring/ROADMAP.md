@@ -503,9 +503,13 @@ O sinal não identifica a origem e outras mudanças de chat também podem
 exigir nova leitura. A remoção depende da chegada da revisão.
 
 Após a mudança, os três pontos passaram no ensaio local. A suíte Angular
-simula a revisão com a paginação NgRx. Ainda falta confirmar o percurso
-com duas sessões de navegador e o bloqueio real nos emuladores. Não
-confundir o ensaio com certificação em produção. Reverter os arquivos
+simula a revisão com a paginação NgRx. O teste de navegador
+em Chromium usa duas sessões independentes do destinatário, uma visível e
+outra oculta, durante a mesma chamada blockUser nos emuladores. Na visível,
+exigir nova resposta do servidor, retirada do perfil, preservação do cartão
+de controle e da lista montada. Na oculta, conferir a volta à aba.
+Em 3512282d o Firefox excedeu o prazo de contagem das requisições do
+perfil bilateral. Manter esse critério. A certificação usa dados sintéticos. Reverter os arquivos
 desta intervenção a 776615f2 retiraria a proteção em tela aberta.
 
 **Demais evidências.** Confrontar os identificadores elegíveis em várias

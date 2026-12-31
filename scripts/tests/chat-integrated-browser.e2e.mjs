@@ -1790,11 +1790,37 @@ async function certifyDiscoveryBlockAcrossTabs() {
       },
       card:(page,kind)=>card(page,kind==='target'?target:viewer),
       block:async()=>{
-        await signInWithEmailAndPassword(auth,email(target),password);
-        const result=(await httpsCallable(functions,'blockUser')({targetUid:control})).data;
-        assert.equal(result.status,'blocked');
-        assert.equal(result.changed,true);
-        assert.equal((await db.doc('users/'+control+'/blocks/'+target).get()).exists,false);
+        // The original observer stays hidden. An independent session sees the same block live.
+        const liveName='discovery-incoming-visible';
+        const live=await newPage(liveName);
+        try{
+          await live.goto(BASE+'/login?redirectTo='+encodeURIComponent('/dashboard/explorar'));
+          await loginFromCurrentPage(live,control);
+          const revoked=card(live,target), retained=card(live,viewer);
+          await Promise.all([revoked.waitFor({state:'visible'}),retained.waitFor({state:'visible'})]);
+          const mounted=await live.locator('app-public-profiles-list').elementHandle();
+          assert.equal(await live.evaluate(()=>document.visibilityState),'visible');
+          await signInWithEmailAndPassword(auth,email(target),password);
+          const [response,mutation]=await Promise.all([
+            live.waitForResponse(r=>isDiscoveryFirstPage(r.request())&&r.status()===200,{timeout:30000}),
+            httpsCallable(functions,'blockUser')({targetUid:control}),
+          ]);
+          assert.equal(mutation.data.status,'blocked');
+          assert.equal(mutation.data.changed,true);
+          assert.equal((await db.doc('users/'+control+'/blocks/'+target).get()).exists,false);
+          const items=(await response.json()).result.items;
+          assert.ok(items.some(item=>item.uid===viewer));
+          assert.ok(!items.some(item=>item.uid===target));
+          await revoked.waitFor({state:'detached',timeout:30000});
+          await retained.waitFor({state:'visible',timeout:30000});
+          assert.equal(await revoked.count(),0);
+          assert.equal(await live.evaluate(()=>document.visibilityState),'visible');
+          assert.ok(await mounted.evaluate(node=>node.isConnected&&node===document.querySelector('app-public-profiles-list')));
+          pass('Incoming block removes visible Discovery card without navigation and preserves control');
+        }finally{
+          try{await reconcilePendingTransportEvidence(row=>row.context===liveName,15000);}
+          finally{await live.context().close();}
+        }
       },
       drain:()=>reconcilePendingTransportEvidence(row=>row.context===name,15000),
       record:evidence=>{
