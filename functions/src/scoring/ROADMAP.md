@@ -718,7 +718,7 @@ eventos, entregas e frequência. Os testes de chave cobrem isolamento entre
 contas e modalidades, normalização e entrada inválida. O ensaio não certifica
 a interface completa, a liquidação externa ou o ambiente de produção.
 
-### R5.3 — Identificação discreta de patrocínio
+#### R5.3 — Identificação discreta de patrocínio
 
 Em fotos e comunidades, manter “Patrocinado” visível em texto simples e
 identificável no nome acessível do link ou botão. Retirar megafone, fundo
@@ -732,8 +732,44 @@ Em comunidades, testar também inserção única e retorno à lista orgânica.
 Sem alteração de score, entrega, cobrança ou registro de exposição.
 Para reverter, desfazer apenas o commit R5.3.
 
-**Próxima prioridade.** Homologar a entrega comercial de ponta a ponta com
-dados de teste, conferindo duplicidade de exposições e retorno orgânico.
+#### R5.4 — Vínculo obrigatório com comandos de pagamento
+
+Decisão de produto para fotos e comunidades. O backend de pagamentos deve
+autorizar o orçamento da campanha. A integração está pendente. A modalidade
+de contratação (pré-paga ou faturada) ainda precisa ser definida.
+
+**Diagnóstico em af17ecbf.** Os serviços de seleção registram a entrega
+(`served_placement`) e acumulam consumo em `billing_ledger`. Esse lançamento
+não comprova recebimento nem deve disparar um checkout por impressão.
+O comando `createPlatformCheckoutSession` recebe um plano. Uma assinatura
+vigente não autoriza automaticamente o orçamento de uma campanha.
+
+**Contrato proposto para implementação**
+
+1. Vincular a contratação a um pedido do servidor com modalidade, campanha,
+   anunciante autorizado, moeda, limite e versão de preço. Repetir o comando
+   deve recuperar o mesmo pedido sem duplicar a cobrança.
+2. Reutilizar a entrada verificada `paymentWebhook` e o processamento
+   assíncrono `processProviderWebhookEventTrigger`. Distinguir pedidos de
+   campanha dos planos. Validar referência, valor, moeda e titular. O retorno
+   do navegador sozinho nunca libera verba.
+3. Em `managePhotoPromotionCampaign` e `manageCommunityBoostCampaign`,
+   condicionar ativação e retomada à autorização vigente. Conferir novamente
+   autorização e limites na transação de entrega. Sem autorização válida,
+   preservar a lista orgânica sem lançar consumo.
+4. Pausa interrompe entregas. Cancelar campanha não implica estorno automático.
+   A reversão financeira revoga novas entregas e preserva o histórico.
+   Reconciliar eventos repetidos, atrasados e fora de ordem por pedido e
+   evento do provedor, sem conceder verba duas vezes.
+5. Conciliar os totais internos em milésimos de centavo com os valores do
+   pedido em centavos. Definir o tratamento de resíduos antes de faturar.
+   Manter o ranking orgânico independente, sem carteira ou transferências.
+
+**Próxima prioridade.** Validar em ambiente de teste o vínculo entre pedido,
+autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
+confirmação repetida, valor divergente, concorrência no limite e estorno
+seguido de confirmação antiga. Verificar retorno orgânico e ausência de
+exposição duplicada. A homologação financeira permanece aberta.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
