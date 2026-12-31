@@ -6576,3 +6576,41 @@ A aprovação encerra esta série de cenários temporais. Os testes sintéticos
 não comprovam a oferta dos controles acessíveis no produto nem autorizam
 ativar os 2%. Antes da R5, verificar os critérios de saída da R4 no fluxo
 real e separar lacunas comprovadas de itens já cobertos.
+
+<a id="r4-saida"></a>
+### Auditoria de saída da R4 em 77d63aec
+
+**Decisão.** Encerrar a série de tempo e paginação. Manter aberta a R4
+e adiar a integração comercial da R5. Revisão estática do caminho Angular
+e dos testes, sem consulta a dados pessoais ou validação em produção.
+Passaram [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52873106457),
+[Descoberta](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52873106498),
+[Chat, 8/8](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52873106473)
+e [Pending Read](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52873106454).
+
+| Critério | Evidência e limite |
+| --- | --- |
+| Paginação e revisão | A [suíte da fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts) cobre sobreposição, cursores, retomada, expiração, renovação e descarte da página anterior ao mudar preferências. A estabilidade em um recorte não prova completude em toda mudança de versão. |
+| Elegibilidade e revogação | O [enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts) reordena candidatos já admitidos. A fachada cobre bloqueio imediato e invalidação. A equivalência bilateral de ponta a ponta precisa de evidência própria. |
+| Isolamento e retenção | Os [testes de sessão](../../../src/app/core/services/discovery/discovery-session-visit-history.service.spec.ts) cobrem troca de usuário e descarte de operações pendentes. A validade do bônus é de 24 h. A [persistência experimental](../../../src/app/core/services/discovery/private-visit-history-transport.service.ts) depende de dev-emu. Expirar o bônus não equivale a excluir o histórico. |
+| Exposição e diversidade | [R4.3](#r43) mede repetição em simulação. A comparação de 2% permanece experimental. Esta revisão não confirmou concentração por autor, diversidade e exposição inicial no produto. |
+| Controles e explicações | Explorar ignora visitas. Não ficou demonstrado o percurso acessível de ocultar, reduzir repetição, redefinir e desativar a personalização, nem a explicação sem revelar histórico. |
+
+**Lacuna confirmada e próxima intervenção.** A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+monta recentVisitTimestamps para a sessão correspondente fora de Explorar
+sem consultar uma preferência específica nesse ponto. No modo all com
+visibilidade aplicada, discoveryRecentVisitRankBoost já favorece candidatos
+comuns em até três posições entre os elegíveis. Desativar a simulação de
+2% não neutraliza essa regra. O [serviço de sessão](../../../src/app/core/services/discovery/discovery-session-visit-history.service.ts)
+não expõe redefinição manual. O diagnóstico se limita a esse caminho.
+
+**Aceite da correção.** Usar um controle acessível nas configurações.
+Sem autorização, exigir a mesma ordem de referência sem visitas. Desativar
+deve recompor a lista imediatamente e impedir que respostas atrasadas
+restaurem influência. Redefinir deve zerar os sinais de recomendação da
+conta sem apagar silenciosamente Visitados. Preservar bloqueios, preferências
+declaradas e isolamento. Não criar perguntas por visita ou histórico paralelo.
+Vincular as demais evidências pendentes antes do aceite, reaproveitando
+testes existentes. Reabrir paginação apenas diante de falha demonstrada.
+
+Reversão documental pela restauração destes dois arquivos em 77d63aec.

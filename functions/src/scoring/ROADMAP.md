@@ -429,12 +429,13 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 - [x] [R4.36 — visitas com vencimentos diferentes](README.md#r436).
 - [x] [R4.37 — expiração em trânsito](README.md#r437).
 
-- [ ] [R4.38 — renovação em trânsito](README.md#r438).
+- [x] [R4.38 — renovação em trânsito](README.md#r438).
 
-Após aprovação, encerrar a série de testes de tempo e paginação.
-Próxima prioridade técnica — confrontar os critérios de saída da R4
-com o fluxo real, começando pelos controles de personalização e pela
-privacidade. Abrir intervenção apenas para lacuna demonstrada.
+[Auditoria de saída da R4 em 77d63aec](README.md#r4-saida).
+Série de tempo e paginação encerrada. Aceite da R4 pendente.
+Próxima prioridade exclusiva — vincular o uso das visitas na ordenação
+à preferência do titular e permitir redefinição, sem perguntar por visita.
+Manter a integração da R5 pendente até o aceite da R4.
 
 ## Fases e critérios de saída
 
