@@ -704,9 +704,12 @@ export class DiscoveryPublicProfilesFacade {
         }
       }
 
-      const recentVisitTimestamps = !exploring && visitSnapshot.viewerUid === request.viewerUid &&
+      // Visitados keeps the canonical history. Ranking uses only visits after opt-in/reset.
+      const since = visitSnapshot.rankingSince;
+      const recentVisitTimestamps = since != null && Number.isFinite(since) && since >= 0 &&
+          !exploring && visitSnapshot.viewerUid === request.viewerUid &&
           currentUser?.uid === request.viewerUid
-          ? new Map([...visitSnapshot.visits].filter(([uid]) => merged.has(uid) &&
+          ? new Map([...visitSnapshot.visits].filter(([uid, at]) => at > since && merged.has(uid) &&
             uid !== request.viewerUid && !hiddenByViewer.has(uid) &&
             !contextualFriendUids.has(uid) && !contextualInterestUids.has(uid)))
           : undefined;

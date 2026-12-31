@@ -13,6 +13,8 @@ export const DISCOVERY_VISIT_MAX_ENTRIES = 24;
 
 export interface DiscoverySessionVisitSnapshot {
   readonly viewerUid: string | null;
+  /** Exclusive cutoff for recommendations only. Missing or null means off. */
+  readonly rankingSince?: number | null;
   readonly visits: ReadonlyMap<string, number>;
   readonly persistent?: boolean;
   readonly phase?: 'idle' | 'loading' | 'ready' | 'error';
@@ -94,6 +96,18 @@ export class DiscoverySessionVisitHistoryService {
     return true;
   }
 
+  setVisitRanking(uid: string, enabled: boolean): boolean {
+    const state = this.snapshotSubject.value;
+    if (state.viewerUid !== uid || this.captureSession(uid) === null) return false;
+    this.snapshotSubject.next({ ...state, rankingSince: enabled ? Date.now() : null });
+    return true;
+  }
+
+  resetVisitRanking(uid: string): boolean {
+    if (this.snapshotSubject.value.rankingSince == null) return false;
+    return this.setVisitRanking(uid, true);
+  }
+
   private commandKey(command: VisitCommand): string {
     return command.kind === 'refresh' ? 'refresh' : `record:${command.targetUid}`;
   }
@@ -113,7 +127,7 @@ export class DiscoverySessionVisitHistoryService {
     if (this.serverGeneration !== null && this.serverGeneration !== history.generation) this.recordEpoch++;
     this.serverGeneration = history.generation;
     const revision = (this.snapshotSubject.value.revision ?? 0) + (refreshed ? 1 : 0);
-    this.snapshotSubject.next({ viewerUid: uid, persistent: true, phase: 'ready', revision, sessionVersion: this.generation,
+    this.snapshotSubject.next({ ...this.snapshotSubject.value, viewerUid: uid, persistent: true, phase: 'ready', revision, sessionVersion: this.generation,
       visits: new Map(history.entries.map(entry => [entry.targetUid, entry.visitedAtMs])) });
   }
 
@@ -193,6 +207,6 @@ export class DiscoverySessionVisitHistoryService {
     visits.delete(targetUid);
     visits.set(targetUid, now);
     const bounded = new Map([...visits].slice(-DISCOVERY_VISIT_MAX_ENTRIES));
-    this.snapshotSubject.next({ viewerUid, visits: bounded });
+    this.snapshotSubject.next({ ...this.snapshotSubject.value, viewerUid, visits: bounded });
   }
 }

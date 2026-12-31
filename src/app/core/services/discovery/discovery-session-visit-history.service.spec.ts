@@ -38,6 +38,30 @@ describe('DiscoverySessionVisitHistoryService', () => {
 
   afterEach(() => { vi.restoreAllMocks(); TestBed.resetTestingModule(); });
 
+  it('limita autorização à sessão e preserva Visitados ao redefinir ou desligar', () => {
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+    const generation = service.captureSession('viewer');
+    service.recordLoadedVisit('viewer', 'a', generation);
+    expect(snapshot.rankingSince).toBeUndefined();
+    expect(service.setVisitRanking('other', true)).toBe(false);
+    expect(service.setVisitRanking('viewer', true)).toBe(true);
+    clock.mockReturnValue(1100);
+    service.recordLoadedVisit('viewer', 'b', generation);
+    expect(snapshot.rankingSince).toBe(1000);
+    expect(service.resetVisitRanking('viewer')).toBe(true);
+    expect(snapshot.rankingSince).toBe(1100);
+    expect(service.setVisitRanking('viewer', false)).toBe(true);
+    expect(service.resetVisitRanking('viewer')).toBe(false);
+    expect(snapshot.rankingSince).toBeNull();
+    expect([...snapshot.visits.keys()]).toEqual(['a', 'b']);
+    service.setVisitRanking('viewer', true);
+    session$.next({ uid: 'viewer' });
+    expect(snapshot.rankingSince).toBeUndefined();
+    session$.next({ uid: 'other' });
+    expect(service.setVisitRanking('viewer', true)).toBe(false);
+    expect(snapshot.visits.size).toBe(0);
+  });
+
   it('deduplica por UID, limita a memória e descarta visitas vencidas em nova gravação', () => {
     const clock = vi.spyOn(Date, 'now').mockReturnValue(100_000);
     const session = service.captureSession('viewer');

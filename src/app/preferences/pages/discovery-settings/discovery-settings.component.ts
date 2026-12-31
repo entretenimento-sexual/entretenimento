@@ -10,6 +10,7 @@ import { CommonModule } from '@angular/common';
 import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
 import { RouterModule } from '@angular/router';
 
+import { DiscoverySessionVisitHistoryService } from 'src/app/core/services/discovery/discovery-session-visit-history.service';
 import { ErrorNotificationService } from '@core/services/error-handler/error-notification.service';
 import { PreferenceVisibilitySettings } from '../../models/preference-profile.model';
 
@@ -37,6 +38,25 @@ export class DiscoverySettingsComponent {
   private readonly discoverySettingsFacade = inject(DiscoverySettingsFacade);
   private readonly notifier = inject(ErrorNotificationService);
   private readonly preferencesUi = inject(PreferencesUiService);  
+
+  private readonly visits = inject(DiscoverySessionVisitHistoryService);
+  readonly visitState$ = this.visits.snapshot$;
+  readonly visitNotice = signal('');
+
+  changeRanking(uid: string, input: HTMLInputElement): void {
+    if (!this.visits.setVisitRanking(uid, input.checked)) {
+      input.checked = false;
+      this.visitNotice.set('A sessão mudou. Reabra as preferências.');
+      return;
+    }
+    this.visitNotice.set(input.checked ? 'Personalização ativada nesta sessão.' : 'Personalização desativada.');
+  }
+
+  resetRanking(uid: string): void {
+    this.visitNotice.set(this.visits.resetVisitRanking(uid)
+      ? 'Recomendações redefinidas. Só novas visitas terão efeito.'
+      : 'A sessão mudou. Reabra as preferências.');
+  }
 
   readonly isSaving = signal(false);
   readonly vm$ = this.discoverySettingsFacade.currentDiscoverySettingsVm$;

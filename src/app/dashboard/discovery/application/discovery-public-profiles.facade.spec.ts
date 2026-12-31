@@ -127,7 +127,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     onlineUsers$.next([]);
     currentUser$.next(viewer);
     ownBlockedUids$.next([]);
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map() });
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
     repoMock.invalidateViewerCache$.mockReset().mockReturnValue(of(void 0));
     repoMock.readContextualFriends$.mockReturnValue(of([]));
@@ -430,15 +430,25 @@ describe('DiscoveryPublicProfilesFacade', () => {
       .toHaveBeenLastCalledWith(expect.objectContaining({ recentVisitTimestamps: visits }));
     try {
       storeMock.dispatch.mockClear();
-      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['one', now], ['absent', now], ['viewer', now]]) });
+      visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([['one', now], ['absent', now], ['viewer', now]]) });
       expectVisits(new Map([['one', now]]));
       expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
       expect(storeMock.dispatch).not.toHaveBeenCalled();
+      const history = new Map([['one', now]]);
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: history });
+      expectVisits(undefined);
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: history, rankingSince: now });
+      expectVisits(new Map());
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: history, rankingSince: now - 1 });
+      expectVisits(history);
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: history, rankingSince: null });
+      expectVisits(undefined);
+      visitSnapshot$.next({ viewerUid: 'viewer', visits: history, rankingSince: 0 });
       ownBlockedUids$.next(['one']);
       expectVisits(new Map());
       visitSnapshot$.next({ viewerUid: 'other', visits: new Map([['two', now]]) });
       expectVisits(undefined);
-      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
+      visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map() });
       expectVisits(new Map());
       expect(repoMock.readContextualFriends$).not.toHaveBeenCalled();
       // O bloqueio canônico pode invalidar o feed; visita não cria leitura própria.
@@ -452,7 +462,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         ? of({ outboundRequests: [{ requesterUid: 'viewer', targetUid: 'one', status: 'pending' }] }) as any
         : of(slice) as any);
     repoMock.readContextualFriends$.mockReturnValue(of([{ uid: 'outside', nickname: 'Amigo' }]));
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['two', Date.now()]]) });
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([['two', Date.now()]]) });
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
     const sub = facade.state$.subscribe();
     try {
@@ -480,7 +490,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
     'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty',
     'in-flight-recent', 'in-flight-recent-after-empty',
-    'in-flight-renew', 'in-flight-renew-after-empty'] as const)(
+    'in-flight-renew', 'in-flight-renew-after-empty', 'disable-pending'] as const)(
     'R4.33–R4.38 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
@@ -565,7 +575,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         const other = baseline[25];
         const visitedAt = Date.now();
         const visits = new Map([target, other, 'p00', 'p01'].map(uid => [uid, visitedAt] as const));
-        visitSnapshot$.next({ viewerUid: 'viewer', visits });
+        visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits });
         const { rows, order } = samples.at(-1)!;
         expect(order).toHaveLength(30);
         expect(order.slice(0, 24).filter(i => i >= 24)).toEqual([24]);
@@ -579,6 +589,20 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(visible()[slot]).toBe(uid);
         }
         expect(loadPage$).toHaveBeenCalledTimes(2);
+        if (scenario === 'disable-pending') {
+          facade.loadMore();
+          expect(reads[2].observed).toBe(true);
+          visitSnapshot$.next({ viewerUid: 'viewer', visits, rankingSince: null });
+          expect(visible()).toEqual(baseline);
+          frames.length = 0;
+          samples.length = 0;
+          answer(2, [card(target), card(other)], null);
+          expect(visible()).toEqual(baseline);
+          for (const frame of frames) expect(frame).toEqual(baseline);
+          expect(samples).toHaveLength(0);
+          expect(loadPage$).toHaveBeenCalledTimes(3);
+          return;
+        }
         if (scenario.startsWith('in-flight')) {
           const expiresAt = visitedAt + 86_400_000;
           const recent = scenario.includes('recent');
@@ -601,7 +625,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
             const renew = scenario.includes('renew');
             if (renew) {
               clock.mockReturnValue(expiresAt);
-              visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(target, expiresAt) });
+              visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map(visits).set(target, expiresAt) });
               expect(reads[pending].observed).toBe(true);
               expect(loadPage$).toHaveBeenCalledTimes(pending + 1);
               expect(visible().indexOf(target)).toBe(21);
@@ -659,7 +683,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
               const renewedAt = expiresAt - 3_600_000;
               if (mixed) {
                 clock.mockReturnValue(renewedAt);
-                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(other, renewedAt) });
+                visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map(visits).set(other, renewedAt) });
                 expect(slices.value.retryMore).toBe(true);
                 expect(loadPage$).toHaveBeenCalledTimes(failed + 1);
                 clock.mockReturnValue(expiresAt);
@@ -684,11 +708,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
                   for (const uid of ['p00', 'p01']) expect(ranking.indexOf(uid)).toBe(baseline.indexOf(uid));
                 }
                 // Compare identities: the active card can displace the expired one.
-                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([[other, renewedAt]]) });
+                visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([[other, renewedAt]]) });
                 expect(visible()).toEqual(screen);
                 expect(samples.at(-1)?.order).toEqual(candidate);
                 clock.mockReturnValue(renewedAt + 86_400_000);
-                visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(other, renewedAt) });
+                visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map(visits).set(other, renewedAt) });
                 expect(visible()).toEqual(baseline);
                 expect(samples.at(-1)?.order).toEqual(baseline.map((_, index) => index));
                 facade.loadMore();
@@ -702,11 +726,11 @@ describe('DiscoveryPublicProfilesFacade', () => {
               expect(samples.at(-1)?.rows.map(row => row.currentIndex)).toEqual(natural);
 
               clock.mockReturnValue(expiresAt + 1);
-              visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits) });
+              visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map(visits) });
               expect(visible()).toEqual(baseline);
               expect(samples.at(-1)?.order).toEqual(natural);
               const renewed = new Map([...visits.keys()].map(uid => [uid, Date.now()] as const));
-              visitSnapshot$.next({ viewerUid: 'viewer', visits: renewed });
+              visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: renewed });
               expect(visible()).toEqual(displayed);
               expect(samples.at(-1)?.order).toEqual(order);
               facade.loadMore();
@@ -747,7 +771,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
           const final = samples.at(-1)!;
           const displayedFinal = [...visible()];
           expect(final.rows).toHaveLength(31);
-          visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map() });
+          visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map() });
           const reference = [...visible()];
           expect(reference).toHaveLength(31);
           expect(final.rows.map(row => displayedFinal[row.currentIndex])).toEqual(reference);
@@ -756,7 +780,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
           const entering = proposed.slice(0, 24).filter(uid => !reference.slice(0, 24).includes(uid));
           expect(entering).toEqual([target]);
           expect(reference.indexOf(target) - proposed.indexOf(target)).toBe(2);
-          visitSnapshot$.next({ viewerUid: 'viewer', visits });
+          visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits });
           expect(visible()).toEqual(displayedFinal);
           expect(samples.at(-1)?.order).toEqual(final.order);
           facade.loadMore();
@@ -823,7 +847,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
       const target = baseline[24];
       const visits = new Map([[target, Date.now()], ['row-25', Date.now()]]);
       storeMock.dispatch.mockClear();
-      visitSnapshot$.next({ viewerUid: 'viewer', visits });
+      visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits });
       expect(comparisons.at(-1)).toEqual([24, 25, 24, 21, 22]);
       const expected = [...baseline];
       expected.splice(24, 1);
@@ -922,7 +946,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
           ] }) as any : of(slice) as any);
     ownBlockedUids$.next(['blocked']);
     const now = Date.now();
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([
       ['friend', now], ['visited', now], ['expired', now - 86400000],
       ['blocked', now], ['absent', now], ['future', now + 86400000],
     ]) });
@@ -955,7 +979,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
       expect(uids()).toEqual(['friend']);
       facade.setContextualFilter('visited');
       expect(uids()).toEqual([]); // visit owner was switched above
-      visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['friend', now], ['visited', now]]) });
+      visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([['friend', now], ['visited', now]]) });
       expect(uids()).toEqual(['friend']);
       onlineUsers$.next([{ uid: 'visited', isOnline: true }] as any);
       expect(uids()).toEqual(['visited']);
@@ -990,7 +1014,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     }));
     repoMock.readContextualProfiles$.mockReturnValue(of([loaded, extra]));
     const now = Date.now();
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['loaded', now - 1000], ['extra', now], ['expired', now - 86400000], ['future', now + 1000], ['viewer', now]]) });
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([['loaded', now - 1000], ['extra', now], ['expired', now - 86400000], ['future', now + 1000], ['viewer', now]]) });
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
     const states: Array<{ profiles: readonly { uid: string }[]; hasMore: boolean }> = [];
     const sub = facade.state$.subscribe(state => states.push(state));
@@ -1024,7 +1048,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
       profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
     }));
-    visitSnapshot$.next({ viewerUid: 'viewer', persistent: true, phase: 'ready', revision: 1, visits });
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, persistent: true, phase: 'ready', revision: 1, visits });
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
     const states: Array<{ profiles: readonly { uid: string }[] }> = [];
     const sub = facade.state$.subscribe(state => states.push(state));
@@ -1054,7 +1078,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
         ? of({ outboundRequests: [] }) as any : of(slice) as any);
     repoMock.readContextualProfiles$.mockReturnValue(of([allowed, incompatible]));
     const now = Date.now();
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([
       ['allowed', now], ['incompatible', now - 1], ['stale', now],
     ]) });
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
@@ -1081,7 +1105,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     cardEnrichmentMock.buildCardsResult.mockImplementation((...args: any[]) => ({
       profiles: args[0].profiles, rejected: [], scores: [], debugSummary: emptyDebugSummary,
     }));
-    visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map([['extra', Date.now()]]) });
+    visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map([['extra', Date.now()]]) });
     const facade = TestBed.inject(DiscoveryPublicProfilesFacade);
     const states: Array<{ profiles: readonly { uid: string }[] }> = [];
     const sub = facade.state$.subscribe(state => states.push(state));

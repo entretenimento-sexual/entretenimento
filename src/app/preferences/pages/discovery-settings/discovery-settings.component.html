@@ -14,6 +14,24 @@
 
     @if (vm$ | async; as vm) {
       @if (vm) {
+        @if (visitState$ | async; as history) {
+          @if (history.viewerUid === vm.uid) {
+            <section class="discovery-settings-section app-card app-card--flat" aria-labelledby="visit-heading">
+              <h2 id="visit-heading">Recomendações em Para você</h2>
+              <label class="visit-choice">
+                <input #ranking type="checkbox" [checked]="history.rankingSince != null"
+                  aria-describedby="visit-help" (change)="changeRanking(vm.uid, ranking)">
+                Usar novas visitas para sugerir perfis
+              </label>
+              <p id="visit-help">Nesta sessão, perfis que você visitar poderão aparecer mais acima por até
+                24 horas. A opção se desliga ao recarregar ou sair. Redefinir mantém a opção ativa e
+                deixa de considerar visitas anteriores. Sua lista de Visitados é preservada.</p>
+              <button type="button" class="app-action app-action--ghost" [disabled]="history.rankingSince == null"
+                (click)="resetRanking(vm.uid)">Redefinir recomendações</button>
+              <span role="status">{{ visitNotice() }}</span>
+            </section>
+          }
+        }
         <app-discovery-visibility-panel
           [profile]="vm.profile">
         </app-discovery-visibility-panel>

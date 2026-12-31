@@ -433,8 +433,25 @@ consultas nos oito ambientes, com uma revalidação por aba no retorno.
 
 [Auditoria de saída da R4 em 77d63aec](README.md#r4-saida).
 Série de tempo e paginação encerrada. Aceite da R4 pendente.
-Próxima prioridade exclusiva — vincular o uso das visitas na ordenação
-à preferência do titular e permitir redefinição, sem perguntar por visita.
+### R4 — Controle de visitas na sessão
+
+Em Preferências → Descoberta e privacidade, oferecer uma caixa de seleção
+e a ação de redefinir. A autorização é voluntária e começa desligada a
+cada sessão ou recarga. Não há sincronização entre abas ou dispositivos.
+O serviço de sessão publica o instante da autorização no mesmo snapshot
+das visitas. A fachada só admite datas estritamente posteriores e mantém
+os filtros de elegibilidade. Desativar remove a influência imediatamente.
+Redefinir avança o corte sem apagar Visitados. Datas iguais ao corte são
+excluídas por precaução. Não muda a coleta de Visitados nem ativa os 2%.
+
+Verificar a suíte do serviço, da fachada e da página, incluindo resposta
+de paginação tardia e substituição da sessão. Reverter a interface isolada
+exige manter a proteção na fachada. Restaurar integralmente 8e386886
+reintroduziria a promoção sem controle.
+
+Para o aceite, verificar o percurso no navegador, os controles de ocultação
+e repetição, as evidências de compatibilidade bilateral e mudança de versão,
+a explicação ao usuário e as métricas de diversidade e exposição.
 Manter a integração da R5 pendente até o aceite da R4.
 
 ## Fases e critérios de saída
