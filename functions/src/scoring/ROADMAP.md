@@ -765,7 +765,55 @@ vigente não autoriza automaticamente o orçamento de uma campanha.
    pedido em centavos. Definir o tratamento de resíduos antes de faturar.
    Manter o ranking orgânico independente, sem carteira ou transferências.
 
-**Próxima prioridade.** Validar em ambiente de teste o vínculo entre pedido,
+#### R5.4.1 — Auditoria dos comandos e vínculo canônico
+
+Revisão estática da main em 49b87b3b. Não houve consulta a transações,
+execução de checkout, alteração de permissões ou ativação de cobrança.
+
+**Limites encontrados no código**
+
+- [BillingScope](../payments/domain/billing.model.ts) não contempla campanha.
+  [createPlatformCheckoutSession](../payments/application/create-platform-checkout-session.handler.ts)
+  grava `platform_subscription`. O [settlement](../payments/application/payment-settlement.service.ts)
+  rejeita outros escopos e usa o papel do plano. Não usar `paid_media`,
+  papel ou assinatura como autorização para promover conteúdo.
+- [paymentWebhook](../payments/application/payment-webhook.handler.ts)
+  persiste o evento verificado. O [processador](../payments/application/provider-webhook-processor.service.ts)
+  encaminha PAYMENT_CONFIRMED e PAYMENT_RECEIVED à assinatura recorrente.
+  Também trata reversões e reembolsos parciais nesse domínio. O desvio por
+  pedido deve anteceder esses efeitos para todos os eventos de campanha.
+  Preservar assinaturas existentes. Referência ambígua exige reconciliação.
+- Os comandos de [foto](../promotion-boost/manage-photo-promotion-campaign.handler.ts)
+  e [comunidade](../community-boost/manage-community-boost-campaign.handler.ts)
+  controlam a campanha. O identificador de repetição do comando não prova
+  pagamento. A seleção de [foto](../promotion-boost/photo-promotion-selection.service.ts)
+  e [comunidade](../community-boost/community-boost-selection.service.ts) debita
+  `rateCpmCentsSnapshot` em milésimos de centavo por entrega. O limite de
+  gasto da campanha por si só não comprova autorização financeira.
+
+**Decisão de arquitetura para a implementação futura**
+
+Pagamentos mantém o pedido como fonte de autoridade. Proposta de escopo
+`promotion_campaign` comum às duas modalidades. Vincular o pedido no servidor
+a (modalidade, campaignId, advertiserUid), moeda, valor e versão de preço.
+A campanha guarda a referência ao pedido. Nenhum campo enviado pelo cliente
+pode declarar quitação. O retorno visual não concede autorização.
+
+Separar as chaves de repetição do comando, do evento do provedor, da operação
+financeira e da entrega. Eventos distintos de confirmação e recebimento
+para o mesmo pagamento e pedido concedem o limite uma única vez, em transação.
+Uma reversão impede que uma confirmação atrasada reabra o limite. Bloquear
+novos gastos em caso de reembolso parcial até reconciliar o saldo.
+Ao entregar, ler a autorização na mesma transação que registra o consumo,
+validar o vínculo completo e respeitar o menor limite disponível. A autorização
+não reativa uma campanha pausada ou cancelada.
+
+**Próximo passo.** Testar o contrato de autorização com dados sintéticos
+antes de ligar o provedor. Incluir troca de modalidade com o mesmo campaignId,
+titular incorreto, confirmação seguida de recebimento e reversão concorrente.
+A escolha entre pré-pagamento e faturamento continua aberta.
+
+**Aceite de R5.4.** Validar em ambiente de teste o vínculo entre pedido,
 autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
 confirmação repetida, valor divergente, concorrência no limite e estorno
 seguido de confirmação antiga. Verificar retorno orgânico e ausência de
