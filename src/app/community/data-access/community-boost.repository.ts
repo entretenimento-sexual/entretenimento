@@ -1,7 +1,7 @@
 // src/app/community/data-access/community-boost.repository.ts
 import { Injectable, inject } from '@angular/core';
 import { Functions, httpsCallable } from '@angular/fire/functions';
-import { Observable, defer, from, map } from 'rxjs';
+import { Observable, defer, from, map, of } from 'rxjs';
 
 import {
   CommunitySponsoredPlacement,
@@ -23,6 +23,7 @@ export class CommunityBoostRepository {
 
   private readonly getPlacementCallable = httpsCallable<
     {
+      requestId: string;
       sourceType: CommunityPreviewSourceType;
       tagId: string | null;
       organicCommunityIds: readonly string[];
@@ -53,8 +54,12 @@ export class CommunityBoostRepository {
         .filter(Boolean)
     )].slice(0, 24);
 
+    // Allocate once per opportunity, outside the subscription factory.
+    const requestId = globalThis.crypto?.randomUUID?.();
+    if (!requestId) return of(null);
     return defer(() =>
       from(this.getPlacementCallable({
+        requestId,
         sourceType: input.sourceType,
         tagId: input.tagId,
         organicCommunityIds,

@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/photo-promotion-selection.service.ts
+import { deliveryPlacementId } from './promotion-delivery-key';
 import { ownsPhotoPromotionSlot } from './photo-promotion-slot';
 import { createHash } from 'node:crypto';
 
@@ -168,12 +169,18 @@ async function stopIneligibleCampaign(
 }
 
 async function claimPlacement(input: {
+  readonly requestId: string;
   readonly viewerUid: string;
   readonly campaign: Readonly<PromotionBoostCampaign>;
   readonly now: number;
-}): Promise<PhotoPromotionPlacement | null> {
+}): Promise<PhotoPromotionPlacement | 'duplicate' | null> {
   const day = resolvePromotionBoostDay(input.now);
-  const placementRef = db.collection('promotion_boost_placements').doc();
+  const placementRef = db.collection('promotion_boost_placements').doc(
+    deliveryPlacementId('photo', input.viewerUid, input.requestId)
+  );
+  const billingEventRef = db.collection('promotion_boost_billing_events').doc(
+    `photo:${placementRef.id}`
+  );
   const campaignRef = db.collection('promotion_boost_campaigns').doc(
     input.campaign.campaignId
   );
@@ -194,6 +201,7 @@ async function claimPlacement(input: {
 
   return db.runTransaction(async (transaction) => {
     const [
+      billingEventSnapshot,
       campaignSnapshot,
       slotSnapshot,
       capSnapshot,
@@ -202,6 +210,7 @@ async function claimPlacement(input: {
       publicationSnapshot,
       publicPhotoSnapshot,
     ] = await Promise.all([
+      transaction.get(billingEventRef),
       transaction.get(campaignRef),
       transaction.get(activeSlotRef),
       transaction.get(capRef),
@@ -219,6 +228,7 @@ async function claimPlacement(input: {
       ),
     ]);
 
+    if (billingEventSnapshot.exists) return 'duplicate' as const;
     const rawCampaign = campaignSnapshot.exists
       ? campaignSnapshot.data() ?? {}
       : {};
@@ -465,9 +475,7 @@ async function claimPlacement(input: {
     }, { merge: true });
 
     transaction.create(
-      db.collection('promotion_boost_billing_events').doc(
-        `photo:${placementRef.id}`
-      ),
+      billingEventRef,
       {
         billingEventId: `photo:${placementRef.id}`,
         placementId: placementRef.id,
@@ -504,6 +512,7 @@ async function claimPlacement(input: {
 }
 
 export async function selectPhotoPromotionPlacement(input: {
+  readonly requestId: string;
   readonly viewerUid: string;
   readonly excludedPhotoKeys: readonly string[];
   readonly now: number;
@@ -584,10 +593,12 @@ export async function selectPhotoPromotionPlacement(input: {
       continue;
     }
     const placement = await claimPlacement({
+      requestId: input.requestId,
       viewerUid: input.viewerUid,
       campaign,
       now: input.now,
     });
+    if (placement === 'duplicate') return null;
     if (placement) return placement;
   }
 

@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/get-photo-promotion-placement.handler.ts
+import { isDeliveryRequestId } from './promotion-delivery-key';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { assertPlatformAccountAccessData } from '../account_lifecycle/interaction-access.policy';
@@ -9,6 +10,7 @@ import { consumeBackendRateLimitQuota } from '../shared/security/backend-rate-li
 import { selectPhotoPromotionPlacement } from './photo-promotion-selection.service';
 
 interface Request {
+  readonly requestId?: unknown;
   readonly organicPhotoKeys?: unknown;
   readonly excludedPhotoKeys?: unknown;
 }
@@ -53,6 +55,10 @@ export const getPhotoPromotionPlacement = onCall<Request>(
       userSnapshot.exists ? userSnapshot.data() : null
     );
 
+    // Older clients cannot identify retries. Keep the organic page without a charge.
+    const requestId = request.data?.requestId;
+    if (!isDeliveryRequestId(requestId)) return { placement: null, generatedAt: Date.now() };
+
     if (organic.length < MIN_ORGANIC) {
       return { placement: null, generatedAt: Date.now() };
     }
@@ -70,6 +76,7 @@ export const getPhotoPromotionPlacement = onCall<Request>(
     });
 
     const placement = await selectPhotoPromotionPlacement({
+      requestId,
       viewerUid: uid,
       excludedPhotoKeys: [...new Set([...organic, ...extra])].slice(0, MAX_IDS),
       now: Date.now(),

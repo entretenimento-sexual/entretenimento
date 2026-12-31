@@ -9,6 +9,7 @@
 // discoveryScore, candidate v3, diversidade ou cursor.
 // -----------------------------------------------------------------------------
 
+import { deliveryPlacementId } from '../promotion-boost/promotion-delivery-key';
 import { createHash } from 'node:crypto';
 
 import { FieldValue } from 'firebase-admin/firestore';
@@ -251,12 +252,18 @@ async function resolveVisibleCandidate(input: {
 }
 
 async function claimPlacement(input: {
+  readonly requestId: string;
   readonly viewerUid: string;
   readonly campaign: Readonly<CommunityBoostCampaign>;
   readonly card: CommunityPreviewCard;
   readonly now: number;
-}): Promise<CommunityBoostSponsoredPlacement | null> {
-  const placementRef = db.collection('community_boost_placements').doc();
+}): Promise<CommunityBoostSponsoredPlacement | 'duplicate' | null> {
+  const placementRef = db.collection('community_boost_placements').doc(
+    deliveryPlacementId('community', input.viewerUid, input.requestId)
+  );
+  const billingEventRef = db.collection('promotion_boost_billing_events').doc(
+    `community:${placementRef.id}`
+  );
   const campaignRef = db
     .collection('community_boost_campaigns')
     .doc(input.campaign.campaignId);
@@ -278,14 +285,17 @@ async function claimPlacement(input: {
 
   return db.runTransaction(async (transaction) => {
     const [
+      billingEventSnapshot,
       campaignSnapshot,
       capSnapshot,
       advertiserAccountSnapshot,
     ] = await Promise.all([
+      transaction.get(billingEventRef),
       transaction.get(campaignRef),
       transaction.get(capRef),
       transaction.get(advertiserAccountRef),
     ]);
+    if (billingEventSnapshot.exists) return 'duplicate' as const;
     const rawCampaign = campaignSnapshot.exists
       ? campaignSnapshot.data() ?? {}
       : {};
@@ -513,9 +523,7 @@ async function claimPlacement(input: {
     }, { merge: true });
 
     transaction.create(
-      db.collection('promotion_boost_billing_events').doc(
-        `community:${placementRef.id}`
-      ),
+      billingEventRef,
       {
         billingEventId: `community:${placementRef.id}`,
         placementId: placementRef.id,
@@ -548,6 +556,7 @@ async function claimPlacement(input: {
 }
 
 export async function selectCommunityBoostSponsoredPlacementWithDiagnostics(input: {
+  readonly requestId: string;
   readonly viewerUid: string;
   readonly sourceType: CommunityBoostSourceType;
   readonly tagId: string | null;
@@ -613,11 +622,13 @@ export async function selectCommunityBoostSponsoredPlacementWithDiagnostics(inpu
 
     claimAttempts += 1;
     const placement = await claimPlacement({
+      requestId: input.requestId,
       viewerUid,
       campaign: candidate.campaign,
       card,
       now: input.now,
     });
+    if (placement === 'duplicate') break;
     if (placement) {
       return {
         placement,
@@ -628,7 +639,7 @@ export async function selectCommunityBoostSponsoredPlacementWithDiagnostics(inpu
           frequencyCapReads: candidates.length,
           visibilityReads,
           claimAttempts,
-          claimTransactionReads: claimAttempts * 7,
+          claimTransactionReads: claimAttempts * 8,
           deliveryWrites: 5,
         },
       };
@@ -644,13 +655,14 @@ export async function selectCommunityBoostSponsoredPlacementWithDiagnostics(inpu
       frequencyCapReads: candidates.length,
       visibilityReads,
       claimAttempts,
-      claimTransactionReads: claimAttempts * 7,
+      claimTransactionReads: claimAttempts * 8,
       deliveryWrites: 0,
     },
   };
 }
 
 export async function selectCommunityBoostSponsoredPlacement(input: {
+  readonly requestId: string;
   readonly viewerUid: string;
   readonly sourceType: CommunityBoostSourceType;
   readonly tagId: string | null;

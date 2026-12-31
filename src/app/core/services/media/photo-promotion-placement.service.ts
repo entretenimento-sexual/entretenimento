@@ -48,15 +48,20 @@ export class PhotoPromotionPlacementService {
       return of(null);
     }
 
+    // Retries and repeat subscriptions to this opportunity must use the same key.
+    const requestId = globalThis.crypto?.randomUUID?.();
+    if (!requestId) return of(null);
     return this.context.deferPromise$(() => {
       const callable = httpsCallable<
         {
+          requestId: string;
           organicPhotoKeys: readonly string[];
           excludedPhotoKeys: readonly string[];
         },
         PlacementResponse
       >(this.functions, 'getPhotoPromotionPlacement');
       return callable({
+        requestId,
         organicPhotoKeys,
         excludedPhotoKeys: [...new Set(excludedKeys)].slice(0, 48),
       });

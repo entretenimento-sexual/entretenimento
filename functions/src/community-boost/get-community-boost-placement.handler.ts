@@ -7,6 +7,7 @@
 // score v2/v3, cursor ou ordem orgânica.
 // -----------------------------------------------------------------------------
 
+import { isDeliveryRequestId } from '../promotion-boost/promotion-delivery-key';
 import { logger } from 'firebase-functions';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
@@ -28,6 +29,7 @@ import {
 } from './community-boost.policy';
 
 interface GetCommunityBoostPlacementRequest {
+  readonly requestId?: unknown;
   readonly sourceType?: unknown;
   readonly tagId?: unknown;
   readonly organicCommunityIds?: unknown;
@@ -143,6 +145,10 @@ export const getCommunityBoostPlacement =
       }
       await assertCommunitySocialAccessForUid(uid);
 
+      // Older clients cannot identify retries. Keep the organic page without a charge.
+      const requestId = request.data?.requestId;
+      if (!isDeliveryRequestId(requestId)) return { placement: null, generatedAt: Date.now() };
+
       if (
         organicCommunityIds.length
         < COMMUNITY_BOOST_MIN_ORGANIC_CARDS_FOR_PLACEMENT
@@ -191,6 +197,7 @@ export const getCommunityBoostPlacement =
 
       const selection =
         await selectCommunityBoostSponsoredPlacementWithDiagnostics({
+          requestId,
           viewerUid: uid,
           sourceType,
           tagId,

@@ -683,8 +683,43 @@ com transação simulada cobrem sucessora, titular original e reserva ausente.
 Reverter os arquivos da intervenção em conjunto para 60a5d111 reintroduz
 o risco. Não restaurar reservas nem reprocessar cobranças automaticamente.
 
-**Próxima prioridade.** Validar idempotência e reconciliação de entregas
-nos emuladores sem clientes ou valores reais, antes de qualquer expansão.
+#### R5.2 — Uma cobrança por oportunidade em fotos e comunidades
+
+Base 0097d4ad. Antes da correção, a seleção gerava um documento de entrega
+novo a cada tentativa. No Firestore Emulator local, a primeira solicitação,
+a repetição após descartar a resposta e quatro chamadas concorrentes
+geraram seis lançamentos por modalidade, mesmo com o mesmo identificador
+de teste. Nenhuma conta real foi consultada.
+
+Os serviços Angular geram um UUID v4 por chamada de carregamento, antes de
+criar o Observable. Reassinar esse Observable preserva a chave. Uma nova
+chamada ao método abre outra oportunidade. O servidor deriva o ID da entrega
+da modalidade, do UID autenticado e da chave normalizada. A rotação de
+campanha e o dia ficam fora da identidade. A transação lê o evento financeiro
+e o cria junto com a entrega e os contadores. Um evento existente interrompe
+a seleção, inclusive se a candidata mudou. Há uma leitura adicional por
+tentativa. A garantia depende da retenção do evento e da reutilização da chave.
+
+Repetições já contabilizadas, clientes antigos sem chave e navegadores sem
+UUID recebem apenas a lista orgânica. Não reenviar anúncio possivelmente
+revogado. Uma resposta perdida ainda pode deixar uma entrega contabilizada
+sem visualização, conforme a base contratual de entrega pelo servidor.
+Não alterar CPM, orçamento, exposição qualificada ou ranking. Publicar clientes
+compatíveis antes de exigir a chave no servidor. Evitar reversão isolada
+das Functions, que voltaria a permitir dupla contabilização.
+
+**Evidência local.** Exercitadas as funções claimPlacement das duas modalidades
+com Firestore Emulator, dados sintéticos, elegibilidade e dependências de
+autoridade simuladas. Com tarifa de 500 milésimos de centavo por entrega, as
+seis tentativas somaram 500 em cada modalidade. Quatro chamadas simultâneas
+com uma nova chave levaram o total a 1000. Repetição em outra campanha não
+aumentou o total. Conferidos gasto total e diário, livro diário, número de
+eventos, entregas e frequência. Os testes de chave cobrem isolamento entre
+contas e modalidades, normalização e entrada inválida. O ensaio não certifica
+a interface completa, a liquidação externa ou o ambiente de produção.
+
+**Próxima prioridade.** Conferir entrega e identificação de Patrocinado
+na interface, inclusive retorno orgânico e ausência de exposição duplicada.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
