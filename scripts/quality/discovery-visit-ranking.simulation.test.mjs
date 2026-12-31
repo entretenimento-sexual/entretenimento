@@ -310,3 +310,54 @@ test('R4.25: fixed slots count toward displacement at both page boundaries', () 
   assert.deepEqual(result.slice(8, 12), [10, 9, 11, 8]);
   assert.deepEqual(result.slice(18, 22), [20, 19, 21, 18]);
 });
+
+// Synthetic first-page opportunities, never billed or confirmed impressions.
+// Rotate the newcomer labels through all ranks to isolate the visit adjustment.
+test('R4: first-page concentration, recurrence and newcomer access at 24 slots', () => {
+  const sim = visitSimulation(exposureWindow, 24);
+  const samples = pairedSamples();
+  const ages = [0, 1, 4, 8, 12, 20];
+  for (const shift of [0, 5]) {
+    for (const mode of ['baseline', 'current', 'two']) {
+      let unique = 0, repeats = 0, topSix = 0, initial = 0, reached = 0;
+      const rows = pool(0.005);
+      for (const targets of samples) {
+        for (let cohort = 0; cohort < 10; cohort++) {
+          const fresh = id => id % 10 === cohort;
+          const visits = targets.filter(id => !fresh(id));
+          const counts = new Map();
+          let previous = new Set();
+          for (const [round, age] of ages.entries()) {
+            // Sensitivity check only: the same external reorder applies to all modes.
+            const input = rows.map((row, i) => i < 60
+              ? { ...row, id: (i + round * shift) % 60, group: (i + round * shift) % 6 } : row);
+            const snapshot = history(visits.map(id => [id, now - age * hour]));
+            const order = sim.rank(input, mode, snapshot, sim.session);
+            assert.deepEqual(ids(order).sort((a, b) => a - b), ids(rows.slice(0, 60)));
+            const page = ids(order.slice(0, sim.pageSize));
+            if (mode === 'two') {
+              const natural = new Set(ids(input.slice(0, sim.pageSize)));
+              assert.ok(page.filter(id => !natural.has(id)).length <= 1);
+            }
+            for (const id of page) {
+              if (!round && fresh(id)) initial++;
+              if (previous.has(id)) repeats++;
+              counts.set(id, (counts.get(id) ?? 0) + 1);
+            }
+            previous = new Set(page);
+          }
+          unique += counts.size;
+          reached += [...counts.keys()].filter(fresh).length;
+          topSix += [...counts.values()].sort((a, b) => b - a).slice(0, 6).reduce((a, b) => a + b, 0);
+        }
+      }
+      const trials = samples.length * 10;
+      if (mode === 'baseline') {
+        assert.equal(initial, trials * 2.4);
+        assert.equal(unique, trials * (24 + shift * 5));
+        assert.equal(repeats, trials * (24 - shift) * 5);
+      }
+      console.log('R4 distribution', JSON.stringify({ shift, mode, trials, unique, repeats, topSix, initial, reached }));
+    }
+  }
+});

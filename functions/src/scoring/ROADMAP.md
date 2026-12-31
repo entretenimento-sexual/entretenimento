@@ -452,7 +452,7 @@ reintroduziria a promoção sem controle.
 Para o aceite, verificar o percurso no navegador, os controles de ocultação
 e repetição, as evidências de compatibilidade bilateral e mudança de versão,
 a explicação ao usuário e as métricas de diversidade e exposição.
-Manter a integração da R5 pendente até o aceite da R4.
+Manter a integração comercial em produção pendente até o aceite da R4.
 
 ### Navegação da descoberta
 
@@ -525,11 +525,44 @@ sem duplicatas, sem cartão antigo e sem leitura após o fim. O ensaio cobre
 seletores, efeitos, redutor e fachada. Não mede mutações simultâneas do
 índice do Firestore. Reverter apenas teste e roteiro para abb313db.
 
-**Demais evidências.** Reunir evidências sobre
-ocultação e repetição, concentração, diversidade e exposição inicial.
-A ausência de evidência não autoriza novos controles ou coleta. Preservar
-o aceite da R4 como condição para a integração comercial da R5.
-Reversão deste registro pelo roteiro de b52ba069.
+### Distribuição e decisão de saída da R4 para desenvolvimento
+
+Base 38d205f1. No chat integrado, o Chromium r3 excedeu o prazo da
+resposta após bloqueio recebido. A [reexecução](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52990421653)
+passou sem alteração. Permanece risco de intermitência.
+
+Executar `node --test scripts/quality/discovery-visit-ranking.simulation.test.mjs`.
+13 testes locais aprovados. Por cenário e ordem, 100 amostras de semente
+42 combinadas com dez distribuições de seis novos perfis entre 60 elegíveis.
+Cada posição inicial é nova uma vez por amostra. Novos não têm visitas.
+Aberturas em 0, 1, 4, 8, 12 e 20 horas. Considerar os 24 primeiros após
+ordenação do conjunto disponível, sem novas visitas, posições protegidas,
+campanhas ou intervalo por impressão confirmada. Um perfil por autor.
+A rotação artificial de cinco posições por abertura testa sensibilidade.
+
+| Base | Visitas | Únicos por série | Repetição | Seis mais exibidos | Novos na estreia | Novos alcançados |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Fixa | Sem ajuste | 24 | 100% | 25% | 2400 | 2400 |
+| Fixa | Atual autorizado | 24,342 | 99,715% | 25% | 2329 | 2377 |
+| Fixa | 2% | 24,358 | 99,702% | 25% | 2352 | 2400 |
+| Rotativa | Sem ajuste | 49 | 79,167% | 20,833% | 2400 | 4900 |
+| Rotativa | Atual autorizado | 49 | 79,167% | 21,049% | 2329 | 4889 |
+| Rotativa | 2% | 49 | 79,167% | 20,938% | 2352 | 4900 |
+
+Repetição mede a interseção com a abertura anterior sobre 120 mil vagas
+comparáveis. Concentração soma as posições dos seis autores mais presentes
+por série sobre 144 mil vagas. Cada coluna de novos tem 6 mil oportunidades.
+São posições calculadas. Não representam impressões, satisfação, receita
+ou frequência real. A janela do ensaio pressupõe 60 candidatos disponíveis.
+
+**Decisão técnica.** Concluir a medição sintética. O ajuste de visitas
+isolado pouco mudou a repetição. Manter os 2% experimentais e não aplicar
+rotação automática. Preservar a separação entre promoção paga e orgânica.
+Com a certificação verde, avançar para a auditoria da R5 em desenvolvimento.
+O aceite produtivo permanece separado. Antes dele, confirmar controles
+de ocultação e repetição, medir distribuição no consumidor real com dados
+autorizados e reavaliar a estabilidade do bloqueio. Sem coleta nova.
+Para reverter a medição, restaurar a suíte e o roteiro em 38d205f1.
 
 ## Fases e critérios de saída
 
