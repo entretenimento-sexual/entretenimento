@@ -478,6 +478,36 @@ o uso real. Antes de mudar a navegação por redundância, verificar se há
 sobreposição frequente mesmo com sinais ativos e se a troca traz novos
 perfis visíveis. Manter a exposição paga separada conforme R5.
 
+### Aceite da descoberta após revisão de navegação em b52ba069
+
+Revisão da barra encerrada. Manter Interesses para os pedidos enviados
+pendentes. A proposta de renomear fica fora dos critérios de saída.
+
+**Cobertura existente.** A [suíte da fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.spec.ts)
+cobre paginação com sobreposição, retirada do cartão ao bloquear, mudança
+de conta e descarte da página anterior ao trocar a revisão. O [redutor](../../../src/app/store/reducers/reducers.discovery/discovery-feed.reducer.spec.ts)
+cobre deduplicação. O controle em efc318f7 explica o uso de visitas e
+permite redefinir e desativar o sinal na sessão. A simulação de 2% segue
+inativa no produto.
+
+**Prioridade exclusiva.** Verificar revogação recebida com duas contas
+sintéticas. O [servidor](../discovery/get-public-profiles-page.handler.ts)
+confere os dois sentidos na leitura. A [assinatura da lista](../../../src/app/core/services/interactions/friendship/repo/blocks.repo.ts)
+observa os bloqueios do titular. Isso não demonstra retirada imediata
+quando outra conta bloqueia o titular. Com B já visível para A, bloquear A
+em B. Sem atualizar manualmente, conferir remoção em A, descarte de resposta
+anterior e ausência após reabrir a lista. Não revelar a origem do bloqueio.
+Verificar primeiro se existe invalidação integrada. Corrigir apenas se a
+falha for reproduzida.
+
+**Demais evidências.** Confrontar os identificadores elegíveis em várias
+páginas com a referência de cada revisão, incluindo exclusão recíproca.
+Comparar cada revisão com seu próprio conjunto. Reunir evidências sobre
+ocultação e repetição, concentração, diversidade e exposição inicial.
+A ausência de evidência não autoriza novos controles ou coleta. Preservar
+o aceite da R4 como condição para a integração comercial da R5.
+Reversão deste registro pelo roteiro de b52ba069.
+
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador
