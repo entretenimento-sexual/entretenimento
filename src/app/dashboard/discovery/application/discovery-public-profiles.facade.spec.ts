@@ -479,8 +479,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
 
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
     'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty',
-    'in-flight-recent', 'in-flight-recent-after-empty'] as const)(
-    'R4.33–R4.37 verifica a ordenação em páginas acumuladas: %s', scenario => {
+    'in-flight-recent', 'in-flight-recent-after-empty',
+    'in-flight-renew', 'in-flight-renew-after-empty'] as const)(
+    'R4.33–R4.38 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
       const slices = new BehaviorSubject<DiscoveryFeedSlice>(emptyDiscoveryFeedSlice);
@@ -597,18 +598,30 @@ describe('DiscoveryPublicProfilesFacade', () => {
             const pendingSample = samples.at(-1)!;
             expect(pendingSample.rows[24].ageMs).toBe(sentAt - visitedAt);
             if (recent) expect(pendingSample.order.slice(0, 24)).toContain(24);
+            const renew = scenario.includes('renew');
+            if (renew) {
+              clock.mockReturnValue(expiresAt);
+              visitSnapshot$.next({ viewerUid: 'viewer', visits: new Map(visits).set(target, expiresAt) });
+              expect(reads[pending].observed).toBe(true);
+              expect(loadPage$).toHaveBeenCalledTimes(pending + 1);
+              expect(visible().indexOf(target)).toBe(21);
+              expect(samples.at(-1)!.order.indexOf(24)).toBe(22);
+            }
+            const expectedFrame = renew ? [...visible()] : baseline;
+            const renewedSample = samples.at(-1)!;
             frames.length = 0;
             samples.length = 0;
-            // Only the response triggers reevaluation. Keep the visit snapshot unchanged.
-            clock.mockReturnValue(expiresAt);
+            clock.mockReturnValue(renew ? expiresAt + 1 : expiresAt);
             answer(pending, [card(target), card(other)], null);
             const natural = baseline.map((_, index) => index);
             expect(frames.length).toBeGreaterThan(0);
-            for (const frame of frames) expect(frame).toEqual(baseline);
+            const expectedIndices = renew ? renewedSample.rows.map(row => row.currentIndex) : natural;
+            for (const frame of frames) expect(frame).toEqual(expectedFrame);
             expect(samples.length).toBeGreaterThan(0);
             for (const sample of samples) {
-              expect(sample.order).toEqual(natural);
-              expect(sample.rows.map(row => row.currentIndex)).toEqual(natural);
+              expect(sample.order).toEqual(renew ? renewedSample.order : natural);
+              expect(sample.rows.map(row => row.currentIndex)).toEqual(expectedIndices);
+              if (renew) expect(sample.rows[24].ageMs).toBe(1);
             }
             facade.loadMore();
             expect(loadPage$).toHaveBeenCalledTimes(pending + 1);

@@ -6557,3 +6557,22 @@ rimraf do firebase-admin. Atualizar a versão fixada para 15.0.5 e gerar
 o lock com npm. Auditoria local sem vulnerabilidades de produção.
 Preservar os critérios de CI. Manter essa atualização de dependências
 ao reverter somente os testes.
+
+<a id="r438"></a>
+### R4.38 — Renovação em trânsito
+
+A R4.37 passou nos oito workflows de 063d3d0b, incluindo o
+[Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/52860747584).
+O roteiro também incorpora o resultado já registrado na R4.14.
+
+Na suíte Angular, renovar apenas a visita ao 25º cartão no vencimento
+da visita anterior, enquanto a consulta permanece ativa. Entregar a
+resposta um milissegundo depois. Em cada emissão, exigir o horário novo,
+a ordem renovada na tela e a da simulação de 2%, sem leitura adicional.
+Cobrir resposta direta e avanço após lote vazio. Para reverter, restaurar
+a suíte e os documentos em 063d3d0b.
+
+A aprovação encerra esta série de cenários temporais. Os testes sintéticos
+não comprovam a oferta dos controles acessíveis no produto nem autorizam
+ativar os 2%. Antes da R5, verificar os critérios de saída da R4 no fluxo
+real e separar lacunas comprovadas de itens já cobertos.
