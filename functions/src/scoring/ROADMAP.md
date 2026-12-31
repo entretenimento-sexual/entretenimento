@@ -454,6 +454,17 @@ e repetição, as evidências de compatibilidade bilateral e mudança de versão
 a explicação ao usuário e as métricas de diversidade e exposição.
 Manter a integração da R5 pendente até o aceite da R4.
 
+### Navegação da descoberta
+
+A barra agrupa Para você, Explorar e Hoje em Descoberta. Minhas conexões
+reúne Amigos, Interesses (solicitações enviadas pendentes) e Visitados
+(histórico cronológico). Os seis botões continuam acessíveis diretamente,
+com uma única seleção. Online permanece um filtro dos modos de perfis.
+A ordem visual e a de teclado seguem os grupos. Em espaço estreito os
+grupos se empilham. Não há alteração de fontes, elegibilidade, promoção,
+preferências ou ranking. Para reverter, restaurar os arquivos da barra,
+o teste da página e este registro em efc318f7.
+
 ## Fases e critérios de saída
 
 ### R1.6 — Integridade e escala • concluída no emulador

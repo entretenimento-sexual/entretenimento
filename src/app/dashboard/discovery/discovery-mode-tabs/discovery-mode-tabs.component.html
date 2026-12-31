@@ -1,28 +1,28 @@
-<!-- src/app/dashboard/discovery/discovery-mode-tabs/discovery-mode-tabs.component.html -->
+<nav class="discovery-tabs-shell" aria-label="Tipos de descoberta de perfis">
+  @for (group of groups(); track group.label) {
+    <div class="discovery-tabs-group" role="group" [attr.aria-label]="group.label">
+      <span class="discovery-tabs-heading" aria-hidden="true">{{ group.label }}</span>
+      <div class="discovery-tabs app-segmented">
+        @for (tab of group.items; track trackTab($index, tab)) {
+          <button
+            type="button"
+            class="discovery-tabs__item app-segmented__button"
+            [class.discovery-tabs__item--active]="activeMode() === tab.id"
+            [class.app-segmented__button--active]="activeMode() === tab.id"
+            [class.discovery-tabs__item--disabled]="tab.disabled"
+            [disabled]="tab.disabled"
+            [attr.aria-label]="tab.ariaLabel"
+            [attr.aria-current]="activeMode() === tab.id ? 'page' : null"
+            (click)="selectTab(tab)"
+          >
+            <i [class]="tab.icon" aria-hidden="true"></i>
 
-<div class="discovery-tabs-shell">
-  <nav
-    class="discovery-tabs app-segmented"
-    aria-label="Tipos de descoberta de perfis"
-  >
-    @for (tab of tabs(); track trackTab($index, tab)) {
-      <button
-        type="button"
-        class="discovery-tabs__item app-segmented__button"
-        [class.discovery-tabs__item--active]="activeMode() === tab.id"
-        [class.app-segmented__button--active]="activeMode() === tab.id"
-        [class.discovery-tabs__item--disabled]="tab.disabled"
-        [disabled]="tab.disabled"
-        [attr.aria-label]="tab.ariaLabel"
-        [attr.aria-current]="activeMode() === tab.id ? 'page' : null"
-        (click)="selectTab(tab)"
-      >
-        <i [class]="tab.icon" aria-hidden="true"></i>
-
-        <span class="discovery-tabs__label">
-          {{ tab.shortLabel || tab.label }}
-        </span>
-      </button>
-    }
-  </nav>
-</div>
+            <span class="discovery-tabs__label">
+              {{ tab.shortLabel || tab.label }}
+            </span>
+          </button>
+        }
+      </div>
+    </div>
+  }
+</nav>

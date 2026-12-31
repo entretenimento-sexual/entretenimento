@@ -232,21 +232,31 @@ describe('ProfilesDiscoveryPageComponent', () => {
     expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();
   });
 
-  it('mantém amigos, visitados e interesses no mesmo nível de Para você e Online como filtro', () => {
+  it('agrupa os seis destinos com acesso direto e preserva Online como filtro', () => {
     expect(component.tabs.map(tab => tab.id)).toEqual([
       'all', 'explore', 'friends', 'visited', 'interests', 'today',
     ]);
-    const buttons = fixture.nativeElement.querySelectorAll('app-discovery-mode-tabs button');
+    const nav = fixture.nativeElement.querySelector('app-discovery-mode-tabs nav') as HTMLElement;
+    const groups = nav.querySelectorAll('[role="group"]');
+    expect(Array.from(groups, group => group.getAttribute('aria-label'))).toEqual(['Descoberta', 'Minhas conexões']);
+    expect(Array.from(groups, group => group.querySelectorAll('button').length)).toEqual([3, 3]);
+    const buttons = nav.querySelectorAll('button');
+    expect(Array.from(buttons).every(button => button.tabIndex === 0)).toBe(true);
     expect(Array.from(buttons).map(button => (button as HTMLButtonElement).textContent?.trim())).toEqual([
-      'Para você', 'Explorar', 'Amigos', 'Visitados', 'Interesses', 'Hoje',
+      'Para você', 'Explorar', 'Hoje', 'Amigos', 'Interesses', 'Visitados',
     ]);
     const online = () => fixture.nativeElement.querySelector('button[aria-label="Somente online"]') as HTMLButtonElement;
     expect(online().getAttribute('aria-pressed')).toBe('false');
     online().click();
     expect(facadeMock.toggleOnlineOnly).toHaveBeenCalledTimes(1);
-    for (const [index, mode] of ['friends', 'visited', 'interests'].entries()) {
-      (buttons[index + 2] as HTMLButtonElement).click();
+    for (const [index, mode] of ['friends', 'interests', 'visited'].entries()) {
+      const selected = buttons[index + 3];
+      selected.focus();
+      selected.click();
       fixture.detectChanges();
+      expect(nav.querySelectorAll('[aria-current="page"]').length).toBe(1);
+      expect(nav.querySelector('[aria-current="page"]')).toBe(selected);
+      expect(document.activeElement).toBe(selected);
       expect(component.activeMode()).toBe(mode);
       expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith(mode);
       expect(fixture.nativeElement.querySelector('[data-testid="mock-public-profiles-list"]')).toBeTruthy();

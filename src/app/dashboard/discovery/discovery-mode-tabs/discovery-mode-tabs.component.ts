@@ -15,6 +15,7 @@
 import {
   ChangeDetectionStrategy,
   Component,
+  computed,
   input,
   output,
 } from '@angular/core';
@@ -24,6 +25,7 @@ import { CommonModule } from '@angular/common';
 import {
   DiscoveryMode,
   DiscoveryModeTab,
+  getDiscoveryContextualFilter,
 } from '../models/discovery-mode.model';
 
 @Component({
@@ -37,6 +39,18 @@ import {
 export class DiscoveryModeTabsComponent {
   readonly tabs = input.required<readonly DiscoveryModeTab[]>();
   readonly activeMode = input.required<DiscoveryMode>();
+
+  // Presentation only. Preserve the canonical mode IDs and a single active selection.
+  readonly groups = computed(() => {
+    const tabs = this.tabs();
+    const discovery = tabs.filter(tab => getDiscoveryContextualFilter(tab.id) === 'recommended');
+    const connections = tabs.filter(tab => getDiscoveryContextualFilter(tab.id) !== 'recommended')
+      .sort((a, b) => Number(a.id === 'visited') - Number(b.id === 'visited'));
+    return [
+      { label: 'Descoberta', items: discovery },
+      { label: 'Minhas conexões', items: connections },
+    ].filter(group => group.items.length);
+  });
 
   readonly modeChange = output<DiscoveryMode>();
 
