@@ -866,6 +866,21 @@ uma campanha sintética. Próximo passo: exercitar os seletores completos com
 campanhas, elegibilidade e livros de consumo de cada modalidade no emulador.
 Para reverter, desfazer o commit R5.4.4.
 
+#### R5.4.5 — Seletores completos no Firestore Emulator
+
+O [teste de integração](../payments/domain/campaign-selectors.emulator.test.ts)
+chama selectPhotoPromotionPlacement e selectCommunityBoostSponsoredPlacement
+com os construtores de campanha do backend e dados sintéticos. Executar no
+Quality Gate com o Firestore local descartável de demo-entretenimento-purge-queue.
+A ausência de pedido, a exclusão de um alvo já ofertado organicamente e
+o estorno devem retornar null sem criar entrega ou evento financeiro.
+Uma oportunidade autorizada deve gerar um único lançamento, mesmo após
+repetição. Conferir valor na entrega, no evento, na campanha e no ledger diário.
+
+O retorno null deixa o conteúdo orgânico intacto na fronteira do seletor.
+Esta verificação não cobre renderização, criação de pedido ou webhook.
+Sem alteração no código de produção. Para reverter, desfazer o commit R5.4.5.
+
 **Aceite de R5.4.** Validar em ambiente de teste o vínculo entre pedido,
 autorização, entrega e reconciliação nas duas modalidades. Cobrir pendência,
 confirmação repetida, valor divergente, concorrência no limite e estorno
