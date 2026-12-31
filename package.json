@@ -268,12 +268,12 @@
   "overrides": {
     "core-js": "^3.23.3",
     "serialize-javascript": "7.0.4",
-    "@grpc/grpc-js": "1.14.5",
+    "@grpc/grpc-js": "1.14.7",
     "fast-uri": "3.1.9",
     "@angular-devkit/core": {
       "picomatch": "npm:@ryotsu/picomatch@4.0.7-a"
     },
     "websocket-driver": "0.8.3",
-    "tar": "8.1.2"
+    "tar": "8.2.3"
   }
 }
