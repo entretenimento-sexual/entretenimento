@@ -718,8 +718,22 @@ eventos, entregas e frequência. Os testes de chave cobrem isolamento entre
 contas e modalidades, normalização e entrada inválida. O ensaio não certifica
 a interface completa, a liquidação externa ou o ambiente de produção.
 
-**Próxima prioridade.** Conferir entrega e identificação de Patrocinado
-na interface, inclusive retorno orgânico e ausência de exposição duplicada.
+### R5.3 — Identificação discreta de patrocínio
+
+Em fotos e comunidades, manter “Patrocinado” visível em texto simples e
+identificável no nome acessível do link ou botão. Retirar megafone, fundo
+colorido e borda promocional. A indicação descreve a inserção paga, sem
+classificar o titular. Usar o mesmo padrão para PF e PJ porque os cartões
+não recebem um tipo de conta confiável. Preservar o selo Oficial independente.
+
+Manter a posição existente após quatro fotos ou três comunidades orgânicas.
+Os testes de componente cobrem o texto, a ausência de ícone e o nome acessível.
+Em comunidades, testar também inserção única e retorno à lista orgânica.
+Sem alteração de score, entrega, cobrança ou registro de exposição.
+Para reverter, desfazer apenas o commit R5.3.
+
+**Próxima prioridade.** Homologar a entrega comercial de ponta a ponta com
+dados de teste, conferindo duplicidade de exposições e retorno orgânico.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 

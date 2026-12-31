@@ -42,14 +42,6 @@
     0 12px 32px rgb(0 0 0 / 22%);
 }
 
-.photo-tile--sponsored {
-  border-color: color-mix(
-    in oklab,
-    var(--primary-color, #ff7070) 42%,
-    var(--surface-border, rgba(255, 255, 255, 0.12))
-  );
-}
-
 .feed-card-owner:focus-visible {
   border-radius: 0.4rem;
   outline: var(--focus-ring, 2px solid rgba(255, 112, 112, 0.9));
@@ -466,17 +458,6 @@
     var(--text-color, #f5f7fb) 82%,
     transparent
   );
-}
-
-.meta-sponsored,
-.meta-sponsored.app-chip {
-  border-color: color-mix(
-    in oklab,
-    var(--primary-color, #ff7070) 32%,
-    var(--surface-border, rgba(255, 255, 255, 0.12))
-  );
-  background: color-mix(in oklab, var(--primary-color, #ff7070) 16%, transparent);
-  color: var(--primary-color, #ff7070);
 }
 
 @media (max-width: 700px) {

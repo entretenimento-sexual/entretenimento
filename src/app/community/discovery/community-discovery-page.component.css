@@ -150,7 +150,10 @@
 }
 
 .community-card__sponsorship {
-  font-size: 0.67rem;
+  color: var(--text-color, inherit);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
 }
 
 .community-discovery__grid {

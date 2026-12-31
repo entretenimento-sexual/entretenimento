@@ -143,6 +143,9 @@ describe('PublicPhotoCardComponent', () => {
 
     expect(sponsored.textContent).toContain('Patrocinado');
     expect(sponsored.getAttribute('aria-label')).toBe('Conteúdo patrocinado');
+    expect(sponsored.querySelector('i')).toBeNull();
+    expect(fixture.nativeElement.querySelector('.photo-card-link')
+      .getAttribute('aria-label')).toContain('Patrocinado');
     expect(fixture.debugElement.query(By.css('.feed-card-header'))).toBeNull();
   });
 

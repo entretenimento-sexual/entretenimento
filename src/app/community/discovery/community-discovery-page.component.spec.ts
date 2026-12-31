@@ -155,6 +155,47 @@ describe('CommunityDiscoveryPageComponent / Locais', () => {
     ]);
   });
 
+  it('identifica uma única promoção em texto e preserva a ordem orgânica', async () => {
+    const items = Array.from({ length: 4 }, (_, index) => ({
+      ...venueCard(),
+      communityId: `local-${index}`,
+      slug: `local-${index}`,
+      name: `Local ${index}`,
+    }));
+    readSnapshot$.mockReturnValue(of({
+      fresh: true,
+      page: { items, nextCursor: null, generatedAt: 456 },
+    }));
+    const fixture = TestBed.createComponent(CommunityDiscoveryPageComponent);
+    fixture.detectChanges();
+    await firstValueFrom(fixture.componentInstance.viewState$.pipe(
+      filter((value) => value.status === 'ready'),
+      take(1)
+    ));
+    const root = fixture.nativeElement as HTMLElement;
+    const cards = () => Array.from(root.querySelectorAll('.community-card-shell'));
+    const organic = cards();
+    expect(organic).toHaveLength(4);
+    const facade = fixture.debugElement.injector.get(CommunityDiscoverySponsoredFacade);
+    facade.sponsoredPlacement.set({
+      placementId: 'placement-1',
+      campaignId: 'campaign-1',
+      disclosure: 'Patrocinado',
+      community: { ...venueCard(), communityId: 'promoted', slug: 'promoted' },
+    });
+    fixture.detectChanges();
+    expect(cards()).toHaveLength(5);
+    const promoted = cards()[3]!;
+    expect(promoted.getAttribute('data-sponsored')).toBe('true');
+    const label = promoted.querySelector('.community-card__sponsorship');
+    expect(label?.textContent?.trim()).toBe('Patrocinado');
+    expect(label?.querySelector('i')).toBeNull();
+    expect(promoted.querySelector('a')?.getAttribute('aria-label')).toContain('Patrocinado');
+    facade.sponsoredPlacement.set(null);
+    fixture.detectChanges();
+    expect(cards()).toEqual(organic);
+  });
+
   it('limita o DOM a 72 cards sem consultar backend ao navegar no cache já carregado', async () => {
     const cachedItems = Array.from({ length: 80 }, (_, index) => ({
       ...venueCard(),

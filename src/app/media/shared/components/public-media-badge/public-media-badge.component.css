@@ -32,10 +32,23 @@
   color: color-mix(in oklab, var(--success-color, #5ed39a) 78%, white 22%);
 }
 
-.public-media-badge--sponsored {
-  border-color: color-mix(in oklab, var(--primary-color, #ff7070) 44%, rgb(255 255 255 / 18%));
-  background: color-mix(in oklab, var(--primary-color, #ff7070) 18%, rgb(0 0 0 / 38%));
-  color: color-mix(in oklab, var(--primary-color, #ff7070) 72%, white 28%);
+.public-media-badge.public-media-badge--sponsored {
+  color: var(--text-color, inherit);
+  font-size: 0.75rem;
+  font-weight: 500;
+  line-height: 1.35;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  min-height: 0;
+  backdrop-filter: none;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.public-media-badge--sponsored > span {
+  overflow: visible;
+  text-overflow: clip;
 }
 
 .public-media-badge--cover {

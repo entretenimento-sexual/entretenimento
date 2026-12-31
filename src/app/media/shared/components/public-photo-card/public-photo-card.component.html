@@ -80,11 +80,11 @@
     [class.photo-card-link--feed]="mode === 'feed'"
     [class.photo-card-link--unavailable]="thumbnailUnavailable()"
     (click)="onPreview()"
-    [attr.aria-label]="thumbnailUnavailable()
+    [attr.aria-label]="(mode === 'sponsored' ? 'Patrocinado. ' : '') + (thumbnailUnavailable()
       ? 'Miniatura indisponível. Abrir foto em visualização imersiva'
       : mode === 'profile'
         ? 'Abrir foto em visualização imersiva'
-        : 'Abrir publicação de ' + getOwnerName(item)"
+        : 'Abrir publicação de ' + getOwnerName(item))"
     title="Abrir publicação"
   >
     <img
@@ -256,11 +256,10 @@
   @if (mode === 'sponsored') {
     <div class="photo-meta app-card__footer">
       <app-public-media-badge
-        class="meta-chip meta-sponsored"
+        class="meta-sponsored"
         kind="sponsored"
         label="Patrocinado"
         ariaLabel="Conteúdo patrocinado"
-        iconClass="fas fa-bullhorn"
       />
     </div>
   }
