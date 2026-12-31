@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/manage-photo-promotion-campaign.handler.ts
+import { ownsPhotoPromotionSlot } from './photo-promotion-slot';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { hasCurrentPlatformAdministrator, assertRecentAuthentication } from '../account_lifecycle/_shared';
@@ -433,6 +434,14 @@ export const managePhotoPromotionCampaign = onCall<Request>(
         }
       }
 
+      const slotRef = db.collection('promotion_boost_active_slots').doc(
+        `photo:${campaign.targetOwnerUid}:${campaign.targetId}`
+      );
+      const slotSnapshot = await transaction.get(slotRef);
+      if (!ownsPhotoPromotionSlot(slotSnapshot.data(), campaignId)) {
+        throw new HttpsError('failed-precondition', 'A reserva desta campanha não está mais ativa.');
+      }
+
       const nextStatus =
         action === 'pause' ? 'paused'
           : action === 'resume' ? 'active'
@@ -453,9 +462,6 @@ export const managePhotoPromotionCampaign = onCall<Request>(
         updatedAt: now,
       });
 
-      const slotRef = db.collection('promotion_boost_active_slots').doc(
-        `photo:${campaign.targetOwnerUid}:${campaign.targetId}`
-      );
       if (action === 'cancel') {
         transaction.delete(slotRef);
       } else {

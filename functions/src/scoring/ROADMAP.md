@@ -639,6 +639,53 @@ de autoatividade e cobrança idempotente exclusivamente no backend. Testar
 ausência de campanha, substituição por conteúdo orgânico, suspensão,
 reconciliação financeira e ausência de bônus permanente por pagamento.
 
+#### R5.1 — Auditoria inicial em 60a5d111
+
+O [Quality Gate](https://github.com/entretenimento-sexual/entretenimento/actions/runs/53000505898)
+confirmou os contratos de separação orgânica, alvos, abuso e conformidade.
+A revisão estática não consultou contas, configuração ativa, pagamentos
+reais ou implantação. Não houve mudança de preço, peso ou produto habilitado.
+
+- [Política comercial](../promotion-boost/promotion-boost.policy.ts). Fotos
+  e comunidades admitem campanhas pós-pagas em BRL. A entrega pelo servidor
+  registra milésimos de centavo segundo o CPM contratado. Exposição qualificada
+  e clique são eventos posteriores. Vídeo permanece desabilitado. Perfil e
+  publicação não são alvos desta política.
+- [Fotos](../promotion-boost/photo-promotion-selection.service.ts) e
+  [comunidades](../community-boost/community-boost-selection.service.ts)
+  separam Patrocinado da classificação orgânica, excluem anunciante e
+  titular da seleção própria e aplicam limite diário por usuário e campanha.
+  As consultas requerem ao menos quatro itens orgânicos. Teto de dez entregas
+  diárias por pessoa e campanha e prazo máximo de 90 dias. O prazo de 15
+  minutos do registro de entrega é distinto da duração da campanha.
+- Ensaio local das políticas em memória. Para cada alvo, conferir atividade,
+  pausa, início futuro, início exato, fim exclusivo, saldo exato e insuficiente
+  por uma unidade para orçamento total e diário, e virada de dia em São Paulo.
+  Vinte verificações aprovadas e duas de indisponibilidade de vídeo.
+- A criação usa requestId. A entrega cria um identificador novo por tentativa
+  de seleção. O lançamento usa alvo e identificador de entrega. Repetir
+  um clique não equivale a repetir a solicitação de entrega. Ainda falta
+  simular perda de resposta, repetição e concorrência para reconciliar
+  campanha, livro diário e eventos. Não se constatou cobrança real duplicada.
+  Tampouco se comprovou liquidação financeira, exposição no cliente ou
+  ausência de efeitos indiretos no score.
+
+**Correção da reserva de foto.** Uma campanha vencida pode compartilhar a
+chave de foto com sua sucessora antes da limpeza horária. Ao executar a
+rotina anterior com Firestore simulado, a reserva nova foi apagada.
+A [limpeza](../promotion-boost/photo-promotion-slot.ts) agora lê campanhas
+e reservas na mesma transação. Conclui e audita as vencidas, excluindo
+somente a reserva correspondente. Até dois lotes de cem por execução.
+Gestão, seleção e cancelamento por inelegibilidade conferem o mesmo vínculo.
+Há leituras adicionais. Reserva ausente ou divergente impede a entrega.
+Conferir inconsistências preexistentes antes de implantação. Três testes
+com transação simulada cobrem sucessora, titular original e reserva ausente.
+Reverter os arquivos da intervenção em conjunto para 60a5d111 reintroduz
+o risco. Não restaurar reservas nem reprocessar cobranças automaticamente.
+
+**Próxima prioridade.** Validar idempotência e reconciliação de entregas
+nos emuladores sem clientes ou valores reais, antes de qualquer expansão.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

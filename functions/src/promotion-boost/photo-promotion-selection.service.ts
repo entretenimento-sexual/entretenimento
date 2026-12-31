@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/photo-promotion-selection.service.ts
+import { ownsPhotoPromotionSlot } from './photo-promotion-slot';
 import { createHash } from 'node:crypto';
 
 import { FieldValue } from 'firebase-admin/firestore';
@@ -135,6 +136,8 @@ async function stopIneligibleCampaign(
 
   await db.runTransaction(async (transaction) => {
     const latestSnapshot = await transaction.get(campaignRef);
+    const slotSnapshot = await transaction.get(slotRef);
+    if (!ownsPhotoPromotionSlot(slotSnapshot.data(), campaign.campaignId)) return;
     const latest = latestSnapshot.exists
       ? normalizePromotionBoostCampaign(latestSnapshot.data())
       : null;
@@ -192,6 +195,7 @@ async function claimPlacement(input: {
   return db.runTransaction(async (transaction) => {
     const [
       campaignSnapshot,
+      slotSnapshot,
       capSnapshot,
       advertiserSnapshot,
       advertiserUserSnapshot,
@@ -199,6 +203,7 @@ async function claimPlacement(input: {
       publicPhotoSnapshot,
     ] = await Promise.all([
       transaction.get(campaignRef),
+      transaction.get(activeSlotRef),
       transaction.get(capRef),
       transaction.get(advertiserRef),
       transaction.get(advertiserUserRef),
@@ -221,6 +226,7 @@ async function claimPlacement(input: {
       ? normalizePromotionBoostCampaign(rawCampaign)
       : null;
     if (!campaign || campaign.targetType !== 'photo') return null;
+    if (!ownsPhotoPromotionSlot(slotSnapshot.data(), campaignRef.id)) return null;
     if (!promotionBoostCampaignEligible(campaign, input.now)) return null;
 
     const complianceId = complianceSnapshotId(
