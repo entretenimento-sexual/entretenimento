@@ -490,15 +490,23 @@ cobre deduplicação. O controle em efc318f7 explica o uso de visitas e
 permite redefinir e desativar o sinal na sessão. A simulação de 2% segue
 inativa no produto.
 
-**Prioridade exclusiva.** Verificar revogação recebida com duas contas
-sintéticas. O [servidor](../discovery/get-public-profiles-page.handler.ts)
-confere os dois sentidos na leitura. A [assinatura da lista](../../../src/app/core/services/interactions/friendship/repo/blocks.repo.ts)
-observa os bloqueios do titular. Isso não demonstra retirada imediata
-quando outra conta bloqueia o titular. Com B já visível para A, bloquear A
-em B. Sem atualizar manualmente, conferir remoção em A, descarte de resposta
-anterior e ausência após reabrir a lista. Não revelar a origem do bloqueio.
-Verificar primeiro se existe invalidação integrada. Corrigir apenas se a
-falha for reproduzida.
+**Revogação recebida.** Em 776615f2 a simulação local com RxJS, transporte
+e armazenamento simulados reproduziu cartão obsoleto e continuação ainda
+ativa. Reabrir consultava o servidor e retirava o cartão. O [bloqueio](../friendship/application/manage-user-block.handler.ts)
+já incrementa a revisão privada dos dois titulares na transação. A
+[descoberta](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+passa a observar o documento direct_chat_discovery do próprio titular,
+além dos bloqueios próprios. Uma assinatura adicional por descoberta ativa,
+sem leitura por cartão ou permissão nova. Uma revisão diferente invalida
+a lista e o cache, interrompe a continuação e revalida no servidor.
+O sinal não identifica a origem e outras mudanças de chat também podem
+exigir nova leitura. A remoção depende da chegada da revisão.
+
+Após a mudança, os três pontos passaram no ensaio local. A suíte Angular
+simula a revisão com a paginação NgRx. Ainda falta confirmar o percurso
+com duas sessões de navegador e o bloqueio real nos emuladores. Não
+confundir o ensaio com certificação em produção. Reverter os arquivos
+desta intervenção a 776615f2 retiraria a proteção em tela aberta.
 
 **Demais evidências.** Confrontar os identificadores elegíveis em várias
 páginas com a referência de cada revisão, incluindo exclusão recíproca.

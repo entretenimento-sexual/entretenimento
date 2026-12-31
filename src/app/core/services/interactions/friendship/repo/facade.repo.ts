@@ -49,6 +49,10 @@ watchFriends(uid: string) {
     return this.blocks.watchBlocked(ownerUid, targetUid);
   }
 
+  watchVisibilityRevision(ownerUid: string) {
+    return this.blocks.watchVisibilityRevision(ownerUid);
+  }
+
   watchBlockedUids(ownerUid: string) {
     return this.blocks.watchBlockedUids(ownerUid);
   }

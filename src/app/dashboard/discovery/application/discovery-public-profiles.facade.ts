@@ -100,6 +100,7 @@ function nicknameSearchState(
 interface DiscoveryOwnBlockSnapshot {
   readonly request: DiscoveryFeedRequest | null;
   readonly refreshVersion: number;
+  readonly visibilityRevision?: number;
   readonly viewerUid: string | null;
   readonly uids: readonly string[];
   readonly phase: 'inactive' | 'loading' | 'ready' | 'error';
@@ -234,7 +235,7 @@ export class DiscoveryPublicProfilesFacade {
   );
 
   /**
-   * A single owner-scoped Firestore listener while Discovery is mounted.
+   * Owner-scoped blocks and one opaque revision while Discovery is visible.
    * No per-card block checks; incoming blocks are known only to the backend.
    * A failure leaves all cached cards hidden until an explicit retry.
    */
@@ -248,13 +249,23 @@ export class DiscoveryPublicProfilesFacade {
         return of({ request, refreshVersion, viewerUid: null, uids: [], phase: 'inactive' });
       }
 
-      return this.friendshipService.watchBlockedUids(request.viewerUid).pipe(
-        map((uids): DiscoveryOwnBlockSnapshot => ({
-          request, refreshVersion,
-          viewerUid: request.viewerUid,
-          uids: Array.from(new Set(uids)).sort(),
-          phase: 'ready',
-        })),
+      let lastRevision: number | undefined;
+      return combineLatest([
+        this.friendshipService.watchBlockedUids(request.viewerUid),
+        this.friendshipService.watchVisibilityRevision(request.viewerUid).pipe(distinctUntilChanged()),
+      ]).pipe(
+        switchMap(([uids, visibilityRevision]) => {
+          const changed = lastRevision !== undefined && lastRevision !== visibilityRevision;
+          lastRevision = visibilityRevision;
+          const ready: DiscoveryOwnBlockSnapshot = {
+            request, refreshVersion, visibilityRevision, viewerUid: request.viewerUid,
+            uids: Array.from(new Set(uids)).sort(), phase: 'ready',
+          };
+          // Drop contextual cards and cancel pending searches before admitting a new page.
+          if (!changed) return of(ready);
+          const loading: DiscoveryOwnBlockSnapshot = { ...ready, phase: 'loading' };
+          return of(loading, ready);
+        }),
         startWith({
           request, refreshVersion,
           viewerUid: request.viewerUid,
@@ -923,6 +934,7 @@ export class DiscoveryPublicProfilesFacade {
         previousReady = current;
         const key = this.requestKey(request);
         const invalidate = previous?.viewerUid !== request.viewerUid
+          || previous.visibilityRevision !== current.visibilityRevision
           || !this.sameStringArray(previous.uids, current.uids);
         const requestChanged = this.requestKey(previous?.request ?? null) !== key;
         const refresh = current.refreshVersion !== (previous?.refreshVersion ?? 0);

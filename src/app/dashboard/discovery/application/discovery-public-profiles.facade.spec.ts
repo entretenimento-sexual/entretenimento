@@ -102,7 +102,9 @@ describe('DiscoveryPublicProfilesFacade', () => {
   const visitSnapshot$ = new BehaviorSubject<DiscoverySessionVisitSnapshot>({
     viewerUid: 'viewer', visits: new Map(),
   });
+  const visibilityRevision$ = new BehaviorSubject(0);
   const friendshipMock = {
+    watchVisibilityRevision: vi.fn(() => visibilityRevision$.asObservable()),
     watchBlockedUids: vi.fn(() => ownBlockedUids$.asObservable()),
   };
 
@@ -126,6 +128,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
     vi.clearAllMocks();
     onlineUsers$.next([]);
     currentUser$.next(viewer);
+    visibilityRevision$.next(0);
     ownBlockedUids$.next([]);
     visitSnapshot$.next({ viewerUid: 'viewer', rankingSince: 0, visits: new Map() });
     friendshipMock.watchBlockedUids.mockReturnValue(ownBlockedUids$.asObservable());
@@ -490,7 +493,7 @@ describe('DiscoveryPublicProfilesFacade', () => {
   it.each(['block', 'retry', 'retry-after-empty', 'expire', 'expire-after-empty',
     'mixed', 'mixed-after-empty', 'in-flight', 'in-flight-after-empty',
     'in-flight-recent', 'in-flight-recent-after-empty',
-    'in-flight-renew', 'in-flight-renew-after-empty', 'disable-pending'] as const)(
+    'in-flight-renew', 'in-flight-renew-after-empty', 'disable-pending', 'incoming-block'] as const)(
     'R4.33–R4.38 verifica a ordenação em páginas acumuladas: %s', scenario => {
       const request = { viewerUid: 'viewer', mode: 'all' as const, pageSize: 24 };
       const key = buildDiscoveryFeedQueryKey(request);
@@ -589,6 +592,25 @@ describe('DiscoveryPublicProfilesFacade', () => {
           expect(visible()[slot]).toBe(uid);
         }
         expect(loadPage$).toHaveBeenCalledTimes(2);
+        if (scenario === 'incoming-block') {
+          facade.loadMore();
+          expect(reads[2].observed).toBe(true);
+          expect(ownBlockedUids$.value).toEqual([]);
+          // The other account blocks the viewer. Only the private revision changes.
+          visibilityRevision$.next(1);
+          expect(visible()).not.toContain(target);
+          expect(reads[2].observed).toBe(false);
+          expect(loadPage$).toHaveBeenLastCalledWith(request, null);
+          frames.length = 0;
+          answer(2, [card(target)], null);
+          answer(3, [card(other), card('p00'), card('p01')], null);
+          expect(visible()).toContain(other);
+          expect(frames.every(frame => !frame.includes(target))).toBe(true);
+          visibilityRevision$.next(1);
+          expect(loadPage$).toHaveBeenCalledTimes(4);
+          expect(handleError).not.toHaveBeenCalled();
+          return;
+        }
         if (scenario === 'disable-pending') {
           facade.loadMore();
           expect(reads[2].observed).toBe(true);

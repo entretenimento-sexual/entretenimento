@@ -85,6 +85,20 @@ export class BlocksRepo extends FirestoreRepoBase {
     );
   }
 
+  // The owner's opaque revision changes on either side of a block.
+  // Never read another account's edges or the private chat subcollection.
+  watchVisibilityRevision(ownerUid: string): Observable<number> {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(ownerUid)) {
+      return throwError(() => new Error('Proprietário inválido para revalidação.'));
+    }
+    return defer(() => this.inCtxSync(() =>
+      docData(doc(this.db, 'direct_chat_discovery', ownerUid))
+    )).pipe(map(value => {
+      const revision = value?.['revision'];
+      return typeof revision === 'number' && Number.isSafeInteger(revision) ? revision : 0;
+    }));
+  }
+
   listBlocked(uid: string) {
     return this.inCtx$(() =>
       getDocs(

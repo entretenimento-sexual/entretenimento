@@ -465,6 +465,10 @@ export class FriendshipService {
   }
 
   /** One owner-scoped realtime collection query; never a per-card listener. */
+  watchVisibilityRevision(ownerUid: string) {
+    return this.repo.watchVisibilityRevision(ownerUid);
+  }
+
   watchBlockedUids(ownerUid: string): Observable<readonly string[]> {
     return this.repo.watchBlockedUids(ownerUid);
   }
