@@ -1,0 +1,23 @@
+name: WebKit WebChannel Certification
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/webkit-playwright-version-comparison.yml'
+      - '.github/workflows/webkit-webchannel-certification.yml'
+      - '.github/workflows/webkit-webchannel-runner.yml'
+      - 'scripts/tests/firebase-webchannel-probe*'
+      - 'firebase.webchannel-probe.json'
+      - 'package-lock.json'
+
+permissions:
+  contents: read
+
+jobs:
+  webkit-current:
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/webkit-webchannel-runner.yml
+    with:
+      playwright: '1.66.1'
