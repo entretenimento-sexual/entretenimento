@@ -1,4 +1,6 @@
-import { prepareRoutingRevision, type PaymentRoutingTable } from '../domain/payment-routing.policy';
+import {
+  prepareRoutingRevision, type PaymentRoutingTable, type RoutingCommand,
+} from '../domain/payment-routing.policy';
 import { currentStaffPermissionAllows } from '../../account_lifecycle/_shared';
 import type { Firestore, DocumentReference, DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import {
@@ -440,14 +442,6 @@ export async function reviewSimulatedCampaignOrder(
     return true;
   });
 }
-
-type RoutingCommand = {
-  readonly expectedVersion: number;
-  readonly reason: string;
-} & (
-  | { readonly action: 'publish'; readonly routes: PaymentRoutingTable['routes'] }
-  | { readonly action: 'restore'; readonly sourceVersion: number }
-);
 
 // Internal emulator command. Identity and installed capabilities come from the
 // trusted caller, never from the editable routing command.

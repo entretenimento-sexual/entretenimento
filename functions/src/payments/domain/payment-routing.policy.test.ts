@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyVerifiedCampaignEvent } from './campaign-authorization.policy';
 import {
+  parseRoutingCommand,
   prepareRoutingRevision,
   applySimulatedAdjustment, captureIdentity, planPaymentRoute as plan, type RoutingOrder,
 } from './payment-routing.policy';
@@ -146,4 +147,25 @@ test('publicação versionada rejeita conflitos e restaura rotas sem reutilizar 
   assert.deepEqual(prepareRoutingRevision(1, 1, 'sandbox', [b], installed), second);
   assert.deepEqual(prepareRoutingRevision(2, 2, 'sandbox', initial.routes, installed),
     { version: 3, routes: [a] });
+});
+
+test('administração local aceita somente a tabela completa sem identidade ou destino injetado', () => {
+  const routes = ['pixA', 'pixB', 'boletoB', 'cardA'].map((id, i) => ({ id, enabled: true, priority: i + 1 }));
+  const command = { action: 'publish', reason: ' teste ', expectedVersion: 0, routes };
+  const result = parseRoutingCommand(command);
+  assert.ok(result && result.action === 'publish');
+  assert.equal(result.routes[0].accountId, 'test_a');
+  assert.equal(result.reason, 'teste');
+  for (const invalid of [
+    { actorUid: 'admin' }, { expectedVersion: -1 }, { reason: ' ' }, { action: 'delete' },
+    { routes: routes.slice(1) }, { routes: [...routes.slice(1), routes[1]] },
+    ...[{ id: '__proto__' }, { accountId: 'other' }, { enabled: 'true' }, { priority: 0 }]
+      .map(change => ({ routes: [{ ...routes[0], ...change }, ...routes.slice(1)] })),
+  ]) {
+    assert.equal(parseRoutingCommand({ ...command, ...invalid }), null);
+  }
+  const restore = { action: 'restore', reason: 'voltar', expectedVersion: 2, sourceVersion: 1 };
+  assert.deepEqual(parseRoutingCommand(restore), restore);
+  assert.equal(parseRoutingCommand({ ...restore, sourceVersion: 2 }), null);
+  assert.equal(parseRoutingCommand({ ...restore, routes }), null);
 });

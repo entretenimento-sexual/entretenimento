@@ -199,3 +199,47 @@ export function applySimulatedAdjustment(
     return null;
   }
 }
+
+export type RoutingCommand = {
+  readonly expectedVersion: number;
+  readonly reason: string;
+} & (
+  | { readonly action: 'publish'; readonly routes: PaymentRoutingTable['routes'] }
+  | { readonly action: 'restore'; readonly sourceVersion: number }
+);
+
+// Fictional capabilities for the demo only. No credentials or remote calls.
+const demoA = { environment: 'sandbox', provider: 'asaas', accountId: 'test_a' } as const;
+const demoB = { environment: 'sandbox', provider: 'pagarme', accountId: 'test_b' } as const;
+export const demoRoutingOptions = Object.freeze({
+  pixA: { ...demoA, method: 'pix', mode: 'one_off' },
+  pixB: { ...demoB, method: 'pix', mode: 'one_off' },
+  boletoB: { ...demoB, method: 'boleto', mode: 'one_off' },
+  cardA: { ...demoA, method: 'card', mode: 'recurring' },
+} as const);
+
+export function parseRoutingCommand(raw: unknown): RoutingCommand | null {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null;
+  const input = raw as Record<string, unknown>;
+  const { action, expectedVersion, reason, sourceVersion, routes } = input;
+  if (typeof expectedVersion !== 'number' || !Number.isSafeInteger(expectedVersion)
+    || expectedVersion < 0 || typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500
+    || Object.keys(input).length !== 4) return null;
+  if (action === 'restore') {
+    if (typeof sourceVersion !== 'number' || !positive(sourceVersion) || sourceVersion >= expectedVersion) return null;
+    return { action, expectedVersion, reason: reason.trim(), sourceVersion };
+  }
+  const ids = Object.keys(demoRoutingOptions);
+  if (action !== 'publish' || !Array.isArray(routes) || routes.length !== ids.length) return null;
+  const selected: PaymentRoutingTable['routes'][number][] = [];
+  const seen = new Set<string>();
+  for (const row of routes) {
+    if (!row || typeof row !== 'object' || Array.isArray(row) || Object.keys(row).length !== 3
+      || !ids.includes(row.id) || seen.has(row.id) || typeof row.enabled !== 'boolean'
+      || !positive(row.priority)) return null;
+    seen.add(row.id);
+    const destination = demoRoutingOptions[row.id as keyof typeof demoRoutingOptions];
+    selected.push({ ...destination, enabled: row.enabled, priority: row.priority });
+  }
+  return { action, expectedVersion, reason: reason.trim(), routes: selected };
+}

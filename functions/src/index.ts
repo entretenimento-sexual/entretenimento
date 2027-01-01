@@ -1,4 +1,5 @@
 // functions/src/index.ts
+import { ROUTING_DEMO_PROJECT, routingEmulatorCommands } from './payments/application/manage-routing.emulator';
 import { db } from './firebaseApp';
 import { creditEmulatorTriggers } from './scoring/profile/author-credit-queue';
 import { onUserCreate } from './auth/onUserCreate';
@@ -79,4 +80,9 @@ export { getAdminUserDetail } from './admin-users/get-admin-user-detail.handler'
 // R1.6.16. Register only when discovering the local media demo project.
 if (process.env.GCLOUD_PROJECT === 'demo-entretenimento-media-e2e') {
   Object.assign(exports, creditEmulatorTriggers(db));
+}
+
+// Discovery only for the isolated demo. Runtime checks also require local Auth and Firestore.
+if (process.env.GCLOUD_PROJECT === ROUTING_DEMO_PROJECT) {
+  Object.assign(exports, routingEmulatorCommands());
 }

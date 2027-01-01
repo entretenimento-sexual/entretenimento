@@ -1592,6 +1592,27 @@ R5.18.5.1, pois a política agora é importada pela aplicação. ESLint, compila
 isolada e seis testes de domínio aprovados localmente. O ensaio Firestore
 depende do CI. Reversão pelo commit completo, sem migração de produção.
 
+### R5.18.7 — Administração local das rotas de demonstração
+
+A callable [managePaymentRouting](../payments/application/manage-routing.emulator.ts)
+é registrada apenas para demo-entretenimento-purge-queue. Exige Functions
+Emulator e endereços locais de Auth e Firestore. UID da autenticação,
+platform:admin verificado antes da cota e dentro da transação. A política
+canônica de App Check dispensa atestado no emulador. Cotas iniciais de teste
+de 5 por minuto e 30 por hora por administrador. Sem export em produção.
+
+- publish recebe action, expectedVersion, reason e routes com id, enabled
+  e priority para cada opção pixA, pixB, boletoB e cardA, inclusive inativas.
+  Destinos fictícios definidos no servidor. Nenhuma credencial aceita.
+- restore recebe action, expectedVersion, reason e sourceVersion. A resposta
+  retorna version. A tabela e o histórico usam test_routing_races/admin_sandbox.
+- Sem painel, integração com o checkout, envio externo ou cobrança. Antes
+  de exposição real validar App Check, contas habilitadas e autorização
+  no ambiente de destino. Reverter pelo commit completo.
+
+ESLint e sete testes de domínio locais aprovados. Ensaio isolado da callable
+com dependências simuladas, sem chamada de rede ou teste ponta a ponta.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
