@@ -1613,6 +1613,22 @@ de 5 por minuto e 30 por hora por administrador. Sem export em produção.
 ESLint e sete testes de domínio locais aprovados. Ensaio isolado da callable
 com dependências simuladas, sem chamada de rede ou teste ponta a ponta.
 
+### R5.18.8 — Certificação integrada da administração local
+
+Executar npm run test:payments:routing:e2e com dependências instaladas na
+raiz e em functions. O [workflow](../../../.github/workflows/payment-routing-admin-e2e.yml)
+inicia os emuladores isolados, incluindo Storage exigido pela inicialização.
+O [teste](../../../scripts/tests/payment-routing-admin.e2e.mjs) exige projeto
+demo e endereços locais antes de criar clientes. O SDK administrativo prepara
+o usuário sintético e inspeciona o resultado. Todas as alterações da tabela
+passam pela callable via SDK cliente.
+
+Validar acesso anônimo, usuário sem permissão, tentativa de informar autor,
+versão vencida, retirada de cargo na mesma sessão, publicação, restauração,
+limite de cinco chamadas administrativas e histórico sem escritas indevidas.
+O ensaio não certifica App Check de produção nem provedores externos.
+Sem deploy ou alteração do checkout. Para remover o ensaio, reverter o commit.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

@@ -1,0 +1,42 @@
+name: Payment routing admin E2E
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/payment-routing-admin-e2e.yml'
+      - 'scripts/tests/payment-routing-admin.e2e.mjs'
+      - 'functions/src/payments/**'
+      - 'functions/src/index.ts'
+      - 'functions/src/account_lifecycle/_shared.ts'
+      - 'functions/src/shared/security/**'
+      - 'firebase.media-e2e.json'
+      - 'package.json'
+      - 'functions/package.json'
+      - 'package-lock.json'
+      - 'functions/package-lock.json'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            functions/package-lock.json
+      - run: npm ci
+      - run: npm --prefix functions ci
+      - run: npm run test:payments:routing:e2e
