@@ -10,6 +10,7 @@ import {
   normalizePromotionBoostCampaign,
   normalizePromotionBoostCatalogTarget,
   promotionBoostCatalogAvailability,
+  previewPromotionBoostPackage,
   normalizePromotionBoostTargetType,
   promotionBoostCampaignEligible,
   promotionBoostTargetAvailability,
@@ -252,5 +253,46 @@ test('perfis são destinos de catálogo sem contrato, criação ou entrega', () 
   }
   for (const target of ['photo', 'community', 'video'] as const) {
     assert.deepEqual(promotionBoostCatalogAvailability(target), promotionBoostTargetAvailability(target));
+  }
+});
+
+test('pacote sazonal preserva prazo e CPM cotado após a janela de oferta', () => {
+  const offer = {
+    id: 'week', target: 'photo' as const, budgetCents: 1000,
+    durationDays: 7, validFrom: NOW, validUntil: NOW + 1000,
+  };
+  const catalog = { ...billingConfig(), packages: [offer] };
+  const preview = (now: number) =>
+    previewPromotionBoostPackage(catalog, 'photo', offer.id, now);
+  assert.equal(preview(NOW - 1), null);
+  assert.equal(preview(NOW + 1000), null);
+  const result = preview(NOW);
+  assert.ok(result);
+  catalog.rateCpmCents++;
+  assert.equal(result.rateCpmCents, 250);
+  assert.equal(result.billingConfigVersion, 3);
+  assert.equal(result.endsAt, NOW + 7 * 86_400_000);
+  assert.ok(Object.isFrozen(result));
+  assert.equal(previewPromotionBoostPackage(catalog, 'community', offer.id, NOW), null);
+  catalog.packages.push({ ...offer });
+  assert.equal(preview(NOW), null);
+});
+
+test('pacotes respeitam disponibilidade, teto, orçamento e vigência', () => {
+  for (const target of ['community', 'video', 'personal_profile', 'professional_profile'] as const) {
+    const offer = {
+      id: 'day', target, budgetCents: 1000, durationDays: 1,
+      validFrom: NOW, validUntil: NOW + 1000,
+    };
+    const catalog = { ...billingConfig(), maxCampaignDays: 1, packages: [offer] };
+    const preview = () => previewPromotionBoostPackage(catalog, target, offer.id, NOW);
+    assert.equal(Boolean(preview()), target === 'community');
+    for (const change of [
+      { durationDays: 2 }, { durationDays: 0.5 }, { budgetCents: 999 },
+      { budgetCents: 1001.5 }, { budgetCents: 100001 }, { validUntil: NOW },
+    ]) {
+      catalog.packages = [{ ...offer, ...change }];
+      assert.equal(preview(), null);
+    }
   }
 });

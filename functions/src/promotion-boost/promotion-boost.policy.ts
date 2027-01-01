@@ -527,3 +527,51 @@ export function promotionBoostCampaignEligible(
 
   return true;
 }
+
+// Server-side preview only. A package caps CPM spend, never guarantees delivery.
+export interface PromotionBoostPackage {
+  readonly id: string;
+  readonly target: PromotionBoostCatalogTarget;
+  readonly budgetCents: number;
+  readonly durationDays: number;
+  readonly validFrom: number;
+  readonly validUntil: number;
+}
+
+export function previewPromotionBoostPackage(
+  catalog: PromotionBoostBillingConfig & { readonly packages: readonly PromotionBoostPackage[] },
+  target: PromotionBoostCatalogTarget,
+  id: string,
+  now: number
+) {
+  const config = normalizePromotionBoostBillingConfig(catalog);
+  if (!config || !Array.isArray(catalog.packages)
+    || !Number.isSafeInteger(now) || now <= 0
+    || typeof id !== 'string' || !id.trim() || id !== id.trim()
+    || !normalizePromotionBoostCatalogTarget(target)
+    || !promotionBoostCatalogAvailability(target).campaignCreationEnabled) {
+    return null;
+  }
+
+  const matches: readonly PromotionBoostPackage[] = catalog.packages.filter(item =>
+    item?.target === target && item.id === id
+    && Number.isSafeInteger(item.validFrom) && item.validFrom >= 0
+    && Number.isSafeInteger(item.validUntil)
+    && item.validFrom <= now && now < item.validUntil
+  );
+  if (matches.length !== 1 || !matches[0]) return null;
+
+  const { durationDays, budgetCents } = matches[0];
+  if (!validCampaignDays(durationDays) || !Number.isSafeInteger(budgetCents)) return null;
+  const endsAt = now + durationDays * DAY_MS;
+  if (!Number.isSafeInteger(endsAt)
+    || !promotionBoostTermsAllowed(config, budgetCents, now, endsAt, now)) {
+    return null;
+  }
+  return Object.freeze({
+    id, target, budgetCents, startsAt: now, endsAt,
+    currency: config.currency,
+    rateCpmCents: config.rateCpmCents,
+    billingConfigVersion: config.version,
+  });
+}

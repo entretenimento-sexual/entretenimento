@@ -1396,6 +1396,23 @@ e não decorre da natureza PF ou PJ da conta.
 - Testes locais de domínio com Node 24 e extensões .ts nos imports locais:
   19 aprovados. Para desfazer, reverter este commit.
 
+### R5.18.3 — Simulação de pacotes sazonais
+
+[previewPromotionBoostPackage](../promotion-boost/promotion-boost.policy.ts)
+recebe o catálogo versionado do servidor e o horário em milissegundos UTC.
+Cada oferta define id, target, budgetCents, durationDays, validFrom e validUntil.
+A janela inclui o início e exclui o fim. Para o mesmo id e destino deve haver
+exatamente uma oferta vigente. A duração começa na simulação e pode ultrapassar
+o fim da oferta. A contratação futura deverá recalcular as condições no servidor.
+
+O orçamento limita gasto pelo CPM da configuração vigente, sem preço fixo,
+garantia de impressões ou desconto automático. A prévia imutável registra
+a versão e o CPM. Fotos e comunidades respeitam os limites comuns. Perfis e
+vídeos seguem bloqueados. Nenhuma tabela publicada, cobrança, gravação,
+integração com checkout ou alteração de score. Os valores de teste são fictícios.
+Testes locais das duas políticas com Node 24 e extensões .ts nos imports locais:
+21 aprovados. Para remover a simulação, reverter este commit.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
