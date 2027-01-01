@@ -1488,6 +1488,16 @@ testar a reserva transacional concorrente no emulador. Ainda faltam o registro
 real de adaptadores, a publicação auditada da tabela e a conciliação de eventos.
 Reversão por remoção da política e testes, sem migração.
 
+#### Recuperação da certificação de 30f22fad
+
+O Quality Gate apontou a política de simulação fora do grafo implantável.
+O verificador identifica seu teste específico por importação de valor e
+chamada direta. Sem o consumidor, o arquivo volta a ser apontado como
+órfão. Remover esse tratamento ao integrar a política ao checkout.
+Três testes de domínio e cinco cenários isolados do verificador passaram.
+O Pending Read parou na instalação do Edge após HTTP 429 da Microsoft e
+falha de leitura da chave do repositório. Preservar a validação do navegador.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

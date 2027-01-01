@@ -536,6 +536,34 @@ const functionsOperationalArtifacts = new Set([
   )),
 ]);
 
+// R5.18.5.1: the routing simulation has no live checkout consumer yet.
+// Recognize only its exact test entrypoint and a real value import + call.
+const routingTest = path.join(functionsSourceRoot, 'payments/domain/payment-routing.policy.test.ts');
+if (fs.existsSync(routingTest)) {
+  const source = ts.createSourceFile(
+    routingTest, fs.readFileSync(routingTest, 'utf8'), ts.ScriptTarget.Latest, true
+  );
+  for (const statement of source.statements) {
+    if (!ts.isImportDeclaration(statement) || statement.importClause?.isTypeOnly
+      || statement.moduleSpecifier.text !== './payment-routing.policy') continue;
+    const bindings = statement.importClause?.namedBindings;
+    if (!bindings || !ts.isNamedImports(bindings)) continue;
+    const binding = bindings.elements.find(item =>
+      !item.isTypeOnly && (item.propertyName ?? item.name).text === 'planPaymentRoute'
+    );
+    if (!binding) continue;
+    function callsPlanner(node) {
+      return (ts.isCallExpression(node) && ts.isIdentifier(node.expression)
+        && node.expression.text === binding.name.text) || ts.forEachChild(node, callsPlanner);
+    }
+    if (callsPlanner(source)) {
+      functionsOperationalArtifacts.add(posix(path.join(
+        functionsSourceRoot, 'payments/domain/payment-routing.policy.ts'
+      )));
+    }
+  }
+}
+
 const functionOrphans = functionsProductionTs
   .filter((filePath) => !functionsReachable.has(path.normalize(filePath)))
   .map(posix)
