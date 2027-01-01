@@ -140,7 +140,9 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
     if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
     if (data.operationId !== null || link.exists) {
       if (data.operationId === operationId &&
-          matchesCampaignOperation(data as CampaignAuthorization, link.data() as CampaignBinding | undefined)) return false;
+          matchesCampaignOperation(
+            data as CampaignAuthorization, link.data() as CampaignBinding | undefined
+          )) return false;
       throw new Error('campaign_payment_binding_mismatch');
     }
     const { orderId, campaignId, modality, advertiserUid, currency, budgetCents, billingConfigVersion } = data;
@@ -167,7 +169,9 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
       operationId,
       status: expired && next.status === 'authorized' ? 'review' : next.status,
       ...(expired && next.status === 'authorized' ? {
-        reviewPayment: { ...binding, operationId, kind: queued.get('kind'), receivedCents: queued.get('receivedCents') },
+        reviewPayment: {
+          ...binding, operationId, kind: queued.get('kind'), receivedCents: queued.get('receivedCents'),
+        },
       } : {}),
       ...(expired ? { expiredBeforeReservation: true } : {}),
     });

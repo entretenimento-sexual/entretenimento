@@ -149,7 +149,9 @@ for (const modalities of [
     } as const));
     const pending = bindings.map(binding => ({ ...binding, operationId: null, status: 'pending' }));
     await Promise.all(orders.map((ref, i) => ref.create(pending[i])));
-    const events = bindings.map(binding => ({ ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed' } as const));
+    const events = bindings.map(binding => ({
+      ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed',
+    } as const));
     const results = await Promise.allSettled(orders.map(ref => bindCampaignOperation(ref, operationId)));
     const owner = (await link.get()).get('orderId');
     const winner = orders.findIndex(ref => ref.id === owner);
