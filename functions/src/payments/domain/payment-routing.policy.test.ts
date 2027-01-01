@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { planPaymentRoute as plan, type RoutingOrder } from './payment-routing.policy';
+
+function reserved(result: ReturnType<typeof plan>) {
+  assert.equal(result.action, 'reserve');
+  return result.route;
+}
+
+const order: RoutingOrder = {
+  orderId: 'order_1', amountCents: 1500, currency: 'BRL',
+  method: 'pix', mode: 'one_off', environment: 'sandbox',
+};
+const a = {
+  method: 'pix', mode: 'one_off', environment: 'sandbox', enabled: true,
+  priority: 1, provider: 'asaas', accountId: 'test_a',
+} as const;
+const b = { ...a, provider: 'pagarme', accountId: 'test_b' } as const;
+const installed = [a, b];
+const first = { version: 1, routes: [a] };
+const second = { version: 2, routes: [b] };
+
+test('troca e reversão preservam pedidos em aberto sem nova emissão', () => {
+  const old = plan(order, null, first, installed);
+  assert.equal(old.action, 'reserve');
+  assert.ok(Object.isFrozen(old.route));
+  assert.equal(old.route.provider, a.provider);
+  assert.equal('priority' in old.route, false);
+  const next = { ...order, orderId: 'order_2' };
+  const fresh = plan(next, null, second, installed);
+  assert.equal(fresh.action, 'reserve');
+  assert.equal(fresh.route.provider, b.provider);
+  assert.deepEqual(plan(order, old.route, second, installed), { action: 'lookup', route: old.route });
+  const rollback = { version: 3, routes: [a] };
+  assert.deepEqual(plan(next, fresh.route, rollback, installed), { action: 'lookup', route: fresh.route });
+  assert.equal(plan(order, old.route, second, [b]).action, 'reconcile');
+  assert.equal(plan({ ...order, amountCents: 1 }, old.route, second, installed).action, 'reconcile');
+  assert.equal(plan(next, old.route, second, installed).action, 'reconcile');
+  assert.equal(plan(order, { ...old.route, idempotencyKey: 'bad' }, second, installed).action, 'reconcile');
+});
+
+test('prioridade explícita sem troca automática por empate ou falta de adaptador', () => {
+  const table = { version: 1, routes: [{ ...b, priority: 2 }, a] };
+  assert.equal(reserved(plan(order, null, table, installed)).provider, a.provider);
+  assert.equal(plan(order, null, table, [b]).action, 'unavailable');
+  assert.equal(plan(order, null, { version: 1, routes: [a, b] }, installed).action, 'unavailable');
+  assert.equal(plan(order, null, { ...first, version: 0 }, installed).action, 'unavailable');
+  assert.equal(plan(order, null, first, [{ ...a, accountId: 'other' }]).action, 'unavailable');
+});
+
+test('Pix, boleto e cartão recorrente independem entre si e do ambiente', () => {
+  const boleto = { ...b, method: 'boleto' } as const;
+  const card = { ...a, method: 'card', mode: 'recurring' } as const;
+  const routes = [a, boleto, card];
+  const table = { version: 1, routes: [{ ...a, enabled: false }, boleto, card] };
+  assert.equal(plan(order, null, table, routes).action, 'unavailable');
+  assert.equal(reserved(plan({ ...order, method: 'boleto' }, null, table, routes)).provider, b.provider);
+  const recurring = { ...order, method: 'card', mode: 'recurring' } as const;
+  assert.equal(reserved(plan(recurring, null, table, routes)).provider, a.provider);
+  assert.equal(plan({ ...order, method: 'card' }, null, table, routes).action, 'unavailable');
+  assert.equal(plan({ ...recurring, environment: 'production' }, null, table, routes).action, 'unavailable');
+});

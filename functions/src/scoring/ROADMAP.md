@@ -1466,6 +1466,28 @@ isolada em TypeScript 5.9.3 com strict reproduziu TS2551 antes e passou depois.
   elegível, bloquear apenas a modalidade afetada. Nenhum comprovante enviado
   pelo usuário autoriza benefício.
 
+#### R5.18.5.1 — Decisão de rota em simulação
+
+A [política](../payments/domain/payment-routing.policy.ts) recebe do servidor
+pedido imutável, reserva anterior, tabela versionada e capacidades instaladas.
+O menor inteiro positivo tem prioridade por meio, modalidade e ambiente.
+Empate na primeira posição ou ausência de suporte na conta selecionada
+bloqueia a nova venda sem encaminhamento automático a outra empresa.
+
+- reserve propõe uma reserva para pedido sem vínculo. Persistir atomicamente
+  antes de emitir. Usar IDs únicos por ambiente, sem reutilização entre contas.
+- lookup mantém conta, versão e chave originais mesmo após troca ou reversão.
+  Consultar o estado da operação, sem reemissão após resposta incerta.
+- reconcile exige conferência de divergência ou indisponibilidade da conta
+  original. unavailable indica falta de rota para venda nova.
+
+[Três testes](../payments/domain/payment-routing.policy.test.ts) aprovados
+com TypeScript estrito e Node. Empresas e capacidades são exemplos fictícios.
+Sem alteração no checkout, conexão bancária ou emissão. A próxima etapa é
+testar a reserva transacional concorrente no emulador. Ainda faltam o registro
+real de adaptadores, a publicação auditada da tabela e a conciliação de eventos.
+Reversão por remoção da política e testes, sem migração.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
