@@ -95,3 +95,29 @@ export function planPaymentRoute(
   if (!selected || tied || !supported(selected)) return unavailable;
   return { action: 'reserve', route: snapshot(selected, table.version) } as const;
 }
+
+// Synthetic, already authenticated captures only. Never infer a capture from a receipt image.
+export interface SimulatedCapture extends RoutingOrder {
+  readonly provider: PaymentRoute['provider'];
+  readonly accountId: string;
+  readonly eventId: string;
+  readonly operationId: string;
+  readonly kind: 'captured';
+}
+
+export function captureIdentity(route: PaymentRoute, capture: SimulatedCapture) {
+  if (capture.kind !== 'captured' || !sameChannel(route, capture)
+    || route.provider !== capture.provider || route.accountId !== capture.accountId
+    || route.orderId !== capture.orderId || route.amountCents !== capture.amountCents
+    || !positive(capture.amountCents) || capture.currency !== 'BRL' || route.currency !== capture.currency
+    || ![capture.provider, capture.accountId, capture.orderId, capture.eventId,
+      capture.operationId, capture.environment].every(validId)) return null;
+
+  // Colon is excluded by validId. A new event ID does not imply a new operation.
+  const scope = [route.environment, route.provider, route.accountId].join(':');
+  return {
+    eventKey: scope + ':' + capture.eventId,
+    operationKey: scope + ':' + capture.operationId,
+    benefitKey: route.environment + ':' + route.orderId,
+  };
+}

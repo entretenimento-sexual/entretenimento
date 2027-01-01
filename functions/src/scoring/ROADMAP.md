@@ -1515,6 +1515,24 @@ e três testes locais de política aprovados. Execução Firestore pelo Quality 
 Próximo risco a testar: notificações repetidas e IDs iguais em contas distintas.
 Reversão por remoção deste ensaio, sem alteração no checkout.
 
+#### R5.18.5.3 — Confirmações repetidas e colisões de identificadores
+
+A [política de simulação](../payments/domain/payment-routing.policy.ts)
+confere a captura sintética contra a rota reservada. Ambiente, provedor e
+conta delimitam os identificadores do evento e da operação. O benefício
+é único por ambiente e pedido, independentemente do número de notificações.
+Uma renovação exige pedido próprio neste modelo.
+
+O [teste transacional](../payments/domain/campaign-authorization.emulator.test.ts)
+simula duas confirmações concorrentes, repetição, operação reapresentada
+em outro pedido, segunda operação no mesmo pedido e IDs iguais em contas
+e provedores distintos. Conflitos exigem revisão sem nova concessão.
+Quatro testes locais da política passaram e os cenários de roteamento
+compilaram em TypeScript estrito. Firestore é validado no Quality Gate.
+A transação é exclusiva do ensaio. A autenticação externa é pressuposta.
+Não modifica webhook, checkout, benefícios reais ou reversões.
+Para reverter, desfazer este commit.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

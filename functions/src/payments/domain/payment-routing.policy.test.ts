@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { planPaymentRoute as plan, type RoutingOrder } from './payment-routing.policy';
+import { captureIdentity, planPaymentRoute as plan, type RoutingOrder } from './payment-routing.policy';
 
 function reserved(result: ReturnType<typeof plan>) {
   assert.equal(result.action, 'reserve');
@@ -59,4 +59,28 @@ test('Pix, boleto e cartão recorrente independem entre si e do ambiente', () =>
   assert.equal(reserved(plan(recurring, null, table, routes)).provider, a.provider);
   assert.equal(plan({ ...order, method: 'card' }, null, table, routes).action, 'unavailable');
   assert.equal(plan({ ...recurring, environment: 'production' }, null, table, routes).action, 'unavailable');
+});
+
+test('capturas vinculam valor, rota e conta sem confundir eventos e operações', () => {
+  const route = reserved(plan(order, null, first, installed));
+  const capture = { ...route, eventId: 'e1', operationId: 'p1', kind: 'captured' } as const;
+  const keys = captureIdentity(route, capture);
+  assert.ok(keys);
+  for (const change of [
+    { accountId: 'other' }, { amountCents: 1 }, { orderId: 'other' },
+    { operationId: 'x:y' }, { eventId: 'bad/id' }, { provider: b.provider },
+    { environment: 'production' as const },
+  ]) {
+    assert.equal(captureIdentity(route, { ...capture, ...change }), null);
+  }
+  const retry = captureIdentity(route, { ...capture, eventId: 'e2' });
+  assert.equal(retry?.operationKey, keys.operationKey);
+  assert.notEqual(retry?.eventKey, keys.eventKey);
+  for (const change of [{ accountId: 'other' }, { provider: b.provider }]) {
+    const other = captureIdentity({ ...route, ...change }, { ...capture, ...change });
+    assert.ok(other);
+    assert.notEqual(other.eventKey, keys.eventKey);
+    assert.notEqual(other.operationKey, keys.operationKey);
+    assert.equal(other.benefitKey, keys.benefitKey);
+  }
 });

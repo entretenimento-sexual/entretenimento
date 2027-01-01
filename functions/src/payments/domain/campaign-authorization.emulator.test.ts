@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  planPaymentRoute, type PaymentRoute, type PaymentRoutingTable, type RoutingOrder,
+  captureIdentity, type SimulatedCapture, planPaymentRoute, type PaymentRoute, type PaymentRoutingTable, type RoutingOrder,
 } from './payment-routing.policy';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
@@ -569,4 +569,66 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   assert.equal((await reserve(original.id)).action, 'reconcile');
   assert.deepEqual((await reservations.doc(original.id).get()).data(), pinned);
   assert.equal((await reservations.get()).size, 2);
+});
+
+test('payment routing: one benefit per order across duplicate and conflicting captures', async t => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+  const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'capture-race');
+  const db = getFirestore(app);
+  const root = db.collection('test_capture_races').doc();
+  t.after(async () => {
+    try { await db.recursiveDelete(root); } finally { await deleteApp(app); }
+  });
+  const routes = root.collection('routes');
+  const benefits = root.collection('benefits');
+  const base: SimulatedCapture = {
+    environment: 'sandbox', method: 'pix', mode: 'one_off', currency: 'BRL',
+    orderId: 'one', amountCents: 1500, provider: 'asaas', accountId: 'a',
+    eventId: 'e1', operationId: 'p1', kind: 'captured',
+  };
+  const otherAccount = { ...base, orderId: 'two', accountId: 'b' };
+  const otherProvider = { ...base, orderId: 'three', provider: 'pagarme' } as const;
+  const conflict = { ...base, orderId: 'four', eventId: 'e4' };
+  for (const input of [base, otherAccount, otherProvider, conflict]) {
+    const { orderId, accountId, provider, method, mode, environment, amountCents, currency } = input;
+    await routes.doc(orderId).create({
+      orderId, accountId, provider, method, mode, environment, amountCents, currency,
+      version: 1, idempotencyKey: 'billing:sandbox:' + orderId,
+    });
+  }
+
+  const apply = (input: SimulatedCapture) => db.runTransaction(async tx => {
+    const route = await tx.get(routes.doc(input.orderId));
+    if (!route.exists) return 'review';
+    const keys = captureIdentity(route.data() as PaymentRoute, input);
+    if (!keys) return 'review';
+    const event = root.collection('events').doc(keys.eventKey);
+    const operation = root.collection('operations').doc(keys.operationKey);
+    const benefit = benefits.doc(keys.benefitKey);
+    const [seen, paid, granted] = await tx.getAll(event, operation, benefit);
+    if (seen.exists && (seen.get('operationKey') !== keys.operationKey
+      || seen.get('benefitKey') !== keys.benefitKey)) return 'review';
+    if (paid.exists || granted.exists || seen.exists) {
+      if (!paid.exists || !granted.exists || paid.get('benefitKey') !== keys.benefitKey
+        || granted.get('operationKey') !== keys.operationKey) return 'review';
+      if (!seen.exists) tx.create(event, keys);
+      return 'duplicate';
+    }
+    tx.create(event, keys);
+    tx.create(operation, keys);
+    tx.create(benefit, keys);
+    return 'granted';
+  });
+
+  const results = await Promise.all([apply(base), apply({ ...base, eventId: 'e2' })]);
+  assert.deepEqual(results.sort(), ['duplicate', 'granted']);
+  assert.equal(await apply(base), 'duplicate');
+  assert.equal(await apply(conflict), 'review');
+  assert.equal(await apply({ ...base, operationId: 'p2' }), 'review');
+  assert.equal(await apply({ ...base, operationId: 'p2', eventId: 'e3' }), 'review');
+  assert.equal(await apply(otherAccount), 'granted');
+  assert.equal(await apply(otherProvider), 'granted');
+  assert.equal((await benefits.get()).size, 3);
+  assert.equal((await root.collection('operations').get()).size, 3);
+  assert.equal((await root.collection('events').get()).size, 4);
 });
