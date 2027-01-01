@@ -19,7 +19,10 @@ import {
 export const platformCheckoutSecrets = [ASAAS_API_KEY];
 
 interface PlatformCheckoutRuntime {
-  readonly provider: Pick<PaymentProviderPort, 'providerId' | 'createCheckoutSession'>;
+  readonly provider: Pick<
+    PaymentProviderPort,
+    'providerId' | 'createCheckoutSession' | 'cancelCheckoutSession'
+  >;
   readonly appBaseUrl: string;
   readonly eventSource: 'emulator' | 'provider';
   readonly runtimeLabel: string;

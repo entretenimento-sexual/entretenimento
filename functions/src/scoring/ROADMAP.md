@@ -1417,7 +1417,7 @@ Testes locais das duas políticas com Node 24 e extensões .ts nos imports locai
 
 Após os três workflows de e1a00ad4 aprovados, o
 [checkout](../payments/application/create-platform-checkout-session.handler.ts)
-passa a consumir apenas a parte de criação de sessão de PaymentProviderPort.
+passa a consumir a criação e o cancelamento de sessão de PaymentProviderPort.
 O [módulo de composição](../payments/infrastructure/providers/platform-checkout-runtime.ts)
 centraliza os segredos declarados, a escolha de adaptador e a URL de retorno.
 A solicitação do cliente não seleciona o provedor. Manter o bloqueio de
@@ -1433,6 +1433,38 @@ alteração de preço ou autorização comercial.
 Verificador de recorrência local aprovado. Ensaio isolado com dependências
 fictícias cobriu bloqueio, emulador, leitura tardia, seleção externa e falha
 do segredo. Para reverter, desfazer este commit incluindo o verificador.
+
+#### R5.18.4 — Recuperação da compilação do checkout
+
+No commit d3eb3fce, os três workflows falharam em TS2551. O contrato
+parcial omitiu cancelCheckoutSession, usado para tentar cancelar uma sessão
+externa criada antes de uma falha. O tipo passa a expor essa operação já
+existente. verifyWebhook segue fora do contrato de checkout. Compilação
+isolada em TypeScript 5.9.3 com strict reproduziu TS2551 antes e passou depois.
+
+### R5.18.5 — Troca de provedor em operação (requisito, implantação pendente)
+
+- Separar meio de pagamento (Pix, boleto, cartão) do adaptador (intermediador
+  ou integração direta com banco/PSP). Permitir empresas simultâneas e
+  distinguir cobrança avulsa de recorrência. Não presumir que todo provedor
+  suporte todas as modalidades. O cliente escolhe somente meios elegíveis.
+- Selecionar no servidor por configuração versionada e auditável, com ativação
+  atômica e reversão para novas operações sem parar a plataforma. Trocas sem
+  deploy exigem adaptadores previamente instalados, homologados e credenciados.
+- Antes de chamar o provedor, reservar de forma transacional por pedido a rota
+  com empresa, conta recebedora, ambiente, meio, versão e chave idempotente.
+  Nunca persistir credenciais no pedido. Repetições reutilizam a reserva.
+  Se o resultado for incerto, reconciliar antes de qualquer nova emissão.
+  Não emitir Pix ou boleto duplicado ao trocar de rota.
+- Desativar novas vendas separadamente da manutenção de cobranças antigas.
+  Webhooks autenticados, consulta, baixa, cancelamento, estorno, disputa e
+  renovação respeitam o vínculo original. Migrar assinaturas por processo
+  próprio. Manter segredos históricos necessários sob gestão segura.
+- Antes da liberação, simular troca A para B e reversão com pedido aberto,
+  provedores simultâneos, falha após envio, eventos atrasados e repetidos,
+  colisão de IDs entre contas e confirmação única do benefício. Sem rota
+  elegível, bloquear apenas a modalidade afetada. Nenhum comprovante enviado
+  pelo usuário autoriza benefício.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
