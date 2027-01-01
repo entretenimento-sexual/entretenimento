@@ -3,7 +3,6 @@ import test from 'node:test';
 import {
   captureIdentity,
   planPaymentRoute,
-  prepareRoutingRevision,
   type PaymentRoute,
   type PaymentRoutingTable,
   type RoutingOrder,
@@ -11,6 +10,7 @@ import {
 } from './payment-routing.policy';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
+  manageSimulatedRouting,
   reviewSimulatedCampaignOrder, bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
   simulateCampaignPayment, pruneSimulatedCampaignEvents, routeSimulatedReceipt,
   CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS, receiveSimulatedReceipt, retrySimulatedReceipt,
@@ -527,8 +527,9 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'routing-race');
   const db = getFirestore(app);
   const root = db.collection('test_routing_races').doc();
+  const routingActor = db.collection('users').doc();
   t.after(async () => {
-    try { await db.recursiveDelete(root); } finally { await deleteApp(app); }
+    try { await Promise.all([db.recursiveDelete(root), routingActor.delete()]); } finally { await deleteApp(app); }
   });
 
   const orders = root.collection('orders');
@@ -540,15 +541,18 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   const b = { ...a, provider: 'pagarme', accountId: 'test_b' } as const;
   const terms = { ...channel, currency: 'BRL', amountCents: 1500 } as const;
   const history = root.collection('history');
-  const publish = (expected: number, routes: PaymentRoutingTable['routes']) => db.runTransaction(async tx => {
-    const current = await tx.get(root);
-    const version = current.exists ? current.get('version') : 0;
-    const table = prepareRoutingRevision(version, expected, 'sandbox', routes, [a, b]);
-    if (!table) return false;
-    tx.create(history.doc(String(table.version)), { ...table, actor: 'synthetic-admin', previous: version });
-    tx.set(root, table);
-    return true;
-  });
+  const actor = routingActor;
+  const publish = (expectedVersion: number, routes: PaymentRoutingTable['routes']) =>
+    manageSimulatedRouting(root, actor.id, [a, b], {
+      action: 'publish', reason: 'test change', expectedVersion, routes,
+    });
+  await assert.rejects(publish(0, [a]), /routing_admin_forbidden/);
+  await actor.create({ role: 'admin' });
+  await assert.rejects(manageSimulatedRouting(root, actor.id, [a, b], {
+    action: 'publish', reason: ' ', expectedVersion: 0, routes: [a],
+  }), /invalid_routing_command/);
+  assert.equal(await publish(0, [{ ...a, environment: 'production' }]), false);
+  assert.equal((await root.get()).exists, false);
   assert.equal(await publish(0, [a]), true);
   await original.create({ ...terms, orderId: original.id });
   await next.create({ ...terms, orderId: next.id });
@@ -582,8 +586,20 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   assert.equal(fresh.action, 'reserve');
   assert.equal(fresh.route.provider, b.provider);
   assert.equal(fresh.route.version, 2);
-  const originalRoutes = (await history.doc('1').get()).get('routes');
-  assert.equal(await publish(2, originalRoutes), true);
+  const restore = () => manageSimulatedRouting(root, actor.id, [a, b], {
+    action: 'restore', reason: 'rollback', expectedVersion: 2, sourceVersion: 1,
+  });
+  await actor.delete();
+  await assert.rejects(restore(), /routing_admin_forbidden/);
+  assert.equal((await root.get()).get('version'), 2);
+  await actor.create({ role: 'admin' });
+  assert.equal(await restore(), true);
+  assert.equal(await restore(), false);
+  const audit = await history.doc('3').get();
+  assert.equal(audit.get('actorUid'), actor.id);
+  assert.equal(audit.get('sourceVersion'), 1);
+  assert.equal(audit.get('reason'), 'rollback');
+  assert.ok(audit.get('recordedAt'));
   assert.deepEqual((await root.get()).data(), { version: 3, routes: [a] });
   assert.equal((await history.get()).size, 3);
   assert.deepEqual(await reserve(next.id), { action: 'lookup', route: fresh.route });

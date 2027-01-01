@@ -1,3 +1,4 @@
+import { prepareRoutingRevision, type PaymentRoutingTable } from '../domain/payment-routing.policy';
 import { currentStaffPermissionAllows } from '../../account_lifecycle/_shared';
 import type { Firestore, DocumentReference, DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import {
@@ -436,6 +437,62 @@ export async function reviewSimulatedCampaignOrder(
       receipt: payment ?? null,
     });
     tx.update(order, { status, reviewPayment: null });
+    return true;
+  });
+}
+
+type RoutingCommand = {
+  readonly expectedVersion: number;
+  readonly reason: string;
+} & (
+  | { readonly action: 'publish'; readonly routes: PaymentRoutingTable['routes'] }
+  | { readonly action: 'restore'; readonly sourceVersion: number }
+);
+
+// Internal emulator command. Identity and installed capabilities come from the
+// trusted caller, never from the editable routing command.
+export async function manageSimulatedRouting(
+  root: DocumentReference,
+  actorUid: string,
+  installed: Parameters<typeof prepareRoutingRevision>[3],
+  command: RoutingCommand
+): Promise<boolean> {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+    || root.path !== 'test_routing_races/' + root.id) throw new Error('invalid_routing_simulation');
+  if (typeof actorUid !== 'string' || !actorUid || actorUid.trim() !== actorUid
+    || actorUid.includes('/') || actorUid.length > 128 || !command
+    || typeof command.reason !== 'string' || !command.reason.trim() || command.reason.trim().length > 500
+    || !Number.isSafeInteger(command.expectedVersion) || command.expectedVersion < 0
+    || (command.action !== 'publish' && command.action !== 'restore')) {
+    throw new Error('invalid_routing_command');
+  }
+  const staff = root.firestore.collection('users').doc(actorUid);
+  const history = root.collection('history');
+  return root.firestore.runTransaction(async tx => {
+    const [user, current] = await tx.getAll(staff, root);
+    if (!currentStaffPermissionAllows(user.data() ?? null, 'platform:admin')) {
+      throw new Error('routing_admin_forbidden');
+    }
+    const previous = current.exists ? current.get('version') : 0;
+    if (previous !== command.expectedVersion) return false;
+    let routes: PaymentRoutingTable['routes'];
+    if (command.action === 'restore') {
+      const source = command.sourceVersion;
+      if (!Number.isSafeInteger(source) || source < 1 || source >= previous) return false;
+      const archived = await tx.get(history.doc(String(source)));
+      if (!archived.exists || archived.get('version') !== source) return false;
+      routes = archived.get('routes');
+    } else {
+      routes = command.routes;
+    }
+    const table = prepareRoutingRevision(previous, command.expectedVersion, 'sandbox', routes, installed);
+    if (!table) return false;
+    tx.create(history.doc(String(table.version)), {
+      ...table, previous, actorUid, action: command.action, reason: command.reason.trim(),
+      sourceVersion: command.action === 'restore' ? command.sourceVersion : null,
+      recordedAt: current.readTime,
+    });
+    tx.set(root, table);
     return true;
   });
 }

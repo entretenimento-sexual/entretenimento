@@ -1570,6 +1570,28 @@ Seis testes de domínio, ESLint dos arquivos alterados e compilação estrita
 do recorte aprovados localmente. Firestore depende do Quality Gate.
 Para desfazer, reverter o commit. Nenhuma migração de produção.
 
+### R5.18.6 — Comandos administrativos de roteamento no emulador
+
+[manageSimulatedRouting](../payments/application/campaign-delivery-authorization.ts)
+é interno, restrito a Firestore local, coleção de teste e rotas sandbox.
+O chamador confiável fornece UID e capacidades. O comando não é uma callable
+e não autentica clientes. Antes de qualquer exposição exigir autenticação,
+App Check, limites de uso e obtenção de UID e capacidades no servidor.
+
+A transação consulta users com currentStaffPermissionAllows(platform:admin).
+Exige motivo e versão esperada. publish valida a proposta. restore lê do
+histórico a versão anterior indicada e a revalida. Histórico e tabela ativa
+são gravados juntos, incluindo autor, horário de leitura do servidor, motivo,
+ação, versão anterior e origem da restauração. Repetir uma versão vencida
+não grava outra revisão. Sem alteração de cobranças ou segredos.
+
+O [ensaio](../payments/domain/campaign-authorization.emulator.test.ts)
+cobre ausência e revogação de permissão, motivo vazio, rejeição de produção,
+concorrência e auditoria da reversão. Removida a exceção temporária de
+R5.18.5.1, pois a política agora é importada pela aplicação. ESLint, compilação
+isolada e seis testes de domínio aprovados localmente. O ensaio Firestore
+depende do CI. Reversão pelo commit completo, sem migração de produção.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
