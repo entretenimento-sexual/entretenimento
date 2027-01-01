@@ -905,9 +905,29 @@ Nenhuma chamada externa, alteração de plano ou decisão de faturamento.
 
 O [teste dos seletores](../payments/domain/campaign-selectors.emulator.test.ts)
 executa cada comando duas vezes, verifica o pedido único e a recusa enquanto
-pendente. A autorização e o estorno ainda são simulados por escrita de teste.
-Próxima etapa — aplicar eventos verificados simulados em transação, sem
-editar o status diretamente no teste. Para reverter, desfazer o commit R5.5.
+pendente. Para reverter a criação do pedido, desfazer o commit R5.5.
+
+### R5.5.1 — Eventos de pagamento simulados no Firestore Emulator
+
+O teste dos seletores usa applyVerifiedCampaignEvent dentro de uma transação
+que relê o pedido a cada tentativa. A primeira operação simulada é vinculada
+na mesma gravação da transição. A política compara a identidade e o valor
+antes da gravação. Uma repetição sem mudança preserva o horário de atualização.
+
+Para foto e comunidade, o ensaio rejeita orçamento divergente, disputa duas
+confirmações iguais, rejeita estorno de outra operação e verifica um único
+lançamento. Reembolso parcial leva a revisão. Estorno prevalece sobre
+confirmação tardia. Ambos impedem novas entregas. O estorno aqui bloqueia
+consumo futuro e não simula devolução de dinheiro.
+
+Compilação estrita e 13 testes de domínio, concorrência e seletores aprovados
+localmente no projeto descartável demo-entretenimento-purge-queue. O ensaio
+com Admin SDK não certifica regras de acesso nem autenticação de webhook.
+Nenhum comando público, provedor, cobrança real ou alteração de score.
+Para reverter, desfazer apenas o commit R5.5.1.
+
+Próximo ensaio sugerido — disputar operações distintas pelo mesmo pedido
+pendente e verificar que a operação perdedora não altera saldo nem vínculo.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 

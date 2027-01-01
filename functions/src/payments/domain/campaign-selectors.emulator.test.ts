@@ -12,6 +12,12 @@ import { manageCommunityBoostCampaign } from '../../community-boost/manage-commu
 import { selectCommunityBoostSponsoredPlacement } from '../../community-boost/community-boost-selection.service';
 import { deliveryPlacementId } from '../../promotion-boost/promotion-delivery-key';
 
+import {
+  applyVerifiedCampaignEvent,
+  type CampaignAuthorization,
+  type VerifiedCampaignEvent,
+} from './campaign-authorization.policy';
+
 test('campaign selectors on disposable Firestore', async t => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
   assert.equal(process.env.GCLOUD_PROJECT, 'demo-entretenimento-purge-queue');
@@ -81,11 +87,33 @@ test('campaign selectors on disposable Firestore', async t => {
       const orderId = (await campaign.get()).get('orderId');
       assert.equal(orderId, modality + '_' + campaignId);
       const order = db.doc('test_campaign_orders/' + orderId);
-      assert.deepEqual((await order.get()).data(), {
+      const binding = {
         orderId, campaignId, modality, advertiserUid: owner, currency: 'BRL',
         budgetCents: 10000, billingConfigVersion: billingConfig.version,
-        operationId: null, status: 'pending',
-      });
+      } as const;
+      const pending = { ...binding, operationId: null, status: 'pending' };
+      assert.deepEqual((await order.get()).data(), pending);
+
+      // Emulator-only provider fixture. Bind the first operation atomically
+      // with the transition. A retry must compare against the stored ID.
+      const confirmation: VerifiedCampaignEvent = {
+        ...binding, operationId: 'demo:' + orderId, kind: 'confirmed',
+      };
+      const simulateVerifiedEvent = (payment: VerifiedCampaignEvent) =>
+        db.runTransaction(async tx => {
+          const snapshot = await tx.get(order);
+          const data = snapshot.data();
+          assert.ok(data);
+          if (data.operationId === null) assert.equal(data.status, 'pending');
+          const current = {
+            ...data,
+            operationId: data.operationId === null ? payment.operationId : data.operationId,
+          } as CampaignAuthorization;
+          const next = applyVerifiedCampaignEvent(current, payment);
+          if (next === current) return false;
+          tx.update(order, { operationId: next.operationId, status: next.status });
+          return true;
+        });
       const replay = await command.run(request);
       assert.equal(replay.campaignId, campaignId);
       assert.equal(replay.created, false);
@@ -112,7 +140,25 @@ test('campaign selectors on disposable Firestore', async t => {
       };
       await denied();
       assert.equal((await campaign.get()).get('status'), 'active');
-      await order.update({ operationId: 'demo:' + orderId, status: 'authorized' });
+      await assert.rejects(
+        simulateVerifiedEvent({ ...confirmation, budgetCents: binding.budgetCents + 1 }),
+        /campaign_payment_binding_mismatch/
+      );
+      assert.deepEqual((await order.get()).data(), pending);
+      const attempts = await Promise.all([
+        simulateVerifiedEvent(confirmation), simulateVerifiedEvent(confirmation),
+      ]);
+      assert.equal(attempts.filter(Boolean).length, 1);
+      const authorized = await order.get();
+      assert.deepEqual(authorized.data(), {
+        ...binding, operationId: confirmation.operationId, status: 'authorized',
+      });
+      await assert.rejects(
+        simulateVerifiedEvent({ ...confirmation, operationId: 'demo:other', kind: 'reversed' }),
+        /campaign_payment_binding_mismatch/
+      );
+      assert.equal(await simulateVerifiedEvent({ ...confirmation, kind: 'received' }), false);
+      assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
       await denied(true);
       assert.equal((await campaign.get()).get('spentMilliCents'), 0);
       assert.equal((await campaign.collection('billing_ledger').get()).size, 0);
@@ -125,7 +171,17 @@ test('campaign selectors on disposable Firestore', async t => {
       assert.equal(placement.get('billedMilliCents'), billingConfig.rateCpmCents);
       assert.equal(event.get('amountMilliCents'), billingConfig.rateCpmCents);
       assert.equal(await select(key), null);
-      await order.update({ status: 'reversed' });
+      assert.equal(await simulateVerifiedEvent({ ...confirmation, kind: 'partial_refund' }), true);
+      assert.equal((await order.get()).get('status'), 'review');
+      assert.equal(await simulateVerifiedEvent(confirmation), false);
+      await denied();
+      const reversal = { ...confirmation, kind: 'reversed' } as const;
+      assert.equal(await simulateVerifiedEvent(reversal), true);
+      const reversed = await order.get();
+      assert.equal(reversed.get('status'), 'reversed');
+      assert.equal(await simulateVerifiedEvent(reversal), false);
+      assert.equal(await simulateVerifiedEvent(confirmation), false);
+      assert.ok(reversed.updateTime!.isEqual((await order.get()).updateTime!));
       await denied();
       const final = await campaign.get();
       assert.equal(final.get('deliveredCount'), 1);
