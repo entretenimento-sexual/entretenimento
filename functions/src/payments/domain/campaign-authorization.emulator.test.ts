@@ -4,7 +4,7 @@ import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
   reviewSimulatedCampaignOrder, bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
   simulateCampaignPayment, pruneSimulatedCampaignEvents, routeSimulatedReceipt,
-  CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS,
+  CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS, receiveSimulatedReceipt, retrySimulatedReceipt,
 } from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
@@ -438,7 +438,10 @@ for (const modality of ['photo', 'community'] as const) {
     const link = db.collection('test_campaign_operations').doc(operationId);
     const route = db.collection('test_payment_routes').doc(operationId);
     t.after(async () => {
-      try { await Promise.all([db.recursiveDelete(order), route.delete(), link.delete()]); }
+      try { await Promise.all([db.recursiveDelete(order), route.delete(), link.delete(),
+        db.doc('test_payment_inbox/demo_' + order.id).delete(),
+        db.doc('test_payment_inbox/demo_' + order.id + '_old').delete(),
+        db.doc('test_payment_inbox/demo_' + order.id + '_refund').delete()]); }
       finally { await deleteApp(app); }
     });
     const pending = {
@@ -453,6 +456,21 @@ for (const modality of ['photo', 'community'] as const) {
     const send = (changes: Partial<Parameters<typeof routeSimulatedReceipt>[1]> = {}) =>
       routeSimulatedReceipt(db, { ...event, ...changes });
     assert.equal(await send(), 'reconcile');
+    const eventId = order.id;
+    const inbox = db.collection('test_payment_inbox').doc('demo_' + eventId);
+    assert.equal(await receiveSimulatedReceipt(db, eventId, event), 'reconcile');
+    const initial = await inbox.get();
+    const oldId = eventId + '_old';
+    assert.equal(await receiveSimulatedReceipt(db, oldId, event), 'reconcile');
+    await db.doc('test_payment_inbox/demo_' + oldId).update({
+      firstSeenMs: initial.readTime.toMillis() - CAMPAIGN_INBOX_WINDOW_MS - 1000,
+    });
+    assert.equal(initial.get('decision'), 'reconcile');
+    assert.equal(await receiveSimulatedReceipt(db, eventId, event), 'duplicate');
+    await assert.rejects(receiveSimulatedReceipt(db, eventId, { ...event, receivedCents: 1 }),
+      /simulated_event_conflict/);
+    assert.equal(await retrySimulatedReceipt(db, eventId), 'reconcile');
+    assert.ok(initial.updateTime!.isEqual((await inbox.get()).updateTime!));
     await route.create({
       ...source, scope: 'platform_subscription', reference: 'plan', amountCents: 500,
     });
@@ -467,6 +485,15 @@ for (const modality of ['photo', 'community'] as const) {
     ]) assert.equal(await send(mismatch), 'reconcile');
     assert.deepEqual((await order.get()).data(), pending);
     assert.equal((await order.collection('pending_events').get()).size, 0);
+    assert.equal(await retrySimulatedReceipt(db, oldId), 'reconcile');
+    assert.equal((await order.collection('pending_events').get()).size, 0);
+    const attempts = await Promise.all([
+      retrySimulatedReceipt(db, eventId), retrySimulatedReceipt(db, eventId),
+    ]);
+    assert.deepEqual(attempts.sort(), ['deferred', 'duplicate']);
+    assert.equal((await inbox.get()).get('decision'), 'deferred');
+    const queued = await order.collection('pending_events').doc(operationId).get();
+    assert.equal(queued.get('firstSeenMs'), initial.get('firstSeenMs'));
     assert.equal(await send(), 'deferred');
     assert.deepEqual((await order.get()).data(), pending);
     await bindCampaignOperation(order, operationId);
@@ -477,7 +504,10 @@ for (const modality of ['photo', 'community'] as const) {
     assert.equal(await send(), 'reconcile');
     assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
     await route.update({ scope: 'promotion_campaign' });
-    assert.equal(await send({ kind: 'reversed', receivedCents: undefined }), 'applied');
+    const refund = { ...event, kind: 'reversed' as const, receivedCents: undefined };
+    assert.equal(await receiveSimulatedReceipt(db, eventId + '_refund', refund), 'applied');
+    assert.equal(await retrySimulatedReceipt(db, eventId + '_refund'), 'duplicate');
+    assert.equal(await retrySimulatedReceipt(db, eventId), 'duplicate');
     assert.equal(await send(), 'unchanged');
     assert.equal((await order.get()).get('status'), 'reversed');
   });

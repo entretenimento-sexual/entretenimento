@@ -217,7 +217,7 @@ async function processSimulatedEvent(
 
 async function applyInTransaction(
   tx: Transaction, snapshot: DocumentSnapshot, link: DocumentSnapshot,
-  event: VerifiedCampaignEvent, allowDeferral: boolean
+  event: VerifiedCampaignEvent, allowDeferral: boolean, receivedAt?: number
 ): Promise<'applied' | 'unchanged' | 'deferred'> {
   const order = snapshot.ref;
   const data = snapshot.data();
@@ -241,7 +241,8 @@ async function applyInTransaction(
       const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
         billingConfigVersion, operationId, kind } = event;
       const now = snapshot.readTime.toMillis();
-      const firstSeenMs = queued.exists ? firstSeen(queued.get('firstSeenMs'), now) : now;
+      const priorTime = queued.exists ? firstSeen(queued.get('firstSeenMs'), now) : now;
+      const firstSeenMs = Math.min(receivedAt ?? now, priorTime);
       tx.set(inbox, {
         firstSeenMs, orderId, campaignId, modality, advertiserUid, currency, budgetCents,
         billingConfigVersion, operationId, kind,
@@ -283,6 +284,14 @@ interface SimulatedReceipt {
 export async function routeSimulatedReceipt(
   db: Firestore, receipt: SimulatedReceipt
 ): Promise<'subscription' | 'reconcile' | 'applied' | 'unchanged' | 'deferred'> {
+  return db.runTransaction(tx => routeInTransaction(db, tx, receipt));
+}
+
+type ReceiptDecision = Awaited<ReturnType<typeof routeSimulatedReceipt>>;
+
+async function routeInTransaction(
+  db: Firestore, tx: Transaction, receipt: SimulatedReceipt, receivedAt?: number
+): Promise<ReceiptDecision> {
   const { operationId, kind, receivedCents } = receipt;
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
       || receipt.provider !== 'demo' || receipt.environment !== 'emulator'
@@ -290,38 +299,93 @@ export async function routeSimulatedReceipt(
       || typeof receipt.customerId !== 'string' || !receipt.customerId.trim()
       || !['confirmed', 'received', 'partial_refund', 'reversed'].includes(kind)) return 'reconcile';
 
+  const operation = db.collection(OPERATIONS).doc(operationId);
+  const [reservation, link] = await tx.getAll(db.collection('test_payment_routes').doc(operationId), operation);
+  const route = reservation.data();
+  const capture = kind === 'confirmed' || kind === 'received';
+  if (!route || route.provider !== receipt.provider || route.environment !== receipt.environment
+      || route.customerId !== receipt.customerId || route.currency !== receipt.currency
+      || typeof route.reference !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(route.reference)
+      || route.reference !== receipt.externalReference
+      || !Number.isSafeInteger(route.amountCents) || route.amountCents <= 0
+      || (capture && receivedCents !== route.amountCents)) return 'reconcile';
+  if (route.scope === 'platform_subscription') return link.exists ? 'reconcile' : 'subscription';
+  if (route.scope !== 'promotion_campaign') return 'reconcile';
+
+  const order = db.collection(ORDERS).doc(route.reference);
+  const snapshot = await tx.get(order);
+  const data = snapshot.data() as CampaignAuthorization | undefined;
+  if (!data || data.orderId !== order.id || data.advertiserUid !== route.advertiserUid
+      || data.currency !== route.currency || data.budgetCents !== route.amountCents
+      || (data.operationId === null
+        ? link.exists || data.status !== 'pending'
+        : data.operationId !== operationId ||
+          !matchesCampaignOperation(data, link.data() as CampaignBinding | undefined))) return 'reconcile';
+
+  const binding = { ...data, operationId };
+  if (!matchesCampaignOperation(binding, binding)
+      || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) return 'reconcile';
+  if (capture && typeof receivedCents !== 'number') return 'reconcile';
+  const event: VerifiedCampaignEvent = capture
+    ? { ...binding, kind, receivedCents: receivedCents! }
+    : { ...binding, kind };
+  return applyInTransaction(tx, snapshot, link, event, true, receivedAt);
+}
+
+function receiptRef(db: Firestore, eventId: string) {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+      || typeof eventId !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(eventId)) {
+    throw new Error('invalid_simulated_event_id');
+  }
+  return db.collection('test_payment_inbox').doc('demo_' + eventId);
+}
+
+// Persist the normalized notification first. A failed dispatch leaves a durable retry target.
+export async function receiveSimulatedReceipt(
+  db: Firestore, eventId: string, input: SimulatedReceipt
+): Promise<ReceiptDecision | 'duplicate'> {
+  const ref = receiptRef(db, eventId);
+  const { provider, environment, operationId, customerId, externalReference, currency, kind, receivedCents } = input;
+  if (provider !== 'demo' || environment !== 'emulator' || !validDemoOperation(operationId)
+      || ![customerId, externalReference, currency].every(v => typeof v === 'string' && v.trim() && v.length <= 200)
+      || !['confirmed', 'received', 'partial_refund', 'reversed'].includes(kind)
+      || (receivedCents !== undefined && !Number.isSafeInteger(receivedCents))) {
+    throw new Error('invalid_simulated_receipt');
+  }
+  const receipt = { provider, environment, operationId, customerId, externalReference, currency, kind,
+    ...(receivedCents === undefined ? {} : { receivedCents }) };
+  const created = await db.runTransaction(async tx => {
+    const previous = await tx.get(ref);
+    if (previous.exists) {
+      const saved = previous.get('receipt');
+      if (!saved || Object.keys(saved).length !== Object.keys(receipt).length
+          || Object.entries(receipt).some(([key, value]) => saved[key] !== value)) {
+        throw new Error('simulated_event_conflict');
+      }
+      return false;
+    }
+    tx.create(ref, { receipt, decision: 'reconcile', firstSeenMs: previous.readTime.toMillis() });
+    return true;
+  });
+  return created ? retrySimulatedReceipt(db, eventId) : 'duplicate';
+}
+
+// Only unresolved routes are retryable. A deferred event belongs to the order inbox.
+export function retrySimulatedReceipt(
+  db: Firestore, eventId: string
+): Promise<ReceiptDecision | 'duplicate'> {
+  const ref = receiptRef(db, eventId);
   return db.runTransaction(async tx => {
-    const operation = db.collection(OPERATIONS).doc(operationId);
-    const [reservation, link] = await tx.getAll(db.collection('test_payment_routes').doc(operationId), operation);
-    const route = reservation.data();
-    const capture = kind === 'confirmed' || kind === 'received';
-    if (!route || route.provider !== receipt.provider || route.environment !== receipt.environment
-        || route.customerId !== receipt.customerId || route.currency !== receipt.currency
-        || typeof route.reference !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(route.reference)
-        || route.reference !== receipt.externalReference
-        || !Number.isSafeInteger(route.amountCents) || route.amountCents <= 0
-        || (capture && receivedCents !== route.amountCents)) return 'reconcile';
-    if (route.scope === 'platform_subscription') return link.exists ? 'reconcile' : 'subscription';
-    if (route.scope !== 'promotion_campaign') return 'reconcile';
-
-    const order = db.collection(ORDERS).doc(route.reference);
-    const snapshot = await tx.get(order);
-    const data = snapshot.data() as CampaignAuthorization | undefined;
-    if (!data || data.orderId !== order.id || data.advertiserUid !== route.advertiserUid
-        || data.currency !== route.currency || data.budgetCents !== route.amountCents
-        || (data.operationId === null
-          ? link.exists || data.status !== 'pending'
-          : data.operationId !== operationId ||
-            !matchesCampaignOperation(data, link.data() as CampaignBinding | undefined))) return 'reconcile';
-
-    const binding = { ...data, operationId };
-    if (!matchesCampaignOperation(binding, binding)
-        || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) return 'reconcile';
-    if (capture && typeof receivedCents !== 'number') return 'reconcile';
-    const event: VerifiedCampaignEvent = capture
-      ? { ...binding, kind, receivedCents: receivedCents! }
-      : { ...binding, kind };
-    return applyInTransaction(tx, snapshot, link, event, true);
+    const snapshot = await tx.get(ref);
+    if (!snapshot.exists) throw new Error('simulated_event_missing');
+    if (snapshot.get('decision') !== 'reconcile') return 'duplicate' as const;
+    const receipt = snapshot.get('receipt') as SimulatedReceipt;
+    const age = snapshot.readTime.toMillis() - snapshot.get('firstSeenMs');
+    if ((receipt.kind === 'confirmed' || receipt.kind === 'received')
+        && (!Number.isFinite(age) || age < 0 || age >= CAMPAIGN_INBOX_WINDOW_MS)) return 'reconcile' as const;
+    const decision = await routeInTransaction(db, tx, receipt, snapshot.get('firstSeenMs'));
+    if (decision !== 'reconcile') tx.update(ref, { decision, routedAtMs: snapshot.readTime.toMillis() });
+    return decision;
   });
 }
 

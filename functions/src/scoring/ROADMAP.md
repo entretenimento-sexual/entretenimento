@@ -1193,6 +1193,28 @@ Próximo passo — registrar decisões pendentes com deduplicação e reprocessa
 no emulador antes de integrar uma entrada real. Reverter o commit R5.14
 para remover o ensaio e restaurar a função transacional anterior.
 
+### R5.15 — Persistência e reprocessamento no emulador
+
+Base 732bd801. A [entrada simulada](../payments/application/campaign-delivery-authorization.ts)
+receiveSimulatedReceipt grava apenas os campos normalizados em test_payment_inbox
+antes de rotear. A chave combina provedor demo e ID da notificação. Repetição
+idêntica retorna duplicate. Conteúdo divergente com a mesma chave gera
+simulated_event_conflict sem sobrescrever o registro. Uma falha após a
+primeira gravação deixa a notificação disponível para retrySimulatedReceipt.
+
+Reprocessar por ID, sem aceitar novo conteúdo. A transação relê a reserva
+e grava a decisão junto com os efeitos. Apenas reconcile permite nova tentativa.
+deferred transfere a responsabilidade para pending_events do pedido, mantendo
+a hora original. subscription apenas classifica. Confirmações fora da janela
+CAMPAIGN_INBOX_WINDOW_MS permanecem em reconciliação. Estornos e reembolsos
+parciais não expiram por esse critério.
+
+[Ensaios](../payments/domain/campaign-authorization.emulator.test.ts) em foto
+e comunidade cobrem duplicidade, conflito, prazo vencido, duas tentativas
+simultâneas, entrega ao pedido e estorno com ID próprio. Sem agendamento,
+webhook externo, cobrança ou alteração do fluxo real de assinaturas.
+Reverter o commit R5.15 e descartar a coleção de teste para desfazer o ensaio.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
