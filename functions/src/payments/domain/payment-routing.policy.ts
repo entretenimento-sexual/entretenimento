@@ -1,3 +1,8 @@
+import {
+  applyVerifiedCampaignEvent,
+  matchesCampaignOperation,
+  type CampaignAuthorization,
+} from './campaign-authorization.policy';
 import type { BillingProviderId } from './billing.model';
 
 interface Channel {
@@ -106,7 +111,11 @@ export interface SimulatedCapture extends RoutingOrder {
 }
 
 export function captureIdentity(route: PaymentRoute, capture: SimulatedCapture) {
-  if (capture.kind !== 'captured' || !sameChannel(route, capture)
+  return capture.kind === 'captured' ? operationIdentity(route, capture) : null;
+}
+
+function operationIdentity(route: PaymentRoute, capture: Omit<SimulatedCapture, 'kind'>) {
+  if (!sameChannel(route, capture)
     || route.provider !== capture.provider || route.accountId !== capture.accountId
     || route.orderId !== capture.orderId || route.amountCents !== capture.amountCents
     || !positive(capture.amountCents) || capture.currency !== 'BRL' || route.currency !== capture.currency
@@ -120,4 +129,33 @@ export function captureIdentity(route: PaymentRoute, capture: SimulatedCapture) 
     operationKey: scope + ':' + capture.operationId,
     benefitKey: route.environment + ':' + route.orderId,
   };
+}
+
+// Synthetic verified events only. amountCents is the original charge, not
+// the refund amount. A payment cancellation is not a subscription renewal stop.
+export type SimulatedAdjustment = Omit<SimulatedCapture, 'kind'> & {
+  readonly kind: 'payment_cancelled' | 'full_refund' | 'partial_refund' | 'dispute_opened';
+};
+
+export function applySimulatedAdjustment(
+  route: PaymentRoute,
+  order: CampaignAuthorization,
+  event: SimulatedAdjustment
+): CampaignAuthorization | null {
+  const keys = operationIdentity(route, event);
+  const binding = { ...order, orderId: route.orderId, budgetCents: route.amountCents, currency: route.currency };
+  if (!keys || keys.operationKey !== order.operationId || !matchesCampaignOperation(order, binding)) return null;
+
+  switch (event.kind) {
+  case 'payment_cancelled':
+  case 'full_refund':
+    return applyVerifiedCampaignEvent(order, { ...order, kind: 'reversed' });
+  case 'partial_refund':
+    return applyVerifiedCampaignEvent(order, { ...order, kind: 'partial_refund' });
+  case 'dispute_opened':
+    return order.status === 'authorized' || order.status === 'pending'
+      ? { ...order, status: 'review' } : order;
+  default:
+    return null;
+  }
 }

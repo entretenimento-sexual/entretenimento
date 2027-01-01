@@ -1533,6 +1533,24 @@ A transação é exclusiva do ensaio. A autenticação externa é pressuposta.
 Não modifica webhook, checkout, benefícios reais ou reversões.
 Para reverter, desfazer este commit.
 
+#### R5.18.5.4 — Ajustes após a troca do provedor em simulação
+
+A [política](../payments/domain/payment-routing.policy.ts) usa a reserva original
+e o identificador qualificado da operação. Um ajuste divergente retorna null
+para reconciliação, sem alterar a autorização. O valor informado é o valor
+original da cobrança. A simulação pressupõe eventos autenticados e classificados.
+
+- Estorno integral ou cancelamento confirmado do pagamento encerra a autorização.
+  Cancelar a renovação de assinatura é outra operação.
+- Estorno parcial ou disputa aberta suspende a entrega para revisão. Decisão
+  conservadora da simulação, sem resolução automática de disputa.
+- Confirmação tardia não reativa a entrega. Repetir o ajuste não concede crédito.
+  A versão da tabela de rotas independe da versão do preço contratado.
+
+[Cinco testes locais](../payments/domain/payment-routing.policy.test.ts),
+ESLint e compilação estrita do recorte aprovados. Sem mudança de webhook,
+persistência de ajustes ou movimentação real. Reversão por remoção deste commit.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

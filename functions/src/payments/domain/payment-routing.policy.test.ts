@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { captureIdentity, planPaymentRoute as plan, type RoutingOrder } from './payment-routing.policy';
+import { applyVerifiedCampaignEvent } from './campaign-authorization.policy';
+import {
+  applySimulatedAdjustment, captureIdentity, planPaymentRoute as plan, type RoutingOrder,
+} from './payment-routing.policy';
 
 function reserved(result: ReturnType<typeof plan>) {
   assert.equal(result.action, 'reserve');
@@ -82,5 +85,41 @@ test('capturas vinculam valor, rota e conta sem confundir eventos e operações'
     assert.notEqual(other.eventKey, keys.eventKey);
     assert.notEqual(other.operationKey, keys.operationKey);
     assert.equal(other.benefitKey, keys.benefitKey);
+  }
+});
+
+test('ajustes após troca respeitam a operação original e impedem reativação tardia', () => {
+  const initial = reserved(plan(order, null, first, installed));
+  const retry = plan(order, initial, second, installed);
+  assert.equal(retry.action, 'lookup');
+  const route = retry.route;
+  const capture = { ...initial, eventId: 'paid', operationId: 'p1', kind: 'captured' } as const;
+  const keys = captureIdentity(initial, capture);
+  assert.ok(keys);
+  const authorization = {
+    orderId: order.orderId, campaignId: 'campaign', advertiserUid: 'owner', modality: 'photo',
+    operationId: keys.operationKey, currency: 'BRL', budgetCents: order.amountCents,
+    billingConfigVersion: 7, status: 'authorized',
+  } as const;
+  for (const kind of ['payment_cancelled', 'full_refund', 'partial_refund', 'dispute_opened'] as const) {
+    const event = { ...capture, kind, eventId: 'adjustment' };
+    for (const change of [
+      { provider: b.provider }, { accountId: 'wrong' }, { operationId: 'other' },
+      { amountCents: 1 }, { orderId: 'other' }, { environment: 'production' as const },
+    ]) {
+      assert.equal(applySimulatedAdjustment(route, authorization, { ...event, ...change }), null);
+    }
+    const adjusted = applySimulatedAdjustment(route, authorization, event);
+    assert.ok(adjusted);
+    const review = kind === 'partial_refund' || kind === 'dispute_opened';
+    assert.equal(adjusted.status, review ? 'review' : 'reversed');
+    assert.equal(applySimulatedAdjustment(route, adjusted, event), adjusted);
+    assert.equal(applyVerifiedCampaignEvent(adjusted, {
+      ...authorization, kind: 'confirmed', receivedCents: order.amountCents,
+    }), adjusted);
+    const final = applySimulatedAdjustment(route, adjusted, { ...event, eventId: 'final', kind: 'full_refund' });
+    assert.ok(final);
+    assert.equal(final.status, 'reversed');
+    assert.equal(applySimulatedAdjustment(route, final, event), final);
   }
 });
