@@ -1136,6 +1136,39 @@ reativação indevida, divergências simultâneas, repetição sem reparo e limi
 de leitura. Sem endpoint, rotina agendada, gateway ou alteração de regras.
 Reverter R5.12 e recriar os dados sintéticos para repetir o ensaio anterior.
 
+### R5.13 — Auditoria da integração com Asaas
+
+Base e8f10b46. Revisão estática sem consultar contas reais. O Quality Gate
+de R5.12 encontrou campaign-financial-audit.ts fora do grafo de Functions.
+O módulo agora reúne a gravação e a conferência de payment_evidence.
+Preservados os campos, as transações e o limite de leitura. Compilação focada
+e 28 testes locais de domínio e emulador aprovados.
+
+- [Checkout](../payments/application/create-platform-checkout-session.handler.ts)
+  cria platform_subscription com preço do plano. Ainda não há escopo de
+  campanha em [BillingScope](../payments/domain/billing.model.ts).
+- [paymentWebhook](../payments/application/payment-webhook.handler.ts) verifica
+  a notificação e a [inbox](../payments/application/provider-webhook-inbox.service.ts)
+  deduplica por provedor e ID do evento. Eventos distintos podem descrever
+  o mesmo pagamento. Preservar a exclusividade entre operação e pedido.
+- O [adaptador](../payments/infrastructure/providers/asaas.provider.ts)
+  extrai paymentId, customerId e externalReference. Calcula amountCents
+  arredondando payment.value em centavos e atribui BRL. Não presumir que
+  esse valor comprova o receivedCents exigido na campanha. Validar semântica,
+  moeda e valor com documentação e sandbox antes da ativação.
+- [processAsaasEvent](../payments/application/provider-webhook-processor.service.ts)
+  encaminha PAYMENT_CONFIRMED e PAYMENT_RECEIVED à liquidação recorrente.
+  Distinguir também reembolsos, reversões e contestações por domínio.
+  O [fluxo de campanha](../payments/application/campaign-delivery-authorization.ts)
+  continua restrito a pedidos de teste e operações demo:.
+
+**Próxima prioridade.** Ensaiar o roteamento isolado pelo vínculo reservado
+no servidor entre provedor, ambiente, operação e pedido. Conferir cliente,
+moeda e valor. Não confiar apenas em externalReference. Preservar assinaturas
+e encaminhar eventos ambíguos para reconciliação sem conceder verba, mudar
+plano ou cancelar contrato. Cobrir confirmação repetida, evento antecipado
+e estorno tardio. Sem cobrança real. Para reverter, desfazer R5.13.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

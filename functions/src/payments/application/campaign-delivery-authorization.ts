@@ -10,6 +10,9 @@ import {
   type CampaignDelivery,
 } from '../domain/campaign-authorization.policy';
 
+import { recordAuthorization, recordBlock, validDemoOperation } from './campaign-financial-audit';
+export { validDemoOperation };
+
 const ORDERS = 'test_campaign_orders';
 
 // Called only on the new-campaign branch, after validation and request replay checks.
@@ -117,35 +120,12 @@ export async function pruneSimulatedCampaignEvents(order: DocumentReference): Pr
   });
 }
 
-export function validDemoOperation(id: string): boolean {
-  return typeof id === 'string' && /^demo:[A-Za-z0-9:_-]{1,180}$/.test(id);
-}
-
 function operationRef(order: DocumentReference, operationId: string): DocumentReference {
   assertSimulationOrder(order);
   if (!validDemoOperation(operationId)) {
     throw new Error('invalid_campaign_simulation');
   }
   return order.firestore.collection(OPERATIONS).doc(operationId);
-}
-
-// Retain only the verified facts needed to reconcile an authorization.
-function recordAuthorization(
-  tx: Transaction, order: DocumentReference, payment: VerifiedCampaignEvent, source: 'automatic' | 'admin'
-): void {
-  if (payment.kind !== 'confirmed' && payment.kind !== 'received') throw new Error('invalid_campaign_receipt');
-  const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
-    billingConfigVersion, operationId, kind, receivedCents } = payment;
-  tx.create(order.collection('payment_evidence').doc('authorization'), {
-    orderId, campaignId, modality, advertiserUid, currency, budgetCents,
-    billingConfigVersion, operationId, kind, receivedCents, source,
-  });
-}
-
-function recordBlock(tx: Transaction, order: DocumentReference, operationId: string, kind: string): void {
-  if (kind === 'reversed' || kind === 'partial_refund') {
-    tx.create(order.collection('payment_evidence').doc(kind), { operationId, kind });
-  }
 }
 
 // Emulator-only server step. The trusted order supplies all commercial fields.

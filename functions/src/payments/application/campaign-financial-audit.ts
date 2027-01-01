@@ -1,10 +1,32 @@
-import type { DocumentReference, DocumentData } from 'firebase-admin/firestore';
+import type { DocumentReference, DocumentData, Transaction } from 'firebase-admin/firestore';
 import { resolveCommunityBoostDay } from '../../community-boost/community-boost.policy';
 import { resolvePromotionBoostDay } from '../../promotion-boost/promotion-boost.policy';
 import {
-  matchesCampaignOperation, type CampaignAuthorization, type CampaignBinding,
+  matchesCampaignOperation, type CampaignAuthorization, type CampaignBinding, type VerifiedCampaignEvent,
 } from '../domain/campaign-authorization.policy';
-import { validDemoOperation } from './campaign-delivery-authorization';
+
+export function validDemoOperation(id: string): boolean {
+  return typeof id === 'string' && /^demo:[A-Za-z0-9:_-]{1,180}$/.test(id);
+}
+
+// Retain only the verified facts needed to reconcile an authorization.
+export function recordAuthorization(
+  tx: Transaction, order: DocumentReference, payment: VerifiedCampaignEvent, source: 'automatic' | 'admin'
+): void {
+  if (payment.kind !== 'confirmed' && payment.kind !== 'received') throw new Error('invalid_campaign_receipt');
+  const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+    billingConfigVersion, operationId, kind, receivedCents } = payment;
+  tx.create(order.collection('payment_evidence').doc('authorization'), {
+    orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+    billingConfigVersion, operationId, kind, receivedCents, source,
+  });
+}
+
+export function recordBlock(tx: Transaction, order: DocumentReference, operationId: string, kind: string): void {
+  if (kind === 'reversed' || kind === 'partial_refund') {
+    tx.create(order.collection('payment_evidence').doc(kind), { operationId, kind });
+  }
+}
 
 const LIMIT = 250;
 
