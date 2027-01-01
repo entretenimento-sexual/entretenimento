@@ -1107,6 +1107,35 @@ divergência de vínculo e valor, limpeza, reembolso, repetição e estorno.
 Sem endpoint, gateway, alteração de regras ou ativação em produção.
 Para reverter, desfazer R5.11 e recriar os dados descartáveis do emulador.
 
+### R5.12 — Auditoria financeira de campanhas simuladas
+
+Executar auditSimulatedCampaign por referência de campanha e modalidade
+no Firestore Emulator local. A transação de leitura compara pedido, vínculo
+da operação, autorização, comprovante integral em BRL, decisões administrativas,
+bloqueios, eventos de cobrança e agregados diários segundo o dia comercial
+de cada modalidade. Conferir quantidade, CPM, gasto em milésimos de centavo
+e orçamento. A unidade de cobrança é o evento de entrega. Registros de
+exibição temporários podem expirar e não são a fonte contábil.
+
+Na transação que autoriza, preservar em payment_evidence uma única evidência
+com os campos comerciais, operação, tipo, valor recebido e origem da decisão.
+Registrar também bloqueios efetivos por estorno e reembolso parcial. Isso
+permite identificar reativação incompatível sem apagar consumo histórico.
+Não reconstruir comprovantes antigos a partir do orçamento. Recriar os
+ensaios descartáveis anteriores que não possuam essas evidências.
+
+A saída contém apenas códigos de divergência. Lista vazia significa que
+as verificações executadas passaram. Não concede entrega nem movimenta
+saldo. Limite de 250 eventos e 250 dias por campanha, com uma leitura
+adicional em cada consulta para detectar excesso e retornar incomplete.
+O limite restringe o custo do ensaio. Não certificar campanhas incompletas.
+O exame é pontual e não reconstitui a ordem temporal de cada cobrança.
+
+Testar fotos e comunidades antes do pagamento, após consumo e após estorno,
+reativação indevida, divergências simultâneas, repetição sem reparo e limite
+de leitura. Sem endpoint, rotina agendada, gateway ou alteração de regras.
+Reverter R5.12 e recriar os dados sintéticos para repetir o ensaio anterior.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

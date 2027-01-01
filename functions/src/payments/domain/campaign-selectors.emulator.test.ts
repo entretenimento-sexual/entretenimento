@@ -1,3 +1,4 @@
+import { auditSimulatedCampaign } from '../application/campaign-financial-audit';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
@@ -91,6 +92,8 @@ test('campaign selectors on disposable Firestore', async t => {
       const pending = { ...binding, operationId: null, status: 'pending' };
       assert.deepEqual((await order.get()).data(), pending);
 
+      const audit = () => auditSimulatedCampaign(campaign, modality);
+      assert.deepEqual(await audit(), []);
       // The server reserves the checkout reference before any confirmation.
       const first: VerifiedCampaignEvent = {
         ...binding, operationId: 'demo:' + orderId, kind: 'confirmed', receivedCents: 10000,
@@ -189,6 +192,7 @@ test('campaign selectors on disposable Firestore', async t => {
       assert.equal(placement.id, result?.placementId);
       assert.equal(placement.get('billedMilliCents'), billingConfig.rateCpmCents);
       assert.equal(event.get('amountMilliCents'), billingConfig.rateCpmCents);
+      assert.deepEqual(await audit(), []);
       assert.equal(await select(key), null);
       await assert.rejects(simulateVerifiedEvent(foreign), /campaign_payment_binding_mismatch/);
       assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
@@ -210,6 +214,30 @@ test('campaign selectors on disposable Firestore', async t => {
       const ledger = await campaign.collection('billing_ledger').get();
       assert.equal(ledger.size, 1);
       assert.equal(ledger.docs[0].get('amountMilliCents'), billingConfig.rateCpmCents);
+      // A reversal blocks future delivery without erasing legitimate past charges.
+      assert.deepEqual(await audit(), []);
+      const evidence = order.collection('payment_evidence').doc('authorization');
+      const operation = db.collection('test_campaign_operations').doc(confirmation.operationId);
+      await order.update({ status: 'authorized' });
+      assert.deepEqual(await audit(), ['authorization']);
+      const corrupt = db.batch();
+      corrupt.update(evidence, { receivedCents: 1 });
+      corrupt.update(operation, { currency: 'USD' });
+      corrupt.update(order, { status: 'pending' });
+      corrupt.update(campaign, { spentMilliCents: 10000001 });
+      corrupt.update(event.ref, { amountMilliCents: 1 });
+      corrupt.update(ledger.docs[0].ref, { billablePlacements: 2 });
+      await corrupt.commit();
+      const findings = ['operation', 'receipt', 'authorization', 'consumption', 'billing_event', 'daily_ledger'];
+      assert.deepEqual(await audit(), findings);
+      assert.deepEqual(await audit(), findings);
+      assert.equal((await evidence.get()).get('receivedCents'), 1);
+      if (!distinctOperations) {
+        const overflow = db.batch();
+        for (let i = 0; i < 250; i++) overflow.create(campaign.collection('billing_ledger').doc(), {});
+        await overflow.commit();
+        assert.ok((await audit()).includes('incomplete'));
+      }
     };
     await t.test(modality + ': eligibility, authorization, replay and reversal', () => exercise(false));
     await t.test(modality + ': distinct operations compete for one pending order', () => exercise(true));

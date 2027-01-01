@@ -117,7 +117,7 @@ export async function pruneSimulatedCampaignEvents(order: DocumentReference): Pr
   });
 }
 
-function validDemoOperation(id: string): boolean {
+export function validDemoOperation(id: string): boolean {
   return typeof id === 'string' && /^demo:[A-Za-z0-9:_-]{1,180}$/.test(id);
 }
 
@@ -127,6 +127,25 @@ function operationRef(order: DocumentReference, operationId: string): DocumentRe
     throw new Error('invalid_campaign_simulation');
   }
   return order.firestore.collection(OPERATIONS).doc(operationId);
+}
+
+// Retain only the verified facts needed to reconcile an authorization.
+function recordAuthorization(
+  tx: Transaction, order: DocumentReference, payment: VerifiedCampaignEvent, source: 'automatic' | 'admin'
+): void {
+  if (payment.kind !== 'confirmed' && payment.kind !== 'received') throw new Error('invalid_campaign_receipt');
+  const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+    billingConfigVersion, operationId, kind, receivedCents } = payment;
+  tx.create(order.collection('payment_evidence').doc('authorization'), {
+    orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+    billingConfigVersion, operationId, kind, receivedCents, source,
+  });
+}
+
+function recordBlock(tx: Transaction, order: DocumentReference, operationId: string, kind: string): void {
+  if (kind === 'reversed' || kind === 'partial_refund') {
+    tx.create(order.collection('payment_evidence').doc(kind), { operationId, kind });
+  }
 }
 
 // Emulator-only server step. The trusted order supplies all commercial fields.
@@ -175,7 +194,13 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
       } : {}),
       ...(expired ? { expiredBeforeReservation: true } : {}),
     });
-    if (queued.exists) tx.delete(inbox);
+    if (!expired && next.status === 'authorized') {
+      recordAuthorization(tx, order, queued.data() as VerifiedCampaignEvent, 'automatic');
+    }
+    if (queued.exists) {
+      recordBlock(tx, order, operationId, queued.get('kind'));
+      tx.delete(inbox);
+    }
     return true;
   });
 }
@@ -242,11 +267,13 @@ async function processSimulatedEvent(
       throw new Error('campaign_payment_binding_mismatch');
     }
     const next = applyVerifiedCampaignEvent(current, event);
+    if (next !== current || data.reviewPayment) recordBlock(tx, order, event.operationId, event.kind);
     if (data.reviewPayment && (event.kind === 'partial_refund' || event.kind === 'reversed')) {
       tx.update(order, { status: next.status, reviewPayment: null });
       return 'applied';
     }
     if (next === current) return 'unchanged';
+    if (next.status === 'authorized') recordAuthorization(tx, order, event, 'automatic');
     tx.update(order, { status: next.status });
     return 'applied';
   });
@@ -290,6 +317,7 @@ export async function reviewSimulatedCampaignOrder(
           applyVerifiedCampaignEvent({ ...current, status: 'pending' }, payment).status !== 'authorized') {
         throw new Error('campaign_payment_binding_mismatch');
       }
+      recordAuthorization(tx, order, payment, 'admin');
     }
     const status = decision === 'approve' ? 'authorized' : 'rejected';
     tx.create(audit, {
