@@ -1341,6 +1341,30 @@ Após confirmação, em Settings → Environments → staging → Environment va
 usar o name completo do provedor em STAGING_WIF_PROVIDER e o e-mail da conta
 em STAGING_DIAGNOSTIC_SERVICE_ACCOUNT. Só então repetir o workflow na main.
 
+### R5.18.1 — Prazos e orçamento do catálogo de fotos e comunidades
+
+As duas modalidades consultam community_boost_billing_config/current pelo
+mesmo adaptador comercial na criação e aplicam promotionBoostTermsAllowed.
+O CPM, a moeda e os orçamentos mínimo e máximo continuam na configuração
+existente. Não há nova tabela nem preços sugeridos em produção.
+
+- maxCampaignDays é opcional, inteiro de 1 a 90, em períodos de 24 horas.
+  Ausência preserva 90 dias. Valor inválido bloqueia novas contratações.
+  O limite não obriga a contratação de dias inteiros.
+- Ao alterar condições, incrementar version e manter os metadados de auditoria.
+  Campanhas existentes conservam datas, CPM e versão contratados.
+  Para restaurar o prazo padrão, remover o campo em nova versão.
+- Testes locais das duas políticas com Node 24, imports locais adaptados
+  para .ts, 18 aprovados. Sem gravação em Firestore ou implantação.
+
+Próxima decisão de catálogo: modelar perfil pessoal e profissional como
+destinos distintos da identidade do anunciante, inicialmente indisponíveis.
+Pacotes e vigências sazonais seguem pendentes. Manter a integração específica
+do Asaas pausada até confirmar compatibilidade comercial. A
+[política do provedor](https://central.ajuda.asaas.com/hc/pt-br/articles/54012368446491)
+restringe atividades relevantes para a plataforma. Nenhum benefício altera
+a reputação orgânica.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

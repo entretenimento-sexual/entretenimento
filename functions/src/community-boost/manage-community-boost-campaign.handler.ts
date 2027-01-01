@@ -11,6 +11,10 @@ import { assertPlatformAccountAccessData } from '../account_lifecycle/interactio
 import { FUNCTIONS_REGION } from '../config/functions-region';
 import { db } from '../firebaseApp';
 import {
+  promotionBoostAdvertiserAccountRef,
+  promotionBoostBillingConfigRef,
+} from '../promotion-boost/promotion-boost-commercial-authority';
+import {
   REQUIRE_CALLABLE_APP_CHECK,
   assertCallableAppCheck,
 } from '../shared/security/callable-app-check';
@@ -244,12 +248,8 @@ export const manageCommunityBoostCampaign =
         const discoveryRef = db
           .collection('community_discovery_index')
           .doc(communityId);
-        const billingConfigRef = db
-          .collection('community_boost_billing_config')
-          .doc('current');
-        const advertiserAccountRef = db
-          .collection('community_boost_advertiser_accounts')
-          .doc(actor.uid);
+        const billingConfigRef = promotionBoostBillingConfigRef();
+        const advertiserAccountRef = promotionBoostAdvertiserAccountRef(actor.uid);
         const actorUserRef = db.collection('users').doc(actor.uid);
         const activeSlotRef = db
           .collection('community_boost_active_slots')
@@ -614,9 +614,7 @@ export const manageCommunityBoostCampaign =
 
         if (action === 'resume') {
           const advertiserAccountSnapshot = await transaction.get(
-            db
-              .collection('community_boost_advertiser_accounts')
-              .doc(campaign.advertiserUid)
+            promotionBoostAdvertiserAccountRef(campaign.advertiserUid)
           );
           const advertiserAccount =
             normalizeCommunityBoostAdvertiserAccount(

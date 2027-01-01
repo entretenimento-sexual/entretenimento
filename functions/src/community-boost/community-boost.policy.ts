@@ -25,6 +25,8 @@ import {
   PROMOTION_BOOST_POLICY_VERSION,
   normalizePromotionBoostAdvertiserAccount,
   normalizePromotionBoostBillingConfig,
+  promotionBoostTermsAllowed,
+  type PromotionBoostBillingConfig,
   resolvePromotionBoostDay,
 } from '../promotion-boost/promotion-boost.policy';
 import {
@@ -57,16 +59,7 @@ export type CommunityBoostCampaignStatus =
   | 'completed'
   | 'canceled';
 
-export interface CommunityBoostBillingConfig {
-  readonly active: boolean;
-  readonly version: number;
-  readonly currency: typeof COMMUNITY_BOOST_CURRENCY;
-  readonly rateCpmCents: number;
-  readonly minBudgetCents: number;
-  readonly maxBudgetCents: number;
-  readonly updatedAt: number;
-  readonly updatedBy: string;
-}
+export type CommunityBoostBillingConfig = PromotionBoostBillingConfig;
 
 export interface CommunityBoostAdvertiserAccount {
   readonly policyVersion: typeof COMMUNITY_BOOST_POLICY_VERSION;
@@ -270,11 +263,9 @@ export function buildCommunityBoostCampaign(input: {
     || frequencyCapPerViewerPerDay
       > COMMUNITY_BOOST_MAX_FREQUENCY_CAP_PER_DAY
     || !now
-    || startsAt < now - DAY_MS
-    || endsAt <= startsAt
-    || endsAt - startsAt > COMMUNITY_BOOST_MAX_CAMPAIGN_DAYS * DAY_MS
-    || budgetCents < input.billingConfig.minBudgetCents
-    || budgetCents > input.billingConfig.maxBudgetCents
+    || !promotionBoostTermsAllowed(
+      input.billingConfig, budgetCents, startsAt, endsAt, now
+    )
     || (
       dailyBudgetCents !== null
       && dailyBudgetCents > budgetCents

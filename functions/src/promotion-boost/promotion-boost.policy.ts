@@ -87,6 +87,7 @@ export interface PromotionBoostBillingConfig {
   readonly version: number;
   readonly currency: typeof PROMOTION_BOOST_CURRENCY;
   readonly rateCpmCents: number;
+  readonly maxCampaignDays?: number;
   readonly minBudgetCents: number;
   readonly maxBudgetCents: number;
   readonly updatedAt: number;
@@ -97,6 +98,7 @@ export type PromotionBoostBillingConfigSnapshot = Readonly<
   Pick<
     PromotionBoostBillingConfig,
     'version' | 'currency' | 'rateCpmCents' | 'minBudgetCents' | 'maxBudgetCents'
+    | 'maxCampaignDays'
   >
 >;
 
@@ -164,6 +166,30 @@ function finiteEpoch(value: unknown): number | null {
   return Number.isFinite(parsed) && parsed > 0 ? parsed : null;
 }
 
+function validCampaignDays(value: unknown): value is number {
+  return typeof value === 'number' && Number.isInteger(value)
+    && value >= 1 && value <= PROMOTION_BOOST_MAX_CAMPAIGN_DAYS;
+}
+
+// Only for new contracts. A later catalog revision cannot shorten a live campaign.
+export function promotionBoostTermsAllowed(
+  config: PromotionBoostBillingConfigSnapshot,
+  budgetCents: number,
+  startsAt: number,
+  endsAt: number,
+  now: number
+): boolean {
+  const days = config.maxCampaignDays === undefined
+    ? PROMOTION_BOOST_MAX_CAMPAIGN_DAYS
+    : config.maxCampaignDays;
+  return validCampaignDays(days)
+    && startsAt >= now - DAY_MS
+    && endsAt > startsAt
+    && endsAt - startsAt <= days * DAY_MS
+    && budgetCents >= config.minBudgetCents
+    && budgetCents <= config.maxBudgetCents;
+}
+
 export function normalizePromotionBoostBillingConfig(
   raw: unknown
 ): Readonly<PromotionBoostBillingConfig> | null {
@@ -172,6 +198,10 @@ export function normalizePromotionBoostBillingConfig(
       ? (raw as Record<string, unknown>)
       : {};
   const version = positiveInteger(source['version']);
+  const maxCampaignDays = source['maxCampaignDays'];
+  if (maxCampaignDays !== undefined && !validCampaignDays(maxCampaignDays)) {
+    return null;
+  }
   const rateCpmCents = positiveInteger(source['rateCpmCents']);
   const minBudgetCents = positiveInteger(source['minBudgetCents']);
   const maxBudgetCents = positiveInteger(source['maxBudgetCents']);
@@ -197,6 +227,7 @@ export function normalizePromotionBoostBillingConfig(
     version,
     currency: PROMOTION_BOOST_CURRENCY,
     rateCpmCents,
+    ...(maxCampaignDays === undefined ? {} : { maxCampaignDays }),
     minBudgetCents,
     maxBudgetCents,
     updatedAt,
@@ -295,11 +326,9 @@ export function buildPromotionBoostCampaign(input: {
     || !cap
     || cap > PROMOTION_BOOST_MAX_FREQUENCY_CAP_PER_DAY
     || !now
-    || startsAt < now - DAY_MS
-    || endsAt <= startsAt
-    || endsAt - startsAt > PROMOTION_BOOST_MAX_CAMPAIGN_DAYS * DAY_MS
-    || budgetCents < input.billingConfig.minBudgetCents
-    || budgetCents > input.billingConfig.maxBudgetCents
+    || !promotionBoostTermsAllowed(
+      input.billingConfig, budgetCents, startsAt, endsAt, now
+    )
     || (dailyBudgetCents !== null && dailyBudgetCents > budgetCents)
     || input.billingConfig.currency !== PROMOTION_BOOST_CURRENCY
   ) {

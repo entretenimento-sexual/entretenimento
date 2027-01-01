@@ -173,3 +173,43 @@ test('campanha legada/futura de vídeo pode ser normalizada, mas nunca servida e
   assert.equal(normalized.targetType, 'video');
   assert.equal(promotionBoostCampaignEligible(normalized, NOW), false);
 });
+
+test('Promotion Boost aplica o prazo do catálogo somente na contratação', () => {
+  const day = 86_400_000;
+  const config = normalizePromotionBoostBillingConfig({
+    ...billingConfig(), maxCampaignDays: 1,
+  });
+  assert.ok(config);
+  const input = {
+    campaignId: 'campaign_1',
+    targetType: 'photo',
+    targetId: 'photo_1',
+    targetOwnerUid: 'owner_1',
+    advertiserUid: 'advertiser_1',
+    budgetCents: 10_000,
+    dailyBudgetCents: 2_000,
+    startsAt: NOW,
+    endsAt: NOW + day,
+    frequencyCapPerViewerPerDay: 3,
+    billingConfig: config,
+    now: NOW,
+  } as const;
+  assert.ok(buildPromotionBoostCampaign(input));
+  assert.equal(buildPromotionBoostCampaign({
+    ...input, endsAt: NOW + day + 1,
+  }), null);
+  assert.ok(buildPromotionBoostCampaign({
+    ...input, billingConfig: billingConfig(), endsAt: NOW + 90 * day,
+  }));
+  assert.equal(buildPromotionBoostCampaign({
+    ...input, billingConfig: billingConfig(), endsAt: NOW + 90 * day + 1,
+  }), null);
+});
+
+test('prazo inválido não libera o teto padrão', () => {
+  for (const maxCampaignDays of [0, -1, 1.5, 91, '7', null, false]) {
+    assert.equal(normalizePromotionBoostBillingConfig({
+      ...billingConfig(), maxCampaignDays,
+    }), null);
+  }
+});

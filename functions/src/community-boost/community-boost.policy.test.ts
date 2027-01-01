@@ -293,3 +293,39 @@ test('segmentação patrocinada é separada da lista orgânica entregue', () => 
 test('dia operacional usa America/Sao_Paulo', () => {
   assert.match(resolveCommunityBoostDay(NOW), /^\d{4}-\d{2}-\d{2}$/);
 });
+
+test('Community Boost aplica o prazo do catálogo somente na contratação', () => {
+  const day = 86_400_000;
+  const config = normalizeCommunityBoostBillingConfig({
+    ...billingConfig(), maxCampaignDays: 1,
+  });
+  assert.ok(config);
+  const input = {
+    campaignId: 'campaign-1',
+    communityId: 'community-1',
+    advertiserUid: 'owner-1',
+    ownerUid: 'owner-1',
+    communityOwnerUidSnapshot: 'owner-1',
+    communityOwnerTransferredAtSnapshot: null,
+    authorityRoleSnapshot: 'owner',
+    targetSourceType: 'community',
+    targetTagId: null,
+    budgetCents: 10_000,
+    dailyBudgetCents: 2_000,
+    startsAt: NOW,
+    endsAt: NOW + day,
+    frequencyCapPerViewerPerDay: 3,
+    billingConfig: config,
+    now: NOW,
+  } as const;
+  assert.ok(buildCommunityBoostCampaign(input));
+  assert.equal(buildCommunityBoostCampaign({
+    ...input, endsAt: NOW + day + 1,
+  }), null);
+  assert.ok(buildCommunityBoostCampaign({
+    ...input, billingConfig: billingConfig(), endsAt: NOW + 90 * day,
+  }));
+  assert.equal(buildCommunityBoostCampaign({
+    ...input, billingConfig: billingConfig(), endsAt: NOW + 90 * day + 1,
+  }), null);
+});
