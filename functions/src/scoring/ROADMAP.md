@@ -1215,6 +1215,52 @@ simultâneas, entrega ao pedido e estorno com ID próprio. Sem agendamento,
 webhook externo, cobrança ou alteração do fluxo real de assinaturas.
 Reverter o commit R5.15 e descartar a coleção de teste para desfazer o ensaio.
 
+### R5.16 — Prontidão para o sandbox do Asaas
+
+Revisão estática de c859debe. O ensaio externo de campanhas ainda não está
+pronto. Não houve consulta a segredos, alteração de configuração, deploy,
+cadastro de cliente ou chamada ao gateway.
+
+**Primeiro acesso, somente leitura.** O alias staging de [.firebaserc](../../../.firebaserc)
+aponta para um projeto diferente de default e dev. Confirmar o projeto efetivo
+e a chave exclusiva de homologação pelo gerenciador de segredos. Exigir
+ASAAS_ENVIRONMENT=sandbox e https://api-sandbox.asaas.com/v3 antes de conectar.
+Verificar autenticação com uma consulta de leitura sem registrar dados pessoais.
+A configuração implantada e a conta externa não foram verificadas.
+Preservar o bloqueio de chamadas externas no emulador. A URL de sandbox na
+[configuração](../payments/config/asaas.config.ts) não remove esse bloqueio.
+
+**Para o primeiro ensaio de campanha**
+
+1. Criar um caminho restrito a staging para um pedido de teste, cliente
+   sintético e cobrança avulsa. O [checkout](../payments/infrastructure/providers/asaas.provider.ts)
+   existente usa RECURRENT e o comando atual cria platform_subscription.
+   Reservar a operação no servidor por ambiente, provedor e pedido. Conservar
+   as regras de exclusividade e impedir reutilização de dados demo.
+2. Configurar no sandbox o webhook HTTPS de staging com token próprio.
+   Reutilizar verificação e persistência existentes. No [processador](../payments/application/provider-webhook-processor.service.ts),
+   identificar a reserva antes de aplicar efeitos recorrentes. A rota atual
+   de campanha só aceita demo no emulador. Conferir operação, cliente,
+   referência, moeda e valor integral em centavos. Reter divergências para
+   reconciliação. Manter assinaturas existentes independentes.
+3. Critério proposto para este ensaio de pagamento antecipado. Registrar
+   PAYMENT_CONFIRMED sem liberar verba. Aceitar PAYMENT_RECEIVED mesmo se
+   chegar primeiro, uma única vez, após conferir os dados. O simulador
+   aceita ambos como autorização. Não transportar essa equivalência para
+   o sandbox. Validar o significado de payment.value no caso escolhido.
+   A modalidade comercial de produção continua aberta.
+
+**Aceite.** Confirmar uma única autorização e uma entrega contabilizada.
+Repetir a notificação sem novo crédito. Estornar e comprovar bloqueio de
+nova entrega, preservando histórico e assinatura. Registrar apenas IDs de
+teste e resultados. Encerrar o ensaio desativando a entrada experimental.
+A próxima intervenção limita-se à verificação de conectividade em staging.
+
+Fontes oficiais consultadas em 01/01/2027 —
+[Sandbox](https://docs.asaas.com/docs/sandbox),
+[Eventos de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas) e
+[Webhooks](https://docs.asaas.com/docs/sobre-os-webhooks).
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
