@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
-import { bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
+import {
+  bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
+  simulateCampaignPayment, pruneSimulatedCampaignEvents,
+  CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS,
+} from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   type CampaignDelivery,
@@ -254,6 +258,90 @@ for (const modality of ['photo', 'community'] as const) {
       } finally {
         await Promise.all([inbox.delete(), order.delete(), links.doc(operationId).delete(),
           links.doc(operationId + ':other').delete()]);
+      }
+    }
+  });
+}
+
+for (const modality of ['photo', 'community'] as const) {
+  test(modality + ': deferred events expire, retain precedence and prune in bounded pages', async t => {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+    const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'expiry-' + modality);
+    const db = getFirestore(app);
+    t.after(() => deleteApp(app));
+    for (const scenario of ['expired', 'reversed', 'different', 'abandoned', 'race']) {
+      const order = db.collection('test_campaign_orders').doc();
+      const binding = {
+        orderId: order.id, campaignId: order.id, modality, advertiserUid: 'owner',
+        currency: 'BRL', budgetCents: 100, billingConfigVersion: 1,
+      } as const;
+      const operationId = 'demo:' + order.id;
+      const payment = { ...binding, operationId, kind: 'confirmed', receivedCents: 100 } as const;
+      const inbox = order.collection('pending_events');
+      const queued = inbox.doc(operationId);
+      const other = operationId + ':other';
+      const links = db.collection('test_campaign_operations');
+      await order.create({ ...binding, status: 'pending', operationId: null });
+      try {
+        assert.equal(await simulateCampaignNotification(order, payment), 'deferred');
+        const initial = (await queued.get()).get('firstSeenMs');
+        assert.ok(Number.isSafeInteger(initial));
+        assert.equal(await pruneSimulatedCampaignEvents(order), 0);
+        const keep = scenario === 'expired' || scenario === 'reversed';
+        const start = initial - (keep ? CAMPAIGN_INBOX_WINDOW_MS : CAMPAIGN_INBOX_RETENTION_MS);
+        await queued.update({ firstSeenMs: start });
+        if (scenario === 'reversed') {
+          await simulateCampaignNotification(order, { ...binding, operationId, kind: 'reversed' });
+        }
+        await simulateCampaignNotification(order, payment);
+        assert.equal((await queued.get()).get('firstSeenMs'), start);
+        if (keep) {
+          assert.equal(await pruneSimulatedCampaignEvents(order), 0);
+          await bindCampaignOperation(order, operationId);
+          assert.equal(await simulateCampaignNotification(order, payment), 'unchanged');
+          const saved = await order.get();
+          assert.equal(saved.get('status'), scenario === 'expired' ? 'review' : 'reversed');
+          assert.equal(saved.get('expiredBeforeReservation'), true);
+        } else if (scenario === 'different') {
+          await bindCampaignOperation(order, other);
+          await simulateCampaignPayment(order, { ...payment, operationId: other });
+          assert.equal(await pruneSimulatedCampaignEvents(order), 1);
+          const saved = await order.get();
+          assert.equal(saved.get('status'), 'authorized');
+          assert.equal(saved.get('operationId'), other);
+        } else if (scenario === 'race') {
+          const [pruned, bound] = await Promise.allSettled([
+            pruneSimulatedCampaignEvents(order), bindCampaignOperation(order, operationId),
+          ]);
+          assert.equal(pruned.status, 'fulfilled');
+          if (pruned.value === 1) {
+            assert.equal(bound.status, 'rejected');
+            assert.match(String(bound.reason), /invalid_campaign_order/);
+          } else {
+            assert.equal(pruned.value, 0);
+            assert.deepEqual(bound, { status: 'fulfilled', value: true });
+          }
+          assert.equal((await order.get()).get('status'), 'review');
+        } else {
+          const batch = db.batch();
+          for (let i = 0; i < 25; i++) {
+            const id = operationId + ':' + i;
+            batch.create(inbox.doc(id), { ...payment, operationId: id, firstSeenMs: start });
+          }
+          await batch.commit();
+          assert.equal(await pruneSimulatedCampaignEvents(order), 25);
+          assert.equal(await pruneSimulatedCampaignEvents(order), 1);
+          const saved = await order.get();
+          assert.equal(saved.get('expiredEvents.counts.confirmed'), 26);
+          assert.equal(saved.get('status'), 'review');
+          await assert.rejects(simulateCampaignNotification(order, payment), /campaign_operation_not_bound/);
+          await assert.rejects(bindCampaignOperation(order, operationId), /invalid_campaign_order/);
+          assert.equal((await links.doc(operationId).get()).exists, false);
+        }
+        assert.equal((await queued.get()).exists, false);
+        assert.equal(await pruneSimulatedCampaignEvents(order), 0);
+      } finally {
+        await Promise.all([db.recursiveDelete(order), links.doc(operationId).delete(), links.doc(other).delete()]);
       }
     }
   });

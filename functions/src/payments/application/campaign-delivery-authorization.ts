@@ -59,13 +59,70 @@ export async function checkCampaignDeliveryAuthorization(
 
 const OPERATIONS = 'test_campaign_operations';
 
+// Synthetic orders only. Both deadlines start at the first server observation.
+const DAY_MS = 86_400_000;
+export const CAMPAIGN_INBOX_WINDOW_MS = DAY_MS;
+export const CAMPAIGN_INBOX_RETENTION_MS = 30 * DAY_MS;
+const PURGE_BATCH = 25;
+
+function firstSeen(value: unknown, now: number): number {
+  if (typeof value !== 'number' || !Number.isSafeInteger(value) || value <= 0 || value > now) {
+    throw new Error('invalid_campaign_event_time');
+  }
+  return value;
+}
+
+function assertSimulationOrder(order: DocumentReference): void {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+      || order.path !== ORDERS + '/' + order.id) {
+    throw new Error('invalid_campaign_simulation');
+  }
+}
+
+// Explicit emulator maintenance. One transaction per bounded page. A concurrent
+// reservation forces a retry, so a different authorized order state is preserved.
+export async function pruneSimulatedCampaignEvents(order: DocumentReference): Promise<number> {
+  assertSimulationOrder(order);
+  return order.firestore.runTransaction(async tx => {
+    const snapshot = await tx.get(order);
+    const data = snapshot.data();
+    if (!data || data.orderId !== order.id) throw new Error('invalid_campaign_order');
+    const now = snapshot.readTime.toMillis();
+    const stale = await tx.get(order.collection('pending_events')
+      .where('firstSeenMs', '<=', now - CAMPAIGN_INBOX_RETENTION_MS)
+      .orderBy('firstSeenMs').limit(PURGE_BATCH));
+    if (stale.empty) return 0;
+    const counts = { confirmed: 0, received: 0, partial_refund: 0, reversed: 0 };
+    for (const doc of stale.docs) {
+      const event = doc.data() as VerifiedCampaignEvent;
+      firstSeen(doc.get('firstSeenMs'), now);
+      if (event.orderId !== order.id || event.operationId !== doc.id ||
+          !validDemoOperation(doc.id) || !Object.hasOwn(counts, event.kind) ||
+          data.operationId === doc.id) throw new Error('invalid_campaign_pending_event');
+      counts[event.kind]++;
+      tx.delete(doc.ref);
+    }
+    const previous = data.expiredEvents;
+    for (const key of Object.keys(counts) as (keyof typeof counts)[]) {
+      counts[key] += previous?.counts?.[key] ?? 0;
+    }
+    // Closing an unresolved order prevents a replay from reopening a purged
+    // confirmation or bypassing a refund. Never change a different reservation.
+    tx.update(order, {
+      expiredEvents: { counts, lastPrunedMs: now },
+      ...(data.operationId === null && data.status === 'pending' ? { status: 'review' } : {}),
+    });
+    return stale.size;
+  });
+}
+
 function validDemoOperation(id: string): boolean {
   return typeof id === 'string' && /^demo:[A-Za-z0-9:_-]{1,180}$/.test(id);
 }
 
 function operationRef(order: DocumentReference, operationId: string): DocumentReference {
-  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
-      || order.path !== ORDERS + '/' + order.id || !validDemoOperation(operationId)) {
+  assertSimulationOrder(order);
+  if (!validDemoOperation(operationId)) {
     throw new Error('invalid_campaign_simulation');
   }
   return order.firestore.collection(OPERATIONS).doc(operationId);
@@ -102,7 +159,14 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
       ? applyVerifiedCampaignEvent(current, queued.data() as VerifiedCampaignEvent)
       : current;
     tx.create(operation, binding);
-    tx.update(order, { operationId, status: next.status });
+    const now = snapshot.readTime.toMillis();
+    const expired = queued.exists &&
+      now - firstSeen(queued.get('firstSeenMs'), now) >= CAMPAIGN_INBOX_WINDOW_MS;
+    tx.update(order, {
+      operationId,
+      status: expired && next.status === 'authorized' ? 'review' : next.status,
+      ...(expired ? { expiredBeforeReservation: true } : {}),
+    });
     if (queued.exists) tx.delete(inbox);
     return true;
   });
@@ -154,8 +218,10 @@ async function processSimulatedEvent(
       if (applyVerifiedCampaignEvent(prior, event) !== prior) {
         const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
           billingConfigVersion, operationId, kind } = event;
+        const now = snapshot.readTime.toMillis();
+        const firstSeenMs = queued.exists ? firstSeen(queued.get('firstSeenMs'), now) : now;
         tx.set(inbox, {
-          orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+          firstSeenMs, orderId, campaignId, modality, advertiserUid, currency, budgetCents,
           billingConfigVersion, operationId, kind,
           ...(kind === 'confirmed' || kind === 'received' ? { receivedCents: event.receivedCents } : {}),
         });

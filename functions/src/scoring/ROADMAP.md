@@ -1044,14 +1044,41 @@ A reserva do servidor lê somente a chave escolhida, revalida o evento com
 o pedido atual e grava vínculo e estado na mesma transação que remove a
 pendência correspondente. A disputa entre notificação e reserva repete as
 leituras transacionais. Uma referência diferente não consome a pendência.
-Eventos incompatíveis ou que nunca receberem reserva ficam isolados até
-o descarte do emulador. Não há varredura nem retenção definida para produção.
+A manutenção de pendências no emulador segue R5.10.
 
 Ensaiar duplicatas, estorno, reembolso parcial, divergência de anunciante,
 operação diferente e concorrência nas duas modalidades com o Firestore
 Emulator. Sem webhook, autenticação externa, cobrança real ou alteração do
 score. O Admin SDK não valida as regras de acesso de clientes. Para reverter,
 desfazer R5.9 e recriar somente os dados descartáveis do ensaio.
+
+### R5.10 — Pendências abandonadas no emulador
+
+Parâmetros de ensaio, sem vigência comercial ou legal. O primeiro evento
+aceito recebe firstSeenMs a partir da leitura do Firestore. Duplicatas e
+mudanças de precedência não reiniciam o prazo. Após 24 horas (inclusive),
+a reserva tardia de uma confirmação válida deixa o pedido em revisão.
+Estorno prevalece e reembolso parcial continua exigindo revisão.
+O campo expiredBeforeReservation identifica a reserva tardia.
+
+A partir de 30 dias da primeira observação, chamar explicitamente
+pruneSimulatedCampaignEvents com a referência do pedido no Firestore local.
+Cada chamada transacional remove até 25 pendências vencidas, das mais antigas
+para as mais recentes. Repetir até retornar zero. Não existe agendamento.
+O resumo expiredEvents mantém contagens por tipo de evento determinante e
+o instante da última limpeza, sem armazenar uma lista crescente de operações.
+Não é um histórico financeiro individual. O pedido e os vínculos permanecem.
+
+Quando ainda não há reserva, a limpeza envia o pedido pendente para revisão
+e impede reativação automática por repetição. Uma operação diferente já
+vinculada mantém seu estado. A transação relê o pedido se houver disputa.
+Pendências de ensaios anteriores sem firstSeenMs não entram na consulta e
+não podem ser aplicadas sem data válida. Usar dados descartáveis novos.
+
+Testar foto e comunidade com o Firestore Emulator, incluindo 26 documentos,
+repetição da limpeza, estorno e corrida com reserva. Sem rotina em produção
+ou mudança de regras. Reverter R5.10 e recriar os dados descartáveis para
+restaurar o ensaio anterior.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
