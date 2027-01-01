@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
-import { checkCampaignDeliveryAuthorization, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
+import { bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   type CampaignDelivery,
@@ -48,6 +48,31 @@ for (const modality of ['photo', 'community'] as const) {
     const contenders = [0, 1].map(i => 'demo:' + order.id + ':' + i).map(operationId => ({
       ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed' as const,
     }));
+    await assert.rejects(simulateCampaignPayment(order, contenders[0]), /campaign_operation_not_bound/);
+    assert.equal((await order.get()).get('operationId'), null);
+    const reservations = await Promise.allSettled(
+      contenders.map(event => bindCampaignOperation(order, event.operationId))
+    );
+    const reserved = await order.get();
+    assert.equal(reserved.get('status'), 'pending');
+    const selected = contenders.findIndex(event => event.operationId === reserved.get('operationId'));
+    assert.ok(selected >= 0);
+    assert.deepEqual(reservations[selected], { status: 'fulfilled', value: true });
+    const conflict = reservations[1 - selected];
+    assert.equal(conflict.status, 'rejected');
+    assert.match(String(conflict.reason), /campaign_payment_binding_mismatch/);
+    const reference = db.collection('test_campaign_operations').doc(contenders[selected].operationId);
+    // The disposable emulator is cleared after the run.
+    assert.equal(await bindCampaignOperation(order, reference.id), false);
+    assert.equal(await deliver('reserved'), 'organic');
+    const original = (await reference.get()).data()!;
+    await reference.update({ advertiserUid: 'other' });
+    await assert.rejects(simulateCampaignPayment(order, contenders[selected]), /campaign_payment_binding_mismatch/);
+    await reference.delete();
+    await assert.rejects(simulateCampaignPayment(order, contenders[selected]), /campaign_payment_binding_mismatch/);
+    assert.equal((await reference.get()).exists, false);
+    assert.ok(reserved.updateTime!.isEqual((await order.get()).updateTime!));
+    await reference.create(original);
     const attempts = await Promise.allSettled(
       contenders.map(event => simulateCampaignPayment(order, event))
     );
@@ -64,6 +89,9 @@ for (const modality of ['photo', 'community'] as const) {
     await assert.rejects(simulateCampaignPayment(order, { ...other, kind: 'reversed' }),
       /campaign_payment_binding_mismatch/);
     assert.equal(await simulateCampaignPayment(order, payment), false);
+    await reference.update({ advertiserUid: 'other' });
+    assert.equal(await deliver('altered-link'), 'organic');
+    await reference.set(original);
     assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
     await campaign.update({ advertiserUid: 'other' });
     assert.equal(await deliver('mismatch'), 'organic');
@@ -118,7 +146,7 @@ for (const modalities of [
     const pending = bindings.map(binding => ({ ...binding, operationId: null, status: 'pending' }));
     await Promise.all(orders.map((ref, i) => ref.create(pending[i])));
     const events = bindings.map(binding => ({ ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed' } as const));
-    const results = await Promise.allSettled(orders.map((ref, i) => simulateCampaignPayment(ref, events[i])));
+    const results = await Promise.allSettled(orders.map(ref => bindCampaignOperation(ref, operationId)));
     const owner = (await link.get()).get('orderId');
     const winner = orders.findIndex(ref => ref.id === owner);
     assert.ok(winner >= 0);
@@ -127,6 +155,8 @@ for (const modalities of [
     const rejected = results[loser];
     assert.equal(rejected.status, 'rejected');
     assert.match(String(rejected.reason), /campaign_operation_already_bound/);
+    assert.equal((await orders[winner].get()).get('status'), 'pending');
+    assert.equal(await simulateCampaignPayment(orders[winner], events[winner]), true);
     assert.equal((await orders[winner].get()).get('status'), 'authorized');
     assert.deepEqual((await orders[loser].get()).data(), pending[loser]);
     const originalLink = await link.get();
@@ -139,6 +169,8 @@ for (const modalities of [
     assert.ok(originalLink.updateTime!.isEqual((await link.get()).updateTime!));
 
     // A rejected operation must not lock the pending order itself.
+    await assert.rejects(bindCampaignOperation(orders[loser], operationId), /campaign_operation_already_bound/);
+    assert.equal(await bindCampaignOperation(orders[loser], alternative.id), true);
     assert.equal(await simulateCampaignPayment(orders[loser], {
       ...events[loser], operationId: alternative.id,
     }), true);

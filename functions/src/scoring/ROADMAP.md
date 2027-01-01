@@ -1002,6 +1002,31 @@ ausência de vínculo e entrega antes da confirmação exata, além de repetiç�
 e estorno. O ensaio com Admin SDK não certifica regras de acesso.
 Reverter R5.7 restaura o contrato anterior, sem a checagem de valor recebido.
 
+### R5.8 — Reserva da referência antes da confirmação
+
+No emulador, uma confirmação sem reserva autorizava o pedido nas duas
+modalidades. Agora o servidor simulado chama bindCampaignOperation com a
+referência do pedido e o identificador demo da operação antes de processar
+eventos. A transação lê o pedido pendente e cria o vínculo com os dados do
+próprio pedido (campanha, anunciante, modalidade, orçamento, moeda e versão
+de preço). Grava a referência no pedido, sem autorizar entrega ou cobrar.
+Repetir a mesma reserva íntegra não grava. Uma segunda operação para o
+pedido ou um segundo pedido para a operação são recusados.
+
+A confirmação não pode criar, reparar ou substituir a reserva. A política
+de R5.7 continua exigindo valor exato. Uma divergência mantém a reserva
+prévia e não libera o pedido. A entrega simulada também lê o vínculo na
+transação e retorna ao fluxo orgânico se faltar ou divergir. Não reutilizar
+dados de ensaios anteriores que só guardavam orderId no vínculo.
+
+Compilação estrita e 22 testes locais aprovados com Admin SDK e Firestore
+Emulator descartável. Cobertura de referência ausente, anunciante alterado,
+concorrência nos dois sentidos, repetição, reembolso e estorno.
+Sem endpoint público, provedor externo ou mudança na cobrança de produção.
+Antes de integrar, definir a origem autenticada da referência no checkout
+e a reconciliação de notificações recebidas antes da reserva.
+Para desfazer, reverta R5.8 e recrie os dados descartáveis do ensaio.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

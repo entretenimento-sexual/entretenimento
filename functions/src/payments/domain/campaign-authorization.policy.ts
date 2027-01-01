@@ -33,8 +33,8 @@ function positive(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
-function matches(order: CampaignAuthorization, target: CampaignBinding): boolean {
-  return validId(order.operationId)
+export function matchesCampaignOperation(order: CampaignAuthorization, target: CampaignBinding | undefined): boolean {
+  return !!target && validId(order.operationId)
     && validId(order.orderId) && order.orderId === target.orderId
     && validId(order.campaignId) && order.campaignId === target.campaignId
     && validId(order.advertiserUid) && order.advertiserUid === target.advertiserUid
@@ -53,7 +53,7 @@ export function applyVerifiedCampaignEvent(
   order: CampaignAuthorization,
   event: VerifiedCampaignEvent
 ): CampaignAuthorization {
-  if (!matches(order, event) || event.operationId !== order.operationId) {
+  if (!matchesCampaignOperation(order, event) || event.operationId !== order.operationId) {
     throw new Error('campaign_payment_binding_mismatch');
   }
   if ((event.kind === 'confirmed' || event.kind === 'received') &&
@@ -92,7 +92,7 @@ export function canFundCampaignDelivery(
   campaign: CampaignDelivery
 ): boolean {
   if (!order || order.status !== 'authorized' || campaign.status !== 'active'
-      || !matches(order, campaign)) return false;
+      || !matchesCampaignOperation(order, campaign)) return false;
   const { spentMilliCents, rateCpmCentsSnapshot: cost, dailyRemainingMilliCents: daily } = campaign;
   return positive(cost) && Number.isSafeInteger(spentMilliCents) && spentMilliCents >= 0
     && (daily === null || positive(daily))

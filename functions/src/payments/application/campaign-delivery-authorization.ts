@@ -1,6 +1,7 @@
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import {
   canFundCampaignDelivery,
+  matchesCampaignOperation,
   applyVerifiedCampaignEvent,
   type VerifiedCampaignEvent,
   type CampaignAuthorization,
@@ -47,41 +48,80 @@ export async function checkCampaignDeliveryAuthorization(
       || campaign.campaignId !== ref.id) return false;
 
   const snapshot = await tx.get(ref.firestore.collection(ORDERS).doc(orderId));
-  if (!snapshot.exists) return false;
-  return canFundCampaignDelivery(snapshot.data() as CampaignAuthorization, {
+  const order = snapshot.data() as CampaignAuthorization | undefined;
+  if (!order || !canFundCampaignDelivery(order, {
     ...campaign, modality, orderId, dailyRemainingMilliCents,
+  })) return false;
+  if (!validDemoOperation(order.operationId)) return false;
+  const link = await tx.get(ref.firestore.collection(OPERATIONS).doc(order.operationId));
+  return matchesCampaignOperation(order, link.data() as CampaignBinding | undefined);
+}
+
+const OPERATIONS = 'test_campaign_operations';
+
+function validDemoOperation(id: string): boolean {
+  return typeof id === 'string' && /^demo:[A-Za-z0-9:_-]{1,180}$/.test(id);
+}
+
+function operationRef(order: DocumentReference, operationId: string): DocumentReference {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+      || order.path !== ORDERS + '/' + order.id || !validDemoOperation(operationId)) {
+    throw new Error('invalid_campaign_simulation');
+  }
+  return order.firestore.collection(OPERATIONS).doc(operationId);
+}
+
+// Emulator-only server step. The trusted order supplies all commercial fields.
+// The reference comes from the simulated checkout, never from a notification.
+export async function bindCampaignOperation(order: DocumentReference, operationId: string): Promise<boolean> {
+  const operation = operationRef(order, operationId);
+  return order.firestore.runTransaction(async tx => {
+    const [snapshot, link] = await tx.getAll(order, operation);
+    const data = snapshot.data();
+    if (!data || data.orderId !== order.id) throw new Error('invalid_campaign_order');
+    if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
+    if (data.operationId !== null || link.exists) {
+      if (data.operationId === operationId &&
+          matchesCampaignOperation(data as CampaignAuthorization, link.data() as CampaignBinding | undefined)) return false;
+      throw new Error('campaign_payment_binding_mismatch');
+    }
+    const { orderId, campaignId, modality, advertiserUid, currency, budgetCents, billingConfigVersion } = data;
+    const binding: CampaignBinding = {
+      orderId, campaignId, modality, advertiserUid, currency, budgetCents, billingConfigVersion,
+    };
+    if (data.status !== 'pending' ||
+        !matchesCampaignOperation({ ...binding, operationId, status: 'pending' }, binding)) {
+      throw new Error('invalid_campaign_order');
+    }
+    tx.create(operation, binding);
+    tx.update(order, { operationId });
+    return true;
   });
 }
 
-// Internal emulator exercise only. No callable, webhook or provider access.
+// Internal emulator exercise only. Events cannot create or repair bindings.
 export async function simulateCampaignPayment(
   order: DocumentReference,
   event: VerifiedCampaignEvent
 ): Promise<boolean> {
-  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
-      || order.path !== ORDERS + '/' + order.id
-      || event.orderId !== order.id || !/^demo:[A-Za-z0-9:_-]{1,180}$/.test(event.operationId)) {
-    throw new Error('invalid_campaign_simulation');
-  }
-  const operation = order.firestore.collection('test_campaign_operations').doc(event.operationId);
+  if (event.orderId !== order.id) throw new Error('invalid_campaign_simulation');
+  const operation = operationRef(order, event.operationId);
   return order.firestore.runTransaction(async tx => {
     const [snapshot, link] = await tx.getAll(order, operation);
     const data = snapshot.data();
-    if (!data || !['pending', 'authorized', 'review', 'reversed'].includes(data.status)
-        || (data.operationId === null && data.status !== 'pending')) {
+    if (!data || !['pending', 'authorized', 'review', 'reversed'].includes(data.status)) {
       throw new Error('invalid_campaign_order');
     }
-    const current = {
-      ...data,
-      operationId: data.operationId === null ? event.operationId : data.operationId,
-    } as CampaignAuthorization;
-    const next = applyVerifiedCampaignEvent(current, event);
-    if (link.exists && link.get('orderId') !== order.id) {
-      throw new Error('campaign_operation_already_bound');
+    if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
+    if (data.operationId === null) throw new Error('campaign_operation_not_bound');
+    const current = data as CampaignAuthorization;
+    if (current.operationId !== event.operationId ||
+        !matchesCampaignOperation(current, link.data() as CampaignBinding | undefined)) {
+      throw new Error('campaign_payment_binding_mismatch');
     }
+    const next = applyVerifiedCampaignEvent(current, event);
     if (next === current) return false;
-    if (!link.exists) tx.create(operation, { orderId: order.id });
-    tx.update(order, { operationId: next.operationId, status: next.status });
+    tx.update(order, { status: next.status });
     return true;
   });
 }

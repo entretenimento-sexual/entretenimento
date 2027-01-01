@@ -13,7 +13,7 @@ import { selectCommunityBoostSponsoredPlacement } from '../../community-boost/co
 import { deliveryPlacementId } from '../../promotion-boost/promotion-delivery-key';
 
 import type { VerifiedCampaignEvent } from './campaign-authorization.policy';
-import { simulateCampaignPayment } from '../application/campaign-delivery-authorization';
+import { bindCampaignOperation, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
 
 test('campaign selectors on disposable Firestore', async t => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -91,8 +91,7 @@ test('campaign selectors on disposable Firestore', async t => {
       const pending = { ...binding, operationId: null, status: 'pending' };
       assert.deepEqual((await order.get()).data(), pending);
 
-      // Emulator-only provider fixture. Bind the first operation atomically
-      // with the transition. A retry must compare against the stored ID.
+      // The server reserves the checkout reference before any confirmation.
       const first: VerifiedCampaignEvent = {
         ...binding, operationId: 'demo:' + orderId, kind: 'confirmed', receivedCents: 10000,
       };
@@ -124,12 +123,19 @@ test('campaign selectors on disposable Firestore', async t => {
       };
       await denied();
       assert.equal((await campaign.get()).get('status'), 'active');
+      await assert.rejects(simulateVerifiedEvent(first), /campaign_operation_not_bound/);
+      const link = db.collection('test_campaign_operations').doc(first.operationId);
+      assert.equal((await link.get()).exists, false);
+      assert.equal(await bindCampaignOperation(order, first.operationId), true);
+      const reservation = await link.get();
+      assert.deepEqual(reservation.data(), binding);
+      await denied();
       await assert.rejects(
         simulateVerifiedEvent({ ...first, budgetCents: binding.budgetCents + 1 }),
         /campaign_payment_binding_mismatch/
       );
       const beforePayment = await order.get();
-      assert.deepEqual(beforePayment.data(), pending);
+      assert.deepEqual(beforePayment.data(), { ...pending, operationId: first.operationId });
       for (const kind of ['confirmed', 'received'] as const) {
         for (const receivedCents of [binding.budgetCents - 1, binding.budgetCents + 1]) {
           await assert.rejects(
@@ -139,7 +145,7 @@ test('campaign selectors on disposable Firestore', async t => {
         }
       }
       assert.ok(beforePayment.updateTime!.isEqual((await order.get()).updateTime!));
-      assert.equal((await db.collection('test_campaign_operations').doc(first.operationId).get()).exists, false);
+      assert.ok(reservation.updateTime!.isEqual((await link.get()).updateTime!));
       await denied();
       const second = { ...first, operationId: 'demo:other:' + orderId };
       const contenders = [first, distinctOperations ? second : first];
