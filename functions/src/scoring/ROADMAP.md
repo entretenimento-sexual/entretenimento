@@ -1080,6 +1080,33 @@ repetição da limpeza, estorno e corrida com reserva. Sem rotina em produção
 ou mudança de regras. Reverter R5.10 e recriar os dados descartáveis para
 restaurar o ensaio anterior.
 
+### R5.11 — Reconciliação administrativa no emulador
+
+Comando interno para foto e comunidade. O chamador fornece a identidade
+autenticada do operador separadamente da decisão. A transação consulta
+a permissão platform:admin atual, exclui o anunciante e exige justificativa
+de 1 a 500 caracteres após remover espaços nas extremidades. Usar apenas
+dados sintéticos, sem dados pessoais ou bancários na justificativa.
+
+Somente um pedido em revisão com confirmação integral expirada antes da
+reserva pode ser aprovado. Na reserva, conservar o comprovante validado
+para conferir novamente a operação, campanha, anunciante, modalidade,
+versão, moeda e centavos. Contagens da limpeza e pedidos antigos sem
+comprovante permitem apenas rejeição. Reembolso parcial invalida o
+comprovante, inclusive durante a revisão. Estorno sempre prevalece.
+
+Registrar em admin_reviews a decisão, operador, instante de leitura do
+servidor, justificativa, pedido, operação, transição e comprovante disponível
+na mesma transação. Uma aprovação e uma rejeição no máximo por pedido.
+Repetir a mesma decisão pelo mesmo operador com a mesma justificativa
+retorna false sem alterar o estado. Após aprovação e reembolso parcial,
+só cabe rejeição. Rejeitar bloqueia entrega sem movimentar valores.
+
+Testar no Firestore Emulator concorrência, suspensão, conflito de interesse,
+divergência de vínculo e valor, limpeza, reembolso, repetição e estorno.
+Sem endpoint, gateway, alteração de regras ou ativação em produção.
+Para reverter, desfazer R5.11 e recriar os dados descartáveis do emulador.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
-  bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
+  reviewSimulatedCampaignOrder, bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
   simulateCampaignPayment, pruneSimulatedCampaignEvents,
   CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS,
 } from '../application/campaign-delivery-authorization';
@@ -342,6 +342,85 @@ for (const modality of ['photo', 'community'] as const) {
         assert.equal(await pruneSimulatedCampaignEvents(order), 0);
       } finally {
         await Promise.all([db.recursiveDelete(order), links.doc(operationId).delete(), links.doc(other).delete()]);
+      }
+    }
+  });
+}
+
+
+for (const modality of ['photo', 'community'] as const) {
+  test(modality + ': administrative review requires independent staff and exact evidence', async t => {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+    const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, modality + '-review');
+    const db = getFirestore(app);
+    const actor = db.collection('users').doc();
+    const owner = db.collection('users').doc();
+    t.after(async () => {
+      try { await Promise.all([actor.delete(), owner.delete()]); } finally { await deleteApp(app); }
+    });
+    await actor.create({ role: 'admin' });
+    await owner.create({ role: 'admin' });
+    for (const scenario of ['approve', 'partial', 'reversed', 'unbound']) {
+      const order = db.collection('test_campaign_orders').doc();
+      const operationId = 'demo:' + order.id;
+      const link = db.collection('test_campaign_operations').doc(operationId);
+      const binding = {
+        modality, orderId: order.id, campaignId: order.id, advertiserUid: owner.id,
+        currency: 'BRL', budgetCents: 100, billingConfigVersion: 1,
+      } as const;
+      const event = { ...binding, operationId, kind: 'received', receivedCents: 100 } as const;
+      const approve = (uid = actor.id, reason = 'receipt checked') =>
+        reviewSimulatedCampaignOrder(order, uid, 'approve', reason);
+      const reject = () => reviewSimulatedCampaignOrder(order, actor.id, 'reject', 'insufficient funds');
+      try {
+        await order.create({ ...binding, operationId: null, status: 'pending' });
+        await simulateCampaignNotification(order, event);
+        const queued = order.collection('pending_events').doc(operationId);
+        await queued.update({ firstSeenMs: (await queued.get()).get('firstSeenMs') - CAMPAIGN_INBOX_RETENTION_MS });
+        if (scenario === 'unbound') {
+          await pruneSimulatedCampaignEvents(order);
+          await assert.rejects(approve(), /missing_receipt/);
+          assert.equal(await reject(), true);
+          continue;
+        }
+        await bindCampaignOperation(order, operationId);
+        if (scenario === 'approve') {
+          await assert.rejects(approve(owner.id), /forbidden/);
+          await assert.rejects(approve('unknown'), /forbidden/);
+          await assert.rejects(approve(actor.id, '  '), /invalid_campaign_review/);
+          await actor.update({ suspended: true });
+          await assert.rejects(approve(), /forbidden/);
+          await actor.update({ suspended: false });
+          await order.update({ 'reviewPayment.receivedCents': 99 });
+          await assert.rejects(approve(), /amount_mismatch/);
+          await order.update({ 'reviewPayment.receivedCents': 100 });
+          await link.update({ budgetCents: 101 });
+          await assert.rejects(approve(), /binding_mismatch/);
+          await link.update({ budgetCents: 100 });
+          assert.deepEqual((await Promise.all([approve(), approve()])).sort(), [false, true]);
+          assert.equal((await order.get()).get('status'), 'authorized');
+          const audit = await order.collection('admin_reviews').doc('approve').get();
+          assert.equal(audit.get('actorUid'), actor.id);
+          assert.equal(audit.get('reason'), 'receipt checked');
+          assert.equal(audit.get('receipt.receivedCents'), 100);
+          await assert.rejects(approve(actor.id, 'different'), /conflict/);
+          await assert.rejects(reject(), /unavailable/);
+        }
+        if (scenario !== 'reversed') {
+          await simulateCampaignNotification(order, { ...binding, operationId, kind: 'partial_refund' });
+          if (scenario === 'partial') await assert.rejects(approve(), /missing_receipt/);
+          else assert.equal(await approve(), false);
+          assert.equal((await order.get()).get('status'), 'review');
+          assert.equal(await reject(), true);
+          assert.equal(await reject(), false);
+          await simulateCampaignNotification(order, event);
+          assert.equal((await order.get()).get('status'), 'rejected');
+        }
+        await simulateCampaignNotification(order, { ...binding, operationId, kind: 'reversed' });
+        if (scenario === 'reversed') await assert.rejects(approve(), /unavailable/);
+        assert.equal((await order.get()).get('status'), 'reversed');
+      } finally {
+        await Promise.all([db.recursiveDelete(order), link.delete()]);
       }
     }
   });

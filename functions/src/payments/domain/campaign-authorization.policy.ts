@@ -13,7 +13,7 @@ export interface CampaignBinding {
 export interface CampaignAuthorization extends CampaignBinding {
   // Provider-qualified operation ID, independent of webhook notification IDs.
   readonly operationId: string;
-  readonly status: 'pending' | 'authorized' | 'review' | 'reversed';
+  readonly status: 'pending' | 'authorized' | 'review' | 'rejected' | 'reversed';
 }
 
 // The verified provider amount is independent of the original BRL budget.
@@ -62,7 +62,7 @@ export function applyVerifiedCampaignEvent(
   }
   if (order.status === 'reversed') return order;
   if (event.kind === 'reversed') return { ...order, status: 'reversed' };
-  if (order.status === 'review') return order;
+  if (order.status === 'review' || order.status === 'rejected') return order;
   if (event.kind === 'partial_refund') return { ...order, status: 'review' };
   if (order.status === 'pending' &&
       (event.kind === 'confirmed' || event.kind === 'received')) {

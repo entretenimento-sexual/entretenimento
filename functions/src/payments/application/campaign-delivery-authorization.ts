@@ -1,3 +1,4 @@
+import { currentStaffPermissionAllows } from '../../account_lifecycle/_shared';
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import {
   canFundCampaignDelivery,
@@ -165,6 +166,9 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
     tx.update(order, {
       operationId,
       status: expired && next.status === 'authorized' ? 'review' : next.status,
+      ...(expired && next.status === 'authorized' ? {
+        reviewPayment: { ...binding, operationId, kind: queued.get('kind'), receivedCents: queued.get('receivedCents') },
+      } : {}),
       ...(expired ? { expiredBeforeReservation: true } : {}),
     });
     if (queued.exists) tx.delete(inbox);
@@ -199,7 +203,7 @@ async function processSimulatedEvent(
   return order.firestore.runTransaction(async tx => {
     const [snapshot, link] = await tx.getAll(order, operation);
     const data = snapshot.data();
-    if (!data || !['pending', 'authorized', 'review', 'reversed'].includes(data.status)) {
+    if (!data || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) {
       throw new Error('invalid_campaign_order');
     }
     if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
@@ -234,8 +238,62 @@ async function processSimulatedEvent(
       throw new Error('campaign_payment_binding_mismatch');
     }
     const next = applyVerifiedCampaignEvent(current, event);
+    if (data.reviewPayment && (event.kind === 'partial_refund' || event.kind === 'reversed')) {
+      tx.update(order, { status: next.status, reviewPayment: null });
+      return 'applied';
+    }
     if (next === current) return 'unchanged';
     tx.update(order, { status: next.status });
     return 'applied';
+  });
+}
+
+
+// Internal only. The caller supplies the authenticated operator independently
+// of the decision. A refund after approval can only lead to a new denial.
+export async function reviewSimulatedCampaignOrder(
+  order: DocumentReference, actorUid: string, decision: 'approve' | 'reject', reason: string
+): Promise<boolean> {
+  assertSimulationOrder(order);
+  if (typeof actorUid !== 'string' || !actorUid || actorUid.trim() !== actorUid ||
+      actorUid.includes('/') || actorUid.length > 128 ||
+      (decision !== 'approve' && decision !== 'reject') ||
+      typeof reason !== 'string' || !reason.trim() || reason.trim().length > 500) {
+    throw new Error('invalid_campaign_review');
+  }
+  const staff = order.firestore.collection('users').doc(actorUid);
+  const audit = order.collection('admin_reviews').doc(decision);
+  return order.firestore.runTransaction(async tx => {
+    const [snapshot, user, previous] = await tx.getAll(order, staff, audit);
+    const data = snapshot.data();
+    if (!currentStaffPermissionAllows(user.data() ?? null, 'platform:admin') ||
+        data?.advertiserUid === actorUid) throw new Error('campaign_review_forbidden');
+    if (!data || data.orderId !== order.id) throw new Error('invalid_campaign_order');
+    if (previous.exists) {
+      if (previous.get('actorUid') === actorUid && previous.get('reason') === reason.trim()) return false;
+      throw new Error('campaign_review_conflict');
+    }
+    if (data.status !== 'review') throw new Error('campaign_review_unavailable');
+    const payment = data.reviewPayment as VerifiedCampaignEvent | undefined;
+    if (decision === 'approve') {
+      if (data.expiredBeforeReservation !== true || !validDemoOperation(data.operationId) ||
+          !payment || (payment.kind !== 'confirmed' && payment.kind !== 'received')) {
+        throw new Error('campaign_review_missing_receipt');
+      }
+      const link = await tx.get(operationRef(order, data.operationId));
+      const current = data as CampaignAuthorization;
+      if (!matchesCampaignOperation(current, link.data() as CampaignBinding | undefined) ||
+          applyVerifiedCampaignEvent({ ...current, status: 'pending' }, payment).status !== 'authorized') {
+        throw new Error('campaign_payment_binding_mismatch');
+      }
+    }
+    const status = decision === 'approve' ? 'authorized' : 'rejected';
+    tx.create(audit, {
+      actorUid, decision, reason: reason.trim(), reviewedAt: snapshot.readTime,
+      orderId: order.id, operationId: data.operationId, from: 'review', to: status,
+      receipt: payment ?? null,
+    });
+    tx.update(order, { status, reviewPayment: null });
+    return true;
   });
 }
