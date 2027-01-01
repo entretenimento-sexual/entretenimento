@@ -24,7 +24,7 @@ test('campaign selectors on disposable Firestore', async t => {
   t.after(() => deleteApp(adminApp));
 
   for (const modality of ['photo', 'community'] as const) {
-    await t.test(modality + ': eligibility, authorization, replay and reversal', async () => {
+    const exercise = async (distinctOperations: boolean) => {
       const now = Date.now();
       const owner = randomUUID();
       const viewerUid = randomUUID();
@@ -96,7 +96,7 @@ test('campaign selectors on disposable Firestore', async t => {
 
       // Emulator-only provider fixture. Bind the first operation atomically
       // with the transition. A retry must compare against the stored ID.
-      const confirmation: VerifiedCampaignEvent = {
+      const first: VerifiedCampaignEvent = {
         ...binding, operationId: 'demo:' + orderId, kind: 'confirmed',
       };
       const simulateVerifiedEvent = (payment: VerifiedCampaignEvent) =>
@@ -141,20 +141,33 @@ test('campaign selectors on disposable Firestore', async t => {
       await denied();
       assert.equal((await campaign.get()).get('status'), 'active');
       await assert.rejects(
-        simulateVerifiedEvent({ ...confirmation, budgetCents: binding.budgetCents + 1 }),
+        simulateVerifiedEvent({ ...first, budgetCents: binding.budgetCents + 1 }),
         /campaign_payment_binding_mismatch/
       );
       assert.deepEqual((await order.get()).data(), pending);
-      const attempts = await Promise.all([
-        simulateVerifiedEvent(confirmation), simulateVerifiedEvent(confirmation),
-      ]);
-      assert.equal(attempts.filter(Boolean).length, 1);
+      const second = { ...first, operationId: 'demo:other:' + orderId };
+      const contenders = [first, distinctOperations ? second : first];
+      const attempts = await Promise.allSettled(contenders.map(simulateVerifiedEvent));
+      // Firestore can serialize in either order. Identify the winning write,
+      // then independently check its operation ID on the stored order.
+      const winner = attempts.findIndex(r => r.status === 'fulfilled' && r.value === true);
+      assert.ok(winner >= 0);
+      const confirmation = contenders[winner];
+      const other = attempts[1 - winner];
+      if (distinctOperations) {
+        assert.equal(other.status, 'rejected');
+        assert.match(other.reason.message, /^campaign_payment_binding_mismatch$/);
+      } else {
+        assert.deepEqual(other, { status: 'fulfilled', value: false });
+      }
+      const foreign = distinctOperations ? contenders[1 - winner] : second;
       const authorized = await order.get();
       assert.deepEqual(authorized.data(), {
         ...binding, operationId: confirmation.operationId, status: 'authorized',
       });
+      await assert.rejects(simulateVerifiedEvent(foreign), /campaign_payment_binding_mismatch/);
       await assert.rejects(
-        simulateVerifiedEvent({ ...confirmation, operationId: 'demo:other', kind: 'reversed' }),
+        simulateVerifiedEvent({ ...foreign, kind: 'reversed' }),
         /campaign_payment_binding_mismatch/
       );
       assert.equal(await simulateVerifiedEvent({ ...confirmation, kind: 'received' }), false);
@@ -164,13 +177,19 @@ test('campaign selectors on disposable Firestore', async t => {
       assert.equal((await campaign.collection('billing_ledger').get()).size, 0);
 
       const key = randomUUID();
-      const result = await select(key);
+      const deliveries = distinctOperations
+        ? await Promise.all([select(key), select(key)])
+        : [await select(key)];
+      assert.equal(deliveries.filter(Boolean).length, 1);
+      const result = deliveries.find(Boolean);
       assert.equal(result?.campaignId, campaignId);
       const [placement, event] = await records(key);
       assert.equal(placement.id, result?.placementId);
       assert.equal(placement.get('billedMilliCents'), billingConfig.rateCpmCents);
       assert.equal(event.get('amountMilliCents'), billingConfig.rateCpmCents);
       assert.equal(await select(key), null);
+      await assert.rejects(simulateVerifiedEvent(foreign), /campaign_payment_binding_mismatch/);
+      assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
       assert.equal(await simulateVerifiedEvent({ ...confirmation, kind: 'partial_refund' }), true);
       assert.equal((await order.get()).get('status'), 'review');
       assert.equal(await simulateVerifiedEvent(confirmation), false);
@@ -189,6 +208,8 @@ test('campaign selectors on disposable Firestore', async t => {
       const ledger = await campaign.collection('billing_ledger').get();
       assert.equal(ledger.size, 1);
       assert.equal(ledger.docs[0].get('amountMilliCents'), billingConfig.rateCpmCents);
-    });
+    };
+    await t.test(modality + ': eligibility, authorization, replay and reversal', () => exercise(false));
+    await t.test(modality + ': distinct operations compete for one pending order', () => exercise(true));
   }
 });

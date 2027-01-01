@@ -926,8 +926,24 @@ com Admin SDK não certifica regras de acesso nem autenticação de webhook.
 Nenhum comando público, provedor, cobrança real ou alteração de score.
 Para reverter, desfazer apenas o commit R5.5.1.
 
-Próximo ensaio sugerido — disputar operações distintas pelo mesmo pedido
-pendente e verificar que a operação perdedora não altera saldo nem vínculo.
+### R5.5.2 — Disputa de operações distintas no emulador
+
+O [teste dos seletores](../payments/domain/campaign-selectors.emulator.test.ts)
+mantém o cenário de confirmações idênticas e cria um pedido separado por
+modalidade para duas operações distintas simultâneas. Qualquer uma pode
+vencer. A outra deve ser rejeitada por divergência de vínculo. A repetição
+da perdedora e seu estorno não podem mudar o documento autorizado.
+A autorização conserva o orçamento original e não lança despesas.
+
+Duas seleções simultâneas com a mesma chave de entrega devem produzir
+uma entrega, um evento de cobrança e um lançamento pelo CPM previsto.
+O teste verifica ainda o saldo gasto, a revisão e a precedência do estorno.
+A garantia ensaiada é por pedido e chave de entrega. A simulação não
+certifica unicidade entre pedidos nem integração com um provedor real.
+
+Compilação estrita e 15 testes aprovados no Firestore Emulator descartável
+com Admin SDK. Nenhuma alteração em regras, handlers ou cobrança de produção.
+Para desfazer apenas estes cenários, reverta o commit R5.5.2.
 
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
