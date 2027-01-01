@@ -16,9 +16,9 @@
 // - o frontend nunca define role concedida;
 // - downgrade é bloqueado no backend até existir agendamento de próximo ciclo;
 // - o checkout não confirma pagamento;
-// - em cloud, o provider Asaas permanece fail-closed até a recorrência ser
+// - em cloud, o provider real permanece fail-closed até a recorrência ser
 //   habilitada operacionalmente;
-// - o provider local não se apresenta como Asaas real.
+// - o provider local não se apresenta como provedor real.
 //
 // Evolução futura:
 // - permitir ciclos anuais, promoções e novos escopos financeiros;
@@ -48,21 +48,9 @@ import {
 } from './platform-checkout-price-lock.policy';
 
 import {
-  EmulatorPaymentProvider,
-} from '../infrastructure/providers/emulator-payment.provider';
-import {
-  AsaasPaymentProvider,
-} from '../infrastructure/providers/asaas.provider';
-
-import {
-  isFunctionsEmulatorRuntime,
-  requireSafeEmulatorAppBaseUrl,
-} from '../security/payment-runtime.guard';
-import {
-  ASAAS_API_KEY,
-  assertAsaasRecurringCheckoutEnabled,
-  resolveAsaasRuntimeConfig,
-} from '../config/asaas.config';
+  platformCheckoutSecrets,
+  preparePlatformCheckout,
+} from '../infrastructure/providers/platform-checkout-runtime';
 import {
   assertCallableAppCheck,
 } from '../../shared/security/callable-app-check';
@@ -138,7 +126,7 @@ export const createPlatformCheckoutSession =
   onCall<CreatePlatformCheckoutSessionRequest>(
     {
       region: FUNCTIONS_REGION,
-      secrets: [ASAAS_API_KEY],
+      secrets: platformCheckoutSecrets,
     },
     async (request) => {
       const buyerUid = request.auth?.uid ?? null;
@@ -151,7 +139,7 @@ export const createPlatformCheckoutSession =
       }
 
       assertCallableAppCheck(request.app);
-      assertAsaasRecurringCheckoutEnabled();
+      const resolveCheckout = preparePlatformCheckout();
 
       await consumeBackendRateLimitQuota({
         action: 'billing:create-platform-checkout',
@@ -215,20 +203,7 @@ export const createPlatformCheckoutSession =
         returnUrl: request.data?.returnUrl,
       });
 
-      const emulatorRuntime = isFunctionsEmulatorRuntime();
-      const asaasRuntime = resolveAsaasRuntimeConfig();
-      const appBaseUrl = emulatorRuntime
-        ? requireSafeEmulatorAppBaseUrl(process.env.APP_BASE_URL)
-        : asaasRuntime.appBaseUrl;
-
-      const provider = emulatorRuntime
-        ? new EmulatorPaymentProvider()
-        : new AsaasPaymentProvider({
-          runtime: asaasRuntime,
-          apiKey: ASAAS_API_KEY.value(),
-        });
-      const eventSource = emulatorRuntime ? 'emulator' : 'provider';
-      const runtimeLabel = emulatorRuntime ? 'emulator' : asaasRuntime.environment;
+      const { provider, appBaseUrl, eventSource, runtimeLabel } = resolveCheckout();
       const checkoutRef = db.collection('checkout_sessions').doc();
 
       const checkoutSession: CheckoutSessionDoc = {

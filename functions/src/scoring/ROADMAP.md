@@ -1413,6 +1413,27 @@ integração com checkout ou alteração de score. Os valores de teste são fict
 Testes locais das duas políticas com Node 24 e extensões .ts nos imports locais:
 21 aprovados. Para remover a simulação, reverter este commit.
 
+### R5.18.4 — Seleção do provedor na abertura de assinaturas
+
+Após os três workflows de e1a00ad4 aprovados, o
+[checkout](../payments/application/create-platform-checkout-session.handler.ts)
+passa a consumir apenas a parte de criação de sessão de PaymentProviderPort.
+O [módulo de composição](../payments/infrastructure/providers/platform-checkout-runtime.ts)
+centraliza os segredos declarados, a escolha de adaptador e a URL de retorno.
+A solicitação do cliente não seleciona o provedor. Manter o bloqueio de
+recorrência antes da quota e ler a chave apenas após validar plano e mudança.
+Falha de credencial interrompe a operação, sem fallback para o emulador.
+
+O catálogo comercial e os pedidos simulados de campanha seguem separados.
+Asaas continua sendo o único adaptador externo configurado. Antes de trocar,
+revisar autenticação dos webhooks, conciliação, cancelamento e tratamento
+dos contratos existentes pelo provedor de origem. Sem ativação, deploy,
+alteração de preço ou autorização comercial.
+
+Verificador de recorrência local aprovado. Ensaio isolado com dependências
+fictícias cobriu bloqueio, emulador, leitura tardia, seleção externa e falha
+do segredo. Para reverter, desfazer este commit incluindo o verificador.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

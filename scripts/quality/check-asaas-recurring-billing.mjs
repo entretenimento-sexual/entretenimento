@@ -76,14 +76,32 @@ const checkout = read(
   'functions/src/payments/application/create-platform-checkout-session.handler.ts'
 );
 for (const fragment of [
-  'ASAAS_API_KEY',
-  'AsaasPaymentProvider',
+  'secrets: platformCheckoutSecrets',
+  'const resolveCheckout = preparePlatformCheckout();',
+  'runtimeLabel } = resolveCheckout();',
+  'provider.createCheckoutSession(',
   'assertCallableAppCheck',
   'consumeBackendRateLimitQuota',
   'acquirePlatformCheckoutLock',
-  'resolveAsaasRuntimeConfig',
-  'assertAsaasRecurringCheckoutEnabled',
 ]) requireIncludes(checkout, fragment, 'production checkout drift');
+
+const runtime = read(
+  'functions/src/payments/infrastructure/providers/platform-checkout-runtime.ts'
+);
+for (const fragment of [
+  'platformCheckoutSecrets = [ASAAS_API_KEY]',
+  'assertAsaasRecurringCheckoutEnabled();',
+  'if (isFunctionsEmulatorRuntime())',
+  'requireSafeEmulatorAppBaseUrl(',
+  'new EmulatorPaymentProvider()',
+  'resolveAsaasRuntimeConfig()',
+  'new AsaasPaymentProvider(',
+  'apiKey: ASAAS_API_KEY.value()',
+]) requireIncludes(runtime, fragment, 'production provider drift');
+
+if (/AsaasPaymentProvider|EmulatorPaymentProvider|ASAAS_API_KEY/.test(checkout)) {
+  throw new Error('Checkout must resolve providers through the server runtime');
+}
 
 const webhook = read(
   'functions/src/payments/application/payment-webhook.handler.ts'
