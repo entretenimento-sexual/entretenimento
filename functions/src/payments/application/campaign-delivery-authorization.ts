@@ -93,8 +93,17 @@ export async function bindCampaignOperation(order: DocumentReference, operationI
         !matchesCampaignOperation({ ...binding, operationId, status: 'pending' }, binding)) {
       throw new Error('invalid_campaign_order');
     }
+    // Read the exact server-selected operation. A concurrent notification
+    // either invalidates this read or sees the committed reservation on retry.
+    const inbox = order.collection('pending_events').doc(operationId);
+    const queued = await tx.get(inbox);
+    const current: CampaignAuthorization = { ...binding, operationId, status: 'pending' };
+    const next = queued.exists
+      ? applyVerifiedCampaignEvent(current, queued.data() as VerifiedCampaignEvent)
+      : current;
     tx.create(operation, binding);
-    tx.update(order, { operationId });
+    tx.update(order, { operationId, status: next.status });
+    if (queued.exists) tx.delete(inbox);
     return true;
   });
 }
@@ -104,7 +113,24 @@ export async function simulateCampaignPayment(
   order: DocumentReference,
   event: VerifiedCampaignEvent
 ): Promise<boolean> {
-  if (event.orderId !== order.id) throw new Error('invalid_campaign_simulation');
+  return (await processSimulatedEvent(order, event, false)) === 'applied';
+}
+
+// Only the simulated notification ingress can defer. Direct payment commands
+// retain their strict precondition and never silently accept an unbound order.
+export function simulateCampaignNotification(order: DocumentReference, event: VerifiedCampaignEvent) {
+  return processSimulatedEvent(order, event, true);
+}
+
+async function processSimulatedEvent(
+  order: DocumentReference,
+  event: VerifiedCampaignEvent,
+  allowDeferral: boolean
+): Promise<'applied' | 'unchanged' | 'deferred'> {
+  if (event.orderId !== order.id ||
+      !['confirmed', 'received', 'partial_refund', 'reversed'].includes(event.kind)) {
+    throw new Error('invalid_campaign_simulation');
+  }
   const operation = operationRef(order, event.operationId);
   return order.firestore.runTransaction(async tx => {
     const [snapshot, link] = await tx.getAll(order, operation);
@@ -113,15 +139,37 @@ export async function simulateCampaignPayment(
       throw new Error('invalid_campaign_order');
     }
     if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
-    if (data.operationId === null) throw new Error('campaign_operation_not_bound');
+    if (data.operationId === null) {
+      if (!allowDeferral || link.exists || data.status !== 'pending') {
+        throw new Error('campaign_operation_not_bound');
+      }
+      const inbox = order.collection('pending_events').doc(event.operationId);
+      const queued = await tx.get(inbox);
+      // Fold events with the same policy as a bound order, without granting
+      // delivery rights. Keep only the event responsible for the highest state.
+      const pending = { ...data, operationId: event.operationId } as CampaignAuthorization;
+      const prior = queued.exists
+        ? applyVerifiedCampaignEvent(pending, queued.data() as VerifiedCampaignEvent)
+        : pending;
+      if (applyVerifiedCampaignEvent(prior, event) !== prior) {
+        const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+          billingConfigVersion, operationId, kind } = event;
+        tx.set(inbox, {
+          orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+          billingConfigVersion, operationId, kind,
+          ...(kind === 'confirmed' || kind === 'received' ? { receivedCents: event.receivedCents } : {}),
+        });
+      }
+      return 'deferred';
+    }
     const current = data as CampaignAuthorization;
     if (current.operationId !== event.operationId ||
         !matchesCampaignOperation(current, link.data() as CampaignBinding | undefined)) {
       throw new Error('campaign_payment_binding_mismatch');
     }
     const next = applyVerifiedCampaignEvent(current, event);
-    if (next === current) return false;
+    if (next === current) return 'unchanged';
     tx.update(order, { status: next.status });
-    return true;
+    return 'applied';
   });
 }

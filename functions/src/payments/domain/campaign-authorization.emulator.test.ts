@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
-import { bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
+import { bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification, simulateCampaignPayment } from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
 import {
   type CampaignDelivery,
@@ -179,5 +179,82 @@ for (const modalities of [
       ...bindings[loser], operationId: alternative.id, status: 'authorized',
     });
     assert.equal((await link.get()).get('orderId'), owner);
+  });
+}
+
+for (const modality of ['photo', 'community'] as const) {
+  test(modality + ': reconcile early notifications only with the server reservation', async t => {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+    const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'early-' + modality);
+    const db = getFirestore(app);
+    const orders = db.collection('test_campaign_orders');
+    const links = db.collection('test_campaign_operations');
+    t.after(() => deleteApp(app));
+
+    for (const scenario of ['replay', 'refund', 'reversal', 'race', 'different', 'changed']) {
+      const order = orders.doc();
+      const operationId = 'demo:' + order.id;
+      const binding = {
+        orderId: order.id, campaignId: order.id, modality, advertiserUid: 'owner',
+        currency: 'BRL', budgetCents: 100, billingConfigVersion: 1,
+      } as const;
+      const pending = { ...binding, operationId: null, status: 'pending' };
+      const payment = { ...binding, operationId, kind: 'confirmed', receivedCents: 100 } as const;
+      const inbox = order.collection('pending_events').doc(operationId);
+      const notify = () => simulateCampaignNotification(order, payment);
+      const reserve = () => bindCampaignOperation(order, operationId);
+      await order.create(pending);
+      try {
+        if (scenario === 'race') {
+          await Promise.all([notify(), reserve()]);
+          assert.equal((await order.get()).get('status'), 'authorized');
+          assert.equal((await inbox.get()).exists, false);
+          continue;
+        }
+        await assert.rejects(simulateCampaignNotification(order, { ...payment, receivedCents: 99 }),
+          /campaign_payment_amount_mismatch/);
+        await assert.rejects(simulateCampaignNotification(order, { ...payment, advertiserUid: 'another' }),
+          /campaign_payment_binding_mismatch/);
+        assert.equal((await inbox.get()).exists, false);
+        assert.equal(await notify(), 'deferred');
+        const queued = await inbox.get();
+        assert.ok(queued.exists);
+        assert.equal(await notify(), 'deferred');
+        assert.ok(queued.updateTime!.isEqual((await inbox.get()).updateTime!));
+        assert.deepEqual((await order.get()).data(), pending);
+        assert.equal((await links.doc(operationId).get()).exists, false);
+        if (scenario === 'changed') {
+          await order.update({ advertiserUid: 'another' });
+          await assert.rejects(reserve(), /campaign_payment_binding_mismatch/);
+          assert.equal((await links.doc(operationId).get()).exists, false);
+          assert.equal((await order.get()).get('status'), 'pending');
+          continue;
+        }
+        if (scenario === 'different') {
+          await bindCampaignOperation(order, operationId + ':other');
+          assert.equal((await order.get()).get('status'), 'pending');
+          await assert.rejects(notify(), /campaign_payment_binding_mismatch/);
+          assert.equal((await links.doc(operationId).get()).exists, false);
+          continue;
+        }
+        if (scenario !== 'replay') {
+          await simulateCampaignNotification(order, {
+            ...binding, operationId, kind: scenario === 'refund' ? 'partial_refund' : 'reversed',
+          });
+          await notify();
+        }
+        assert.equal(await reserve(), true);
+        const saved = await order.get();
+        const expected = scenario === 'refund' ? 'review' : scenario === 'reversal' ? 'reversed' : 'authorized';
+        assert.deepEqual(saved.data(), { ...binding, operationId, status: expected });
+        assert.equal((await inbox.get()).exists, false);
+        assert.equal(await reserve(), false);
+        assert.equal(await notify(), 'unchanged');
+        assert.ok(saved.updateTime!.isEqual((await order.get()).updateTime!));
+      } finally {
+        await Promise.all([inbox.delete(), order.delete(), links.doc(operationId).delete(),
+          links.doc(operationId + ':other').delete()]);
+      }
+    }
   });
 }

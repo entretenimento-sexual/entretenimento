@@ -1027,6 +1027,32 @@ Antes de integrar, definir a origem autenticada da referência no checkout
 e a reconciliação de notificações recebidas antes da reserva.
 Para desfazer, reverta R5.8 e recrie os dados descartáveis do ensaio.
 
+### R5.9 — Notificações antecipadas no emulador
+
+Para pedidos existentes, simulateCampaignNotification usa a mesma transação
+e política de eventos do comando estrito simulateCampaignPayment. O comando
+continua rejeitando operações sem reserva. A entrada simulada de notificações
+pode retornar deferred, applied ou unchanged. Deferred não autoriza entrega.
+
+Antes da reserva, validar os campos comerciais e o valor recebido e manter
+apenas o evento determinante em test_campaign_orders/{pedido}/pending_events/{operação}.
+O documento é específico do pedido e da operação demo. Duplicatas não geram
+escrita. Estorno prevalece sobre revisão, e revisão sobre confirmação.
+A operação não é vinculada por uma notificação.
+
+A reserva do servidor lê somente a chave escolhida, revalida o evento com
+o pedido atual e grava vínculo e estado na mesma transação que remove a
+pendência correspondente. A disputa entre notificação e reserva repete as
+leituras transacionais. Uma referência diferente não consome a pendência.
+Eventos incompatíveis ou que nunca receberem reserva ficam isolados até
+o descarte do emulador. Não há varredura nem retenção definida para produção.
+
+Ensaiar duplicatas, estorno, reembolso parcial, divergência de anunciante,
+operação diferente e concorrência nas duas modalidades com o Firestore
+Emulator. Sem webhook, autenticação externa, cobrança real ou alteração do
+score. O Admin SDK não valida as regras de acesso de clientes. Para reverter,
+desfazer R5.9 e recriar somente os dados descartáveis do ensaio.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
