@@ -8,8 +8,10 @@ import {
   Output,
 } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { Location } from '@angular/common';
+import { provideLocationMocks } from '@angular/common/testing';
 import { provideRouter } from '@angular/router';
-import { of } from 'rxjs';
+import { BehaviorSubject, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeoPermissionState } from 'src/app/core/interfaces/geolocation.interface';
@@ -74,12 +76,14 @@ describe('ProfilesDiscoveryPageComponent', () => {
   let component: ProfilesDiscoveryPageComponent;
   let fixture: ComponentFixture<ProfilesDiscoveryPageComponent>;
 
+  const onlineOnly = new BehaviorSubject(false);
   const facadeMock = {
     searchState$: of({ term: '', phase: 'idle', profiles: [], errorMessage: null }),
     setSearchTerm: vi.fn(),
     setExploreMode: vi.fn(),
-    onlineOnly$: of(false),
-    toggleOnlineOnly: vi.fn(),
+    onlineOnly$: onlineOnly.asObservable(),
+    setOnlineOnly: vi.fn((value: boolean) => onlineOnly.next(value)),
+    toggleOnlineOnly: vi.fn(() => onlineOnly.next(!onlineOnly.value)),
     setContextualFilter: vi.fn(),
     retrySearch: vi.fn(),
     profiles$: of([]),
@@ -117,6 +121,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
   };
 
   beforeEach(async () => {
+    onlineOnly.next(false);
     vi.clearAllMocks();
     destroyedFacades.length = 0;
     localStorage.clear();
@@ -128,6 +133,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
       imports: [ProfilesDiscoveryPageComponent],
       providers: [
         provideRouter([]),
+        provideLocationMocks(),
         {
           provide: CurrentUserStoreService,
           useValue: currentUserStoreMock,
@@ -170,6 +176,41 @@ describe('ProfilesDiscoveryPageComponent', () => {
     fixture.detectChanges();
     await fixture.whenStable();
     fixture.detectChanges();
+  });
+
+  it('restaura a seleção e Online ao voltar sem criar uma entrada por botão', () => {
+    const location = TestBed.inject(Location);
+    location.go('/descoberta', 'origem=menu', { navigationId: 17 });
+    component.onDiscoveryModeChange('friends');
+    component.onDiscoveryModeChange('visited');
+    component.toggleOnlineOnly();
+    expect(location.path()).toBe('/descoberta?origem=menu');
+    expect(location.getState()).toEqual({
+      navigationId: 17, discoveryView: { mode: 'visited', online: true },
+    });
+    fixture.destroy();
+    onlineOnly.next(false);
+    location.go('/perfil/exemplo');
+    location.back();
+    fixture = TestBed.createComponent(ProfilesDiscoveryPageComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activeMode()).toBe('visited');
+    expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith('visited');
+    expect(onlineOnly.value).toBe(true);
+    const active = fixture.nativeElement.querySelectorAll('nav [aria-current="page"]');
+    expect(active.length).toBe(1);
+    expect(active[0].textContent.trim()).toBe('Visitados');
+    location.back();
+    expect(location.path()).not.toContain('descoberta');
+  });
+
+  it('ignora modo interno fora dos seis destinos ao restaurar a página', () => {
+    TestBed.inject(Location).go('/descoberta', '', { discoveryView: { mode: 'online', online: true } });
+    fixture.destroy();
+    fixture = TestBed.createComponent(ProfilesDiscoveryPageComponent);
+    fixture.detectChanges();
+    expect(fixture.componentInstance.activeMode()).toBe('all');
+    expect(onlineOnly.value).toBe(false);
   });
 
   it('deve criar a página de descoberta', () => {

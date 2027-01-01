@@ -91,7 +91,7 @@
                 <button type="button" class="app-action app-action--ghost profiles-discovery-page__online-toggle"
                   [attr.aria-pressed]="(publicProfilesFacade.onlineOnly$ | async) === true"
                   aria-label="Somente online" title="Mostrar somente perfis online nesta seleção"
-                  (click)="publicProfilesFacade.toggleOnlineOnly()">
+                  (click)="toggleOnlineOnly()">
                   <i class="fas fa-circle" aria-hidden="true"></i>
                   <span>Online</span>
                   @if (publicProfilesFacade.onlineOnly$ | async) {

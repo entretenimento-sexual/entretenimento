@@ -25,8 +25,9 @@ import {
   inject,
   signal,
 } from '@angular/core';
-import { CommonModule } from '@angular/common';
+import { CommonModule, Location } from '@angular/common';
 import { RouterLink } from '@angular/router';
+import { toSignal } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { map, shareReplay } from 'rxjs/operators';
 
@@ -78,6 +79,8 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
     'discovery:location-notice:dismissed:v1:';
 
   readonly publicProfilesFacade = inject(DiscoveryPublicProfilesFacade);
+  private readonly location = inject(Location);
+  private readonly onlineOnly = toSignal(this.publicProfilesFacade.onlineOnly$, { initialValue: false });
   private readonly currentUserStore = inject(CurrentUserStoreService);
   private readonly geolocationTracking = inject(GeolocationTrackingService);
 
@@ -124,6 +127,14 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
     ? 'all' : this.activeMode());
 
   ngOnInit(): void {
+    // Angular restores this entry when returning from a profile. Never restore cards or a search.
+    const state = this.location.getState() as { discoveryView?: { mode?: unknown; online?: unknown } } | null;
+    const view = state?.discoveryView;
+    const tab = this.tabs.find(item => item.id === view?.mode);
+    if (tab) {
+      this.applyMode(tab.id);
+      this.publicProfilesFacade.setOnlineOnly(view?.online === true);
+    }
     this.restoreLocationNoticePreference();
     void this.refreshLocationPermission();
   }
@@ -169,6 +180,25 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
       return;
     }
 
+    if (normalizedMode === this.activeMode()) return;
+    this.applyMode(normalizedMode);
+    this.rememberView();
+  }
+
+  toggleOnlineOnly(): void {
+    this.publicProfilesFacade.toggleOnlineOnly();
+    this.rememberView();
+  }
+
+  private rememberView(): void {
+    const state = this.location.getState();
+    this.location.replaceState(this.location.path(true), '', {
+      ...(state && typeof state === 'object' ? state : {}),
+      discoveryView: { mode: this.activeMode(), online: this.onlineOnly() },
+    });
+  }
+
+  private applyMode(normalizedMode: DiscoveryMode): void {
     if (normalizedMode !== this.activeMode()) {
       this.publicProfilesFacade.setSearchTerm('');
       this.publicProfilesFacade.setContextualFilter(getDiscoveryContextualFilter(normalizedMode));

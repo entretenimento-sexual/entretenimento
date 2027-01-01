@@ -478,6 +478,21 @@ o uso real. Antes de mudar a navegação por redundância, verificar se há
 sobreposição frequente mesmo com sinais ativos e se a troca traz novos
 perfis visíveis. Manter a exposição paga separada conforme R5.
 
+#### Retorno à descoberta pelo histórico
+
+A auditoria em 7f73a04c confirmou os dois grupos, seis destinos e Online como
+filtro dos modos de perfis. A página era recriada com Para você após sair.
+A [página](../../../src/app/dashboard/discovery/profiles-discovery-page/profiles-discovery-page.component.ts)
+substitui o estado da entrada atual com o modo e o filtro Online, preservando
+URL e metadados do roteador. Ao remontar, aceita somente destinos visíveis.
+Uma entrada nova sem estado começa em Para você. Hoje mantém sua fonte própria.
+Não gravar busca, cartões ou identificadores de usuários no histórico.
+Sem alteração de ranking, elegibilidade, monetização ou ordem dos botões.
+
+A suíte Angular simula saída para perfil e retorno por Location, mantendo a
+consulta da URL e uma seleção ativa. A restauração não cobre posição de
+rolagem ou paginação. Reversão pelo commit da página e testes.
+
 ### Aceite da descoberta após revisão de navegação em b52ba069
 
 Revisão da barra encerrada. Manter Interesses para os pedidos enviados
