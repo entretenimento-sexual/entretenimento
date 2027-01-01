@@ -1302,6 +1302,45 @@ com respostas fictícias aprovados, incluindo rejeição de produção e redirec
 A confirmação externa depende de execução manual bem-sucedida.
 Para remover o diagnóstico, reverter R5.17.
 
+#### Inventário de identidade antes de repetir o diagnóstico
+
+Na main em 187d4b66, [#2](https://github.com/entretenimento-sexual/entretenimento/actions/runs/53140590099)
+e [#3](https://github.com/entretenimento-sexual/entretenimento/actions/runs/53140644369)
+pararam em STAGING_IDENTITY_NOT_CONFIGURED. Ambas as variáveis chegaram
+vazias ao job. A autenticação Google e a consulta ao Asaas ficaram pendentes.
+
+No Cloud Shell autenticado, executar o bloco abaixo. Ele lista provedores GitHub
+ativos e contas locais de staging separadamente, sem acessar segredos.
+
+```bash
+(
+  set -euo pipefail
+  project=entretenimento-staging
+  pools=$(gcloud iam workload-identity-pools list --project="$project" --location=global --format=json)
+  ids=$(jq -r '.[] | select(.state=="ACTIVE" and .disabled!=true) | .name | split("/")[-1]' <<<"$pools")
+  while read -r id; do
+    [[ -n "$id" ]] || continue
+    gcloud iam workload-identity-pools providers list --project="$project" --location=global --workload-identity-pool="$id" --format=json |
+      jq -c '.[] | select(.state=="ACTIVE" and .disabled!=true and .oidc.issuerUri=="https://token.actions.githubusercontent.com") | {name,attributeMapping,attributeCondition}'
+  done <<<"$ids"
+  gcloud iam service-accounts list --project="$project" --format=json |
+    jq -r '.[] | select(.disabled!=true and (.email | endswith("@entretenimento-staging.iam.gserviceaccount.com"))) | .email'
+  echo INVENTARIO_CONCLUIDO
+)
+```
+
+Sem INVENTARIO_CONCLUIDO, descartar resultados parciais e conferir o erro.
+Uma lista vazia só cobre os recursos visíveis no projeto consultado.
+A listagem não comprova vínculo nem permissões. Antes de configurar, revisar
+as condições do provedor para o repositório, main, workflow e ambiente staging,
+o vínculo roles/iam.workloadIdentityUser da conta dedicada com o principal
+federado e os acessos mínimos de R5.17. Se houver dúvida, interromper.
+Não reutilizar a identidade de custos de produção nem ampliar IAM automaticamente.
+
+Após confirmação, em Settings → Environments → staging → Environment variables,
+usar o name completo do provedor em STAGING_WIF_PROVIDER e o e-mail da conta
+em STAGING_DIAGNOSTIC_SERVICE_ACCOUNT. Só então repetir o workflow na main.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
