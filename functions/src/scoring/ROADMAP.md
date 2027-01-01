@@ -1376,6 +1376,26 @@ Sem mudança de preço, permissão, runtime ou ativação de modalidades.
 Validação local isolada da regra com os arquivos atuais e quatro mutações
 negativas. A certificação completa depende do CI.
 
+### R5.18.2 — Perfis pessoais e profissionais no catálogo
+
+Após aprovação dos três workflows de 78ad33e6, a
+[política comercial](../promotion-boost/promotion-boost.policy.ts) distingue
+personal_profile e professional_profile. São destinos de publicidade.
+A classificação não identifica quem paga, não concede autoridade comercial
+e não decorre da natureza PF ou PJ da conta.
+
+- normalizePromotionBoostCatalogTarget reconhece os dois destinos.
+  promotionBoostCatalogAvailability informa contrato, criação e entrega
+  desativados para ambos. Fotos, comunidades e vídeos consultam a política existente.
+- O parser de campanhas continua recusando perfis na criação e na leitura
+  de documentos. Sem migração, alteração de score, oferta na interface,
+  definição de preços, cobrança ou ativação de provedor.
+- Antes de liberar, definir elegibilidade e titularidade no servidor,
+  condições comerciais versionadas, autorização financeira e regras de entrega.
+  Próxima etapa do catálogo: pacotes e vigências, sem preços presumidos.
+- Testes locais de domínio com Node 24 e extensões .ts nos imports locais:
+  19 aprovados. Para desfazer, reverter este commit.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

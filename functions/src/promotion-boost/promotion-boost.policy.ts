@@ -27,6 +27,18 @@ export const PROMOTION_BOOST_FREQUENCY_CAP_TTL_MS =
 
 export type PromotionBoostTargetType = 'community' | 'photo' | 'video';
 
+// Catalog entries describe the promoted destination, never advertiser authority.
+export type PromotionBoostProfileTarget = 'personal_profile' | 'professional_profile';
+export type PromotionBoostCatalogTarget = PromotionBoostTargetType | PromotionBoostProfileTarget;
+
+export function normalizePromotionBoostCatalogTarget(
+  value: unknown
+): PromotionBoostCatalogTarget | null {
+  return value === 'personal_profile' || value === 'professional_profile'
+    ? value
+    : normalizePromotionBoostTargetType(value);
+}
+
 export interface PromotionBoostTargetAvailability {
   readonly targetType: PromotionBoostTargetType;
   readonly contractSupported: true;
@@ -46,6 +58,20 @@ export function normalizePromotionBoostTargetType(
     : null;
 }
 
+// Keep the campaign parser narrower than the catalog until activation is authorized.
+export function promotionBoostCatalogAvailability(targetType: PromotionBoostCatalogTarget) {
+  if (targetType === 'personal_profile' || targetType === 'professional_profile') {
+    return Object.freeze({
+      targetType,
+      contractSupported: false,
+      campaignCreationEnabled: false,
+      placementEnabled: false,
+      reason: 'explicit_enablement_required',
+    } as const);
+  }
+  return promotionBoostTargetAvailability(targetType);
+}
+
 /**
  * Vídeo já pertence ao contrato genérico de Promotion/Boost, mas monetização
  * paga de vídeo permanece deliberadamente indisponível. A liberação futura
@@ -55,14 +81,14 @@ export function normalizePromotionBoostTargetType(
 export function promotionBoostTargetAvailability(
   targetType: PromotionBoostTargetType
 ): Readonly<PromotionBoostTargetAvailability> {
-  if (targetType === 'video') {
+  if (targetType !== 'community' && targetType !== 'photo') {
     return Object.freeze({
       targetType,
       contractSupported: true,
       campaignCreationEnabled: false,
       placementEnabled: false,
       reason:
-        String(VIDEO_PROMOTION_CALIBRATION_STAGE) === 'OBSERVE_ONLY'
+        targetType === 'video' && String(VIDEO_PROMOTION_CALIBRATION_STAGE) === 'OBSERVE_ONLY'
           ? 'observe_only_not_calibrated'
           : 'explicit_enablement_required',
     });

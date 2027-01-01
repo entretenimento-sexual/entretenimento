@@ -8,6 +8,8 @@ import {
   normalizePromotionBoostAdvertiserAccount,
   normalizePromotionBoostBillingConfig,
   normalizePromotionBoostCampaign,
+  normalizePromotionBoostCatalogTarget,
+  promotionBoostCatalogAvailability,
   normalizePromotionBoostTargetType,
   promotionBoostCampaignEligible,
   promotionBoostTargetAvailability,
@@ -211,5 +213,44 @@ test('prazo inválido não libera o teto padrão', () => {
     assert.equal(normalizePromotionBoostBillingConfig({
       ...billingConfig(), maxCampaignDays,
     }), null);
+  }
+});
+
+test('perfis são destinos de catálogo sem contrato, criação ou entrega', () => {
+  const photo = buildPromotionBoostCampaign({
+    campaignId: 'campaign_1',
+    targetType: 'photo',
+    targetId: 'photo_1',
+    targetOwnerUid: 'owner_1',
+    advertiserUid: 'advertiser_1',
+    budgetCents: 10_000,
+    dailyBudgetCents: 2_000,
+    startsAt: NOW,
+    endsAt: NOW + 86_400_000,
+    frequencyCapPerViewerPerDay: 3,
+    billingConfig: billingConfig(),
+    now: NOW,
+  });
+  assert.ok(photo);
+  for (const targetType of ['personal_profile', 'professional_profile'] as const) {
+    assert.equal(normalizePromotionBoostCatalogTarget(targetType), targetType);
+    assert.deepEqual(promotionBoostCatalogAvailability(targetType), {
+      targetType,
+      contractSupported: false,
+      campaignCreationEnabled: false,
+      placementEnabled: false,
+      reason: 'explicit_enablement_required',
+    });
+    assert.equal(normalizePromotionBoostTargetType(targetType), null);
+    assert.equal(normalizePromotionBoostCampaign({ ...photo, targetType }), null);
+    assert.equal(buildPromotionBoostCampaign({
+      ...photo, targetType, billingConfig: billingConfig(), now: NOW,
+    }), null);
+  }
+  for (const value of ['profile', 'professional', 'personal', null, {}]) {
+    assert.equal(normalizePromotionBoostCatalogTarget(value), null);
+  }
+  for (const target of ['photo', 'community', 'video'] as const) {
+    assert.deepEqual(promotionBoostCatalogAvailability(target), promotionBoostTargetAvailability(target));
   }
 });
