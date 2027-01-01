@@ -1261,6 +1261,47 @@ Fontes oficiais consultadas em 01/01/2027 —
 [Eventos de cobrança](https://docs.asaas.com/docs/webhook-para-cobrancas) e
 [Webhooks](https://docs.asaas.com/docs/sobre-os-webhooks).
 
+### R5.17 — Diagnóstico manual de autenticação no sandbox
+
+Em GitHub Actions, escolher [Asaas staging read-only](../../../.github/workflows/asaas-staging-readonly.yml)
+e executar em main. Sem entradas livres, agendamento ou execução por push.
+O [diagnóstico](../../../scripts/admin/check-asaas-staging.mjs) consulta a
+função createPlatformCheckoutSession em us-central1, sem invocá-la. Exigir
+projeto entretenimento-staging, função ativa e ASAAS_ENVIRONMENT=sandbox.
+Ler a versão de ASAAS_API_KEY referenciada pela função no Secret Manager
+do projeto fixo. Se a referência for latest, o teste verifica a versão
+atualmente resolvida e não comprova a versão carregada por instâncias antigas.
+
+**Pré-requisitos de infraestrutura, fora deste commit**
+
+No ambiente GitHub staging, restringir a main e configurar duas variáveis
+sem credenciais. STAGING_WIF_PROVIDER contém o nome completo do provedor
+Workload Identity Federation e STAGING_DIAGNOSTIC_SERVICE_ACCOUNT contém
+o e-mail da conta de serviço dedicada no projeto de homologação. Restringir
+a confiança OIDC no Google ao repositório, branch main, ambiente staging
+e workflow acima. Autorizar a identidade federada a representar apenas essa
+conta. Limitar a leitura a cloudfunctions.functions.get para a função e
+secretmanager.versions.access para ASAAS_API_KEY de staging. Não copiar
+a chave no GitHub. Este commit não concede permissões nem cria credenciais.
+
+**Leitura do resultado**
+
+- OK confirma autenticação do executor do GitHub com a credencial de
+  homologação por [consulta cadastral](https://docs.asaas.com/reference/consultar-situacao-cadastral-da-conta).
+  Não certifica aprovação cadastral, rede de saída da função, checkout ou webhook.
+- STAGING_IDENTITY_NOT_CONFIGURED indica variável ausente ou inválida.
+  Falha em auth exige conferir a federação. FUNCTION e SECRET identificam
+  a etapa Google. NOT_SANDBOX ou NOT_SANDBOX_KEY interrompem antes do Asaas.
+  ASAAS_HTTP_401_FAILED indica recusa de autenticação pelo provedor.
+- Sem impressão de corpo, dados cadastrais ou chaves. Somente GET nas
+  consultas de diagnóstico. A autenticação Google emite token temporário.
+  Sem alteração de cobrança, webhook ou assinatura.
+
+Doze [testes locais](../../../scripts/tests/check-asaas-staging.test.mjs)
+com respostas fictícias aprovados, incluindo rejeição de produção e redirecionamento.
+A confirmação externa depende de execução manual bem-sucedida.
+Para remover o diagnóstico, reverter R5.17.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
