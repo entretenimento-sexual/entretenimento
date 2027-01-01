@@ -1,5 +1,5 @@
 import {
-  prepareRoutingRevision, type PaymentRoutingTable, type RoutingCommand,
+  prepareRoutingRevision, type PaymentDestination, type PaymentRoutingTable, type RoutingCommand,
 } from '../domain/payment-routing.policy';
 import { currentStaffPermissionAllows } from '../../account_lifecycle/_shared';
 import type { Firestore, DocumentReference, DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
@@ -448,7 +448,7 @@ export async function reviewSimulatedCampaignOrder(
 export async function manageSimulatedRouting(
   root: DocumentReference,
   actorUid: string,
-  installed: Parameters<typeof prepareRoutingRevision>[3],
+  installed: readonly PaymentDestination[],
   command: RoutingCommand
 ): Promise<boolean> {
   if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')

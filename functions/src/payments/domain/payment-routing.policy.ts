@@ -11,7 +11,7 @@ interface Channel {
   readonly environment: 'sandbox' | 'production';
 }
 
-interface Destination extends Channel {
+export interface PaymentDestination extends Channel {
   readonly provider: Exclude<BillingProviderId, 'emulator'>;
   readonly accountId: string;
 }
@@ -22,14 +22,14 @@ export interface RoutingOrder extends Channel {
   readonly currency: 'BRL';
 }
 
-export interface PaymentRoute extends RoutingOrder, Destination {
+export interface PaymentRoute extends RoutingOrder, PaymentDestination {
   readonly version: number;
   readonly idempotencyKey: string;
 }
 
 export interface PaymentRoutingTable {
   readonly version: number;
-  readonly routes: readonly (Destination & {
+  readonly routes: readonly (PaymentDestination & {
     readonly enabled: boolean;
     readonly priority: number;
   })[];
@@ -53,7 +53,7 @@ function validChannel(channel: Channel): boolean {
     && ['production', 'sandbox'].includes(channel.environment);
 }
 
-function supportsDestination(destination: Destination, installed: readonly Destination[]): boolean {
+function supportsDestination(destination: PaymentDestination, installed: readonly PaymentDestination[]): boolean {
   return validChannel(destination) && validId(destination.accountId)
     && ['asaas', 'pagarme', 'mercadopago'].includes(destination.provider)
     && installed.some(adapter => sameChannel(adapter, destination)
@@ -67,7 +67,7 @@ export function prepareRoutingRevision(
   expectedVersion: number,
   environment: Channel['environment'],
   routes: PaymentRoutingTable['routes'],
-  installed: readonly Destination[]
+  installed: readonly PaymentDestination[]
 ): PaymentRoutingTable | null {
   if (currentVersion !== expectedVersion || !Number.isSafeInteger(currentVersion)
     || currentVersion < 0 || !positive(currentVersion + 1)
@@ -98,16 +98,16 @@ export function planPaymentRoute(
   order: RoutingOrder,
   existing: PaymentRoute | null,
   table: PaymentRoutingTable,
-  installed: readonly Destination[]
+  installed: readonly PaymentDestination[]
 ) {
   const hold = { action: 'reconcile' } as const;
   if (!validId(order.orderId) || !positive(order.amountCents) || order.currency !== 'BRL'
     || !validChannel(order)) return hold;
 
   const key = `billing:${order.environment}:${order.orderId}`;
-  const supported = (destination: Destination) => supportsDestination(destination, installed);
+  const supported = (destination: PaymentDestination) => supportsDestination(destination, installed);
 
-  const snapshot = (destination: Destination, version: number): PaymentRoute => Object.freeze({
+  const snapshot = (destination: PaymentDestination, version: number): PaymentRoute => Object.freeze({
     orderId: order.orderId, amountCents: order.amountCents, currency: order.currency,
     method: order.method, mode: order.mode, environment: order.environment,
     provider: destination.provider, accountId: destination.accountId,
