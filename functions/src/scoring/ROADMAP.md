@@ -887,6 +887,28 @@ confirmação repetida, valor divergente, concorrência no limite e estorno
 seguido de confirmação antiga. Verificar retorno orgânico e ausência de
 exposição duplicada. A homologação financeira permanece aberta.
 
+### R5.5 — Pedido financeiro de campanha no emulador
+
+Os comandos managePhotoPromotionCampaign e manageCommunityBoostCampaign
+usam [stageCampaignOrder](../payments/application/campaign-delivery-authorization.ts)
+na transação de criação após as validações existentes. Com FIRESTORE_EMULATOR_HOST
+definido, a referência é formada pela modalidade e pelo ID alocado pelo
+servidor antes da transação. Criar em test_campaign_orders com status pending
+e operationId nulo até existir uma operação verificada. A campanha guarda
+orderId. O servidor copia titular, moeda, orçamento e versão de preço do
+modelo validado. Uma colisão aborta a transação, sem sobrescrever o pedido.
+
+A repetição do requestId pelo mesmo ator segue o retorno já existente do
+comando e recupera a mesma campanha. Não criar outro pedido nem expor dados
+financeiros na resposta. Sem emulador, preservar a gravação anterior.
+Nenhuma chamada externa, alteração de plano ou decisão de faturamento.
+
+O [teste dos seletores](../payments/domain/campaign-selectors.emulator.test.ts)
+executa cada comando duas vezes, verifica o pedido único e a recusa enquanto
+pendente. A autorização e o estorno ainda são simulados por escrita de teste.
+Próxima etapa — aplicar eventos verificados simulados em transação, sem
+editar o status diretamente no teste. Para reverter, desfazer o commit R5.5.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

@@ -3,6 +3,7 @@
 // COMMUNITY BOOST CAMPAIGN MANAGEMENT
 // -----------------------------------------------------------------------------
 
+import { stageCampaignOrder } from '../payments/application/campaign-delivery-authorization';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
 import { hasCurrentPlatformAdministrator, assertRecentAuthentication } from '../account_lifecycle/_shared';
@@ -476,6 +477,7 @@ export const manageCommunityBoostCampaign =
 
           transaction.create(campaignRef, {
             ...campaign,
+            ...stageCampaignOrder(transaction, campaignRef, 'community', campaign),
             complianceSnapshotId: complianceSnapshot.snapshotId,
             compliancePolicyVersion: complianceSnapshot.policyVersion,
           });

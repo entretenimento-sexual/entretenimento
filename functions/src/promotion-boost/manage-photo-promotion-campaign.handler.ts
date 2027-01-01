@@ -1,4 +1,5 @@
 // functions/src/promotion-boost/manage-photo-promotion-campaign.handler.ts
+import { stageCampaignOrder } from '../payments/application/campaign-delivery-authorization';
 import { ownsPhotoPromotionSlot } from './photo-promotion-slot';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 
@@ -287,6 +288,7 @@ export const managePhotoPromotionCampaign = onCall<Request>(
 
         transaction.create(campaignRef, {
           ...campaign,
+          ...stageCampaignOrder(transaction, campaignRef, 'photo', campaign),
           complianceSnapshotId: complianceSnapshot.snapshotId,
           compliancePolicyVersion: complianceSnapshot.policyVersion,
         });
