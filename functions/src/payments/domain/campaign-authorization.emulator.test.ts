@@ -3,6 +3,7 @@ import test from 'node:test';
 import {
   captureIdentity,
   planPaymentRoute,
+  prepareRoutingRevision,
   type PaymentRoute,
   type PaymentRoutingTable,
   type RoutingOrder,
@@ -538,7 +539,17 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   const a = { ...channel, provider: 'asaas', accountId: 'test_a', enabled: true, priority: 1 } as const;
   const b = { ...a, provider: 'pagarme', accountId: 'test_b' } as const;
   const terms = { ...channel, currency: 'BRL', amountCents: 1500 } as const;
-  await root.create({ version: 1, routes: [a] });
+  const history = root.collection('history');
+  const publish = (expected: number, routes: PaymentRoutingTable['routes']) => db.runTransaction(async tx => {
+    const current = await tx.get(root);
+    const version = current.exists ? current.get('version') : 0;
+    const table = prepareRoutingRevision(version, expected, 'sandbox', routes, [a, b]);
+    if (!table) return false;
+    tx.create(history.doc(String(table.version)), { ...table, actor: 'synthetic-admin', previous: version });
+    tx.set(root, table);
+    return true;
+  });
+  assert.equal(await publish(0, [a]), true);
   await original.create({ ...terms, orderId: original.id });
   await next.create({ ...terms, orderId: next.id });
 
@@ -564,12 +575,18 @@ test('payment routing: concurrent reservations survive provider switch and lost 
   const pinned = (await reservations.doc(original.id).get()).data();
   assert.equal(pinned?.provider, a.provider);
   assert.equal(pinned?.version, 1);
-  await root.set({ version: 2, routes: [b] });
+  const changes = await Promise.all([publish(1, [b]), publish(1, [b])]);
+  assert.deepEqual(changes.sort(), [false, true]);
   assert.deepEqual(await reserve(original.id), { action: 'lookup', route: pinned });
   const fresh = await reserve(next.id);
   assert.equal(fresh.action, 'reserve');
   assert.equal(fresh.route.provider, b.provider);
   assert.equal(fresh.route.version, 2);
+  const originalRoutes = (await history.doc('1').get()).get('routes');
+  assert.equal(await publish(2, originalRoutes), true);
+  assert.deepEqual((await root.get()).data(), { version: 3, routes: [a] });
+  assert.equal((await history.get()).size, 3);
+  assert.deepEqual(await reserve(next.id), { action: 'lookup', route: fresh.route });
   await original.update({ amountCents: 1501 });
   assert.equal((await reserve(original.id)).action, 'reconcile');
   assert.deepEqual((await reservations.doc(original.id).get()).data(), pinned);

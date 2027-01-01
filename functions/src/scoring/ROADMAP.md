@@ -1551,6 +1551,25 @@ original da cobrança. A simulação pressupõe eventos autenticados e classific
 ESLint e compilação estrita do recorte aprovados. Sem mudança de webhook,
 persistência de ajustes ou movimentação real. Reversão por remoção deste commit.
 
+#### R5.18.5.5 — Configuração central de rotas em simulação
+
+A [política](../payments/domain/payment-routing.policy.ts) prepara uma versão
+imutável por ambiente a partir da versão esperada e das capacidades instaladas.
+Aceita somente campos da rota, prioridade positiva e conta conhecida. Recusa
+destino repetido, empate entre rotas ativas do mesmo meio e modalidade, versão
+desatualizada e tabela vazia. Para suspender vendas, desativar explicitamente
+as rotas. O retorno à configuração anterior cria uma versão nova.
+
+No [emulador](../payments/domain/campaign-authorization.emulator.test.ts),
+a gravação da tabela e do histórico ocorre na mesma transação com ator fictício.
+Duas propostas sobre a mesma versão disputam a publicação. Somente uma deve
+vencer. O ensaio restaura A após A → B e confere que o pedido vinculado a B
+continua em B. Não há comando administrativo, implantação ou troca real.
+
+Seis testes de domínio, ESLint dos arquivos alterados e compilação estrita
+do recorte aprovados localmente. Firestore depende do Quality Gate.
+Para desfazer, reverter o commit. Nenhuma migração de produção.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

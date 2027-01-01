@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { applyVerifiedCampaignEvent } from './campaign-authorization.policy';
 import {
+  prepareRoutingRevision,
   applySimulatedAdjustment, captureIdentity, planPaymentRoute as plan, type RoutingOrder,
 } from './payment-routing.policy';
 
@@ -122,4 +123,27 @@ test('ajustes após troca respeitam a operação original e impedem reativação
     assert.equal(final.status, 'reversed');
     assert.equal(applySimulatedAdjustment(route, final, event), final);
   }
+});
+
+test('publicação versionada rejeita conflitos e restaura rotas sem reutilizar versões', () => {
+  const publish = (routes: typeof first.routes) => prepareRoutingRevision(0, 0, 'sandbox', routes, installed);
+  const input = { ...a, extra: 'not-for-storage' };
+  const initial = publish([input]);
+  assert.deepEqual(initial, first);
+  assert.ok(initial && Object.isFrozen(initial.routes) && Object.isFrozen(initial.routes[0]));
+  assert.equal(prepareRoutingRevision(1, 0, 'sandbox', [b], installed), null);
+  assert.equal(prepareRoutingRevision(1, 1, 'production', [a], installed), null);
+  assert.equal(prepareRoutingRevision(1, 1, 'sandbox', [a, b], installed), null);
+  assert.equal(prepareRoutingRevision(1, 1, 'sandbox', [a, { ...a, priority: 2 }], installed), null);
+  assert.equal(prepareRoutingRevision(1, 1, 'sandbox', [b], [a]), null);
+  assert.equal(publish([]), null);
+  const disabled = prepareRoutingRevision(1, 1, 'sandbox', [{ ...a, enabled: false }], installed);
+  assert.ok(disabled);
+  assert.equal(plan(order, null, disabled, installed).action, 'unavailable');
+  const mixed = prepareRoutingRevision(1, 1, 'sandbox', [a, { ...b, priority: 2 }], installed);
+  assert.ok(mixed);
+  assert.equal(reserved(plan(order, null, mixed, installed)).provider, a.provider);
+  assert.deepEqual(prepareRoutingRevision(1, 1, 'sandbox', [b], installed), second);
+  assert.deepEqual(prepareRoutingRevision(2, 2, 'sandbox', initial.routes, installed),
+    { version: 3, routes: [a] });
 });

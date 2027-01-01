@@ -47,6 +47,51 @@ function positive(value: number): boolean {
   return Number.isSafeInteger(value) && value > 0;
 }
 
+function validChannel(channel: Channel): boolean {
+  return ['pix', 'boleto', 'card'].includes(channel.method)
+    && ['one_off', 'recurring'].includes(channel.mode)
+    && ['production', 'sandbox'].includes(channel.environment);
+}
+
+function supportsDestination(destination: Destination, installed: readonly Destination[]): boolean {
+  return validChannel(destination) && validId(destination.accountId)
+    && ['asaas', 'pagarme', 'mercadopago'].includes(destination.provider)
+    && installed.some(adapter => sameChannel(adapter, destination)
+      && adapter.provider === destination.provider && adapter.accountId === destination.accountId);
+}
+
+// Validate inside the same transaction that reads the active version and writes
+// the new table and history. A rollback publishes old routes under a new version.
+export function prepareRoutingRevision(
+  currentVersion: number,
+  expectedVersion: number,
+  environment: Channel['environment'],
+  routes: PaymentRoutingTable['routes'],
+  installed: readonly Destination[]
+): PaymentRoutingTable | null {
+  if (currentVersion !== expectedVersion || !Number.isSafeInteger(currentVersion)
+    || currentVersion < 0 || !positive(currentVersion + 1)
+    || !['sandbox', 'production'].includes(environment)
+    || !Array.isArray(routes) || routes.length === 0) return null;
+
+  const priorities = new Set<string>();
+  const destinations = new Set<string>();
+  const clean: PaymentRoutingTable['routes'][number][] = [];
+  for (const route of routes) {
+    if (!route || route.environment !== environment || typeof route.enabled !== 'boolean'
+      || !positive(route.priority) || !supportsDestination(route, installed)) return null;
+    const { method, mode, provider, accountId, priority, enabled } = route;
+    const channel = method + ':' + mode;
+    const destination = channel + ':' + provider + ':' + accountId;
+    const rank = channel + ':' + priority;
+    if (destinations.has(destination) || (enabled && priorities.has(rank))) return null;
+    destinations.add(destination);
+    if (enabled) priorities.add(rank);
+    clean.push(Object.freeze({ method, mode, environment, provider, accountId, priority, enabled }));
+  }
+  return Object.freeze({ version: currentVersion + 1, routes: Object.freeze(clean) });
+}
+
 // Pure server simulation. Installed capabilities must come from the trusted
 // adapter registry, independently of the editable sales table and the buyer.
 export function planPaymentRoute(
@@ -57,15 +102,10 @@ export function planPaymentRoute(
 ) {
   const hold = { action: 'reconcile' } as const;
   if (!validId(order.orderId) || !positive(order.amountCents) || order.currency !== 'BRL'
-    || !['pix', 'boleto', 'card'].includes(order.method)
-    || !['one_off', 'recurring'].includes(order.mode)
-    || !['production', 'sandbox'].includes(order.environment)) return hold;
+    || !validChannel(order)) return hold;
 
   const key = `billing:${order.environment}:${order.orderId}`;
-  const supported = (destination: Destination) => validId(destination.accountId)
-    && ['asaas', 'pagarme', 'mercadopago'].includes(destination.provider)
-    && installed.some(adapter => sameChannel(adapter, destination)
-      && adapter.provider === destination.provider && adapter.accountId === destination.accountId);
+  const supported = (destination: Destination) => supportsDestination(destination, installed);
 
   const snapshot = (destination: Destination, version: number): PaymentRoute => Object.freeze({
     orderId: order.orderId, amountCents: order.amountCents, currency: order.currency,
