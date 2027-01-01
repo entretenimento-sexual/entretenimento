@@ -1498,6 +1498,23 @@ Três testes de domínio e cinco cenários isolados do verificador passaram.
 O Pending Read parou na instalação do Edge após HTTP 429 da Microsoft e
 falha de leitura da chave do repositório. Preservar a validação do navegador.
 
+#### R5.18.5.2 — Reserva concorrente no emulador
+
+O [ensaio de concorrência](../payments/domain/campaign-authorization.emulator.test.ts)
+usa pedidos e contas sintéticos em projeto demo e exige Firestore local.
+Duas transações leem o pedido e a reserva. Apenas na ausência de vínculo
+a transação consulta a tabela e cria o documento por ID do pedido.
+O resultado esperado é uma reserva e uma consulta. Após a troca A → B,
+a repetição do primeiro pedido deve consultar A com a versão original,
+enquanto um novo pedido deve reservar B. Alteração de valor exige conciliação
+sem sobrescrever a reserva. Nenhum envio externo no callback reexecutável.
+
+A transação existe somente no teste. O ensaio não garante emissão única
+no provedor nem concessão única do benefício. Compilação isolada estrita
+e três testes locais de política aprovados. Execução Firestore pelo Quality Gate.
+Próximo risco a testar: notificações repetidas e IDs iguais em contas distintas.
+Reversão por remoção deste ensaio, sem alteração no checkout.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

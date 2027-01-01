@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {
+  planPaymentRoute, type PaymentRoute, type PaymentRoutingTable, type RoutingOrder,
+} from './payment-routing.policy';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
   reviewSimulatedCampaignOrder, bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
@@ -512,3 +515,58 @@ for (const modality of ['photo', 'community'] as const) {
     assert.equal((await order.get()).get('status'), 'reversed');
   });
 }
+
+test('payment routing: concurrent reservations survive provider switch and lost reply', async t => {
+  assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+  const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'routing-race');
+  const db = getFirestore(app);
+  const root = db.collection('test_routing_races').doc();
+  t.after(async () => {
+    try { await db.recursiveDelete(root); } finally { await deleteApp(app); }
+  });
+
+  const orders = root.collection('orders');
+  const reservations = root.collection('reservations');
+  const original = orders.doc();
+  const next = orders.doc();
+  const channel = { method: 'pix', mode: 'one_off', environment: 'sandbox' } as const;
+  const a = { ...channel, provider: 'asaas', accountId: 'test_a', enabled: true, priority: 1 } as const;
+  const b = { ...a, provider: 'pagarme', accountId: 'test_b' } as const;
+  const terms = { ...channel, currency: 'BRL', amountCents: 1500 } as const;
+  await root.create({ version: 1, routes: [a] });
+  await original.create({ ...terms, orderId: original.id });
+  await next.create({ ...terms, orderId: next.id });
+
+  // Synthetic orders only. Firestore may replay the callback. Never send a payment here.
+  const reserve = (id: string) => db.runTransaction(async tx => {
+    const ref = reservations.doc(id);
+    const [order, previous] = await tx.getAll(orders.doc(id), ref);
+    if (!order.exists || order.get('orderId') !== id) throw new Error('Invalid test order');
+    const table = previous.exists ? null : (await tx.get(root)).data();
+    const decision = planPaymentRoute(
+      order.data() as RoutingOrder,
+      previous.exists ? previous.data() as PaymentRoute : null,
+      (table as PaymentRoutingTable | undefined) ?? { version: 0, routes: [] },
+      [a, b]
+    );
+    if (decision.action === 'reserve') tx.create(ref, decision.route);
+    return decision;
+  });
+
+  const race = await Promise.all([reserve(original.id), reserve(original.id)]);
+  assert.deepEqual(race.map(result => result.action).sort(), ['lookup', 'reserve']);
+  assert.equal((await reservations.get()).size, 1);
+  const pinned = (await reservations.doc(original.id).get()).data();
+  assert.equal(pinned?.provider, a.provider);
+  assert.equal(pinned?.version, 1);
+  await root.set({ version: 2, routes: [b] });
+  assert.deepEqual(await reserve(original.id), { action: 'lookup', route: pinned });
+  const fresh = await reserve(next.id);
+  assert.equal(fresh.action, 'reserve');
+  assert.equal(fresh.route.provider, b.provider);
+  assert.equal(fresh.route.version, 2);
+  await original.update({ amountCents: 1501 });
+  assert.equal((await reserve(original.id)).action, 'reconcile');
+  assert.deepEqual((await reservations.doc(original.id).get()).data(), pinned);
+  assert.equal((await reservations.get()).size, 2);
+});
