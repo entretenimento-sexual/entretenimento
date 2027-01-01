@@ -981,6 +981,27 @@ Ensaio restrito ao Firestore Emulator com Admin SDK e dados sintéticos.
 Não cobre autenticação do provedor, cobrança real ou regras de clientes.
 Para reverter apenas a ampliação dos cenários, reverta R5.6.1.
 
+### R5.7 — Valor recebido e orçamento contratado no emulador
+
+A [política de autorização](../payments/domain/campaign-authorization.policy.ts)
+exige que confirmed e received tragam receivedCents, valor total recebido em
+centavos de BRL, separado de budgetCents, o orçamento original do pedido.
+Nesta etapa somente o valor exato autoriza. Não somar pagamentos parciais,
+arredondar frações, aceitar excedentes ou preencher o campo ausente a partir
+do orçamento. Estorno e reembolso parcial continuam bloqueando a entrega
+mesmo sem o valor recebido. A regra também vale para notificações repetidas.
+Um evento divergente é rejeitado sem alterar o estado anterior.
+
+Os testes simulam os valores. O futuro adaptador deve obtê-los de fonte
+autenticada do provedor e conferir a referência do pedido no servidor.
+Ainda não há verificação externa, cobrança, devolução ou conciliação real.
+
+Validar com os testes de domínio e seletores no Firestore Emulator.
+Para foto e comunidade, verificar diferenças de um centavo nos dois sentidos,
+ausência de vínculo e entrega antes da confirmação exata, além de repetição
+e estorno. O ensaio com Admin SDK não certifica regras de acesso.
+Reverter R5.7 restaura o contrato anterior, sem a checagem de valor recebido.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

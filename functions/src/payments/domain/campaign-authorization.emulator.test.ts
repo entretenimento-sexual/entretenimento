@@ -46,7 +46,7 @@ for (const modality of ['photo', 'community'] as const) {
     await order.create({ ...binding, operationId: null, status: 'pending' });
     assert.equal(await deliver('pending'), 'organic');
     const contenders = [0, 1].map(i => 'demo:' + order.id + ':' + i).map(operationId => ({
-      ...binding, operationId, kind: 'confirmed' as const,
+      ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed' as const,
     }));
     const attempts = await Promise.allSettled(
       contenders.map(event => simulateCampaignPayment(order, event))
@@ -117,7 +117,7 @@ for (const modalities of [
     } as const));
     const pending = bindings.map(binding => ({ ...binding, operationId: null, status: 'pending' }));
     await Promise.all(orders.map((ref, i) => ref.create(pending[i])));
-    const events = bindings.map(binding => ({ ...binding, operationId, kind: 'confirmed' } as const));
+    const events = bindings.map(binding => ({ ...binding, operationId, receivedCents: binding.budgetCents, kind: 'confirmed' } as const));
     const results = await Promise.allSettled(orders.map((ref, i) => simulateCampaignPayment(ref, events[i])));
     const owner = (await link.get()).get('orderId');
     const winner = orders.findIndex(ref => ref.id === owner);

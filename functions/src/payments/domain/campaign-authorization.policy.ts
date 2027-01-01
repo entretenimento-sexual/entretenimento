@@ -16,10 +16,14 @@ export interface CampaignAuthorization extends CampaignBinding {
   readonly status: 'pending' | 'authorized' | 'review' | 'reversed';
 }
 
-export interface VerifiedCampaignEvent extends CampaignBinding {
+// The verified provider amount is independent of the original BRL budget.
+// Refunds and reversals must still block delivery without a receipt amount.
+export type VerifiedCampaignEvent = CampaignBinding & {
   readonly operationId: string;
-  readonly kind: 'confirmed' | 'received' | 'partial_refund' | 'reversed';
-}
+} & (
+  | { readonly kind: 'confirmed' | 'received'; readonly receivedCents: number }
+  | { readonly kind: 'partial_refund' | 'reversed' }
+);
 
 function validId(value: string): boolean {
   return typeof value === 'string' && value.length > 0 && value.trim() === value;
@@ -51,6 +55,10 @@ export function applyVerifiedCampaignEvent(
 ): CampaignAuthorization {
   if (!matches(order, event) || event.operationId !== order.operationId) {
     throw new Error('campaign_payment_binding_mismatch');
+  }
+  if ((event.kind === 'confirmed' || event.kind === 'received') &&
+      (!positive(event.receivedCents) || event.receivedCents !== order.budgetCents)) {
+    throw new Error('campaign_payment_amount_mismatch');
   }
   if (order.status === 'reversed') return order;
   if (event.kind === 'reversed') return { ...order, status: 'reversed' };

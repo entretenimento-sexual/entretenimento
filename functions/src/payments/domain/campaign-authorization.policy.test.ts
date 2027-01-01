@@ -15,7 +15,9 @@ for (const modality of ['photo', 'community'] as const) {
   } as const;
   const pending: CampaignAuthorization = { ...binding, operationId: 'test:1', status: 'pending' };
   const event = (kind: VerifiedCampaignEvent['kind']): VerifiedCampaignEvent =>
-    ({ ...binding, operationId: pending.operationId, kind });
+    kind === 'confirmed' || kind === 'received'
+      ? { ...binding, operationId: pending.operationId, kind, receivedCents: 100 }
+      : { ...binding, operationId: pending.operationId, kind };
   const active: CampaignDelivery = {
     ...binding, status: 'active', spentMilliCents: 99_500,
     rateCpmCentsSnapshot: 500, dailyRemainingMilliCents: null,
@@ -31,6 +33,19 @@ for (const modality of ['photo', 'community'] as const) {
     assert.deepEqual(apply(pending, event('received')), authorized);
     assert.equal(pending.status, 'pending');
   });
+
+  for (const kind of ['confirmed', 'received'] as const) {
+    test(modality + ': ' + kind + ' requires exact integer cents', () => {
+      for (const receivedCents of [
+        undefined, null, '100', 0, -1, 99, 101, 99.9, NaN, Infinity, Number.MAX_SAFE_INTEGER + 1,
+      ]) {
+        const invalid = { ...event(kind), receivedCents } as VerifiedCampaignEvent;
+        assert.throws(() => apply(pending, invalid), /campaign_payment_amount_mismatch/);
+        assert.throws(() => apply(authorized, invalid), /campaign_payment_amount_mismatch/);
+      }
+      assert.deepEqual(apply(pending, event(kind)), authorized);
+    });
+  }
 
   test(modality + ': reject mismatched financial and campaign identities', () => {
     for (const fields of [

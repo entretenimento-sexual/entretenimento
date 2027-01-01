@@ -94,7 +94,7 @@ test('campaign selectors on disposable Firestore', async t => {
       // Emulator-only provider fixture. Bind the first operation atomically
       // with the transition. A retry must compare against the stored ID.
       const first: VerifiedCampaignEvent = {
-        ...binding, operationId: 'demo:' + orderId, kind: 'confirmed',
+        ...binding, operationId: 'demo:' + orderId, kind: 'confirmed', receivedCents: 10000,
       };
       const simulateVerifiedEvent = (payment: VerifiedCampaignEvent) =>
         simulateCampaignPayment(order, payment);
@@ -128,7 +128,19 @@ test('campaign selectors on disposable Firestore', async t => {
         simulateVerifiedEvent({ ...first, budgetCents: binding.budgetCents + 1 }),
         /campaign_payment_binding_mismatch/
       );
-      assert.deepEqual((await order.get()).data(), pending);
+      const beforePayment = await order.get();
+      assert.deepEqual(beforePayment.data(), pending);
+      for (const kind of ['confirmed', 'received'] as const) {
+        for (const receivedCents of [binding.budgetCents - 1, binding.budgetCents + 1]) {
+          await assert.rejects(
+            simulateVerifiedEvent({ ...first, kind, receivedCents }),
+            /campaign_payment_amount_mismatch/
+          );
+        }
+      }
+      assert.ok(beforePayment.updateTime!.isEqual((await order.get()).updateTime!));
+      assert.equal((await db.collection('test_campaign_operations').doc(first.operationId).get()).exists, false);
+      await denied();
       const second = { ...first, operationId: 'demo:other:' + orderId };
       const contenders = [first, distinctOperations ? second : first];
       const attempts = await Promise.allSettled(contenders.map(simulateVerifiedEvent));
