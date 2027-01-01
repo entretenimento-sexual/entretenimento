@@ -905,10 +905,31 @@ function validateCommunityRankingV3Boundary(architectureViolations) {
     }
   }
 
+  const commercialPath =
+    'functions/src/promotion-boost/promotion-boost-commercial-authority.ts';
+  const commercialSource = readRequiredSource(commercialPath, architectureViolations);
+  if (commercialSource) {
+    const compact = commercialSource.replace(/\s+/g, ' ');
+    for (const required of [
+      "LEGACY_BILLING_CONFIG_COLLECTION = 'community_boost_billing_config'",
+      "LEGACY_ADVERTISER_ACCOUNTS_COLLECTION = 'community_boost_advertiser_accounts'",
+      "db.collection(LEGACY_BILLING_CONFIG_COLLECTION).doc('current')",
+      'db.collection(LEGACY_ADVERTISER_ACCOUNTS_COLLECTION).doc(advertiserUid)',
+    ]) {
+      if (!compact.includes(required)) {
+        architectureViolations.push(`${commercialPath} (referência comercial ausente: ${required})`);
+      }
+    }
+  }
+
   if (boostManageCampaignSource) {
     for (const required of [
-      "community_boost_billing_config",
-      "community_boost_advertiser_accounts",
+      "from '../promotion-boost/promotion-boost-commercial-authority'",
+      'billingConfigRef = promotionBoostBillingConfigRef()',
+      'advertiserAccountRef = promotionBoostAdvertiserAccountRef(actor.uid)',
+      'transaction.get(billingConfigRef)',
+      'transaction.get(advertiserAccountRef)',
+      'promotionBoostAdvertiserAccountRef(campaign.advertiserUid)',
       "community_boost_active_slots",
       "community_boost_audit",
       "normalizeCommunityBoostAdvertiserAccount",
@@ -918,6 +939,12 @@ function validateCommunityRankingV3Boundary(architectureViolations) {
           `${COMMUNITY_BOOST_MANAGE_CAMPAIGN} (campanha patrocinada sem fronteira comercial/lifecycle: ${required})`
         );
       }
+    }
+
+    if (/\bcommunity_boost_(?:billing_config|advertiser_accounts)\b/.test(boostManageCampaignSource)) {
+      architectureViolations.push(
+        `${COMMUNITY_BOOST_MANAGE_CAMPAIGN} (acesso comercial fora do adaptador)`
+      );
     }
 
     for (const forbidden of [

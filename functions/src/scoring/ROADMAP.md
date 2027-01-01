@@ -1365,6 +1365,17 @@ do Asaas pausada até confirmar compatibilidade comercial. A
 restringe atividades relevantes para a plataforma. Nenhum benefício altera
 a reputação orgânica.
 
+#### R5.18.1 — Recuperação do verificador de autoridade
+
+No [Quality Gate de 257b4f49](https://github.com/entretenimento-sexual/entretenimento/actions/runs/53143772994)
+o verificador ainda exigia coleções diretamente no handler. O motivo
+community_boost_billing_config_required também mascarava a ausência de
+uma referência real. A verificação passa a exigir as leituras pelo adaptador,
+a conferir os dois caminhos no adaptador e a rejeitar acesso direto no handler.
+Sem mudança de preço, permissão, runtime ou ativação de modalidades.
+Validação local isolada da regra com os arquivos atuais e quatro mutações
+negativas. A certificação completa depende do CI.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
