@@ -2,6 +2,9 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import test from 'node:test';
 import { deleteApp } from 'firebase-admin/app';
+import {
+  TERMS_ACCEPTANCE_VERSION, TERMS_DOCUMENT_VERSION, PRIVACY_NOTICE_VERSION,
+} from '../../compliance/platform-legal.constants';
 import { adminApp, db } from '../../firebaseApp';
 import { buildPromotionBoostCampaign } from '../../promotion-boost/promotion-boost.policy';
 import { selectPhotoPromotionPlacement } from '../../promotion-boost/photo-promotion-selection.service';
@@ -45,7 +48,15 @@ test('campaign selectors on disposable Firestore', async t => {
       assert.ok(model);
       const seed = db.batch();
       seed.create(campaign, { ...model, complianceSnapshotId: 'a'.repeat(64), orderId });
-      seed.create(db.doc('users/' + owner), { accountStatus: 'active' });
+      seed.create(db.doc('users/' + owner), {
+        accountStatus: 'active', profileCompleted: true,
+        acceptedTerms: {
+          accepted: true, acknowledgedPrivacyNotice: true,
+          version: TERMS_ACCEPTANCE_VERSION,
+          termsDocumentVersion: TERMS_DOCUMENT_VERSION,
+          privacyNoticeVersion: PRIVACY_NOTICE_VERSION,
+        },
+      });
       seed.create(db.doc('community_boost_advertiser_accounts/' + owner), {
         policyVersion: 1, advertiserUid: owner, active: true, billingMode: 'postpaid',
         currency: 'BRL', maxCampaignBudgetCents: 50000, updatedBy: 'admin',
@@ -89,6 +100,7 @@ test('campaign selectors on disposable Firestore', async t => {
         assert.ok((await records(key)).every(doc => !doc.exists));
       };
       await denied();
+      assert.equal((await campaign.get()).get('status'), 'active');
       await order.create({
         orderId, operationId: 'demo:' + orderId, campaignId, advertiserUid: owner,
         modality, currency: 'BRL', budgetCents: common.budgetCents,
