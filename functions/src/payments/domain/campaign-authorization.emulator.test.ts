@@ -1,7 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
-  captureIdentity, type SimulatedCapture, planPaymentRoute, type PaymentRoute, type PaymentRoutingTable, type RoutingOrder,
+  captureIdentity,
+  planPaymentRoute,
+  type PaymentRoute,
+  type PaymentRoutingTable,
+  type RoutingOrder,
+  type SimulatedCapture,
 } from './payment-routing.policy';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
