@@ -945,6 +945,26 @@ Compilação estrita e 15 testes aprovados no Firestore Emulator descartável
 com Admin SDK. Nenhuma alteração em regras, handlers ou cobrança de produção.
 Para desfazer apenas estes cenários, reverta o commit R5.5.2.
 
+### R5.6 — Uma operação simulada por pedido e um pedido por operação
+
+Base 37483f13. Os testes de concorrência e dos seletores usam a mesma
+[transação interna](../payments/application/campaign-delivery-authorization.ts).
+Exigir Firestore local, documento em test_campaign_orders e operação demo:.
+Ler pedido e vínculo test_campaign_operations/{operationId} antes de gravar.
+Criar o vínculo e atualizar o pedido na mesma transação. O estorno preserva
+o vínculo para impedir reaproveitamento. Uma repetição sem transição não grava.
+
+O ensaio disputa uma única operação entre pedidos de foto e comunidade.
+Somente um pedido recebe autorização. O outro permanece pendente, mesmo
+após estorno e nova tentativa. O cenário inverso mantém apenas uma operação
+no pedido e rejeita estorno da perdedora. Preservados os ensaios de R5.5.2.
+
+Compilação focada e 16 testes locais aprovados no conjunto de domínio e
+emulador. Reverter o commit R5.6 para desfazer esta etapa. Sem endpoint,
+autenticação de webhook ou movimentação financeira. Antes de integrar,
+definir como o servidor associa a referência do provedor ao pedido antes
+da confirmação e como validar o valor efetivo recebido.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros

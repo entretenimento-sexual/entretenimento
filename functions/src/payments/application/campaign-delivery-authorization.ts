@@ -1,6 +1,8 @@
 import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
 import {
   canFundCampaignDelivery,
+  applyVerifiedCampaignEvent,
+  type VerifiedCampaignEvent,
   type CampaignAuthorization,
   type CampaignBinding,
   type CampaignDelivery,
@@ -48,5 +50,38 @@ export async function checkCampaignDeliveryAuthorization(
   if (!snapshot.exists) return false;
   return canFundCampaignDelivery(snapshot.data() as CampaignAuthorization, {
     ...campaign, modality, orderId, dailyRemainingMilliCents,
+  });
+}
+
+// Internal emulator exercise only. No callable, webhook or provider access.
+export async function simulateCampaignPayment(
+  order: DocumentReference,
+  event: VerifiedCampaignEvent
+): Promise<boolean> {
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+      || order.path !== ORDERS + '/' + order.id
+      || event.orderId !== order.id || !/^demo:[A-Za-z0-9:_-]{1,180}$/.test(event.operationId)) {
+    throw new Error('invalid_campaign_simulation');
+  }
+  const operation = order.firestore.collection('test_campaign_operations').doc(event.operationId);
+  return order.firestore.runTransaction(async tx => {
+    const [snapshot, link] = await tx.getAll(order, operation);
+    const data = snapshot.data();
+    if (!data || !['pending', 'authorized', 'review', 'reversed'].includes(data.status)
+        || (data.operationId === null && data.status !== 'pending')) {
+      throw new Error('invalid_campaign_order');
+    }
+    const current = {
+      ...data,
+      operationId: data.operationId === null ? event.operationId : data.operationId,
+    } as CampaignAuthorization;
+    const next = applyVerifiedCampaignEvent(current, event);
+    if (link.exists && link.get('orderId') !== order.id) {
+      throw new Error('campaign_operation_already_bound');
+    }
+    if (next === current) return false;
+    if (!link.exists) tx.create(operation, { orderId: order.id });
+    tx.update(order, { operationId: next.operationId, status: next.status });
+    return true;
   });
 }

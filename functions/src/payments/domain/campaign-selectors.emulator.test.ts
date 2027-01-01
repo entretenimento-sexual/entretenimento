@@ -12,11 +12,8 @@ import { manageCommunityBoostCampaign } from '../../community-boost/manage-commu
 import { selectCommunityBoostSponsoredPlacement } from '../../community-boost/community-boost-selection.service';
 import { deliveryPlacementId } from '../../promotion-boost/promotion-delivery-key';
 
-import {
-  applyVerifiedCampaignEvent,
-  type CampaignAuthorization,
-  type VerifiedCampaignEvent,
-} from './campaign-authorization.policy';
+import type { VerifiedCampaignEvent } from './campaign-authorization.policy';
+import { simulateCampaignPayment } from '../application/campaign-delivery-authorization';
 
 test('campaign selectors on disposable Firestore', async t => {
   assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
@@ -100,20 +97,7 @@ test('campaign selectors on disposable Firestore', async t => {
         ...binding, operationId: 'demo:' + orderId, kind: 'confirmed',
       };
       const simulateVerifiedEvent = (payment: VerifiedCampaignEvent) =>
-        db.runTransaction(async tx => {
-          const snapshot = await tx.get(order);
-          const data = snapshot.data();
-          assert.ok(data);
-          if (data.operationId === null) assert.equal(data.status, 'pending');
-          const current = {
-            ...data,
-            operationId: data.operationId === null ? payment.operationId : data.operationId,
-          } as CampaignAuthorization;
-          const next = applyVerifiedCampaignEvent(current, payment);
-          if (next === current) return false;
-          tx.update(order, { operationId: next.operationId, status: next.status });
-          return true;
-        });
+        simulateCampaignPayment(order, payment);
       const replay = await command.run(request);
       assert.equal(replay.campaignId, campaignId);
       assert.equal(replay.created, false);
