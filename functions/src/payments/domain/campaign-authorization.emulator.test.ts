@@ -3,7 +3,7 @@ import test from 'node:test';
 import { deleteApp, initializeApp } from 'firebase-admin/app';
 import {
   reviewSimulatedCampaignOrder, bindCampaignOperation, checkCampaignDeliveryAuthorization, simulateCampaignNotification,
-  simulateCampaignPayment, pruneSimulatedCampaignEvents,
+  simulateCampaignPayment, pruneSimulatedCampaignEvents, routeSimulatedReceipt,
   CAMPAIGN_INBOX_WINDOW_MS, CAMPAIGN_INBOX_RETENTION_MS,
 } from '../application/campaign-delivery-authorization';
 import { getFirestore } from 'firebase-admin/firestore';
@@ -425,5 +425,60 @@ for (const modality of ['photo', 'community'] as const) {
         await Promise.all([db.recursiveDelete(order), link.delete()]);
       }
     }
+  });
+}
+
+for (const modality of ['photo', 'community'] as const) {
+  test(modality + ': route by server reservation without crossing subscription boundaries', async t => {
+    assert.match(process.env.FIRESTORE_EMULATOR_HOST ?? '', /^(127\.0\.0\.1|localhost):\d+$/);
+    const app = initializeApp({ projectId: 'demo-entretenimento-purge-queue' }, 'route-' + modality);
+    const db = getFirestore(app);
+    const order = db.collection('test_campaign_orders').doc();
+    const operationId = 'demo:' + order.id;
+    const link = db.collection('test_campaign_operations').doc(operationId);
+    const route = db.collection('test_payment_routes').doc(operationId);
+    t.after(async () => {
+      try { await Promise.all([db.recursiveDelete(order), route.delete(), link.delete()]); }
+      finally { await deleteApp(app); }
+    });
+    const pending = {
+      orderId: order.id, modality, campaignId: order.id, advertiserUid: 'owner',
+      currency: 'BRL', budgetCents: 500, billingConfigVersion: 1, status: 'pending', operationId: null,
+    };
+    await order.create(pending);
+    const source = { provider: 'demo', environment: 'emulator', customerId: 'customer', currency: 'BRL' };
+    const event = {
+      ...source, operationId, externalReference: order.id, receivedCents: 500, kind: 'confirmed' as const,
+    };
+    const send = (changes: Partial<Parameters<typeof routeSimulatedReceipt>[1]> = {}) =>
+      routeSimulatedReceipt(db, { ...event, ...changes });
+    assert.equal(await send(), 'reconcile');
+    await route.create({
+      ...source, scope: 'platform_subscription', reference: 'plan', amountCents: 500,
+    });
+    assert.equal(await send({ externalReference: 'plan' }), 'subscription');
+    assert.equal(await send(), 'reconcile');
+    await route.set({
+      ...source, scope: 'promotion_campaign', reference: order.id, amountCents: 500, advertiserUid: 'owner',
+    });
+    for (const mismatch of [
+      { provider: 'other' }, { environment: 'production' }, { customerId: 'other' },
+      { currency: 'USD' }, { externalReference: 'plan' }, { receivedCents: 501 }, { receivedCents: undefined },
+    ]) assert.equal(await send(mismatch), 'reconcile');
+    assert.deepEqual((await order.get()).data(), pending);
+    assert.equal((await order.collection('pending_events').get()).size, 0);
+    assert.equal(await send(), 'deferred');
+    assert.deepEqual((await order.get()).data(), pending);
+    await bindCampaignOperation(order, operationId);
+    const authorized = await order.get();
+    assert.equal(authorized.get('status'), 'authorized');
+    assert.equal(await send({ kind: 'received' }), 'unchanged');
+    await route.update({ scope: 'platform_subscription' });
+    assert.equal(await send(), 'reconcile');
+    assert.ok(authorized.updateTime!.isEqual((await order.get()).updateTime!));
+    await route.update({ scope: 'promotion_campaign' });
+    assert.equal(await send({ kind: 'reversed', receivedCents: undefined }), 'applied');
+    assert.equal(await send(), 'unchanged');
+    assert.equal((await order.get()).get('status'), 'reversed');
   });
 }

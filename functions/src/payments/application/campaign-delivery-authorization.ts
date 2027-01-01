@@ -1,5 +1,5 @@
 import { currentStaffPermissionAllows } from '../../account_lifecycle/_shared';
-import type { DocumentReference, Transaction } from 'firebase-admin/firestore';
+import type { Firestore, DocumentReference, DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
 import {
   canFundCampaignDelivery,
   matchesCampaignOperation,
@@ -211,51 +211,117 @@ async function processSimulatedEvent(
   const operation = operationRef(order, event.operationId);
   return order.firestore.runTransaction(async tx => {
     const [snapshot, link] = await tx.getAll(order, operation);
-    const data = snapshot.data();
-    if (!data || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) {
-      throw new Error('invalid_campaign_order');
+    return applyInTransaction(tx, snapshot, link, event, allowDeferral);
+  });
+}
+
+async function applyInTransaction(
+  tx: Transaction, snapshot: DocumentSnapshot, link: DocumentSnapshot,
+  event: VerifiedCampaignEvent, allowDeferral: boolean
+): Promise<'applied' | 'unchanged' | 'deferred'> {
+  const order = snapshot.ref;
+  const data = snapshot.data();
+  if (!data || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) {
+    throw new Error('invalid_campaign_order');
+  }
+  if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
+  if (data.operationId === null) {
+    if (!allowDeferral || link.exists || data.status !== 'pending') {
+      throw new Error('campaign_operation_not_bound');
     }
-    if (link.exists && link.get('orderId') !== order.id) throw new Error('campaign_operation_already_bound');
-    if (data.operationId === null) {
-      if (!allowDeferral || link.exists || data.status !== 'pending') {
-        throw new Error('campaign_operation_not_bound');
-      }
-      const inbox = order.collection('pending_events').doc(event.operationId);
-      const queued = await tx.get(inbox);
-      // Fold events with the same policy as a bound order, without granting
-      // delivery rights. Keep only the event responsible for the highest state.
-      const pending = { ...data, operationId: event.operationId } as CampaignAuthorization;
-      const prior = queued.exists
-        ? applyVerifiedCampaignEvent(pending, queued.data() as VerifiedCampaignEvent)
-        : pending;
-      if (applyVerifiedCampaignEvent(prior, event) !== prior) {
-        const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
-          billingConfigVersion, operationId, kind } = event;
-        const now = snapshot.readTime.toMillis();
-        const firstSeenMs = queued.exists ? firstSeen(queued.get('firstSeenMs'), now) : now;
-        tx.set(inbox, {
-          firstSeenMs, orderId, campaignId, modality, advertiserUid, currency, budgetCents,
-          billingConfigVersion, operationId, kind,
-          ...(kind === 'confirmed' || kind === 'received' ? { receivedCents: event.receivedCents } : {}),
-        });
-      }
-      return 'deferred';
+    const inbox = order.collection('pending_events').doc(event.operationId);
+    const queued = await tx.get(inbox);
+    // Fold events with the same policy as a bound order, without granting
+    // delivery rights. Keep only the event responsible for the highest state.
+    const pending = { ...data, operationId: event.operationId } as CampaignAuthorization;
+    const prior = queued.exists
+      ? applyVerifiedCampaignEvent(pending, queued.data() as VerifiedCampaignEvent)
+      : pending;
+    if (applyVerifiedCampaignEvent(prior, event) !== prior) {
+      const { orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+        billingConfigVersion, operationId, kind } = event;
+      const now = snapshot.readTime.toMillis();
+      const firstSeenMs = queued.exists ? firstSeen(queued.get('firstSeenMs'), now) : now;
+      tx.set(inbox, {
+        firstSeenMs, orderId, campaignId, modality, advertiserUid, currency, budgetCents,
+        billingConfigVersion, operationId, kind,
+        ...(kind === 'confirmed' || kind === 'received' ? { receivedCents: event.receivedCents } : {}),
+      });
     }
-    const current = data as CampaignAuthorization;
-    if (current.operationId !== event.operationId ||
-        !matchesCampaignOperation(current, link.data() as CampaignBinding | undefined)) {
-      throw new Error('campaign_payment_binding_mismatch');
-    }
-    const next = applyVerifiedCampaignEvent(current, event);
-    if (next !== current || data.reviewPayment) recordBlock(tx, order, event.operationId, event.kind);
-    if (data.reviewPayment && (event.kind === 'partial_refund' || event.kind === 'reversed')) {
-      tx.update(order, { status: next.status, reviewPayment: null });
-      return 'applied';
-    }
-    if (next === current) return 'unchanged';
-    if (next.status === 'authorized') recordAuthorization(tx, order, event, 'automatic');
-    tx.update(order, { status: next.status });
+    return 'deferred';
+  }
+  const current = data as CampaignAuthorization;
+  if (current.operationId !== event.operationId ||
+      !matchesCampaignOperation(current, link.data() as CampaignBinding | undefined)) {
+    throw new Error('campaign_payment_binding_mismatch');
+  }
+  const next = applyVerifiedCampaignEvent(current, event);
+  if (next !== current || data.reviewPayment) recordBlock(tx, order, event.operationId, event.kind);
+  if (data.reviewPayment && (event.kind === 'partial_refund' || event.kind === 'reversed')) {
+    tx.update(order, { status: next.status, reviewPayment: null });
     return 'applied';
+  }
+  if (next === current) return 'unchanged';
+  if (next.status === 'authorized') recordAuthorization(tx, order, event, 'automatic');
+  tx.update(order, { status: next.status });
+  return 'applied';
+}
+
+interface SimulatedReceipt {
+  provider: string;
+  environment: string;
+  operationId: string;
+  customerId: string;
+  externalReference: string;
+  currency: string;
+  kind: VerifiedCampaignEvent['kind'];
+  receivedCents?: number;
+}
+
+// Internal exercise only. The reservation comes from server fixtures, never
+// from the notification. A subscription decision has no settlement side effect.
+export async function routeSimulatedReceipt(
+  db: Firestore, receipt: SimulatedReceipt
+): Promise<'subscription' | 'reconcile' | 'applied' | 'unchanged' | 'deferred'> {
+  const { operationId, kind, receivedCents } = receipt;
+  if (!/^(127\.0\.0\.1|localhost):\d+$/.test(process.env.FIRESTORE_EMULATOR_HOST ?? '')
+      || receipt.provider !== 'demo' || receipt.environment !== 'emulator'
+      || !validDemoOperation(operationId) || receipt.currency !== 'BRL'
+      || typeof receipt.customerId !== 'string' || !receipt.customerId.trim()
+      || !['confirmed', 'received', 'partial_refund', 'reversed'].includes(kind)) return 'reconcile';
+
+  return db.runTransaction(async tx => {
+    const operation = db.collection(OPERATIONS).doc(operationId);
+    const [reservation, link] = await tx.getAll(db.collection('test_payment_routes').doc(operationId), operation);
+    const route = reservation.data();
+    const capture = kind === 'confirmed' || kind === 'received';
+    if (!route || route.provider !== receipt.provider || route.environment !== receipt.environment
+        || route.customerId !== receipt.customerId || route.currency !== receipt.currency
+        || typeof route.reference !== 'string' || !/^[A-Za-z0-9_-]{1,128}$/.test(route.reference)
+        || route.reference !== receipt.externalReference
+        || !Number.isSafeInteger(route.amountCents) || route.amountCents <= 0
+        || (capture && receivedCents !== route.amountCents)) return 'reconcile';
+    if (route.scope === 'platform_subscription') return link.exists ? 'reconcile' : 'subscription';
+    if (route.scope !== 'promotion_campaign') return 'reconcile';
+
+    const order = db.collection(ORDERS).doc(route.reference);
+    const snapshot = await tx.get(order);
+    const data = snapshot.data() as CampaignAuthorization | undefined;
+    if (!data || data.orderId !== order.id || data.advertiserUid !== route.advertiserUid
+        || data.currency !== route.currency || data.budgetCents !== route.amountCents
+        || (data.operationId === null
+          ? link.exists || data.status !== 'pending'
+          : data.operationId !== operationId ||
+            !matchesCampaignOperation(data, link.data() as CampaignBinding | undefined))) return 'reconcile';
+
+    const binding = { ...data, operationId };
+    if (!matchesCampaignOperation(binding, binding)
+        || !['pending', 'authorized', 'review', 'rejected', 'reversed'].includes(data.status)) return 'reconcile';
+    if (capture && typeof receivedCents !== 'number') return 'reconcile';
+    const event: VerifiedCampaignEvent = capture
+      ? { ...binding, kind, receivedCents: receivedCents! }
+      : { ...binding, kind };
+    return applyInTransaction(tx, snapshot, link, event, true);
   });
 }
 

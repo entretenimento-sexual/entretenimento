@@ -1169,6 +1169,30 @@ e encaminhar eventos ambíguos para reconciliação sem conceder verba, mudar
 plano ou cancelar contrato. Cobrir confirmação repetida, evento antecipado
 e estorno tardio. Sem cobrança real. Para reverter, desfazer R5.13.
 
+### R5.14 — Roteamento simulado de pagamentos
+
+Base 1bc20b37. [routeSimulatedReceipt](../payments/application/campaign-delivery-authorization.ts)
+é um ensaio interno com notificações normalizadas, sem conexão com a inbox
+real ou o Asaas. Os testes preparam test_payment_routes por operação demo:
+com finalidade, ambiente, provedor, cliente, referência, moeda e valor
+reservados pelo servidor. Na campanha, conferir também anunciante e pedido.
+A referência externa isolada nunca concede autorização.
+
+Ler a reserva, o vínculo e o pedido na mesma transação usada pela política
+de eventos. Sem vínculo final, uma notificação válida de campanha pode ficar
+pendente até bindCampaignOperation. Estorno e reembolso parcial bloqueiam
+consumo mesmo sem valor de recebimento. A decisão subscription apenas
+classifica e nunca chama a liquidação. Conflitos, valor divergente ou reserva
+ausente retornam reconcile sem gravação. Essa decisão ainda não cria uma
+fila persistente. Erros de infraestrutura continuam propagados.
+
+O [ensaio](../payments/domain/campaign-authorization.emulator.test.ts)
+cobre fotos e comunidades, separação de assinaturas, divergências, notificação
+antecipada, repetição e estorno. Não altera planos, regras ou checkout.
+Próximo passo — registrar decisões pendentes com deduplicação e reprocessamento
+no emulador antes de integrar uma entrada real. Reverter o commit R5.14
+para remover o ensaio e restaurar a função transacional anterior.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
