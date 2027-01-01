@@ -965,6 +965,22 @@ autenticação de webhook ou movimentação financeira. Antes de integrar,
 definir como o servidor associa a referência do provedor ao pedido antes
 da confirmação e como validar o valor efetivo recebido.
 
+### R5.6.1 — Unicidade da operação dentro e entre modalidades
+
+Na simulação de R5.5.2, dois pedidos pendentes aceitaram o mesmo identificador
+nos três pares ensaiados. O [teste de concorrência](../payments/domain/campaign-authorization.emulator.test.ts)
+agora verifica a implementação compartilhada de R5.6 com foto/foto,
+comunidade/comunidade e foto/comunidade, mantendo o mesmo anunciante.
+
+Apenas uma confirmação pode vencer. A outra deve falhar pelo vínculo da
+operação, mantendo o pedido pendente. Repetir a confirmação, estornar e
+tentar reutilizar a operação não pode regravar o vínculo. Uma operação nova
+pode autorizar o pedido perdedor sem transferir a operação original.
+
+Ensaio restrito ao Firestore Emulator com Admin SDK e dados sintéticos.
+Não cobre autenticação do provedor, cobrança real ou regras de clientes.
+Para reverter apenas a ampliação dos cenários, reverta R5.6.1.
+
 ### R6 — Administração e sazonalidade • depende das políticas de R2 a R5
 
 Usar o painel existente com permissões mínimas. Permitir apenas parâmetros
