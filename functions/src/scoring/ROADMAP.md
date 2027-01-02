@@ -510,6 +510,41 @@ ausência do cartão não autoriza reinserir um perfil. Sem garantia de posiçã
 em pixels nem de reencontro se a classificação ou a visibilidade mudar.
 Para reverter, desfazer o commit da página, lista e testes.
 
+#### Auditoria de sobreposição em 27019b4c
+
+A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+mantém a página e as sugestões ao alternar. Explorar retira o tratamento
+contextual de amigos, solicitações enviadas pendentes e visitas. Em Para você
+amigos elegíveis podem mudar a composição, inclusive pela faixa preferencial
+e pelo tratamento geográfico. A reciprocidade e a visibilidade continuam
+obrigatórias. Um amigo presente na página base pode aparecer em Explorar.
+
+Ensaio isolado em Node 24 com o trecho de ordenação do
+[serviço](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts)
+e discoveryRecentVisitRankBoost. Entrada após filtros A B C D E F, seis
+pontuações iguais, sem sugestão, amigos ou filtro Online. Comparar cada saída
+com Explorar na ordem inicial. Variar o perfil com pedido pendente, o perfil
+visitado agora e os pares ordenados distintos. Contar a presença dos mesmos
+três primeiros independentemente da ordem.
+
+| Sinais em Para você | Cenários | Ordem integral igual | Mesmo trio inicial | Cartões em comum no trio |
+| --- | ---: | ---: | ---: | ---: |
+| Pedido pendente | 6 | 1 | 3 | 15 de 18 |
+| Visita recente autorizada | 6 | 1 | 3 | 15 de 18 |
+| Ambos em perfis distintos | 30 | 1 | 6 | 60 de 90 |
+
+Nos 42 casos o conjunto completo ficou igual por construção. Sem sinais
+ou com visita de 24 horas, a ordem também ficou igual. Pedido para F gerou
+F A B C D E. Visita recente a F gerou A B F C D E. Com pedido para F e
+visita a E, a saída foi F A E B C D. A visita avança até três posições
+entre candidatos comuns, sem acumular prioridade de amigo ou pedido.
+
+Não extrapolar para tráfego real, vendas ou retenção. Manter as abas por
+ora. Antes de mudar o ranking, medir em amostra controlada quantos perfis
+elegíveis adicionais aparecem na primeira tela de Explorar em comparação
+com Para você. Separar casos com e sem sinais e contabilizar de forma
+agregada, sem registrar identificadores ou introduzir prioridade paga.
+
 ### Aceite da descoberta após revisão de navegação em b52ba069
 
 Revisão da barra encerrada. Manter Interesses para os pedidos enviados
