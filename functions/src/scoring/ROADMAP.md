@@ -573,6 +573,27 @@ Antes de ativar, verificar notas desiguais, tamanhos de tela, paginação e
 consistência ao retornar de um perfil. Nenhuma consulta, telemetria ou
 alteração visual adicionada ao produto. Reversão pelo commit da simulação.
 
+#### Explorar — sensibilidade a notas, volume e tela
+
+O [ensaio reproduzível](../../../scripts/quality/discovery-explore-diversity.visual.mjs)
+cruza 10 tamanhos de lista (0 a 60), oito diferenças de nota (0 a 10,
+incluindo 1,99, 2 e 2,01) e dois graus de coincidência. Em 160 casos
+sintéticos, 30 trocas e 130 ordens preservadas. Somente o terceiro e o
+quarto podem mudar de lugar. Verificar também que reaplicar a regra
+com a mesma referência mantém o resultado. A proporção não estima uso real.
+
+O workflow Discovery Visual Validation registra diversity.metrics.log nos
+artefatos de cards. Para seis cartões sintéticos na grade Angular, medir
+a interseção geométrica sem rolagem em 360×800, 390×844, 768×1024,
+1024×768 e 1440×1000. Projetar a permutação nas posições medidas, sem
+mudar o DOM dos perfis. any conta área positiva e half exige ao menos 50%.
+count indica posições visíveis, moved indica posições com troca e added
+indica perfis adicionais no conjunto visível. Só há ganho se exatamente
+uma das posições 3 e 4 for visível pelo critério avaliado.
+A medição não comprova atenção, tempo de exposição ou conversão. A política
+permanece desligada. Sem telemetria em usuários reais ou mudanças no score.
+Para remover a medição, reverter o commit do ensaio e workflow.
+
 ### Aceite da descoberta após revisão de navegação em b52ba069
 
 Revisão da barra encerrada. Manter Interesses para os pedidos enviados

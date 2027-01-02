@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - 'scripts/quality/discovery-card-exposure.visual.mjs'
+      - 'scripts/quality/discovery-explore-diversity.visual.mjs'
+      - 'scripts/quality/discovery-explore-diversity.simulation.mjs'
       - 'scripts/quality/discovery-visit-exposure.simulation.mjs'
       - 'package-lock.json'
       - 'src/app/core/services/autentication/auth/**'
@@ -342,6 +344,11 @@ jobs:
             grep -q '"assessment":"SCORING-R4.16"' "$report"
             grep -q '"originalTab":0' "$report"
           done
+
+          playwright-cli reload
+          diversity_code="$(node scripts/quality/discovery-explore-diversity.visual.mjs)"
+          run_checked "$OUT/cards/diversity.metrics.log" "$diversity_code"
+          grep -q 'explore-diversity' "$OUT/cards/diversity.metrics.log"
 
           playwright-cli goto "$BASE?visualState=filtered" | tee "$OUT/filtered/goto.log"
           check_log "$OUT/filtered/goto.log"
