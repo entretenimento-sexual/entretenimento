@@ -573,6 +573,31 @@ Antes de ativar, verificar notas desiguais, tamanhos de tela, paginação e
 consistência ao retornar de um perfil. Nenhuma consulta, telemetria ou
 alteração visual adicionada ao produto. Reversão pelo commit da simulação.
 
+#### Para você e Explorar — auditoria da seleção em d2e36c69
+
+1. O [repositório](../../../src/app/dashboard/discovery/data-access/discovery-public-profiles.repository.ts)
+   envia modo all, tamanho e cursor para a mesma leitura nas duas abas.
+   A troca de aba reutiliza a página carregada e o cursor.
+2. O [backend](../discovery/get-public-profiles-page.handler.ts)
+   percorre public_profiles por updatedAt e ID decrescentes. A afinidade
+   opcional por interesses íntimos, solicitada em all sem filtros ativos,
+   ordena apenas candidatos já selecionados. Não amplia a página.
+3. A fachada fornece a mesma sugestão às duas abas. Para você pode
+   incorporar amigos elegíveis ausentes da página. Solicitações enviadas
+   pendentes e visitas autorizadas alteram a ordem de candidatos existentes.
+   Explorar não incorpora esses amigos nem usa essas duas prioridades.
+   O [enriquecimento](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.ts)
+   também retira a exceção de preferência contextual de amigos em Explorar.
+   A exceção exige elegibilidade pública e preserva a reciprocidade explícita.
+
+Conclusão — Explorar não tem fonte própria de candidatos inéditos.
+A suíte da fachada verifica a alternância sem nova busca de página.
+Na simulação de rolagem de d2e36c69, com listas iniciais idênticas,
+a troca antecipou um perfil em 360×800, 390×844 e 1024×768. Ao fim,
+zero perfis adicionais nas cinco telas nos três ambientes. Encerrar a
+troca experimental sem ativação. Manter a consulta compartilhada.
+A auditoria não quantifica sobreposição real entre sessões.
+
 #### Explorar — diversidade durante a rolagem
 
 Decisão experimental — manter a troca desativada. Em 33bece23, somente
