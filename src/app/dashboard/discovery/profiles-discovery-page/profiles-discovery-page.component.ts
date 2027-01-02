@@ -26,7 +26,7 @@ import {
   signal,
 } from '@angular/core';
 import { CommonModule, Location } from '@angular/common';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import { toSignal } from '@angular/core/rxjs-interop';
 import { Observable } from 'rxjs';
 import { map, shareReplay } from 'rxjs/operators';
@@ -80,6 +80,7 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
 
   readonly publicProfilesFacade = inject(DiscoveryPublicProfilesFacade);
   private readonly location = inject(Location);
+  private readonly navigation = inject(Router).currentNavigation();
   private readonly onlineOnly = toSignal(this.publicProfilesFacade.onlineOnly$, { initialValue: false });
   private readonly currentUserStore = inject(CurrentUserStoreService);
   private readonly geolocationTracking = inject(GeolocationTrackingService);
@@ -128,8 +129,9 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
 
   ngOnInit(): void {
     // Angular restores this entry when returning from a profile. Never restore cards or a search.
-    const state = this.location.getState() as { discoveryView?: { mode?: unknown; online?: unknown } } | null;
-    const view = state?.discoveryView;
+    const view = this.navigation?.trigger === 'popstate'
+      ? this.navigation.extras.state?.['discoveryView'] as { mode?: unknown; online?: unknown } | undefined
+      : undefined;
     const tab = this.tabs.find(item => item.id === view?.mode);
     if (tab) {
       this.applyMode(tab.id);

@@ -485,7 +485,8 @@ filtro dos modos de perfis. A página era recriada com Para você após sair.
 A [página](../../../src/app/dashboard/discovery/profiles-discovery-page/profiles-discovery-page.component.ts)
 substitui o estado da entrada atual com o modo e o filtro Online, preservando
 URL e metadados do roteador. Ao remontar, aceita somente destinos visíveis.
-Uma entrada nova sem estado começa em Para você. Hoje mantém sua fonte própria.
+Somente Voltar e Avançar restauram a seleção.
+Acesso direto e recarga começam em Para você. Hoje mantém sua fonte própria.
 Não gravar busca, cartões ou identificadores de usuários no histórico.
 Sem alteração de ranking, elegibilidade, monetização ou ordem dos botões.
 

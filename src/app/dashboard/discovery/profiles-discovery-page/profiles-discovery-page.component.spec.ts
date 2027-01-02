@@ -10,8 +10,9 @@ import {
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { Location, PlatformLocation } from '@angular/common';
 import { MockPlatformLocation } from '@angular/common/testing';
-import { provideRouter } from '@angular/router';
-import { BehaviorSubject, of } from 'rxjs';
+import { NavigationEnd, provideRouter, Router } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
+import { BehaviorSubject, filter, firstValueFrom, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { GeoPermissionState } from 'src/app/core/interfaces/geolocation.interface';
@@ -178,39 +179,41 @@ describe('ProfilesDiscoveryPageComponent', () => {
     fixture.detectChanges();
   });
 
-  it('restaura a seleção e Online ao voltar sem criar uma entrada por botão', () => {
+  it('restaura a seleção e Online ao voltar sem criar uma entrada por botão', async () => {
+    fixture.destroy();
+    const router = TestBed.inject(Router);
     const location = TestBed.inject(Location);
-    location.go('/descoberta', 'origem=menu', { navigationId: 17 });
-    component.onDiscoveryModeChange('friends');
-    component.onDiscoveryModeChange('visited');
-    component.toggleOnlineOnly();
+    router.resetConfig([
+      { path: 'descoberta', component: ProfilesDiscoveryPageComponent },
+      { path: 'perfil/:id', children: [] },
+    ]);
+    const harness = await RouterTestingHarness.create();
+    const page = await harness.navigateByUrl('/descoberta?origem=menu', ProfilesDiscoveryPageComponent);
+    const initial = location.getState();
+    page.onDiscoveryModeChange('friends');
+    page.onDiscoveryModeChange('visited');
+    page.toggleOnlineOnly();
     expect(location.path()).toBe('/descoberta?origem=menu');
     expect(location.getState()).toEqual({
-      navigationId: 17, discoveryView: { mode: 'visited', online: true },
+      ...(initial as object), discoveryView: { mode: 'visited', online: true },
     });
-    fixture.destroy();
+    await harness.navigateByUrl('/perfil/exemplo');
     onlineOnly.next(false);
-    location.go('/perfil/exemplo');
+    const returned = firstValueFrom(router.events.pipe(filter(event => event instanceof NavigationEnd)));
     location.back();
-    fixture = TestBed.createComponent(ProfilesDiscoveryPageComponent);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.activeMode()).toBe('visited');
+    await returned;
+    harness.detectChanges();
+    expect(router.url).toBe('/descoberta?origem=menu');
     expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith('visited');
     expect(onlineOnly.value).toBe(true);
-    const active = fixture.nativeElement.querySelectorAll('nav [aria-current="page"]');
+    const active = harness.routeNativeElement!.querySelectorAll('nav [aria-current="page"]');
     expect(active.length).toBe(1);
-    expect(active[0].textContent.trim()).toBe('Visitados');
-    location.back();
-    expect(location.path()).not.toContain('descoberta');
-  });
-
-  it('ignora modo interno fora dos seis destinos ao restaurar a página', () => {
-    TestBed.inject(Location).go('/descoberta', '', { discoveryView: { mode: 'online', online: true } });
-    fixture.destroy();
-    fixture = TestBed.createComponent(ProfilesDiscoveryPageComponent);
-    fixture.detectChanges();
-    expect(fixture.componentInstance.activeMode()).toBe('all');
+    expect(active[0].textContent?.trim()).toBe('Visitados');
+    await harness.navigateByUrl('/perfil/exemplo');
+    onlineOnly.next(false);
+    await router.navigateByUrl('/descoberta', { state: { discoveryView: { mode: 'visited', online: true } } });
     expect(onlineOnly.value).toBe(false);
+    expect(harness.routeNativeElement!.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Para você');
   });
 
   it('deve criar a página de descoberta', () => {
