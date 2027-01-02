@@ -189,6 +189,8 @@ describe('ProfilesDiscoveryPageComponent', () => {
     ]);
     const harness = await RouterTestingHarness.create();
     const page = await harness.navigateByUrl('/descoberta?origem=menu', ProfilesDiscoveryPageComponent);
+    // TestBed does not bootstrap the application listener for browser history.
+    router.initialNavigation();
     const initial = location.getState();
     page.onDiscoveryModeChange('friends');
     page.onDiscoveryModeChange('visited');
@@ -212,6 +214,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
     await harness.navigateByUrl('/perfil/exemplo');
     onlineOnly.next(false);
     await router.navigateByUrl('/descoberta', { state: { discoveryView: { mode: 'visited', online: true } } });
+    harness.detectChanges();
     expect(onlineOnly.value).toBe(false);
     expect(harness.routeNativeElement!.querySelector('[aria-current="page"]')?.textContent?.trim()).toBe('Para você');
   });
