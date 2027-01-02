@@ -545,6 +545,34 @@ elegíveis adicionais aparecem na primeira tela de Explorar em comparação
 com Para você. Separar casos com e sem sinais e contabilizar de forma
 agregada, sem registrar identificadores ou introduzir prioridade paga.
 
+#### Explorar — simulação de diversidade no trio inicial
+
+A [política experimental](../../../scripts/quality/discovery-explore-diversity.simulation.mjs)
+é exclusiva de testes. Usa o mesmo recorte orgânico autorizado por conta,
+revisão e filtros. Se o conjunto dos três primeiros for igual em ambas as
+abas, trocar somente o terceiro e o quarto de Explorar quando a diferença
+absoluta de pontuação for de até dois pontos. Preservar os dois primeiros,
+os demais cartões e as notas. Sem quarto candidato ou notas válidas,
+manter a ordem. O trio é uma aproximação fixa, sem medição de viewport.
+
+Reprodução local da auditoria de 27019b4c, com seis candidatos empatados.
+A [suíte Angular](../../../src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts)
+compara a saída com o serviço de enriquecimento. O cenário sem sinais
+é controle separado, fora das 42 combinações.
+
+| Sinais | Coincidências antes | Depois | Cenários alterados |
+| --- | ---: | ---: | ---: |
+| Pedido | 15/18 | 12/18 | 3/6 |
+| Visita | 15/18 | 12/18 | 3/6 |
+| Pedido e visita | 60/90 | 54/90 | 6/30 |
+| Total | 90/126 | 78/126 | 12/42 |
+
+O deslocamento máximo foi uma posição. A composição total da lista continua
+igual. Não há evidência de ganho de conversão ou de alcance em produção.
+Antes de ativar, verificar notas desiguais, tamanhos de tela, paginação e
+consistência ao retornar de um perfil. Nenhuma consulta, telemetria ou
+alteração visual adicionada ao produto. Reversão pelo commit da simulação.
+
 ### Aceite da descoberta após revisão de navegação em b52ba069
 
 Revisão da barra encerrada. Manter Interesses para os pedidos enviados

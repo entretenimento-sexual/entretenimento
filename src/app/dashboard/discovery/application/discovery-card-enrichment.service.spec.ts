@@ -1,4 +1,5 @@
 // src/app/dashboard/discovery/application/discovery-card-enrichment.service.spec.ts
+import { simulateExploreDiversity } from '../../../../../scripts/quality/discovery-explore-diversity.simulation.mjs';
 import { visitSimulation } from '../../../../../scripts/quality/discovery-visit-ranking.simulation.mjs';
 import { TestBed } from '@angular/core/testing';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -408,6 +409,54 @@ describe('DiscoveryCardEnrichmentService preference pipeline', () => {
     expect(result.rejected).toEqual(baseline.rejected);
     expect(service.buildCards({ ...input, currentUid: 'another', recentVisitTimestamps: new Map([['three', now]]) }))
       .toEqual(service.buildCards({ ...input, currentUid: 'another' }));
+  });
+
+  it('simula diversidade no trio inicial de Explorar em 42 combinações sem ampliar elegibilidade', () => {
+    const viewer = user('viewer');
+    const profiles = ['a', 'b', 'c', 'd', 'e', 'f'].map(uid => candidate(uid, {
+      viewerCompatibilityAllowed: true, viewerCompatibilityScore: 0.83,
+    }));
+    const input = { profiles, currentUser: viewer, mode: 'all' as const };
+    const base = service.buildCardsResult(input);
+    const ids = Object.freeze(base.profiles.map(card => card.uid));
+    expect(ids).toHaveLength(6);
+    const scores = new Map(base.scores.map(item => [item.uid, item.score.total] as const));
+    const first = ids.slice(0, 3);
+    let before = 0;
+    let after = 0;
+    let changed = 0;
+    const now = Date.now();
+    for (const pending of [...ids, null]) {
+      for (const visited of [...ids, null]) {
+        if (pending === visited) continue;
+        const reference = service.buildCards({
+          ...input,
+          contextualInterestUids: new Set(pending ? [pending] : []),
+          recentVisitTimestamps: new Map(visited ? [[visited, now]] : []),
+        }).slice(0, 3).map(card => card.uid);
+        const result = simulateExploreDiversity(ids, reference, scores);
+        before += first.filter(uid => reference.includes(uid)).length;
+        after += result.slice(0, 3).filter(uid => reference.includes(uid)).length;
+        if (result !== ids) changed++;
+        expect(result.slice(0, 2)).toEqual(ids.slice(0, 2));
+        expect([...result].sort()).toEqual([...ids].sort());
+        expect(result.every((uid, index) => Math.abs(ids.indexOf(uid) - index) <= 1)).toBe(true);
+      }
+    }
+    expect({ before, after, changed }).toEqual({ before: 90, after: 78, changed: 12 });
+  });
+
+  it('preserva Explorar quando falta alternativa comparável ou já existe diversidade', () => {
+    const ids = Object.freeze(['a', 'b', 'c', 'd']);
+    const scores = new Map([['c', 90], ['d', 88]]);
+    expect(simulateExploreDiversity(ids, ids, scores)).toEqual(['a', 'b', 'd', 'c']);
+    expect(simulateExploreDiversity(ids, ['other', 'a', 'b'], scores)).toBe(ids);
+    expect(simulateExploreDiversity(ids.slice(0, 3), ids, scores)).toEqual(ids.slice(0, 3));
+    expect(simulateExploreDiversity(ids, ids, new Map())).toBe(ids);
+    for (const value of [87.99, 93, NaN, Infinity]) {
+      scores.set('d', value);
+      expect(simulateExploreDiversity(ids, ids, scores)).toBe(ids);
+    }
   });
 
   it('prioriza interesse pendente elegível sem alterar score ou ordem dos demais', () => {
