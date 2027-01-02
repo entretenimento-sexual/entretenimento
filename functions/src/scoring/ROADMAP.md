@@ -456,6 +456,38 @@ Manter a integração comercial em produção pendente até o aceite da R4.
 
 ### Navegação da descoberta
 
+#### Auditoria dos seis destinos em f0371e37
+
+Manter os dois grupos e os seis destinos. A revisão de código identifica
+sobreposição de perfis, sem demonstrar que dois destinos sejam equivalentes.
+
+| Grupo | Destino | O que a pessoa encontra |
+| --- | --- | --- |
+| Descoberta | Para você | Recomendações com contexto de amizade, pedidos enviados e visitas autorizadas. |
+| Descoberta | Explorar | A mesma base sem essas prioridades. Pode repetir perfis de Para você. |
+| Descoberta | Hoje | Publicação e consulta de disponibilidade temporária por região. |
+| Minhas conexões | Amigos | Amigos elegíveis na seleção, incluindo cartões recuperados pelo contexto de amizade. |
+| Minhas conexões | Interesses | Perfis carregados com pedido de amizade enviado pelo usuário e ainda pendente. |
+| Minhas conexões | Visitados | Histórico recente revalidado, do mais recente para o mais antigo. |
+
+A [barra](../../../src/app/dashboard/discovery/discovery-mode-tabs/discovery-mode-tabs.component.html)
+expõe botões agrupados e uma seleção atual. A [página](../../../src/app/dashboard/discovery/profiles-discovery-page/profiles-discovery-page.component.html)
+separa Hoje dos cinco modos de perfis. Nestes, a busca por apelido é
+independente da seleção e Online restringe a lista quando a busca está
+inativa. Mudar de destino limpa a busca. Voltar pode restaurar modo e Online.
+A [suíte](../../../src/app/dashboard/discovery/profiles-discovery-page/profiles-discovery-page.component.spec.ts)
+verifica agrupamento, foco, seleção e retorno.
+
+Achado prioritário — o [modelo](../../../src/app/dashboard/discovery/models/discovery-mode.model.ts)
+combina Interesses e um coração com o nome acessível de pedidos enviados.
+O texto visível não consta no nome acessível. A [fachada](../../../src/app/dashboard/discovery/application/discovery-public-profiles.facade.ts)
+restringe a lista aos candidatos carregados, sem incluir pedidos recebidos.
+Recomendação para uma intervenção separada — usar “Pedidos enviados”,
+alinhar ícone, nome acessível e mensagem vazia, preservar o ID interests
+e verificar a largura no celular. Nenhuma alteração funcional nesta revisão.
+
+#### Agrupamento existente
+
 A barra agrupa Para você, Explorar e Hoje em Descoberta. Minhas conexões
 reúne Amigos, Interesses (solicitações enviadas pendentes) e Visitados
 (histórico cronológico). Os seis botões continuam acessíveis diretamente,
