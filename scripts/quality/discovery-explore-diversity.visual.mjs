@@ -38,10 +38,12 @@ async function measure(page) {
     await page.setViewportSize({ width, height });
     const cards = page.locator('app-user-card.public-profiles__item');
     await cards.nth(5).waitFor({ state: 'visible' });
-    const fractions = await cards.evaluateAll(async elements => {
+    const read = target => cards.evaluateAll(async (elements, index) => {
       if (elements.length !== 6) throw new Error('Expected six synthetic cards');
       await document.fonts.ready;
-      for (let node = elements[0].parentElement; node; node = node.parentElement) {
+      if (index >= 0) {
+        elements[index].scrollIntoView({ block: 'center', behavior: 'instant' });
+      } else for (let node = elements[0].parentElement; node; node = node.parentElement) {
         if (node.scrollTop) node.scrollTop = 0;
       }
       await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -60,7 +62,8 @@ async function measure(page) {
         }, { threshold: [0, 0.5, 1] });
         elements.forEach(element => observer.observe(element));
       });
-    });
+    }, target);
+    const fractions = await read(-1);
     const impact = threshold => {
       const visible = original.filter(i => fractions[i] > 0 && fractions[i] >= threshold);
       return {
@@ -69,7 +72,24 @@ async function measure(page) {
         added: visible.filter(i => !visible.includes(reordered[i])).length,
       };
     };
-    screens.push({ width, height, any: impact(0), half: impact(0.5) });
+    // Equal scroll paths on initially identical lists isolate the swap.
+    const seen = new Set();
+    const trail = [];
+    for (const target of [-1, ...original]) {
+      const ratios = target < 0 ? fractions : await read(target);
+      const slots = original.filter(i => ratios[i] >= 0.5);
+      for (const i of slots) seen.add(i);
+      trail.push({
+        windowAdded: slots.filter(i => !slots.includes(reordered[i])).length,
+        reached: seen.size,
+        cumulativeAdded: [...seen].filter(i => !seen.has(reordered[i])).length,
+      });
+    }
+    if (seen.size !== original.length || trail.at(-1).cumulativeAdded !== 0) {
+      throw new Error('Incomplete six-card scroll evidence');
+    }
+    await read(-1);
+    screens.push({ width, height, any: impact(0), half: impact(0.5), trail });
   }
   return { assessment: 'explore-diversity', cases: CASES, swaps: SWAPS, screens };
 }

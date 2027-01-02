@@ -573,6 +573,23 @@ Antes de ativar, verificar notas desiguais, tamanhos de tela, paginação e
 consistência ao retornar de um perfil. Nenhuma consulta, telemetria ou
 alteração visual adicionada ao produto. Reversão pelo commit da simulação.
 
+#### Explorar — diversidade durante a rolagem
+
+Decisão experimental — manter a troca desativada. Em 33bece23, somente
+1024×768 ganhou um perfil na primeira tela entre cinco resoluções.
+Para isolar o efeito, projetar Para você e Explorar com os mesmos seis
+perfis na mesma ordem inicial e aplicar a troca apenas na segunda projeção.
+
+Em diversity.metrics.log, trail começa no topo e segue com uma tentativa
+de centralizar cada cartão em ordem. Considerar pelo menos 50% da área.
+windowAdded conta perfis exclusivos de Explorar na janela atual, reached
+conta posições distintas alcançadas e cumulativeAdded conta perfis vistos
+em Explorar ausentes do histórico acumulado de Para você no mesmo percurso.
+Exigir cobertura das seis posições e diferença final zero. Uma troca entre
+3 e 4 só antecipa uma exposição enquanto uma das posições não foi vista.
+Sem aumento persistente de variedade, encerrar o experimento sem ativação.
+A amostra mede geometria, sem inferir atenção, conversão ou uso real.
+
 #### Explorar — sensibilidade a notas, volume e tela
 
 O [ensaio reproduzível](../../../scripts/quality/discovery-explore-diversity.visual.mjs)
