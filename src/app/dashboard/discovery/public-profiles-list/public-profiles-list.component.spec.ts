@@ -167,7 +167,7 @@ describe('R4.9 — exposição opcional na lista de descoberta', () => {
     TestBed.tick();
     const card = fixture.debugElement.query(By.css('app-user-card')).nativeElement as HTMLElement;
     const scroll = vi.fn();
-    card.scrollIntoView = scroll;
+    Object.defineProperty(card, 'scrollIntoView', { configurable: true, value: scroll });
     fixture.componentRef.setInput('loadingMore', false);
     fixture.detectChanges();
     TestBed.tick();
