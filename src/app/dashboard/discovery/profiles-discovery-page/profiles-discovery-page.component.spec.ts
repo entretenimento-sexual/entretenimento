@@ -8,8 +8,8 @@ import {
   Output,
 } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
-import { Location } from '@angular/common';
-import { provideLocationMocks } from '@angular/common/testing';
+import { Location, PlatformLocation } from '@angular/common';
+import { MockPlatformLocation } from '@angular/common/testing';
 import { provideRouter } from '@angular/router';
 import { BehaviorSubject, of } from 'rxjs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
@@ -133,7 +133,7 @@ describe('ProfilesDiscoveryPageComponent', () => {
       imports: [ProfilesDiscoveryPageComponent],
       providers: [
         provideRouter([]),
-        provideLocationMocks(),
+        { provide: PlatformLocation, useClass: MockPlatformLocation },
         {
           provide: CurrentUserStoreService,
           useValue: currentUserStoreMock,
