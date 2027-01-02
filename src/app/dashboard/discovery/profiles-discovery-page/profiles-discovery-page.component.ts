@@ -58,6 +58,11 @@ type DiscoveryLocationPermissionState = GeoPermissionState | 'checking';
 
 @Component({
   selector: 'app-profiles-discovery-page',
+  host: {
+    '(pointerdown)': 'cancelReturn()',
+    '(keydown)': 'cancelReturn()',
+    '(wheel)': 'cancelReturn()',
+  },
   standalone: true,
   // The route injector can outlive navigation; bind the facade to this page.
   providers: [DiscoveryPublicProfilesFacade],
@@ -124,6 +129,11 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
    * - não deve virar lista bruta da plataforma.
    */
   readonly activeMode = signal<DiscoveryMode>(DEFAULT_DISCOVERY_MODE);
+  readonly returnCard = signal<{ uid: string; pages: number } | null>(null);
+  // Bound automatic reads even when history metadata is stale or malformed.
+  private readonly maxReturnPages = 5;
+  private pages = 0;
+
   readonly renderedMode = computed(() => isDiscoveryPublicFeedMode(this.activeMode())
     ? 'all' : this.activeMode());
 
@@ -136,6 +146,14 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
     if (tab) {
       this.applyMode(tab.id);
       this.publicProfilesFacade.setOnlineOnly(view?.online === true);
+    }
+    if (this.navigation?.trigger === 'popstate' && this.renderedMode() === 'all') {
+      const paths = this.navigation.previousNavigation?.finalUrl?.root.children['primary']?.segments;
+      const pages = this.navigation.extras.state?.['discoveryPages'];
+      if (Number.isSafeInteger(pages) && pages > 0) this.pages = Math.min(pages, this.maxReturnPages);
+      if (paths?.length === 2 && paths[0].path === 'perfil' && paths[1].path) {
+        this.returnCard.set({ uid: paths[1].path, pages: this.activeMode() === 'visited' ? 0 : this.pages });
+      }
     }
     this.restoreLocationNoticePreference();
     void this.refreshLocationPermission();
@@ -183,19 +201,32 @@ export class ProfilesDiscoveryPageComponent implements OnInit {
     }
 
     if (normalizedMode === this.activeMode()) return;
+    this.cancelReturn();
     this.applyMode(normalizedMode);
     this.rememberView();
   }
 
   toggleOnlineOnly(): void {
+    this.cancelReturn();
     this.publicProfilesFacade.toggleOnlineOnly();
     this.rememberView();
+  }
+
+  cancelReturn(): void {
+    this.returnCard.set(null);
+  }
+
+  loadNextPage(): void {
+    this.pages = Math.min(this.pages + 1, this.maxReturnPages);
+    this.rememberView();
+    this.publicProfilesFacade.loadMore();
   }
 
   private rememberView(): void {
     const state = this.location.getState();
     this.location.replaceState(this.location.path(true), '', {
       ...(state && typeof state === 'object' ? state : {}),
+      ...(this.pages ? { discoveryPages: this.pages } : {}),
       discoveryView: { mode: this.activeMode(), online: this.onlineOnly() },
     });
   }

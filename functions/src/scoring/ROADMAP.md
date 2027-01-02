@@ -491,8 +491,24 @@ Não gravar busca, cartões ou identificadores de usuários no histórico.
 Sem alteração de ranking, elegibilidade, monetização ou ordem dos botões.
 
 A suíte Angular simula saída para perfil e retorno por Location, mantendo a
-consulta da URL e uma seleção ativa. A restauração não cobre posição de
+consulta da URL e uma seleção ativa. A restauração inicial não cobria posição de
 rolagem ou paginação. Reversão pelo commit da página e testes.
+
+#### Continuidade ao voltar de um perfil
+
+Ao voltar de /perfil/:uid pelo histórico, procurar o cartão pelo identificador
+da rota anterior na lista atual. Centralizar e focar o link do cartão depois
+da renderização, inclusive se mudou de posição. Sem salvar cartões, buscas,
+UIDs ou cursores no histórico. O número de pedidos manuais de mais páginas
+limita as releituras automáticas, com teto defensivo de cinco páginas extras.
+A paginação manual continua disponível. Visitados não solicita páginas extras.
+Hoje e resultados de busca por apelido não fazem parte desta restauração.
+
+A fachada mantém o controle de acesso e paginação. Interação de ponteiro,
+roda do mouse ou teclado na página cancela a retomada. Erro de leitura ou
+ausência do cartão não autoriza reinserir um perfil. Sem garantia de posição
+em pixels nem de reencontro se a classificação ou a visibilidade mudar.
+Para reverter, desfazer o commit da página, lista e testes.
 
 ### Aceite da descoberta após revisão de navegação em b52ba069
 

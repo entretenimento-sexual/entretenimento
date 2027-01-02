@@ -13,6 +13,9 @@
 // -----------------------------------------------------------------------------
 
 import {
+  afterRenderEffect,
+  ElementRef,
+  viewChildren,
   ChangeDetectionStrategy,
   Component,
   input,
@@ -64,6 +67,43 @@ export class PublicProfilesListComponent {
 
   readonly loadMore = output<void>();
   readonly retry = output<void>();
+  readonly returnCard = input<{ uid: string; pages: number } | null>(null);
+  readonly restoreMore = output<void>();
+  readonly returnFinished = output<void>();
+  private readonly cards = viewChildren(UserCardComponent, { read: ElementRef });
+  private requested = 0;
+  private waiting = false;
+
+  constructor() {
+    afterRenderEffect(() => {
+      const target = this.returnCard();
+      if (!target) return;
+      if (this.errorMessage()) return this.returnFinished.emit();
+      if (this.loadingMore()) {
+        this.waiting = false;
+        return;
+      }
+      if (this.loading() || this.refreshing()) return;
+
+      const profiles = this.profiles();
+      const index = profiles.findIndex(profile => profile.uid === target.uid);
+      if (index >= 0) {
+        const card = this.cards()[index]?.nativeElement as HTMLElement | undefined;
+        if (!card) return;
+        this.returnFinished.emit();
+        card.scrollIntoView({ block: 'center', behavior: 'instant' });
+        card.querySelector<HTMLElement>('a[href]')?.focus({ preventScroll: true });
+      } else if (this.waiting) {
+        return;
+      } else if (this.hasMore() && this.requested < target.pages) {
+        this.requested++;
+        this.waiting = true;
+        this.restoreMore.emit();
+      } else if (profiles.length || this.hasMore()) {
+        this.returnFinished.emit();
+      }
+    });
+  }
 
   trackProfile(_: number, profile: PublicProfileCard): string {
     return profile.uid;

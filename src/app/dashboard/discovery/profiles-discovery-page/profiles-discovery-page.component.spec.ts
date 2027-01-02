@@ -43,6 +43,9 @@ class MockOnlineUsersFullComponent {
 })
 class MockPublicProfilesListComponent {
   @Input() profiles: unknown;
+  @Input() returnCard: unknown;
+  @Output() restoreMore = new EventEmitter<void>();
+  @Output() returnFinished = new EventEmitter<void>();
   @Input() loading: unknown;
   @Input() loadingMore: unknown;
   @Input() refreshing: unknown;
@@ -208,6 +211,10 @@ describe('ProfilesDiscoveryPageComponent', () => {
     expect(router.url).toBe('/descoberta?origem=menu');
     expect(facadeMock.setContextualFilter).toHaveBeenLastCalledWith('visited');
     expect(onlineOnly.value).toBe(true);
+    const restored = harness.routeDebugElement!.componentInstance as ProfilesDiscoveryPageComponent;
+    expect(restored.returnCard()).toEqual({ uid: 'exemplo', pages: 0 });
+    restored.cancelReturn();
+    expect(restored.returnCard()).toBeNull();
     const active = harness.routeNativeElement!.querySelectorAll('nav [aria-current="page"]');
     expect(active.length).toBe(1);
     expect(active[0].textContent?.trim()).toBe('Visitados');

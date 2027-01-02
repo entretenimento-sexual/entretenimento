@@ -151,7 +151,10 @@
               [errorMessage]="(publicProfilesFacade.errorMessage$ | async) ?? null"
               [emptyMessage]="(publicProfilesFacade.emptyMessage$ | async) ?? 'Nenhum perfil disponível agora.'"
               [filteredByPreferences]="(publicProfilesFacade.filteredByPreferences$ | async) ?? false"
-              (loadMore)="publicProfilesFacade.loadMore()"
+              [returnCard]="returnCard()"
+              (loadMore)="loadNextPage()"
+              (restoreMore)="publicProfilesFacade.loadMore()"
+              (returnFinished)="cancelReturn()"
               (retry)="publicProfilesFacade.retry()"
             />
           }

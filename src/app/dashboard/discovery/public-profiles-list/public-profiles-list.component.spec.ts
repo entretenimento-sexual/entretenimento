@@ -113,12 +113,7 @@ describe('PublicProfilesListComponent', () => {
 });
 
 describe('R4.9 — exposição opcional na lista de descoberta', () => {
-  it('observa apenas o host promovido e cancela em troca de ordem, revogação e destruição', async () => {
-    const scope = new BehaviorSubject<DiscoveryExposureScope | null>(null);
-    const release = vi.fn();
-    const observe$ = vi.fn((uid: string, host: HTMLElement) =>
-      new Observable<void>(() => () => release(uid, host))
-    );
+  async function setupCards(scope: BehaviorSubject<DiscoveryExposureScope | null>) {
     await TestBed.configureTestingModule({
       imports: [PublicProfilesListComponent],
       providers: [
@@ -135,7 +130,60 @@ describe('R4.9 — exposição opcional na lista de descoberta', () => {
         } },
       ],
     }).compileComponents();
-    const fixture = TestBed.createComponent(PublicProfilesListComponent);
+    return TestBed.createComponent(PublicProfilesListComponent);
+  }
+
+  it('não avança além da profundidade anterior se o cartão sair da lista', async () => {
+    const fixture = await setupCards(new BehaviorSubject<DiscoveryExposureScope | null>(null));
+    const more = vi.fn();
+    const done = vi.fn();
+    fixture.componentInstance.restoreMore.subscribe(more);
+    fixture.componentInstance.returnFinished.subscribe(done);
+    fixture.componentRef.setInput('profiles', [{ uid: 'a', nickname: 'Ana' }]);
+    fixture.componentRef.setInput('hasMore', true);
+    fixture.componentRef.setInput('returnCard', { uid: 'removed', pages: 0 });
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(more).not.toHaveBeenCalled();
+    expect(done).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  });
+
+  it('retorna ao cartão autorizado após paginação sem repetir a solicitação', async () => {
+    const fixture = await setupCards(new BehaviorSubject<DiscoveryExposureScope | null>(null));
+    const more = vi.fn();
+    const done = vi.fn();
+    fixture.componentInstance.restoreMore.subscribe(more);
+    fixture.componentInstance.returnFinished.subscribe(done);
+    fixture.componentRef.setInput('profiles', [{ uid: 'a', nickname: 'Ana' }]);
+    fixture.componentRef.setInput('hasMore', true);
+    fixture.componentRef.setInput('returnCard', { uid: 'b', pages: 1 });
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(more).toHaveBeenCalledTimes(1);
+    fixture.componentRef.setInput('loadingMore', true);
+    fixture.componentRef.setInput('profiles', [{ uid: 'b', nickname: 'Bia' }, { uid: 'a', nickname: 'Ana' }]);
+    fixture.detectChanges();
+    TestBed.tick();
+    const card = fixture.debugElement.query(By.css('app-user-card')).nativeElement as HTMLElement;
+    const scroll = vi.fn();
+    card.scrollIntoView = scroll;
+    fixture.componentRef.setInput('loadingMore', false);
+    fixture.detectChanges();
+    TestBed.tick();
+    expect(scroll).toHaveBeenCalledTimes(1);
+    expect(done).toHaveBeenCalledTimes(1);
+    expect(more).toHaveBeenCalledTimes(1);
+    fixture.destroy();
+  });
+
+  it('observa apenas o host promovido e cancela em troca de ordem, revogação e destruição', async () => {
+    const scope = new BehaviorSubject<DiscoveryExposureScope | null>(null);
+    const release = vi.fn();
+    const observe$ = vi.fn((uid: string, host: HTMLElement) =>
+      new Observable<void>(() => () => release(uid, host))
+    );
+    const fixture = await setupCards(scope);
     const profiles = [{ uid: 'a', nickname: 'Ana' }, { uid: 'b', nickname: 'Bia' }];
     fixture.componentRef.setInput('profiles', profiles);
     fixture.detectChanges();
